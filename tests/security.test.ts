@@ -1,0 +1,7 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {randomBytes} from 'node:crypto';import {seal,unseal,decimal,timestamp,hash,token} from '../src/security.ts';import {draft} from '../src/strategies.ts';import {executionGate} from '../src/risk.ts';
+test('credential roundtrip and isolation',()=>{const k=randomBytes(32),e=seal('secret','a','b','1',k);assert.equal(unseal(e,'a','b',{'1':k}),'secret');assert.throws(()=>unseal(e,'other','b',{'1':k}));assert.throws(()=>unseal(e,'a','other',{'1':k}));assert.throws(()=>unseal(e,'a','b',{}));});
+test('tampered credential rejected',()=>{const k=randomBytes(32),e=seal('secret','a','b','1',k);assert.throws(()=>unseal({...e,tag:randomBytes(16).toString('base64')},'a','b',{'1':k}));});
+test('decimal validation',()=>{assert.equal(decimal('12.12345678'),'12.12345678');for(const v of ['',1,'NaN','1e4','1.123456789'])assert.throws(()=>decimal(v));assert.throws(()=>decimal('-1',true));});
+test('timestamp validation',()=>{assert.equal(timestamp('2025-01-01T00:00:00.000Z'),'2025-01-01T00:00:00.000Z');assert.throws(()=>timestamp('2025-02-30T00:00:00.000Z'));});
+test('draft cannot enable execution',()=>{assert.equal(draft({template:'wheel',description:'Test',executionEnabled:true}).executionEnabled,false);assert.throws(()=>draft({template:'invalid',description:'Test'}));assert.throws(executionGate);});
+test('session tokens distinct',()=>{assert.notEqual(hash(token()),hash(token()));});

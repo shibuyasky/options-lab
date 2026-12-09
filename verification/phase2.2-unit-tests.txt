@@ -1,0 +1,70 @@
+TAP version 13
+# (node:1277) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: trusted IP and configurable emergency cap
+ok 1 - trusted IP and configurable emergency cap
+  ---
+  duration_ms: 2.0171
+  type: 'test'
+  ...
+# Subtest: separate exchange and failure keys, limits and retry handling (mock transport)
+ok 2 - separate exchange and failure keys, limits and retry handling (mock transport)
+  ---
+  duration_ms: 31.330479
+  type: 'test'
+  ...
+# (node:1278) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: Redis commands and fail closed behavior
+ok 3 - Redis commands and fail closed behavior
+  ---
+  duration_ms: 32.280999
+  type: 'test'
+  ...
+# (node:1284) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: credential roundtrip and isolation
+ok 4 - credential roundtrip and isolation
+  ---
+  duration_ms: 3.005336
+  type: 'test'
+  ...
+# Subtest: tampered credential rejected
+ok 5 - tampered credential rejected
+  ---
+  duration_ms: 0.532214
+  type: 'test'
+  ...
+# Subtest: decimal validation
+ok 6 - decimal validation
+  ---
+  duration_ms: 0.559614
+  type: 'test'
+  ...
+# Subtest: timestamp validation
+ok 7 - timestamp validation
+  ---
+  duration_ms: 0.925824
+  type: 'test'
+  ...
+# Subtest: draft cannot enable execution
+ok 8 - draft cannot enable execution
+  ---
+  duration_ms: 2.199349
+  type: 'test'
+  ...
+# Subtest: session tokens distinct
+ok 9 - session tokens distinct
+  ---
+  duration_ms: 0.632852
+  type: 'test'
+  ...
+1..9
+# tests 9
+# suites 0
+# pass 9
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 269.273505

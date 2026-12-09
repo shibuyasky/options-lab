@@ -1,0 +1,2 @@
+import {text,ValidationError} from './security.ts';
+export function draft(input:unknown){if(!input||typeof input!=='object'||Array.isArray(input))throw new ValidationError('Invalid draft');const v=input as Record<string,unknown>;const template=text(v.template,40);if(!['time-efficiency','capital-protection','maximum-income','wheel','portfolio-recovery','custom'].includes(template))throw new ValidationError('Unknown template');return {template,description:text(v.description,2000),executionEnabled:false};}

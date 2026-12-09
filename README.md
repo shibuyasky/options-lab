@@ -26,3 +26,4 @@ All POST requests require application/json and exact APP_ORIGIN. All routes exce
 | GET | /api/risk/status | — |
 
 IDs are UUIDs; money fields are decimal strings, observedAt is canonical UTC ISO with milliseconds. Strategy drafts cannot enable execution. Broker connect, market quotes and order submit return 409 by design. Domain routes share a transport dispatcher; six domain service modules separate persistence operations.
+

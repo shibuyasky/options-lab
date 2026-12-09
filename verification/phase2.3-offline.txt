@@ -1,0 +1,9 @@
+Phase 2.3 offline verification
+9 of 9 existing unit test bodies passed in the embedded Node runtime.
+The offline harness used Node's native TypeScript stripping, native assertions,
+an isolated environment object, and mocked fetch for Redis. It ran the test
+callbacks directly because the standalone Node/npm commands were unavailable.
+18 TypeScript files parsed with Node type stripping. 3 browser scripts parsed
+with Node vm.Script. These are syntax checks; a full tsc check was unavailable.
+PostgreSQL, live Redis, OIDC, the browser and CI were not exercised.
+Existing files in this directory besides this report are historical.

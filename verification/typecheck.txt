@@ -1,0 +1,49 @@
+
+> typecheck
+> tsc --noEmit
+
+api/[...route].ts(12,51): error TS2307: Cannot find module 'node:http' or its corresponding type declarations.
+api/[...route].ts(14,568): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+api/[...route].ts(14,613): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+api/[...route].ts(14,845): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/auth.ts(1,44): error TS2307: Cannot find module 'jose' or its corresponding type declarations.
+src/auth.ts(6,57): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/auth.ts(6,90): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/auth.ts(6,120): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/auth.ts(6,433): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/auth.ts(6,483): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/db.ts(1,16): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/db.ts(2,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/db.ts(4,46): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/redis.ts(2,72): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/redis.ts(2,117): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/redis.ts(2,293): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(1,70): error TS2307: Cannot find module 'node:crypto' or its corresponding type declarations.
+src/security.ts(5,86): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(5,233): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(5,342): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,95): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,225): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,262): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,334): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,370): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/security.ts(6,394): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+src/services/brokers.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/services/journal.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/services/opportunities.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/services/orders.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/services/portfolio.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+src/services/strategies.ts(1,31): error TS2307: Cannot find module 'pg' or its corresponding type declarations.
+tests/redis.test.ts(1,20): error TS2307: Cannot find module 'node:test' or its corresponding type declarations.
+tests/redis.test.ts(2,20): error TS2307: Cannot find module 'node:assert/strict' or its corresponding type declarations.
+tests/redis.test.ts(5,45): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(5,93): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(6,2): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(6,61): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(12,63): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(12,103): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(12,171): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/redis.test.ts(12,213): error TS2580: Cannot find name 'process'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+tests/security.test.ts(1,20): error TS2307: Cannot find module 'node:test' or its corresponding type declarations.
+tests/security.test.ts(1,51): error TS2307: Cannot find module 'node:assert/strict' or its corresponding type declarations.
+tests/security.test.ts(1,98): error TS2307: Cannot find module 'node:crypto' or its corresponding type declarations.

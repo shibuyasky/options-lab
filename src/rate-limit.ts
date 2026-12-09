@@ -1,0 +1,23 @@
+import {isIP} from 'node:net';
+import {createHmac} from 'node:crypto';
+import {command} from './redis.ts';
+import {token} from './security.ts';
+export class Throttled extends Error { retryAfter:number; scope:string; constructor(retryAfter:number,scope:string){super('Rate limit');this.retryAfter=retryAfter;this.scope=scope;} }
+export function clientIP(headers:Record<string,string|string[]|undefined>,vercel=process.env.VERCEL==='1'){
+ // Only use platform-overwritten header on a Vercel-hosted function. No raw XFF fallback.
+ const ip=headers['x-vercel-forwarded-for'];
+ if(!vercel||typeof ip!=='string'||!isIP(ip.trim())||ip.includes('%'))throw Error('Trusted client IP unavailable');
+ const value=ip.trim().toLowerCase();
+ return isIP(value)===6?new URL(`http://[${value}]/`).hostname.slice(1,-1):value;
+}
+export function opaqueKey(value:string){const key=process.env.RATE_LIMIT_HMAC_KEY;if(!key||! /^[a-f0-9]{64}$/i.test(key))throw Error('Rate key unavailable');return createHmac('sha256',Buffer.from(key,'hex')).update(value).digest('hex');}
+export const WINDOW=`local t=redis.call('TIME'); local now=t[1]*1000+math.floor(t[2]/1000); local w=tonumber(ARGV[1]); redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-w); if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[2]) then local first=redis.call('ZRANGE',KEYS[1],0,0,'WITHSCORES'); return math.max(1,math.ceil((tonumber(first[2])+w-now)/1000)) end; redis.call('ZADD',KEYS[1],now,ARGV[3]); redis.call('PEXPIRE',KEYS[1],w); return 0`;
+export async function windowLimit(scope:string,key:string,max:number,ms:number){const wait=await command<number>(['EVAL',WINDOW,1,`ol:v22:${scope}:${key}`,ms,max,token()]);if(!Number.isInteger(wait)||wait<0)throw Error('Invalid Redis response');if(wait)throw new Throttled(wait,scope);}
+export function emergencyLimit(){const raw=process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE??'10000';const n=Number(raw);if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(n)||n>1000000)throw Error('Invalid emergency limit');return n;}
+export async function edgeLimit(headers:Record<string,string|string[]|undefined>){await windowLimit('ip',opaqueKey(clientIP(headers)),10,60000);await windowLimit('emergency','global',emergencyLimit(),60000);}
+// Atomic failure gate: check without mutation, or record a confirmed failure.
+export const FAILURE=`local t=redis.call('TIME'); local now=t[1]*1000+math.floor(t[2]/1000); local w=900000; local untilAt=tonumber(redis.call('GET',KEYS[2]) or '0'); if untilAt>now then return math.ceil((untilAt-now)/1000) end; redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-w); if ARGV[1]=='record' then redis.call('ZADD',KEYS[1],now,ARGV[2]); redis.call('PEXPIRE',KEYS[1],w) end; if redis.call('ZCARD',KEYS[1])>=5 then local first=redis.call('ZRANGE',KEYS[1],0,0,'WITHSCORES'); local strikes=redis.call('INCR',KEYS[3]); redis.call('PEXPIRE',KEYS[3],3600000); local delay=math.max(tonumber(first[2])+w-now,math.min(w,30000*2^math.min(strikes-1,5))); redis.call('PSETEX',KEYS[2],delay,now+delay); return math.ceil(delay/1000) end; return 0`;
+export async function failureLimit(scope:'invalid-ip'|'verified-account',identifier:string,record=false){const k=`ol:v22:failure:{${opaqueKey(JSON.stringify([scope,identifier]))}}`;const wait=await command<number>(['EVAL',FAILURE,3,k+':attempts',k+':block',k+':strikes',record?'record':'check',token()]);if(!Number.isInteger(wait)||wait<0)throw Error('Invalid Redis response');if(wait)throw new Throttled(wait,scope);}
+export function accountIdentifier(issuer:string,subject:string){return JSON.stringify([issuer,subject]);}
+// Reserve capacity before session creation; concurrent exchanges cannot exceed the cap.
+export async function accountLimit(issuer:string,subject:string){const id=accountIdentifier(issuer,subject);await failureLimit('verified-account',id);await windowLimit('verified-exchange',opaqueKey(id),30,900000);}
