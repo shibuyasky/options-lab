@@ -69,13 +69,23 @@ async function readConfig(signal) {
   const response = await api('config', {signal});
   await requireAuthSuccess(response, 'Browser sign-in is temporarily unavailable.');
   const config = await response.json();
-  if (config?.configured === false) return null;
-  if (config?.configured !== true) throw new AuthRequestError('Sign-in returned an unexpected response.');
-  if (![authOrigin, authOrigin + '/'].includes(config.issuer) || !config.audience || !config.clientId) {
-    throw new AuthRequestError('Browser sign-in is unavailable on this deployment.');
+  if (config?.configured === false) {
+    if (config.error) throw new AuthRequestError(config.error);
+    return null;
   }
-  if (config.appOrigin && config.appOrigin !== location.origin) {
-    throw new AuthRequestError('Browser sign-in is unavailable at this address.');
+  if (config?.configured !== true) throw new AuthRequestError('Sign-in returned an unexpected response.');
+  if (![authOrigin, authOrigin + '/'].includes(config.issuer)) {
+    throw new AuthRequestError('OIDC_ISSUER must match the Auth0 tenant allowed by public/app.js and the connect-src policy in vercel.json. Update both files when changing tenants.');
+  }
+  if (typeof config.audience !== 'string' || !config.audience || /\s/.test(config.audience) ||
+      [authOrigin, authOrigin + '/', config.clientId].includes(config.audience)) {
+    throw new AuthRequestError('Set OIDC_AUDIENCE to the exact API Identifier in Auth0 > APIs, including any trailing slash, not the tenant URL or SPA client ID.');
+  }
+  if (typeof config.clientId !== 'string' || !config.clientId.trim()) {
+    throw new AuthRequestError('Set OIDC_CLIENT_ID to the Auth0 SPA client ID.');
+  }
+  if (config.appOrigin !== location.origin) {
+    throw new AuthRequestError('Set APP_ORIGIN to this deployment’s exact HTTPS origin without a trailing slash. Register ' + redirectUri + ' in the Auth0 SPA Allowed Callback URLs.');
   }
   return config;
 }
@@ -103,7 +113,8 @@ async function startLogin(reportError = false) {
     });
     if (signal.aborted) return;
     sessionStorage.setItem(transactionKey, JSON.stringify({
-      state, verifier, clientId: config.clientId, createdAt: Date.now(),
+      state, verifier, clientId: config.clientId, issuer: config.issuer,
+      audience: config.audience, redirectUri, createdAt: Date.now(),
     }));
     location.assign(authorize.href);
   } catch (error) {
@@ -120,13 +131,19 @@ async function completeLogin(params) {
   const transaction = JSON.parse(saved);
   const code = params.get('code');
   if (!transaction || params.getAll('state').length !== 1 || params.get('state') !== transaction.state ||
-      params.getAll('code').length !== 1 || !code || params.has('error') ||
       Date.now() - transaction.createdAt > 10 * 60 * 1000) {
     throw new Error('Invalid sign-in response');
   }
+  if (params.has('error')) {
+    throw new AuthRequestError('Auth0 could not complete sign-in. Check OIDC_ISSUER and the exact OIDC_AUDIENCE API Identifier, and register ' + redirectUri + ' in the SPA Allowed Callback URLs. Then try again.');
+  }
+  if (params.getAll('code').length !== 1 || !code) throw new Error('Invalid sign-in response');
 
   const config = await readConfig();
-  if (!config || config.clientId !== transaction.clientId) throw new Error('Configuration changed');
+  if (!config || config.clientId !== transaction.clientId || config.issuer !== transaction.issuer ||
+      config.audience !== transaction.audience || redirectUri !== transaction.redirectUri) {
+    throw new AuthRequestError('Sign-in configuration changed. Start sign-in again.');
+  }
   const response = await fetch(new URL('/oauth/token', authOrigin), {
     method: 'POST',
     credentials: 'omit',

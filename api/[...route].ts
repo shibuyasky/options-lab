@@ -19,7 +19,7 @@ import {computePortfolioTelemetry,telemetryMarketTickers} from '../src/services/
 import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
-import {authConfig,identity,login,logout,InvalidExchange} from '../src/auth.ts';
+import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {edgeLimit,tenantLimit,Throttled,clientIP,failureLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
@@ -99,7 +99,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const schema = methods[method];
   if (path === 'auth/config') {
    const config = authConfig();
-   if (!config) return send(200,{configured:false});
+   if (!config) {
+    const error = oidcConfigurationError();
+    return send(200,{configured:false,...(error ? {error} : {})});
+   }
    const {issuer,audience,clientId,appOrigin} = config;
    return send(200,{configured:true,issuer,audience,clientId,appOrigin});
   }

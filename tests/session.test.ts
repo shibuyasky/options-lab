@@ -132,6 +132,20 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   assert.deepEqual(await config.json(), {configured: true, clientId: 'public-client', issuer: 'https://issuer.example/',
     audience: 'test-api', appOrigin: origin});
   assert.equal(redis.mock.callCount(), 0);
+  for (const [key, value, message] of [
+    ['OIDC_ISSUER', 'https://issuer.example/authorize', /OIDC_ISSUER/],
+    ['OIDC_ISSUER', 'https://user:secret@issuer.example/', /OIDC_ISSUER/],
+    ['OIDC_AUDIENCE', 'https://issuer.example/', /OIDC_AUDIENCE/],
+    ['OIDC_AUDIENCE', 'public-client', /OIDC_AUDIENCE/],
+    ['OIDC_AUDIENCE', '', /OIDC_AUDIENCE/],
+  ] as const) {
+    const previous = process.env[key];
+    process.env[key] = value;
+    const invalid = await (await call('auth/config')).json();
+    assert.equal(invalid.configured, false);
+    assert.match(invalid.error, message);
+    process.env[key] = previous;
+  }
   const signIn = await call('auth/session', {method: 'POST', body: '{}', headers: {
     'Content-Type': 'application/json', Origin: origin, 'X-Vercel-Forwarded-For': '192.0.2.1',
   }});
@@ -160,6 +174,49 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   assert.equal(signedOut.status, 200);
   assert.deepEqual(await signedOut.json(), {authenticated: false});
   await expectSession(await getSession(session), 'signed-out', false, true);
+});
+
+test('browser authorization preserves exact audience and callback and rejects configuration mistakes', async () => {
+  const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const origin = 'https://options.example';
+  const config = {configured: true, appOrigin: origin, issuer: 'https://shibuyasky.us.auth0.com/',
+    audience: 'https://api.example/', clientId: 'public-client'};
+  let assigned = '';
+  let saved = '';
+  const status = {textContent: ''};
+  const context = vm.createContext({
+    document: {getElementById: () => status},
+    location: {origin, assign(value: string) {assigned = value;}},
+    URL, URLSearchParams, AbortController, TextEncoder, Uint8Array, crypto: globalThis.crypto, btoa,
+    sessionStorage: {setItem(_key: string, value: string) {saved = value;}},
+    fetch: async () => Response.json(config),
+    feedback(element: typeof status, message: string) {element.textContent = message;},
+  });
+  vm.runInContext(source.slice(source.indexOf('const authOrigin'), source.indexOf('function resetWorkspace')), context);
+  await vm.runInContext('startLogin()', context);
+  const authorize = new URL(assigned);
+  assert.equal(authorize.origin + authorize.pathname, 'https://shibuyasky.us.auth0.com/authorize');
+  for (const [key, value] of Object.entries({client_id: config.clientId, redirect_uri: origin + '/',
+    audience: config.audience, response_type: 'code', scope: 'openid', code_challenge_method: 'S256'})) {
+    assert.equal(authorize.searchParams.get(key), value);
+    assert.equal(authorize.searchParams.getAll(key).length, 1);
+  }
+  assert.equal(JSON.parse(saved).redirectUri, origin + '/');
+  assert.equal(JSON.parse(saved).audience, config.audience);
+  for (const [key, value, message] of [
+    ['issuer', 'https://other.example/', /OIDC_ISSUER/],
+    ['audience', 'https://shibuyasky.us.auth0.com/', /OIDC_AUDIENCE/],
+    ['audience', 'public-client', /OIDC_AUDIENCE/],
+    ['appOrigin', 'https://other.example', /APP_ORIGIN.*Allowed Callback URLs/],
+  ] as const) {
+    const previous = config[key];
+    config[key] = value;
+    assigned = '';
+    await vm.runInContext('startLogin()', context);
+    assert.equal(assigned, '');
+    assert.match(status.textContent, message);
+    config[key] = previous;
+  }
 });
 
 test('the browser presents signed-out, degraded, and authenticated session states', async () => {

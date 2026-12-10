@@ -11,6 +11,22 @@ export function authPool() {
   return pool ??= createDatabasePool('AUTH_DATABASE_URL', connectionString);
 }
 
+export function oidcConfigurationError() {
+  const issuer = process.env.OIDC_ISSUER?.trim();
+  if (!issuer && !process.env.OIDC_AUDIENCE?.trim()) return null;
+  const url = URL.parse(issuer ?? '');
+  if (!url || url.protocol !== 'https:' || url.username || url.password || url.search || url.hash ||
+      ![url.origin, url.origin + '/'].includes(issuer!)) {
+    return 'Set OIDC_ISSUER to the Auth0 HTTPS tenant origin (with its configured trailing slash), without a path, query, or credentials.';
+  }
+  const audience = process.env.OIDC_AUDIENCE?.trim();
+  if (!audience || /\s/.test(audience) || audience === process.env.OIDC_CLIENT_ID?.trim() ||
+      [url.origin, url.origin + '/'].includes(audience)) {
+    return 'Set OIDC_AUDIENCE to the exact API Identifier in Auth0 > APIs, not the tenant URL or SPA client ID. Do not add or remove a trailing slash.';
+  }
+  return null;
+}
+
 export function authConfig() {
   const issuer = process.env.OIDC_ISSUER?.trim();
   const audience = process.env.OIDC_AUDIENCE?.trim();
@@ -19,7 +35,7 @@ export function authConfig() {
   const jwksUrl = URL.parse(process.env.OIDC_JWKS_URL?.trim() ?? '');
   const appOrigin = process.env.APP_ORIGIN?.trim();
   const origin = URL.parse(appOrigin ?? '');
-  if (!issuer || URL.parse(issuer)?.protocol !== 'https:' || !audience || !clientId || !tokenType ||
+  if (oidcConfigurationError() || !issuer || !audience || !clientId || !tokenType ||
       jwksUrl?.protocol !== 'https:' || origin?.protocol !== 'https:' || origin.origin !== appOrigin ||
       !databaseConnectionString('AUTH_DATABASE_URL') || !exchangeLimiterConfigured()) return null;
   return {issuer, audience, clientId, tokenType, jwksUrl, appOrigin};
