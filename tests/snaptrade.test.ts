@@ -5,7 +5,8 @@ import {readFileSync} from 'node:fs';
 import type {PoolClient} from 'pg';
 import {brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
 
-test('tenant-bound encrypted secrets and read-only portal never expose credentials',async()=>{
+test('tenant-bound encrypted secrets and read-only portal never expose credentials',async t=>{
+ t.mock.method(console,'error',()=>{});
  const previous=process.env.BROKER_ENCRYPTION_KEY, origin=process.env.APP_ORIGIN;
  process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);process.env.APP_ORIGIN='https://workspace.example';
  const rows=new Map<string,{user_id:string;secret:unknown}>();
@@ -15,21 +16,27 @@ test('tenant-bound encrypted secrets and read-only portal never expose credentia
   return {rows:[]};
  }} as unknown as PoolClient;
  let registrations=0;
+ let loginFails=true;
  const sdk={authentication:{
   registerSnapTradeUser:async({userId}:{userId:string})=>{registrations++;return {data:{userId,userSecret:'sensitive-secret'}};},
   loginSnapTradeUser:async(input:Record<string,unknown>)=>{
    assert.equal(input.connectionType,'read');
    assert.equal(input.customRedirect,'https://workspace.example/?broker=connected');
+   if(loginFails) throw new Error('broker returned a transient error');
    return {data:{redirectURI:'https://connect.snaptrade.com/test'}};
   }
  }} as unknown as ReturnType<typeof snaptradeClient>;
  try{
-  const response=await connectBroker(c,'tenant-a',sdk);
+  const load=(client:typeof sdk)=>credentials(c,'tenant-a',true,client);
+  await assert.rejects(connectBroker(load,sdk),/SnapTrade request failed/);
+  assert(rows.has('tenant-a'));
+  loginFails=false;
+  const response=await connectBroker(load,sdk);
   assert(!JSON.stringify(response).includes('secret'));
   assert(!JSON.stringify(rows.get('tenant-a')).includes('sensitive-secret'));
   assert.equal((await credentials(c,'tenant-a',false,sdk))?.userSecret,'sensitive-secret');
   assert.equal(await credentials(c,'tenant-b',false,sdk),null);
-  await connectBroker(c,'tenant-a',sdk);assert.equal(registrations,1);
+  await connectBroker(load,sdk);assert.equal(registrations,1);
   assert.notEqual(brokerUserId('tenant-a'),brokerUserId('tenant-b'));
   rows.set('tenant-b',rows.get('tenant-a')!);
   await assert.rejects(credentials(c,'tenant-b',false,sdk));
@@ -55,7 +62,8 @@ test('read-only routes retain execution gate and schema uses active session RLS'
 
 
 for (const cleanupFails of [false,true]) {
- test('registration persistence failure preserves the database error when cleanup '+(cleanupFails?'fails':'succeeds'),async()=>{
+ test('registration persistence failure preserves the database error when cleanup '+(cleanupFails?'fails':'succeeds'),async t=>{
+  t.mock.method(console,'error',()=>{});
   const previous=process.env.BROKER_ENCRYPTION_KEY;
   process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
   const persistenceError=new Error('Credential persistence failed');
@@ -85,6 +93,27 @@ for (const cleanupFails of [false,true]) {
   }
  });
 }
+
+test('incomplete account discovery preserves the latest stored snapshots',async t=>{
+ t.mock.method(console,'error',()=>{});
+ const previous=process.env.BROKER_ENCRYPTION_KEY;
+ process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
+ t.after(()=>{
+  if(previous===undefined) delete process.env.BROKER_ENCRYPTION_KEY;
+  else process.env.BROKER_ENCRYPTION_KEY=previous;
+ });
+ const envelope=seal('secret','tenant-a','snaptrade','1',Buffer.from('ab'.repeat(32),'hex'));
+ const writes:string[]=[];
+ const c={query:async(sql:string)=>{
+  if(sql.startsWith('SELECT user_id'))return {rows:[{user_id:'derived',secret:envelope}]};
+  if(/^(INSERT|UPDATE|DELETE)/.test(sql)) writes.push(sql);
+  return {rows:[]};
+ }} as unknown as PoolClient;
+ const sdk={accountInformation:{listAllUserAccounts:async()=>({data:{results:null}})}} as unknown as
+  ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',sdk),/account list is unavailable/);
+ assert.deepEqual(writes,[]);
+});
 
 test('SnapTrade migration table and index creation is guarded for reruns',()=>{
  const sql=readFileSync(new URL('../database/003_snaptrade_readonly.sql',import.meta.url),'utf8');

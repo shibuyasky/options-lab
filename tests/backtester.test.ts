@@ -66,6 +66,7 @@ test('insufficient capital leaves the account in cash and malformed OHLCV is rej
   assert.equal(result.metrics.totalReturn, 0);
   assert.equal(result.metrics.sharpeRatio, null);
   assert.throws(() => simulateBacktest({strategy: 'wheel', bars: [data[0], data[0]]}), /one bar per date/);
+  assert.throws(() => simulateBacktest({strategy: 'wheel', bars: [data[0], , data[1]]}), /Invalid bar 2/);
   assert.throws(() => simulateBacktest({strategy: 'wheel', bars: [data[0], {...data[1], high: 50}]}), /bracket/);
   assert.throws(() => simulateBacktest({strategy: 'wheel', bars: data, dte: 0}), /Days to expiration/);
 });

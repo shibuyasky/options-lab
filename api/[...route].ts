@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {marketQuotes,connectBroker,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
+import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import {brokers} from '../src/services/brokers.ts';
@@ -208,7 +208,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
   }
   if(path==='orders/submit')return send(409,{error:'Capability not enabled in Phase 2'});
-  if(path==='brokers/connect'&&method==='POST')return send(200,await tenant(sessionHash,c=>connectBroker(c,u.id)));
+  if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker(client=>
+   tenant(sessionHash,c=>credentials(c,u.id,true,client))));
   if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(sessionHash,c=>syncBroker(c,u.id)));
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
   if(path==='portfolio'&&method==='GET')return send(200,await tenant(sessionHash,c=>readPortfolio(c,u.id)));

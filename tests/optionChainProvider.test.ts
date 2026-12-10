@@ -35,6 +35,14 @@ test('theoretical provider requires a valid underlying price', async () => {
   }
 });
 
+test('theoretical contracts include Friday until the New York close', async () => {
+  const provider = createOptionChainProvider({}, {referenceQuote: async () => underlying});
+  const summerClose = Date.parse('2026-07-10T20:00:00Z');
+  assert.equal((await provider.getChain('ABC', summerClose - 1)).expirations[0], '2026-07-10');
+  assert.equal((await provider.getChain('ABC', summerClose)).expirations[0], '2026-07-17');
+  assert.equal((await provider.getChain('ABC', Date.parse('2026-07-11T01:00:00Z'))).expirations[0], '2026-07-17');
+});
+
 test('Tradier normalizes provider quotes and only requests listed expirations in the scan window', async () => {
   const requests: string[] = [];
   const provider = createOptionChainProvider({OPTION_CHAIN_API_KEY: 'test-key', OPTION_CHAIN_ENVIRONMENT: 'sandbox'}, {

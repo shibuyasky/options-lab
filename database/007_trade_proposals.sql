@@ -1,5 +1,8 @@
 -- Run as the migration owner after 003_snaptrade_readonly.sql.
 BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+SET LOCAL client_min_messages = warning;
+SELECT pg_advisory_xact_lock(352001, 10);
 
 CREATE TABLE IF NOT EXISTS public.trade_proposals (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
@@ -61,8 +64,8 @@ BEGIN
 END $$;
 
 REVOKE ALL ON public.trade_proposals, public.trade_proposal_audit FROM PUBLIC, options_lab_runtime, options_lab_auth;
-GRANT USAGE ON SCHEMA public TO options_lab_runtime, options_lab_auth;
-GRANT SELECT ON public.trade_proposals, public.trade_proposal_audit TO options_lab_runtime, options_lab_auth;
+GRANT USAGE ON SCHEMA public TO options_lab_runtime;
+GRANT SELECT ON public.trade_proposals, public.trade_proposal_audit TO options_lab_runtime;
 GRANT INSERT (tenant_id, account_id, ticket, risk_checks) ON public.trade_proposals TO options_lab_runtime;
 GRANT UPDATE (risk_checks, status, confirmation_hash, confirmation_expires_at, updated_at,
   approved_at, rejected_at, submitted_at, submission_mode) ON public.trade_proposals TO options_lab_runtime;

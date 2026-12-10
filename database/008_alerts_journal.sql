@@ -1,5 +1,8 @@
 -- Run as the migration owner after 001.sql and runtime-role.sql.
 BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+SET LOCAL client_min_messages = warning;
+SELECT pg_advisory_xact_lock(352001, 10);
 
 CREATE TABLE IF NOT EXISTS public.alert_rules (
   tenant_id uuid NOT NULL REFERENCES public.users(id),
@@ -67,8 +70,8 @@ END $$;
 
 REVOKE ALL ON public.alert_rules, public.alert_history, public.journal
   FROM PUBLIC, options_lab_runtime, options_lab_auth;
-GRANT USAGE ON SCHEMA public TO options_lab_runtime, options_lab_auth;
-GRANT SELECT ON public.alert_rules, public.alert_history, public.journal TO options_lab_runtime, options_lab_auth;
+GRANT USAGE ON SCHEMA public TO options_lab_runtime;
+GRANT SELECT ON public.alert_rules, public.alert_history, public.journal TO options_lab_runtime;
 GRANT INSERT (tenant_id, kind, ticker, expiration, days_before, option_type, strike, threshold_percent)
   ON public.alert_rules TO options_lab_runtime;
 GRANT UPDATE (enabled, deleted_at) ON public.alert_rules TO options_lab_runtime;

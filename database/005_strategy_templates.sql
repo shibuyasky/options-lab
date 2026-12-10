@@ -1,5 +1,8 @@
 -- Run as the migration owner after database/runtime-role.sql.
 BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+SET LOCAL client_min_messages = warning;
+SELECT pg_advisory_xact_lock(352001, 10);
 
 CREATE TABLE IF NOT EXISTS public.strategy_templates (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -42,7 +45,7 @@ ALTER TABLE public.strategy_templates FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS strategy_templates_read ON public.strategy_templates;
 CREATE POLICY strategy_templates_read ON public.strategy_templates FOR SELECT
-  TO options_lab_runtime, options_lab_auth
+  TO options_lab_runtime
   USING ((SELECT auth_api.current_tenant()) IS NOT NULL
     AND (user_id IS NULL OR user_id = (SELECT auth_api.current_tenant())));
 
@@ -53,9 +56,10 @@ CREATE POLICY strategy_templates_owner ON public.strategy_templates FOR ALL
   WITH CHECK (user_id = (SELECT auth_api.current_tenant()));
 
 REVOKE ALL ON public.strategy_templates FROM PUBLIC, options_lab_runtime, options_lab_auth;
-GRANT USAGE ON SCHEMA public, auth_api TO options_lab_runtime, options_lab_auth;
-GRANT EXECUTE ON FUNCTION auth_api.current_tenant() TO options_lab_runtime, options_lab_auth;
-GRANT SELECT ON public.strategy_templates TO options_lab_runtime, options_lab_auth;
+GRANT USAGE ON SCHEMA public, auth_api TO options_lab_runtime;
+REVOKE EXECUTE ON FUNCTION auth_api.current_tenant() FROM PUBLIC, options_lab_auth;
+GRANT EXECUTE ON FUNCTION auth_api.current_tenant() TO options_lab_runtime;
+GRANT SELECT ON public.strategy_templates TO options_lab_runtime;
 GRANT INSERT, UPDATE, DELETE ON public.strategy_templates TO options_lab_runtime;
 
 COMMIT;

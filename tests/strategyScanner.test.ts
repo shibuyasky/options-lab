@@ -43,7 +43,6 @@ const accounts:ScannerAccount[]=[
   {kind:'stock',ticker:'abc',quantity:'50',averageCost:'112'},
   {kind:'option',ticker:'ABC',quantity:'-1',putCall:'call',expiration:'2026-01-16'},
   {kind:'option',ticker:'XYZ',quantity:'-1',putCall:'PUT',expiration:'2026-01-16',strike:'45'},
-  {kind:'option',ticker:'XYZ',quantity:'-10',putCall:'PUT',expiration:'2025-12-19',strike:'100'},
  ]},
  {account_id:'small',account:{name:'Small'},balances:[{currency:'USD',cash:'1000'},{currency:'CAD',cash:'50000'}],
   positions:[{kind:'stock',ticker:'ABC',quantity:'75',averageCost:'90'}]},
@@ -105,4 +104,19 @@ test('the estimator can use a price from legacy synced market values',()=>{
  assert.deepEqual(syncedUnderlyingQuote(synced,'ABC'),{price:110,bid:null,ask:null,
   source:'Synced brokerage position',asOf:'2026-01-01T15:00:00.123Z'});
  assert.equal(syncedUnderlyingQuote(synced,'XYZ'),null);
+});
+
+test('reported positions keep collateral reserved after expiration and buying power caps new puts',()=>{
+ const [funded]=accounts;
+ const positions:ScannerAccount['positions']=[...funded.positions,
+  {kind:'option',ticker:'XYZ',quantity:'-1',putCall:'PUT',expiration:'2025-12-19',strike:'100'},
+  {kind:'option',ticker:'ABC',quantity:'-2',putCall:'CALL',expiration:'2025-12-19',strike:'100'}];
+ const result=scanPortfolio(chain,[{...funded,positions}],'wheel','all',now);
+ assert.deepEqual(result.candidates,[]);
+ assert.equal(result.analysis[0].coverage[0].availableContracts,0);
+ assert.equal(result.analysis[0].risks.find(risk=>risk.expiration==='2025-12-19')?.inTheMoney,false);
+ assert.deepEqual(scanPortfolio(chain,[{...funded,
+  balances:[{currency:'USD',cash:'14500',buyingPower:'1000'}]}],'wheel','PUT',now).candidates,[]);
+ assert.deepEqual(scanPortfolio(chain,[{...funded,
+  account:{dataFreshness:{positionsAsOf:null,balancesAsOf:'2026-01-01T00:00:00Z'}}}],'wheel','all',now).candidates,[]);
 });

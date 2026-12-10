@@ -1,18 +1,9 @@
 import {blackScholes} from './blackScholes.ts';
+import {DAY_MS as day, marketDate, optionDte} from '../market-date.ts';
 
+export {optionDte} from '../market-date.ts';
 export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
 export const SCANNER_MAX_DTE = 60;
-const day = 86_400_000;
-const exchangeHour = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23',
-});
-
-export function optionDte(expiration: string, now: number) {
-  const utcClose = Date.parse(expiration + 'T20:00:00Z');
-  if (!Number.isFinite(utcClose) || new Date(utcClose).toISOString().slice(0, 10) !== expiration) return NaN;
-  const hourAdjustment = (16 - Number(exchangeHour.format(utcClose))) * 3_600_000;
-  return (utcClose + hourAdjustment - now) / day;
-}
 
 export interface UnderlyingQuote {
   price: number;
@@ -77,13 +68,13 @@ class TheoreticalOptionChainProvider implements OptionChainProvider {
         reason: 'A synced position price or brokerage quote is required to estimate this chain.'};
     }
 
-    const date = new Date(now);
-    date.setUTCHours(0, 0, 0, 0);
-    const firstFriday = date.getTime() + ((5 - date.getUTCDay() + 7) % 7 || 7) * day;
+    const date = new Date(marketDate(now));
+    const friday = date.getTime() + ((5 - date.getUTCDay() + 7) % 7) * day;
+    const firstFriday = optionDte(new Date(friday).toISOString().slice(0, 10), now) > 0 ? friday : friday + 7 * day;
     const expirations = Array.from({length: 8}, (_, week) =>
       new Date(firstFriday + week * 7 * day).toISOString().slice(0, 10));
     const strikes = [...new Set(Array.from({length: 17}, (_, i) =>
-      Math.round(underlying.price * (0.8 + i * 0.025) * 100) / 100))].filter(strike => strike > 0);
+      Math.round(underlying.price * (0.8 + i * 0.025) * 100) / 100))].filter(strike => Number.isFinite(strike) && strike > 0);
     const contracts = expirations.flatMap(expiration => {
       const years = optionDte(expiration, now) / 365;
       return strikes.flatMap(strike => (['CALL', 'PUT'] as const).map(kind => {

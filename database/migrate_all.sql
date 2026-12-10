@@ -4,6 +4,7 @@
 -- Covers 001, runtime-role.sql (002), and 003–008 with the 009 privilege restrictions.
 BEGIN;
 SET LOCAL search_path = pg_catalog, public;
+SET LOCAL client_min_messages = warning;
 SELECT pg_advisory_xact_lock(352001, 10);
 
 DO $$
@@ -304,7 +305,7 @@ ALTER TABLE public.ai_portfolio_analyses FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS analysis_read ON public.ai_portfolio_analyses;
 CREATE POLICY analysis_read ON public.ai_portfolio_analyses FOR SELECT
-  TO options_lab_runtime, options_lab_auth
+  TO options_lab_runtime
   USING (tenant_id = (SELECT auth_api.current_tenant()));
 
 DROP POLICY IF EXISTS analysis_insert ON public.ai_portfolio_analyses;
@@ -353,7 +354,7 @@ ALTER TABLE public.strategy_templates FORCE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS strategy_templates_read ON public.strategy_templates;
 CREATE POLICY strategy_templates_read ON public.strategy_templates FOR SELECT
-  TO options_lab_runtime, options_lab_auth
+  TO options_lab_runtime
   USING ((SELECT auth_api.current_tenant()) IS NOT NULL
     AND (user_id IS NULL OR user_id = (SELECT auth_api.current_tenant())));
 
@@ -560,7 +561,7 @@ GRANT USAGE ON SCHEMA public, auth_api TO options_lab_auth, options_lab_runtime;
 GRANT EXECUTE ON FUNCTION auth_api.resolve_identity(text, text),
   auth_api.create_session(text, uuid, text, timestamptz), auth_api.read_session(text),
   auth_api.revoke_session(text) TO options_lab_auth;
-GRANT EXECUTE ON FUNCTION auth_api.current_tenant() TO options_lab_runtime, options_lab_auth;
+GRANT EXECUTE ON FUNCTION auth_api.current_tenant() TO options_lab_runtime;
 
 GRANT SELECT, INSERT ON public.accounts, public.strategies, public.strategy_versions,
   public.snapshots, public.audit TO options_lab_runtime;
@@ -572,19 +573,17 @@ GRANT USAGE ON SEQUENCE public.audit_id_seq TO options_lab_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.broker_users, public.broker_portfolios,
   public.broker_authorizations TO options_lab_runtime;
 GRANT SELECT, INSERT ON public.ai_portfolio_analyses TO options_lab_runtime;
-GRANT SELECT ON public.ai_portfolio_analyses TO options_lab_auth;
-GRANT SELECT ON public.strategy_templates TO options_lab_runtime, options_lab_auth;
+GRANT SELECT ON public.strategy_templates TO options_lab_runtime;
 GRANT INSERT, UPDATE, DELETE ON public.strategy_templates TO options_lab_runtime;
 GRANT SELECT, INSERT, UPDATE ON public.wheel_transactions, public.wheel_ledger TO options_lab_runtime;
-GRANT SELECT ON public.wheel_transactions, public.wheel_ledger TO options_lab_auth;
 
-GRANT SELECT ON public.trade_proposals, public.trade_proposal_audit TO options_lab_runtime, options_lab_auth;
+GRANT SELECT ON public.trade_proposals, public.trade_proposal_audit TO options_lab_runtime;
 GRANT INSERT (tenant_id, account_id, ticket, risk_checks) ON public.trade_proposals TO options_lab_runtime;
 GRANT UPDATE (risk_checks, status, confirmation_hash, confirmation_expires_at, updated_at,
   approved_at, rejected_at, submitted_at, submission_mode) ON public.trade_proposals TO options_lab_runtime;
 GRANT INSERT (tenant_id, proposal_id, event, details) ON public.trade_proposal_audit TO options_lab_runtime;
 
-GRANT SELECT ON public.alert_rules, public.alert_history, public.journal TO options_lab_runtime, options_lab_auth;
+GRANT SELECT ON public.alert_rules, public.alert_history, public.journal TO options_lab_runtime;
 GRANT INSERT (tenant_id, kind, ticker, expiration, days_before, option_type, strike, threshold_percent)
   ON public.alert_rules TO options_lab_runtime;
 GRANT UPDATE (enabled, deleted_at) ON public.alert_rules TO options_lab_runtime;

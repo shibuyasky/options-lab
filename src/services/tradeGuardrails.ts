@@ -1,6 +1,6 @@
 import {timingSafeEqual} from 'node:crypto';
-import {hash, token, ValidationError} from '../security.ts';
-import {optionDte} from './optionChainProvider.ts';
+import {calendarDay, hash, token, ValidationError} from '../security.ts';
+import {marketDate, optionDte} from '../market-date.ts';
 import type {BrokerPortfolio, BrokerPosition} from './portfolioAnalytics.ts';
 
 export const TRADE_LIMITS = {
@@ -15,8 +15,6 @@ const contractShares = 100;
 const tickerPattern = /^[A-Z][A-Z0-9.\-]{0,14}$/;
 const equityKinds = new Set(['stock', 'etf', 'adr', 'cef', 'preferred_stock']);
 const money = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'});
-const exchangeDate = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York',
-  year: 'numeric', month: '2-digit', day: '2-digit'});
 
 export interface TradeTicket {
   ticker: string;
@@ -28,13 +26,6 @@ export interface TradeTicket {
   bid: number | null;
   ask: number | null;
   earningsDate: string | null;
-}
-
-function calendarDate(value: unknown): string {
-  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(value) || !Number.isFinite(optionDte(value, 0))) {
-    throw new ValidationError('Enter a valid calendar date.');
-  }
-  return value;
 }
 
 function price(value: unknown, label: string, minimum = 0.01): number {
@@ -60,9 +51,9 @@ export function parseTradeTicket(input: Record<string, unknown>): TradeTicket {
   if ((bid === null) !== (ask === null) || (bid !== null && ask !== null && bid > ask)) {
     throw new ValidationError('Enter both bid and ask, with ask at or above bid.');
   }
-  return {ticker, strategy, contracts, bid, ask, expiration: calendarDate(input.expiration),
+  return {ticker, strategy, contracts, bid, ask, expiration: calendarDay(input.expiration, 'calendar date'),
     strike: price(input.strike, 'strike'), limitPrice: price(input.limitPrice, 'limit price'),
-    earningsDate: input.earningsDate == null ? null : calendarDate(input.earningsDate)};
+    earningsDate: input.earningsDate == null ? null : calendarDay(input.earningsDate, 'calendar date')};
 }
 
 interface Check {
@@ -102,15 +93,16 @@ function sharesAvailable(positions: BrokerPosition[]): number | null {
       else if (units < 0) return null;
     }
   }
-  return Math.max(0, available);
+  return Number.isFinite(available) ? Math.max(0, available) : null;
 }
 
 function putCollateral(position: BrokerPosition): number | null {
   const units = numeric(position.quantity);
   const strike = numeric(position.strike);
   const multiplier = numeric(position.multiplier);
-  return units !== null && strike !== null && strike > 0 && multiplier !== null && multiplier > 0
-    ? -units * strike * multiplier : null;
+  if (units === null || strike === null || strike <= 0 || multiplier === null || multiplier <= 0) return null;
+  const collateral = -units * strike * multiplier;
+  return Number.isFinite(collateral) ? collateral : null;
 }
 
 function verifiedCash(account: BrokerPortfolio) {
@@ -120,7 +112,9 @@ function verifiedCash(account: BrokerPortfolio) {
   if (cash === null || buyingPower === null) return null;
   let reserved = 0;
   for (const position of account.positions) {
-    if (!possibleShort(position, 'CALL') || (position.currency && !usd(position.currency))) continue;
+    if (!possibleShort(position, 'CALL')) continue;
+    if (!position.currency) return null;
+    if (!usd(position.currency)) continue;
     const collateral = putCollateral(position);
     if (collateral === null) return null;
     reserved += collateral;
@@ -137,7 +131,7 @@ function concentrationExposure(positions: BrokerPosition[]): number | null {
     if (value === null) return null;
     exposure += Math.abs(value);
   }
-  return exposure;
+  return Number.isFinite(exposure) ? exposure : null;
 }
 
 export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | null, now: number): TradeRiskReview {
@@ -175,9 +169,9 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
     // A covered call already has its share exposure in the portfolio. A new put adds its full assignment value.
     const addedExposure = ticket.strategy === 'cash-secured-put' ? requiredCash : 0;
     const concentration = exposure !== null && netValue !== null && netValue > 0 ?
-      (exposure + addedExposure) / netValue * 100 : null;
-    checks.push({code: 'concentration', status: concentration !== null && concentration <= TRADE_LIMITS.concentrationPct ? 'pass' : 'blocked',
-      message: concentration === null ? 'USD account equity and existing exposure are required to verify concentration.' :
+      (exposure + addedExposure) / netValue * 100 : NaN;
+    checks.push({code: 'concentration', status: Number.isFinite(concentration) && concentration <= TRADE_LIMITS.concentrationPct ? 'pass' : 'blocked',
+      message: !Number.isFinite(concentration) ? 'USD account equity and existing exposure are required to verify concentration.' :
         `Projected ${ticket.ticker} concentration is ${concentration.toFixed(2)}% against a ${TRADE_LIMITS.concentrationPct}% cap.`});
   }
 
@@ -191,13 +185,13 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
   const bid = ticket.bid === null ? 0 : Math.round(ticket.bid * 100);
   const ask = ticket.ask === null ? 0 : Math.round(ticket.ask * 100);
   const spreadNumerator = (ask - bid) * 200;
-  const spread = ticket.bid === null || ticket.ask === null ? null : spreadNumerator / (ask + bid);
+  const spread = ticket.bid === null || ticket.ask === null || ask + bid <= 0 ? null : spreadNumerator / (ask + bid);
   const wideSpread = spreadNumerator > TRADE_LIMITS.spreadPct * (ask + bid);
   checks.push({code: 'spread', status: spread === null || wideSpread ? 'warning' : 'pass',
     message: spread === null ? 'Option bid and ask were not provided.' :
       `The supplied bid–ask spread is ${spread.toFixed(1)}% of midpoint (${TRADE_LIMITS.spreadPct}% warning threshold).`});
 
-  const today = exchangeDate.format(now);
+  const today = Number.isFinite(now) ? marketDate(now) : '';
   const earningsDuringTrade = ticket.earningsDate !== null && ticket.earningsDate >= today && ticket.earningsDate <= ticket.expiration;
   const earningsUnknown = ticket.earningsDate === null || ticket.earningsDate < today;
   checks.push({code: 'earnings', status: earningsUnknown || earningsDuringTrade ? 'warning' : 'pass',

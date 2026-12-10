@@ -28,6 +28,7 @@ async function call({method = 'POST', body = {}, url = '/api/analysis/portfolio'
 }
 
 test('portfolio analysis validates, scopes database access to the session, and saves rule-based snapshots', async t => {
+  for (const level of ['info', 'warn', 'error'] as const) t.mock.method(console, level, () => {});
   const env = {APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
     AUTH_DATABASE_URL: 'postgresql://auth@localhost/example', UPSTASH_REDIS_REST_URL: 'https://redis.example',
     UPSTASH_REDIS_REST_TOKEN: 'test-only', OPENAI_API_KEY: '', PORTFOLIO_LLM_BASE_URL: '', PORTFOLIO_LLM_API_KEY: ''};

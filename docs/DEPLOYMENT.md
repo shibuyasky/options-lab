@@ -25,6 +25,7 @@ Use Node.js 22, a dedicated Neon Postgres database or branch for each deployed e
 
 4. The script applies 001, `runtime-role.sql` (002), then 003–008, with the restricted privileges from 009. It installs the complete schema on an empty database and preserves existing app data during upgrades. It restores role grants and forced RLS and seeds missing core templates. An error rolls back the migration. Use this entry point for future reruns of this baseline.
 5. On a disposable target, run `database/verify.sql` via `psql` with `-X -v ON_ERROR_STOP=1` using a test operator allowed to `SET ROLE` to both app logins. The fixtures roll back. This checks access with valid, missing, expired, and revoked sessions and rejects cross-tenant reads, writes, and foreign-key references.
+6. Set `AUDIT_APP_DATABASE_URL` and `AUDIT_AUTH_DATABASE_URL` to the runtime and auth logins on a disposable, migrated local PostgreSQL database. Run `node --experimental-strip-types --test tests/integration/backend.test.ts` to exercise the API and database together with simulated SnapTrade responses. The test creates two tenant fixtures.
 
 ## 2. Configure the application
 

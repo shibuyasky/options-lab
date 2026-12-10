@@ -20,6 +20,9 @@ const safeRole = `
   current_user = $1 AND session_user = $1 AND rolcanlogin
   AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
   AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member = r.oid)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_database WHERE datname = current_database() AND datdba = r.oid)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname IN ('public', 'auth_api') AND nspowner = r.oid)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_proc WHERE pronamespace = 'auth_api'::regnamespace AND proowner = r.oid)
   AND NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
     WHERE n.nspname = 'public' AND c.relowner = r.oid
@@ -46,14 +49,25 @@ async function rlsReady() {
         AND NOT pg_catalog.has_function_privilege('auth_api.resolve_identity(text,text)', 'EXECUTE')
         AND NOT pg_catalog.has_function_privilege('auth_api.create_session(text,uuid,text,timestamptz)', 'EXECUTE')
         AND NOT pg_catalog.has_function_privilege('auth_api.revoke_session(text)', 'EXECUTE')
-        AND NOT pg_catalog.has_column_privilege('public.connections', 'credential_envelope', 'SELECT')
-        AND NOT pg_catalog.has_table_privilege('public.orders', 'INSERT,UPDATE,DELETE,TRUNCATE')
+        AND NOT pg_catalog.has_column_privilege('public.connections', 'credential_envelope', 'SELECT,INSERT,UPDATE')
+        AND NOT pg_catalog.has_any_column_privilege('public.orders', 'INSERT,UPDATE')
+        AND NOT pg_catalog.has_table_privilege('public.orders', 'DELETE,TRUNCATE')
+        AND NOT pg_catalog.has_any_column_privilege('public.executions', 'INSERT,UPDATE')
+        AND NOT pg_catalog.has_table_privilege('public.executions', 'DELETE,TRUNCATE')
         AND (
           SELECT count(*) FROM pg_catalog.pg_class c
           JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'public' AND c.relname = ANY($2::name[])
             AND c.relforcerowsecurity AND pg_catalog.row_security_active(c.oid)
-            AND EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)
+            AND (
+              SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid
+            ) = CASE WHEN c.relname IN ('strategy_templates', 'ai_portfolio_analyses') THEN 2 ELSE 1 END
+            AND NOT EXISTS (
+              SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid
+                AND (p.polroles <> ARRAY[r.oid] OR
+                  (p.polqual IS NOT NULL AND pg_get_expr(p.polqual, c.oid) NOT LIKE '%auth_api.current_tenant()%') OR
+                  (p.polwithcheck IS NOT NULL AND pg_get_expr(p.polwithcheck, c.oid) NOT LIKE '%auth_api.current_tenant()%'))
+            )
         ) = cardinality($2::name[])
         AND auth_api.current_tenant() IS NULL
         AND NOT EXISTS (SELECT 1 FROM public.accounts)
@@ -64,11 +78,19 @@ async function rlsReady() {
     ['options_lab_runtime', `{${privateTables.join(',')}}`]),
     healthQuery(authPool(), `
       SELECT (${safeRole}
-        AND NOT pg_catalog.has_any_column_privilege('public.accounts', 'SELECT,INSERT,UPDATE')
-        AND NOT pg_catalog.has_any_column_privilege('public.broker_users', 'SELECT,INSERT,UPDATE')
+        AND NOT pg_catalog.has_function_privilege('auth_api.current_tenant()', 'EXECUTE')
+        AND pg_catalog.has_function_privilege('auth_api.resolve_identity(text,text)', 'EXECUTE')
+        AND pg_catalog.has_function_privilege('auth_api.create_session(text,uuid,text,timestamptz)', 'EXECUTE')
+        AND pg_catalog.has_function_privilege('auth_api.revoke_session(text)', 'EXECUTE')
+        AND NOT EXISTS (
+          SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = ANY($2::name[])
+            AND (pg_catalog.has_any_column_privilege(c.oid, 'SELECT,INSERT,UPDATE,REFERENCES') OR
+              pg_catalog.has_table_privilege(c.oid, 'DELETE,TRUNCATE,TRIGGER'))
+        )
         AND NOT EXISTS (SELECT 1 FROM auth_api.read_session(''))
       ) AS ok FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`,
-    ['options_lab_auth']),
+    ['options_lab_auth', `{${privateTables.join(',')}}`]),
   ]);
   return runtime && auth;
 }

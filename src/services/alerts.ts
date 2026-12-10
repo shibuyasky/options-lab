@@ -1,16 +1,14 @@
 import type {PoolClient} from 'pg';
 import {calendarDay, underlyingTicker, uuid, ValidationError} from '../security.ts';
 import {logBrokerError, marketQuotes} from './snaptrade.ts';
+import {DAY_MS, marketDate} from '../market-date.ts';
 
 type AlertCondition = {ticker: string; expiration: string; enabled: boolean} & (
   {kind: 'expiration'; daysBefore: number} |
   {kind: 'itm'; optionType: 'CALL' | 'PUT'; strike: number; thresholdPercent: number}
 );
 type AlertRule = AlertCondition & {id: string};
-const dayMs = 86_400_000;
-const marketDate = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York',
-  year: 'numeric', month: '2-digit', day: '2-digit'});
-const daysRemaining = (expiration: string, today: string) => (Date.parse(expiration) - Date.parse(today)) / dayMs;
+const daysRemaining = (expiration: string, today: string) => (Date.parse(expiration) - Date.parse(today)) / DAY_MS;
 
 export function alertTrigger(rule: AlertCondition, today: string, spot?: number) {
   const daysToExpiration = daysRemaining(rule.expiration, today);
@@ -108,14 +106,17 @@ export async function alertMarketQuotes(c: PoolClient, userId: string, tickers: 
 
 export async function checkAlerts(c: PoolClient, userId: string,
   getQuotes: (tickers: string[]) => Promise<ReadonlyMap<string, number>>, now = Date.now()) {
-  const today = marketDate.format(now);
+  const today = marketDate(now);
   const {rows: rules} = await c.query<AlertRule>(`SELECT ${ruleFields} FROM alert_rules r
     WHERE r.tenant_id=$1 AND r.enabled AND r.deleted_at IS NULL AND r.expiration >= $2::date
     AND NOT EXISTS (SELECT 1 FROM alert_history h WHERE h.tenant_id=r.tenant_id AND h.rule_id=r.id)
     ORDER BY r.id`, [userId, today]);
   const tickers = [...new Set(rules.filter(rule => rule.kind === 'itm').map(rule => rule.ticker))];
   const quotes = tickers.length ? await getQuotes(tickers) : new Map<string, number>();
-  const missingQuotes = tickers.filter(ticker => !quotes.has(ticker));
+  const missingQuotes = tickers.filter(ticker => {
+    const price = quotes.get(ticker);
+    return price === undefined || !Number.isFinite(price) || price <= 0;
+  });
   const triggers = rules.flatMap(rule => {
     const trigger = alertTrigger(rule, today, quotes.get(rule.ticker));
     return trigger ? [{ruleId: rule.id, ...trigger}] : [];

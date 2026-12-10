@@ -44,7 +44,7 @@ test('coverage and collateral stay within the account and alerts distinguish nea
     ]},
   ], now);
   assert.deepEqual(metrics.coverage, {longShares: 200, coveredShares: 50, uncoveredShares: 150,
-    shortCallShares: 180, uncoveredCallShares: 130, coveredSharesPct: 25, uncoveredSharesPct: 75});
+    shortCallShares: 280, uncoveredCallShares: 230, coveredSharesPct: 25, uncoveredSharesPct: 75});
   assert.deepEqual(metrics.assignmentAlerts.map(alert => [alert.accountId, alert.strike, alert.severity]),
     [['options', 99, 'high'], ['options', 102, 'watch']]);
   const {capital} = metrics.currencies[0];

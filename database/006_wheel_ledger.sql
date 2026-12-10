@@ -1,5 +1,8 @@
 -- Run as the migration owner after 003_snaptrade_readonly.sql.
 BEGIN;
+SET LOCAL search_path = pg_catalog, public;
+SET LOCAL client_min_messages = warning;
+SELECT pg_advisory_xact_lock(352001, 10);
 
 CREATE TABLE IF NOT EXISTS public.wheel_transactions (
   tenant_id uuid NOT NULL REFERENCES public.users(id),
@@ -45,8 +48,7 @@ BEGIN
 END $$;
 
 REVOKE ALL ON public.wheel_transactions, public.wheel_ledger FROM PUBLIC, options_lab_runtime, options_lab_auth;
-GRANT USAGE ON SCHEMA public TO options_lab_runtime, options_lab_auth;
+GRANT USAGE ON SCHEMA public TO options_lab_runtime;
 GRANT SELECT, INSERT, UPDATE ON public.wheel_transactions, public.wheel_ledger TO options_lab_runtime;
-GRANT SELECT ON public.wheel_transactions, public.wheel_ledger TO options_lab_auth;
 
 COMMIT;

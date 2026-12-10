@@ -1,4 +1,5 @@
 import {blackScholes} from './blackScholes.ts';
+import {optionDte} from '../market-date.ts';
 
 export interface BrokerPosition {
   kind: string;
@@ -50,18 +51,8 @@ export interface AssignmentAlert {
   severity: 'watch' | 'high';
 }
 
-const day = 86_400_000;
 const equityKinds = new Set(['stock', 'etf', 'adr', 'cef', 'preferred_stock']);
 const greekAssumptions = {volatility: 0.30, riskFreeRate: 0.04, dividendYield: 0};
-const exchangeHour = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23',
-});
-
-function expirationDays(expiration: string, now: number) {
-  const utc = Date.parse(expiration + 'T20:00:00Z');
-  if (!Number.isFinite(utc) || new Date(utc).toISOString().slice(0, 10) !== expiration) return NaN;
-  return (utc + (16 - Number(exchangeHour.format(utc))) * 3_600_000 - now) / day;
-}
 
 const numeric = (value: unknown) =>
   (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
@@ -69,7 +60,10 @@ const numeric = (value: unknown) =>
 const currencyOf = (value?: string | null) => value?.trim().toUpperCase() || 'Unknown';
 const tickerOf = (position: BrokerPosition) => position.ticker?.trim().toUpperCase();
 const holdingKey = (currency: string, ticker: string) => `${currency}:${ticker}`;
-const percent = (numerator: number, denominator: number) => denominator > 0 ? 100 * numerator / denominator : null;
+function percent(numerator: number, denominator: number) {
+  const ratio = denominator > 0 ? numerator / denominator * 100 : NaN;
+  return Number.isFinite(ratio) ? ratio : null;
+}
 const zeroGreeks = (): Greeks => ({delta: 0, gamma: 0, theta: 0, vega: 0});
 
 function addGreeks(total: Greeks, greeks: Greeks, units = 1) {
@@ -82,14 +76,17 @@ function addGreeks(total: Greeks, greeks: Greeks, units = 1) {
 function syncedSpots(accounts: BrokerPortfolio[]) {
   const spots = new Map<string, {price: number; synced: number}>();
   for (const account of accounts) {
-    const synced = new Date(account.synced_at ?? 0).getTime() || 0;
+    if (account.account?.dataFreshness && !account.account.dataFreshness.positionsAsOf) continue;
+    const synced = new Date(account.account?.dataFreshness?.positionsAsOf ?? account.synced_at ?? 0).getTime() || 0;
     for (const position of account.positions) {
       if (!equityKinds.has(position.kind) || !tickerOf(position)) continue;
       const quantity = numeric(position.quantity);
       const value = numeric(position.marketValue);
-      if (!quantity || value === null || value / quantity <= 0) continue;
+      if (!quantity || value === null) continue;
+      const price = value / quantity;
+      if (!Number.isFinite(price) || price <= 0) continue;
       const key = holdingKey(currencyOf(position.currency), tickerOf(position));
-      if ((spots.get(key)?.synced ?? -Infinity) < synced) spots.set(key, {price: value / quantity, synced});
+      if ((spots.get(key)?.synced ?? -Infinity) < synced) spots.set(key, {price, synced});
     }
   }
   return spots;
@@ -99,7 +96,7 @@ export function missingUsdUnderlyingTickers(accounts: BrokerPortfolio[], now: nu
   const spots = syncedSpots(accounts);
   const underlyings = accounts.flatMap(account => account.positions.filter(position =>
     position.kind === 'option' && currencyOf(position.currency) === 'USD' && numeric(position.quantity) &&
-    position.expiration && expirationDays(position.expiration, now) > 0,
+    position.expiration && optionDte(position.expiration, now) > 0,
   ).map(tickerOf));
   return [...new Set(underlyings)].filter(ticker => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(ticker) &&
     !spots.has(holdingKey('USD', ticker))).sort();
@@ -180,18 +177,17 @@ export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: numb
       if (position.kind !== 'option') continue;
 
       const expiration = position.expiration ?? '';
-      const days = expirationDays(expiration, now);
-      if (days <= 0) continue;
+      const days = optionDte(expiration, now);
       const kind = position.putCall?.toUpperCase();
       const strike = numeric(position.strike);
       const multiplier = numeric(position.multiplier);
       const units = quantity === null ? null : quantity * (multiplier !== null && multiplier > 0 ? multiplier : 100);
-      const quote = currency === 'USD' ? usdQuotes.get(ticker) : undefined;
-      const spot = quote ?? (ticker ? spots.get(key)?.price : undefined);
+      const quote = currency === 'USD' ? numeric(usdQuotes.get(ticker)) : null;
+      const spot = quote !== null && quote > 0 ? quote : spots.get(key)?.price;
 
       if (units !== null && units < 0 && kind === 'CALL') {
         local.shortCallShares -= units;
-        if (spot && strike && strike > 0 && Number.isFinite(days) && spot >= strike * 0.98) {
+        if (spot && strike && strike > 0 && days > 0 && spot >= strike * 0.98) {
           assignmentAlerts.push({accountId: account.account_id, account: account.account, ticker: holding.ticker, currency, expiration,
             strike, spot, contracts: -quantity!, daysToExpiration: Math.ceil(days),
             moneynessPct: (spot / strike - 1) * 100, severity: spot > strike ? 'high' : 'watch'});

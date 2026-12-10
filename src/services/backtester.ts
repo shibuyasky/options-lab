@@ -1,8 +1,8 @@
 import {calendarDay, ValidationError} from '../security.ts';
 import {blackScholes} from './blackScholes.ts';
+import {DAY_MS as dayMs} from '../market-date.ts';
 
 export const BACKTEST_MAX_BARS = 5000;
-const dayMs = 86_400_000;
 const contractSize = 100;
 const sessionsPerYear = 252;
 const volatilityLookback = 20;
@@ -75,7 +75,7 @@ function parseBars(input: unknown) {
   if (!Array.isArray(input) || input.length < 2 || input.length > BACKTEST_MAX_BARS) {
     throw new ValidationError(`Provide 2 to ${BACKTEST_MAX_BARS} daily OHLCV bars.`);
   }
-  const bars = input.map((value: unknown, index) => {
+  const bars = Array.from(input, (value: unknown, index) => {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ValidationError(`Invalid bar ${index + 1}.`);
     const bar = value as Record<string, unknown>;
     const date = calendarDay(bar.date, `date on bar ${index + 1}`);
@@ -135,7 +135,7 @@ function openPosition(config: Required<BacktestConfig>, cash: number, shares: nu
     (longStrike === null ? 0 : blackScholes(kind, {...pricing, strike: longStrike}).price);
   const collateral = longStrike !== null ? Math.abs(shortStrike - longStrike) - credit :
     kind === 'PUT' ? shortStrike : buyShares ? bar.close : 0;
-  if (credit <= 0 || cash < collateral * contractSize) return null;
+  if (credit <= 0 || collateral < 0 || cash < collateral * contractSize) return null;
   const position: Position = {kind, shortStrike, longStrike, credit, openedOn: bar.date,
     expiration: bar.time + config.dte * dayMs, openingEquity: cash + shares * bar.close};
   return {position, buyShares};

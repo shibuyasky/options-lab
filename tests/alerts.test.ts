@@ -55,7 +55,7 @@ test('checking alerts uses the New York date, records eligible rules once and re
   }, now);
   const second = await checkAlerts(c, 'tenant', async tickers => {
     assert.deepEqual(tickers, ['XYZ']);
-    return new Map();
+    return new Map([['XYZ', Number.NaN]]);
   }, now);
   assert.deepEqual(first, {triggered: 2, missingQuotes: ['XYZ']});
   assert.deepEqual(second, {triggered: 0, missingQuotes: ['XYZ']});

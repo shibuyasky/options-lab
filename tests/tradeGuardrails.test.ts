@@ -61,6 +61,8 @@ test('requires both USD buying power and unreserved cash without credit offsets'
   for (const candidate of [snapshot('7499.99', '15000'), snapshot('15000', '7499.99'), snapshot(null, '15000'),
     snapshot('15000', null), snapshot('10499.99', '15000', [shortPut]),
     snapshot('15000', '15000', [{...shortPut, strike: null}]),
+    snapshot('15000', '15000', [{...shortPut, currency: null}]),
+    snapshot('15000', '15000', [{...shortPut, multiplier: Number.MAX_VALUE}]),
     snapshot('15000', '15000', [{...shortPut, multiplier: null}]),
     {...account, balances: [{currency: 'EUR', cash: '15000', buyingPower: '15000', netValue: '50000'}]}]) {
     const result = evaluateTrade(put, candidate, now);
@@ -97,6 +99,14 @@ test('separates expired contracts, upcoming expiration, earnings, and wide or mi
   const expired = evaluateTrade({...call, expiration: '2026-07-02'}, account, now);
   assert.equal(expired.canApprove, false);
   assert.equal(check(expired, 'expiration'), 'blocked');
+});
+
+test('expiration switches at New York market close and invalid time never approves', () => {
+  const ticket = {...call, expiration: '2026-07-17'};
+  const marketClose = Date.parse('2026-07-17T20:00:00Z');
+  assert.equal(check(evaluateTrade(ticket, account, marketClose - 1), 'expiration'), 'warning');
+  assert.equal(check(evaluateTrade(ticket, account, marketClose), 'expiration'), 'blocked');
+  assert.equal(evaluateTrade(ticket, account, NaN).canApprove, false);
 });
 
 test('confirmation checks reject missing, malformed, forged, wrong-session, and expired tokens', () => {

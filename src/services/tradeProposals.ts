@@ -42,7 +42,7 @@ const result = (data: unknown, status = 200) => ({status, body: {data}});
 
 async function readAccount(c: PoolClient, tenantId: string, accountId: string) {
   const {rows: [account]} = await c.query<BrokerPortfolio>(
-    'SELECT account_id, account, balances, positions, synced_at FROM broker_portfolios WHERE tenant_id=$1 AND account_id=$2',
+    'SELECT account_id, account, balances, positions, synced_at FROM broker_portfolios WHERE tenant_id=$1 AND account_id=$2 FOR SHARE',
     [tenantId, accountId]);
   return account ?? null;
 }

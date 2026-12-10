@@ -23,7 +23,7 @@ test('put and covered call premium reduce the raw assignment cost per share',()=
   ]);
   assert.equal(cycle.status,'call_open');
   assert.equal(cycle.netPremium,300);
-  const metrics=wheelMetrics(cycle,Date.parse('2026-10-01'));
+  const metrics=wheelMetrics(cycle,Date.parse('2026-10-01T04:00:00Z'));
   assert.equal(metrics.rawCostBasis,50);
   assert.equal(metrics.adjustedCostBasis,47);
   assert.equal(metrics.annualizedYield,300/5000*365/30);
@@ -131,4 +131,24 @@ test('SnapTrade transaction import follows pagination for the entire account',as
   const result=await readAccountTransactions(sdk,{userId:'user',userSecret:'secret'},'account');
   assert.deepEqual(offsets,[0,1]);
   assert.deepEqual(result.map(row=>row.transaction_id),['0','1']);
+});
+
+test('a replacement and buyback across UTC midnight still form one New York roll',()=>{
+  const [cycle,...extra]=reconcileWheelCycles([
+    event('open','2026-09-01','open',put,200),
+    event('replacement','2026-09-14T23:59:00Z','open',{...put,strike:48},100),
+    event('close','2026-09-15T00:01:00Z','close',put,-25),
+  ]);
+  assert.deepEqual(extra,[]);
+  assert.equal(cycle.rolledContracts,1);
+  assert.equal(cycle.capital,5000);
+  assert.equal(cycle.netPremium,275);
+  assert.equal(wheelMetrics({...cycle,capital:0}).annualizedYield,null);
+});
+
+test('transaction pagination rejects an offset that repeats a prior page',async()=>{
+  const sdk={accountInformation:{getAccountTransactions:async()=>({
+    data:{data:[{}],pagination:{offset:0,total:2}},
+  })}} as unknown as ReturnType<typeof snaptradeClient>;
+  await assert.rejects(readAccountTransactions(sdk,{userId:'user',userSecret:'secret'},'account'),/incomplete/);
 });

@@ -80,7 +80,8 @@ export function calculatePayoff(input: PayoffInput | Record<string, unknown>) {
     const intrinsic = position.reduce((sum, {kind, strike, quantity}) =>
       sum + quantity * Math.max(0, kind === 'call' ? price - strike : strike - price), 0);
     const payoff = stock + intrinsic + credit;
-    return Math.abs(payoff) < 1e-8 ? 0 : payoff;
+    const tolerance = Math.max(Math.abs(stock), Math.abs(intrinsic), Math.abs(credit)) * Number.EPSILON * 4;
+    return Math.abs(payoff) <= tolerance ? 0 : payoff;
   };
   // Every supported position is piecewise linear and flat after the highest strike.
   const prices = [...new Set([0, ...legs.map(leg => leg.strike)])];
@@ -98,7 +99,8 @@ export function calculatePayoff(input: PayoffInput | Record<string, unknown>) {
       else breakEvenRanges.push({from: left.price, to});
     } else if (left.profitLoss === 0 && points[i - 1]?.profitLoss !== 0) {
       breakEvens.push(left.price);
-    } else if (right && left.profitLoss * right.profitLoss < 0) {
+    } else if (right && left.profitLoss !== 0 && right.profitLoss !== 0 &&
+      (left.profitLoss < 0) !== (right.profitLoss < 0)) {
       breakEvens.push(left.price - left.profitLoss * (right.price - left.price) / (right.profitLoss - left.profitLoss));
     }
   }

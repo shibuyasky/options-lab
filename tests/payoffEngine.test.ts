@@ -86,3 +86,11 @@ test('payoff rejects malformed legs, invalid numeric inputs, and crossed strikes
   assert.throws(() => payoff('iron-condor', [[90, 1], [105, 2], [95, 2], [110, 1]]), /ascending/);
   assert.throws(() => payoff('bear-call-spread', [[105, 2], [105, 1]]), /ascending/);
 });
+
+test('a small positive premium is preserved and does not create a flat break-even range', () => {
+  const modeled = payoff('cash-secured-put', [[0.0001, 1e-10]]);
+  assert.equal(modeled.maxProfit, 1e-8);
+  assert.deepEqual(modeled.breakEvenRanges, []);
+  assert.ok(Math.abs(modeled.breakEvens[0] - 0.0000999999) < 1e-17);
+  assert.ok(Number.isFinite(modeled.annualizedRoc));
+});

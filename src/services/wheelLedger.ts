@@ -1,9 +1,9 @@
 import type {PoolClient} from 'pg';
 import type {Activity} from 'snaptrade-typescript-sdk';
 import {hash,ValidationError} from '../security.ts';
-import {BrokerUnavailable,credentials,readAccountTransactions,readPortfolio,snaptradeClient} from './snaptrade.ts';
+import {BrokerUnavailable,credentials,lockBrokerSync,readAccountTransactions,readPortfolio,snaptradeClient} from './snaptrade.ts';
+import {DAY_MS,marketDate} from '../market-date.ts';
 
-const dayMs=86_400_000;
 const tickerPattern=/^[A-Z][A-Z0-9.-]{0,14}$/;
 const currencyPattern=/^[A-Z]{3}$/;
 const equityKinds=new Set(['stock','etf','adr','preferred_stock','cef']);
@@ -40,17 +40,21 @@ function numeric(value:unknown) {
 function contract(kind:unknown,strike:unknown,expiration:unknown,multiplier:unknown):Contract|null {
   const price=numeric(strike), size=numeric(multiplier);
   if((kind!=='PUT'&&kind!=='CALL')||price===null||price<=0||size===null||!Number.isSafeInteger(size)||size<=0||
-    typeof expiration!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(expiration)||
+    typeof expiration!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(expiration)||expiration.startsWith('0000-')||
     !Number.isFinite(Date.parse(expiration))||new Date(expiration).toISOString().slice(0,10)!==expiration) return null;
   return {kind,strike:price,expiration,multiplier:size};
 }
 const contractKey=(c:Contract)=>JSON.stringify([c.kind,c.strike,c.expiration,c.multiplier]);
 const groupKey=(ticker:string,currency:string)=>JSON.stringify([ticker,currency]);
+// SnapTrade can represent a date-only brokerage record as midnight UTC.
+const tradeDate=(date:string)=>/^\d{4}-\d{2}-\d{2}(?:T00:00:00\.000Z)?$/.test(date)
+  ? date.slice(0,10) : marketDate(Date.parse(date));
 
 /** Normalize brokerage fills and lifecycle events, retaining distinct fills even without a provider ID. */
 export function normalizeWheelTransactions(activities:readonly Activity[]):WheelEvent[] {
   const events=new Map<string,WheelEvent>(), occurrences=new Map<string,number>();
   for(const activity of activities) {
+    if(!activity) continue;
     const instrument=activity.instrument;
     if(instrument?.kind!=='option'||!Object.hasOwn(actions,activity.type)) continue;
     if(activity.priced_in&&activity.priced_in.kind!=='cash') continue;
@@ -60,7 +64,8 @@ export function normalizeWheelTransactions(activities:readonly Activity[]):Wheel
     const option=contract(instrument.option_type,instrument.strike_price,instrument.expiration_date,instrument.multiplier);
     const units=Math.abs(numeric(activity.units)??0), date=Date.parse(activity.date);
     if(!ticker||!tickerPattern.test(ticker)||typeof currency!=='string'||!currencyPattern.test(currency)||
-      !option||!Number.isSafeInteger(units)||units<1||!Number.isFinite(date)) continue;
+      !option||!Number.isSafeInteger(units)||units<1||!Number.isSafeInteger(units*option.multiplier)||
+      !Number.isFinite(units*option.multiplier*option.strike)||!Number.isFinite(date)) continue;
     // Strikes and cash flows must use the same denomination.
     if(instrument.underlying?.currency && instrument.underlying.currency!==currency) continue;
 
@@ -112,8 +117,10 @@ function committedCapital(cycle:BuildingCycle) {
 
 // Date-only feeds frequently timestamp assignment and the next call at midnight.
 function eventOrder(e:WheelEvent) {
-  if(e.action==='open'||e.action==='sell') return e.contract.kind==='PUT'?0:2;
-  return e.contract.kind==='PUT'?1:3;
+  if(e.action==='long_open') return 0;
+  if(e.action==='open'||e.action==='sell') return e.contract.kind==='PUT'?1:4;
+  const priority=e.contract.kind==='PUT'?2:5;
+  return e.action==='expire'?priority+1:priority;
 }
 
 function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>) {
@@ -127,15 +134,16 @@ function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>) {
       ? openings.find(e=>e.date<=event.date&&e.contract.kind===event.contract.kind&&contractKey(e.contract)!==key)
       : undefined;
     const releasesCollateral=replacement||(carried&&(event.action==='expire'||event.action==='assign'));
-    return {event,date:replacement?.date??event.date,priority:releasesCollateral?-1:eventOrder(event)};
+    const priority=releasesCollateral?(event.action==='expire'?-1:-2):eventOrder(event);
+    return {event,date:replacement?.date??event.date,priority};
   }).sort((a,b)=>a.date.localeCompare(b.date)||a.priority-b.priority||a.event.id.localeCompare(b.event.id))
     .map(({event})=>event);
 }
 
 function replayGroup(history:WheelEvent[]):Cycle[] {
   const byDay=new Map<string,WheelEvent[]>();
-  for(const event of history.sort((a,b)=>a.date.localeCompare(b.date))) {
-    const date=event.date.slice(0,10);
+  for(const event of history) {
+    const date=tradeDate(event.date);
     const events=byDay.get(date)??[];
     events.push(event);
     byDay.set(date,events);
@@ -143,7 +151,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
   const cycles:BuildingCycle[]=[], shorts=new Map<string,ShortLot[]>(), longs=new Map<string,number>();
   let active:BuildingCycle|null=null;
 
-  for(const day of byDay.values()) {
+  for(const [,day] of [...byDay].sort(([a],[b])=>a.localeCompare(b))) {
     if(active?.closedAt) active=null;
     const openings:RollFill[]=[], buybacks:RollFill[]=[];
     const touched=new Set<BuildingCycle>();
@@ -160,7 +168,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
         if(!remaining) continue;
         if(option.kind==='PUT'&&(!active||active.closedAt)) {
           const previous=active;
-          if(previous?.closingStatus==='put_closed'&&buybacks.some(fill=>fill.cycle===previous&&fill.key!==key)) {
+          if(previous?.closingStatus==='put_closed'&&buybacks.some(fill=>fill.cycle===previous&&fill.kind==='PUT'&&fill.key!==key)) {
             previous.closedAt=null;
             previous.closingStatus=null;
           } else {
@@ -184,6 +192,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
           leg.contracts+=tracked;
           cycle.legs.set(key,leg);
           cycle.netPremium+=event.netPremium*tracked/event.contracts;
+          cycle.capital=Math.max(cycle.capital,committedCapital(cycle));
           touched.add(cycle);
           lots.push({cycle,contracts:tracked});
           openings.push({cycle,key,kind:option.kind,contracts:tracked});
@@ -219,8 +228,9 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
             cycle.shares+=shares;
             cycle.shareCost+=shares*option.strike;
           } else {
-            cycle.shareCost*=1-shares/cycle.shares;
-            cycle.shares-=shares;
+            const remainingShares=Math.max(0,cycle.shares-shares);
+            cycle.shareCost=cycle.shares>0?cycle.shareCost*(remainingShares/cycle.shares):0;
+            cycle.shares=remainingShares;
           }
         }
         if(!cycle.legs.size&&!cycle.shares) {
@@ -253,12 +263,13 @@ export function reconcileWheelCycles(events:readonly WheelEvent[]):Cycle[] {
 }
 
 export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>,now=Date.now()) {
-  const end=cycle.closedAt?Date.parse(cycle.closedAt):now;
-  const days=Math.max(1,Math.floor(end/dayMs)-Math.floor(Date.parse(cycle.startedAt)/dayMs));
+  const end=cycle.closedAt?tradeDate(cycle.closedAt):marketDate(now);
+  const days=Math.max(1,(Date.parse(end)-Date.parse(tradeDate(cycle.startedAt)))/DAY_MS);
+  const annualizedYield=cycle.capital>0?cycle.netPremium/cycle.capital*365/days:null;
   return {
-    rawCostBasis:cycle.shares?cycle.shareCost/cycle.shares:null,
-    adjustedCostBasis:cycle.shares?(cycle.shareCost-cycle.netPremium)/cycle.shares:null,
-    annualizedYield:cycle.netPremium/cycle.capital*365/days,
+    rawCostBasis:cycle.shares>0?cycle.shareCost/cycle.shares:null,
+    adjustedCostBasis:cycle.shares>0?(cycle.shareCost-cycle.netPremium)/cycle.shares:null,
+    annualizedYield:Number.isFinite(annualizedYield)?annualizedYield:null,
   };
 }
 
@@ -271,7 +282,7 @@ interface LedgerRow {
 type SyncedAccount=Awaited<ReturnType<typeof readPortfolio>>['accounts'][number];
 
 function snapshotMatches(cycle:Cycle,account:SyncedAccount|undefined) {
-  if(!account) return false;
+  if(!account || (account.account.dataFreshness && !account.account.dataFreshness.positionsAsOf)) return false;
   const positions=account.positions.filter(p=>p.ticker?.toUpperCase()===cycle.ticker&&p.currency===cycle.currency);
   const shares=positions.filter(p=>equityKinds.has(p.kind)).reduce((total,p)=>total+(numeric(p.quantity)??0),0);
   if(shares<cycle.shares) return false;
@@ -337,7 +348,7 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
 
 export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:ReturnType<typeof snaptradeClient>) {
   // Serialize against position sync as well as concurrent ledger refreshes.
-  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['snaptrade:'+tenantId]);
+  await lockBrokerSync(c,tenantId);
   const {accounts}=await readPortfolio(c,tenantId);
   if(!accounts.length) return null;
   client??=snaptradeClient();
