@@ -34,7 +34,12 @@ GRANT SELECT,INSERT,UPDATE,DELETE ON broker_authorizations TO options_lab_runtim
 GRANT USAGE ON SCHEMA public TO options_lab_runtime, options_lab_auth;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public
   TO options_lab_runtime, options_lab_auth;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public
+  TO options_lab_runtime, options_lab_auth;
 ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
   GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES
+  TO options_lab_runtime, options_lab_auth;
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
+  GRANT USAGE, SELECT ON SEQUENCES
   TO options_lab_runtime, options_lab_auth;
 COMMIT;
