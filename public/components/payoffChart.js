@@ -4,6 +4,7 @@ import {usd} from './optionChainTable.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const width = 600, height = 300, left = 66, right = 580, top = 32, bottom = 258;
+let chartCount = 0;
 const axisMoney = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', maximumFractionDigits: 0, notation: 'compact'}).format;
 const axisPrice = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2}).format;
 
@@ -38,6 +39,7 @@ function chartRange(analytics, spot, move) {
 }
 
 export function setupPayoffChart(svg, tooltip, placeholder) {
+  const clipId = 'payoff-' + ++chartCount;
   let chart, cursorPrice, keyboard = false;
 
   function clearCursor() {
@@ -124,8 +126,8 @@ export function setupPayoffChart(svg, tooltip, placeholder) {
     const y = pnl => bottom - (pnl - yMin) / (yMax - yMin) * (bottom - top);
     const zeroY = y(0);
     const defs = svgNode('defs', {});
-    const profitClip = svgNode('clipPath', {id: 'lab-profit-clip'});
-    const lossClip = svgNode('clipPath', {id: 'lab-loss-clip'});
+    const profitClip = svgNode('clipPath', {id: clipId + '-profit'});
+    const lossClip = svgNode('clipPath', {id: clipId + '-loss'});
     profitClip.append(svgNode('rect', {x: left, y: top, width: right - left, height: zeroY - top}));
     lossClip.append(svgNode('rect', {x: left, y: zeroY, width: right - left, height: bottom - zeroY}));
     defs.append(profitClip, lossClip);
@@ -149,8 +151,9 @@ export function setupPayoffChart(svg, tooltip, placeholder) {
       const curve = pathFrom(expiryPoints, x, y);
       const area = curve + 'L' + right + ' ' + zeroY + 'L' + left + ' ' + zeroY + 'Z';
       for (const [name, css] of [['profit', 'gain'], ['loss', 'loss']]) {
-        svg.append(svgNode('path', {d: area, class: 'lab-chart-fill-' + css, 'clip-path': 'url(#lab-' + name + '-clip)'}),
-          svgNode('path', {d: curve, class: 'lab-chart-expiry lab-chart-' + css, 'clip-path': 'url(#lab-' + name + '-clip)'}));
+        const clip = 'url(#' + clipId + '-' + name + ')';
+        svg.append(svgNode('path', {d: area, class: 'lab-chart-fill-' + css, 'clip-path': clip}),
+          svgNode('path', {d: curve, class: 'lab-chart-expiry lab-chart-' + css, 'clip-path': clip}));
       }
     }
     if (theoryPoints.length) svg.append(svgNode('path', {d: pathFrom(theoryPoints, x, y), class: 'lab-chart-theory'}));

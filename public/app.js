@@ -1,5 +1,5 @@
 import {accountLabel} from './formatters.js';
-import {badge, busy, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {badge, busy, dataTable, dateLabel, emptyState, feedback, money, node, number, skeleton, timeLabel} from './ui.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
@@ -10,6 +10,8 @@ import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.j
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {setupTerminal} from './terminal.js';
+import {setupAutopilot} from './autopilot.js';
+import {setupPortfolioOverview} from './portfolioOverview.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
@@ -150,6 +152,9 @@ function resetWorkspace() {
   workspace.hidden = true;
   resetBrokerage();
   scanner.reset();
+  overviewAutopilot.reset();
+  scannerAutopilot.reset();
+  overview.reset();
   strategyBuilder.reset();
   portfolioInsights.reset();
   wheelTracker.reset();
@@ -215,8 +220,12 @@ async function renderSession(message) {
   workspace.hidden = false;
   terminal.setMode('live');
   void strategyBuilder.load();
-  void tradeTicket.load();
   const url = new URL(location.href);
+  const requestedDraft = url.searchParams.get('proposal');
+  if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestedDraft ?? '')) {
+    document.getElementById('tab-ticket').click();
+    void tradeTicket.load(requestedDraft);
+  } else void tradeTicket.load();
   if (url.searchParams.get('broker') === 'connected' && session.capabilities.snaptrade) {
     url.searchParams.delete('broker');
     history.replaceState(null, '', url);
@@ -307,47 +316,6 @@ function resetBrokerage() {
   updateSyncButton();
 }
 
-function renderPortfolio(accounts) {
-  if (!accounts.length) {
-    brokerTables.replaceChildren(portfolioConnected
-      ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
-      : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
-      : emptyState('Connect your brokerage to get started', 'Your synced accounts, balances, and positions will appear here.'));
-    return;
-  }
-
-  const positions = accounts.flatMap(({account, positions}) =>
-    positions.map(position => ({...position, account: accountLabel(account)})));
-  const equities = positions.filter(position => position.kind !== 'option');
-  const options = positions.filter(position => position.kind === 'option');
-  const balances = accounts.flatMap(({account, balances}) =>
-    balances.map(balance => [accountLabel(account), balance.currency, money(balance.cash, balance.currency)]));
-  const counts = metricGrid([
-    ['Synced accounts', number(accounts.length)],
-    ['Equity positions', number(equities.length)],
-    ['Option positions', number(options.length)],
-  ]);
-  counts.classList.add('portfolio-counts');
-  const section = (title, headers, rows, numeric, description) => rows.length
-    ? dataTable(title, headers, rows, {numeric})
-    : emptyState(title, description);
-
-  const accountDetails = node('div', undefined, 'builder-columns');
-  accountDetails.append(
-    dataTable('Connected accounts', ['Account', 'Last sync'],
-      accounts.map(item => [accountLabel(item.account), timeLabel(item.synced_at)])),
-    section('Cash balances', ['Account', 'Currency', 'Cash'], balances, [2], 'No cash balances were returned.'));
-  brokerTables.replaceChildren(counts,
-    section('Equity positions', ['Ticker', 'Account', 'Shares', 'Average cost', 'Market value'],
-      equities.map(p => [p.ticker, p.account, number(p.quantity), money(p.averageCost, p.currency), money(p.marketValue, p.currency)]),
-      [2, 3, 4], 'There are no synced equity positions.'),
-    section('Option positions', ['Ticker', 'Account', 'Type', 'Strike', 'Expiration', 'Contracts', 'Average cost', 'Market value'],
-      options.map(p => [p.ticker, p.account, optionType(p.putCall), money(p.strike, p.currency), dateLabel(p.expiration),
-        number(p.quantity), money(p.averageCost, p.currency), money(p.marketValue, p.currency)]),
-      [3, 5, 6, 7], 'There are no synced option positions.'),
-    accountDetails);
-}
-
 async function loadBrokerage() {
   const {signal} = brokerageSession;
   feedback(brokerStatus, 'Loading your portfolio…', 'loading');
@@ -359,7 +327,11 @@ async function loadBrokerage() {
     portfolioConnected = portfolio.connected === true;
     updateSyncButton();
     tradeTicket.setAccounts(portfolio.accounts);
-    renderPortfolio(portfolio.accounts);
+    const empty = portfolioConnected
+      ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
+      : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
+        : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
+    overview.render(portfolio.accounts, empty);
     const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
     updateConnectionStatus(portfolioConnected, latest);
     feedback(brokerStatus);
@@ -368,6 +340,7 @@ async function loadBrokerage() {
       try {
         const {data} = await brokerApi('portfolio/telemetry', 'GET', signal);
         if (signal.aborted) return;
+        overview.telemetry(data, Date.parse(latest));
         const usd = data.currencies.find(item => item.currency === 'USD');
         terminal.setAccount({
           net: usd?.netLiquidity, power: usd?.optionsBuyingPower,
@@ -405,6 +378,8 @@ async function syncBrokerage(afterConnection = false) {
     await brokerApi('brokers/sync', 'POST', signal);
     if (signal.aborted) return;
     portfolioInsights.reset();
+    overviewAutopilot.reset();
+    scannerAutopilot.reset();
     await Promise.all([loadBrokerage(), wheelTracker.load()]);
   } catch (error) {
     if (!signal.aborted) {
@@ -591,10 +566,31 @@ function setupScanner(api) {
 
 const portfolioInsights = setupPortfolioInsights(brokerApi, dataTable);
 const strategyBuilder = setupStrategyBuilder(brokerApi);
-const wheelTracker = setupWheelTracker(brokerApi, dataTable);
+const wheelTracker = setupWheelTracker(brokerApi);
 const tradeTicket = setupTradeTicket(brokerApi);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
+const autopilotOptions = {
+  async scan(body, signal) { return (await brokerApi('analysis/autopilot', 'POST', signal, body)).data; },
+  async saveDraft(body, signal) { return (await brokerApi('trades/proposals', 'POST', signal, body)).data; },
+  reviewDraft(draft) {
+    stagedGuardrail.clear();
+    tradeTicket.openDraft(draft);
+    document.getElementById('tab-ticket').click();
+    document.getElementById('trade-proposal-picker').focus();
+  },
+};
+const overviewAutopilot = setupAutopilot(document.getElementById('overview-autopilot'), autopilotOptions);
+const scannerAutopilot = setupAutopilot(document.getElementById('scanner-autopilot'), autopilotOptions);
+function openAutopilotScan(input, label) {
+  const tab = document.getElementById('tab-scanner');
+  tab.click();
+  tab.focus();
+  void scannerAutopilot.run(input, label);
+}
+const overview = setupPortfolioOverview(brokerTables, openAutopilotScan);
+document.getElementById('scan-wheel').addEventListener('click', () =>
+  openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');

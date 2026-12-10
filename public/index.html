@@ -10,6 +10,7 @@
   <link id="terminal-fonts" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/components/optionStrategyLab.css">
+<link rel="stylesheet" href="/autopilot.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -60,7 +61,7 @@
         <button type="button" id="login" hidden>Sign in to live workspace</button>
         <button type="button" id="retry" hidden>Retry</button></div>
         <div class="auth-footer"><p id="status" class="feedback" role="status" data-state="loading">Checking your session…</p>
-        <a href="/research/">Manual research <span aria-hidden="true">↗</span></a></div>
+        <a href="/research/">Options research <span aria-hidden="true">↗</span></a></div>
       </section>
       <section class="market-card" aria-labelledby="market-heading">
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span id="market-source">Simulated</span></div>
@@ -172,25 +173,26 @@
       <aside class="workspace-sidebar" aria-label="Workspace navigation">
         <p class="eyebrow">Workspace</p>
         <div class="workspace-tabs" role="tablist" aria-label="Workspace tools" aria-orientation="vertical">
-          <button type="button" id="tab-portfolio" role="tab" aria-controls="panel-portfolio" aria-selected="true">Portfolio</button>
+          <button type="button" id="tab-portfolio" role="tab" aria-controls="panel-portfolio" aria-selected="true">Overview</button>
           <button type="button" id="tab-scanner" role="tab" aria-controls="panel-scanner" aria-selected="false" tabindex="-1">Options Scanner</button>
           <button type="button" id="tab-insights" role="tab" aria-controls="panel-insights" aria-selected="false" tabindex="-1">AI Portfolio Insights</button>
           <button type="button" id="tab-strategy" role="tab" aria-controls="panel-strategy" aria-selected="false" tabindex="-1">Strategy Builder</button>
-          <button type="button" id="tab-wheel" role="tab" aria-controls="panel-wheel" aria-selected="false" tabindex="-1">Wheel Tracker</button>
+          <button type="button" id="tab-wheel" role="tab" aria-controls="panel-wheel" aria-selected="false" tabindex="-1">Wheel Ledger</button>
           <button type="button" id="tab-ticket" role="tab" aria-controls="panel-ticket" aria-selected="false" tabindex="-1">Trade Guardrails</button>
           <button type="button" id="tab-alerts" role="tab" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">Alerts</button>
           <button type="button" id="tab-journal" role="tab" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Journal</button>
           <button type="button" id="tab-backtest" role="tab" aria-controls="panel-backtest" aria-selected="false" tabindex="-1">Backtester</button>
         </div>
-        <a class="research-link" href="/research/index.html">Manual research <span aria-hidden="true">↗</span></a>
+        <a class="research-link" href="/research/">Options research <span aria-hidden="true">↗</span></a>
       </aside>
       <div class="workspace-content">
         <p id="session-feedback" class="feedback" role="status"></p>
         <section id="panel-portfolio" class="view" role="tabpanel" aria-labelledby="tab-portfolio" tabindex="0">
           <header class="view-header">
-            <div><h1 id="broker-heading">Portfolio &amp; positions</h1>
-            <p>Review synced accounts, cash balances, and holdings.</p></div>
+            <div><h1 id="broker-heading">Portfolio Overview</h1>
+            <p>Monitor account risk and find trades using your synced holdings and buying power.</p></div>
           </header>
+          <div id="overview-autopilot" class="autopilot"></div>
           <div class="surface connection-panel">
             <div class="section-heading">
               <div>
@@ -253,9 +255,12 @@
         </section>
         <section id="panel-wheel" class="view" role="tabpanel" aria-labelledby="tab-wheel" tabindex="0" hidden>
           <header class="view-header">
-            <div><h1 id="wheel-heading">Wheel Cycle Tracker</h1>
-            <p>Follow short puts, assignments, and covered calls from your brokerage transactions.</p></div>
-            <button class="button-primary" id="refresh-wheel" type="button">Import brokerage transactions</button>
+            <div><h1 id="wheel-heading">Wheel Ledger</h1>
+            <p>Track each Wheel stage, adjusted break-even, and net premium across brokerage transactions.</p></div>
+            <div class="builder-actions">
+              <button id="refresh-wheel" type="button">Import brokerage transactions</button>
+              <button class="button-primary" id="scan-wheel" type="button">Scan 30-DTE Wheel</button>
+            </div>
           </header>
           <p id="wheel-status" class="feedback" role="status"></p>
           <div id="wheel-results" class="result-stack"></div>
@@ -272,8 +277,12 @@
         <section id="panel-scanner" class="view" role="tabpanel" aria-labelledby="tab-scanner" tabindex="0" hidden>
           <header class="view-header">
             <div><h1 id="scanner-heading">Options Scanner</h1>
-            <p>Screen covered calls and cash-secured puts using strategy filters and brokerage holdings.</p></div>
+            <p>Scan synced positions and option chains for trades ranked by modeled expected value.</p></div>
           </header>
+          <div id="scanner-autopilot" class="autopilot"></div>
+          <details class="manual-drawer">
+          <summary>Advanced / Manual CSV Import</summary>
+          <p class="builder-note">Use the filters below or <a href="/research/#advanced">import a CSV in Research</a>.</p>
           <form id="scanner-form" class="surface">
             <h2>Screening filters</h2>
             <p id="scanner-help" class="builder-note">Enter up to 10 comma-separated tickers, or leave the field blank to scan synced holdings.</p>
@@ -296,6 +305,7 @@
             <p id="scanner-status" class="feedback" role="status"></p>
           </form>
           <div id="scanner-results" class="result-stack"></div>
+          </details>
         </section>
         <section id="panel-strategy" class="view" role="tabpanel" aria-labelledby="tab-strategy" tabindex="0" hidden>
           <div id="live-option-lab"></div>

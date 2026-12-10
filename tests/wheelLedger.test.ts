@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Activity} from 'snaptrade-typescript-sdk';
-import {normalizeWheelTransactions,reconcileWheelCycles,wheelMetrics} from '../src/services/wheelLedger.ts';
+import {cumulativeWheelPremium,normalizeWheelTransactions,reconcileWheelCycles,wheelMetrics} from '../src/services/wheelLedger.ts';
 import type {WheelEvent} from '../src/services/wheelLedger.ts';
 import {readAccountTransactions} from '../src/services/snaptrade.ts';
 import type {snaptradeClient} from '../src/services/snaptrade.ts';
@@ -27,6 +27,20 @@ test('put and covered call premium reduce the raw assignment cost per share',()=
   assert.equal(metrics.rawCostBasis,50);
   assert.equal(metrics.adjustedCostBasis,47);
   assert.equal(metrics.annualizedYield,300/5000*365/30);
+});
+
+test('the premium curve records allocated credits and buybacks on their transaction dates',()=>{
+  const [cycle]=reconcileWheelCycles([
+    event('put','2026-09-01','open',put,200),
+    event('assign','2026-09-18','assign'),
+    event('call','2026-09-18','open',call,180,2),
+    event('buyback','2026-09-28','close',call,-40,2),
+  ],true);
+  assert.equal(cycle.netPremium,270);
+  assert.deepEqual(cumulativeWheelPremium(cycle.premiumEvents!.map(row=>({...row,currency:'USD'}))), [{
+    currency:'USD',points:[{date:'2026-09-01',netPremium:200},{date:'2026-09-18',netPremium:290},
+      {date:'2026-09-28',netPremium:270}],
+  }]);
 });
 
 test('put assignment creates shares, call expiration keeps them and call assignment closes the cycle',()=>{

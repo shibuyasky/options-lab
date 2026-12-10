@@ -4,6 +4,7 @@ import {alertRoute} from './services/alerts.ts';
 import {BACKTEST_MAX_BARS} from './services/backtester.ts';
 import {journalEntryRoute} from './services/journal.ts';
 import {scenarioPayoffSchema} from './services/payoffEngine.ts';
+import {autopilotInput} from './services/autopilot.ts';
 import {strategyTemplatePath} from './services/strategyTemplates.ts';
 import {tradeProposalRoute} from './services/tradeProposals.ts';
 
@@ -83,6 +84,7 @@ const routes = new Map<string, Methods>([
     accountId: text(200), cycleId: z.string().regex(/^[a-f0-9]{64}$/), tracked: z.boolean(),
   })}],
   ['analysis/portfolio', {POST: empty}],
+  ['analysis/autopilot', {POST: autopilotInput}],
   ['analytics/payoff', {POST: scenarioPayoffSchema}],
   ['market/quotes', {GET: null}],
   ['market/overview', {GET: null}],

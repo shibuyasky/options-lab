@@ -85,7 +85,7 @@ function probability(spot, days, iv, value, breakEvens, ranges) {
   }, 0), 0, 1);
 }
 
-export function analyzeStrategy(legs, stock, spot, referenceIv) {
+export function analyzeStrategy(legs, stock, spot, referenceIv, cashAdjustment = 0) {
   if (!legs.length || legs.some(leg => !Number.isFinite(leg.limit))) return null;
   const positions = legs.map(leg => ({...leg, units: leg.qty * contractSize * (leg.side === 'buy' ? 1 : -1)}));
   const earliest = positions.reduce((first, leg) => leg.days < first.days ? leg : first);
@@ -93,7 +93,7 @@ export function analyzeStrategy(legs, stock, spot, referenceIv) {
   const firstExpiry = earliest.expiration;
   const mixed = positions.some(leg => leg.expiration !== firstExpiry);
   const strikes = unique(positions.map(leg => leg.strike));
-  const netCredit = zero(positions.reduce((sum, leg) => sum - leg.units * leg.limit, 0));
+  const netCredit = zero(positions.reduce((sum, leg) => sum - leg.units * leg.limit, cashAdjustment));
   const stockCost = stock.shares * stock.basis;
   const cash = netCredit - stockCost;
   const modelReady = positions.every(leg => leg.iv > 0);

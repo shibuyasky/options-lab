@@ -26,8 +26,9 @@ interface Cycle {
   status:Status; shares:number; shareCost:number; capital:number; netPremium:number;
   rolledContracts:number; openOptions:OpenOption[];
 }
+interface CyclePremium { date:string; netPremium:number }
 type BuildingCycle=Omit<Cycle,'status'|'openOptions'> & {
-  closingStatus:ClosedStatus|null; legs:Map<string,OpenOption>;
+  closingStatus:ClosedStatus|null; legs:Map<string,OpenOption>; premiumEvents?:CyclePremium[];
 };
 interface ShortLot { cycle:BuildingCycle|null; contracts:number }
 
@@ -140,7 +141,13 @@ function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>) {
     .map(({event})=>event);
 }
 
-function replayGroup(history:WheelEvent[]):Cycle[] {
+function recordPremium(cycle:BuildingCycle,event:WheelEvent,contracts:number) {
+  const netPremium=event.netPremium*contracts/event.contracts;
+  cycle.netPremium+=netPremium;
+  if(netPremium) cycle.premiumEvents?.push({date:tradeDate(event.date),netPremium});
+}
+
+function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
   const byDay=new Map<string,WheelEvent[]>();
   for(const event of history) {
     const date=tradeDate(event.date);
@@ -176,6 +183,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
               id:hash(event.id),ticker:event.ticker,currency:event.currency,startedAt:event.date,closedAt:null,
               closingStatus:null,shares:0,shareCost:0,capital:option.strike*option.multiplier*remaining,
               netPremium:0,rolledContracts:0,legs:new Map(),
+              ...(includePremiumEvents?{premiumEvents:[]}:{}),
             };
             cycles.push(active);
           }
@@ -191,7 +199,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
           const leg=cycle.legs.get(key)??{...option,contracts:0};
           leg.contracts+=tracked;
           cycle.legs.set(key,leg);
-          cycle.netPremium+=event.netPremium*tracked/event.contracts;
+          recordPremium(cycle,event,tracked);
           cycle.capital=Math.max(cycle.capital,committedCapital(cycle));
           touched.add(cycle);
           lots.push({cycle,contracts:tracked});
@@ -220,7 +228,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
         const leg=cycle.legs.get(key)!;
         leg.contracts-=closed;
         if(!leg.contracts) cycle.legs.delete(key);
-        cycle.netPremium+=event.netPremium*closed/event.contracts;
+        recordPremium(cycle,event,closed);
         if(event.action==='close'||event.action==='buy') buybacks.push({cycle,key,kind:option.kind,contracts:closed});
         if(event.action==='assign') {
           const shares=closed*option.multiplier;
@@ -251,7 +259,7 @@ function replayGroup(history:WheelEvent[]):Cycle[] {
   });
 }
 
-export function reconcileWheelCycles(events:readonly WheelEvent[]):Cycle[] {
+export function reconcileWheelCycles(events:readonly WheelEvent[],includePremiumEvents=false) {
   const groups=new Map<string,WheelEvent[]>();
   for(const event of new Map(events.map(event=>[event.id,event])).values()) {
     const key=groupKey(event.ticker,event.currency);
@@ -259,7 +267,21 @@ export function reconcileWheelCycles(events:readonly WheelEvent[]):Cycle[] {
     group.push(event);
     groups.set(key,group);
   }
-  return [...groups.values()].flatMap(replayGroup);
+  return [...groups.values()].flatMap(history=>replayGroup(history,includePremiumEvents));
+}
+
+export function cumulativeWheelPremium(events:readonly {currency:string;date:string;netPremium:number}[]) {
+  const byCurrency=new Map<string,Map<string,number>>();
+  for(const {currency,date,netPremium} of events) {
+    const dates=byCurrency.get(currency)??new Map<string,number>();
+    dates.set(date,(dates.get(date)??0)+netPremium);
+    byCurrency.set(currency,dates);
+  }
+  return [...byCurrency].map(([currency,dates])=>{
+    let total=0;
+    return {currency,points:[...dates].sort(([a],[b])=>a.localeCompare(b))
+      .map(([date,netPremium])=>({date,netPremium:total+=netPremium}))};
+  });
 }
 
 export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>,now=Date.now()) {
@@ -317,7 +339,28 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
     return {...cycle,...wheelMetrics(cycle,now),accountId:row.account_id,account:account?.account??{},
       tracked:row.tracked,positionsMatch:cycle.closedAt?null:snapshotMatches(cycle,account)};
   });
-  return {connected,cycles,premiumTotals:[...totals].map(([currency,netPremium])=>({currency,netPremium}))};
+  const tracked=new Map<string,Set<string>>();
+  for(const cycle of cycles) {
+    if(!cycle.tracked) continue;
+    const ids=tracked.get(cycle.accountId)??new Set();
+    ids.add(cycle.id);
+    tracked.set(cycle.accountId,ids);
+  }
+  const groups=new Map<string,WheelEvent[]>();
+  if(tracked.size) {
+    const {rows:transactions}=await c.query<{account_id:string;event:WheelEvent}>(`
+      SELECT account_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=ANY($2::text[])`,
+      [tenantId,[...tracked.keys()]]);
+    for(const {account_id,event} of transactions) {
+      const history=groups.get(account_id)??[];
+      history.push(event);
+      groups.set(account_id,history);
+    }
+  }
+  const premiumHistory=cumulativeWheelPremium([...groups].flatMap(([accountId,history])=>
+    reconcileWheelCycles(history,true).filter(cycle=>tracked.get(accountId)?.has(cycle.id))
+      .flatMap(cycle=>(cycle.premiumEvents??[]).map(event=>({...event,currency:cycle.currency})))));
+  return {connected,cycles,premiumHistory,premiumTotals:[...totals].map(([currency,netPremium])=>({currency,netPremium}))};
 }
 
 async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:WheelEvent[]) {

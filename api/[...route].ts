@@ -14,6 +14,7 @@ import {simulateBacktest} from '../src/services/backtester.ts';
 import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
+import {autopilotInput,runAutopilot} from '../src/services/autopilot.ts';
 import {computePortfolioTelemetry,telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
 import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
@@ -187,6 +188,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     if(error instanceof ValidationError||error instanceof PayoffInputError)return send(400,{error:error.message});
     throw error;
    }
+  }
+  if(path==='analysis/autopilot'){
+   const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
+   return send(200,{data:await runAutopilot(autopilotInput.parse(b),accounts)});
   }
   if(path==='analysis/portfolio'){
    if(url.search)

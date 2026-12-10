@@ -158,7 +158,14 @@ export function setupTradeTicket(api) {
     }, {review: 'Reviewing guardrails…', approve: 'Approving proposal…', reject: 'Rejecting proposal…', submit: 'Recording paper submission…'}[action]);
   }
 
-  function load() {
+  function load(requestedId) {
+    if (typeof requestedId === 'string') {
+      return run(signal => api(path + '/' + encodeURIComponent(requestedId), 'GET', signal), data => {
+        remember(data);
+        confirmation = null;
+        return 'Autopilot draft staged for review.';
+      }, 'Loading staged proposal…');
+    }
     return run(signal => api(path, 'GET', signal), data => {
       proposals = data;
       if (!proposals.some(item => item.id === selectedId)) selectedId = proposals[0]?.id ?? '';
@@ -201,7 +208,13 @@ export function setupTradeTicket(api) {
     form.hidden = false;
   }
 
-  return {load, setAccounts, stage, clearStage, setTicker(symbol) {
+  return {load, setAccounts, stage, clearStage, openDraft(proposal) {
+    remember(proposal);
+    confirmation = null;
+    clearStage();
+    feedback(status, 'Autopilot draft staged for review.', 'success');
+    render();
+  }, setTicker(symbol) {
     if (!unstagedFields) form.elements.ticker.value = symbol;
   }, reset() {
     activeRequest?.abort();

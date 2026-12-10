@@ -466,7 +466,7 @@ export function computePortfolioTelemetry(accounts: BrokerPortfolio[], now: numb
         buyingPowerSource: completePower ? buyingPower.generic ? 'includes-broker-buying-power' : 'broker-options-buying-power' : null,
         cashReservePct: capital.cashAccounts === capital.accountCount && capital.cash !== null && capital.netValue !== null
           ? percent(capital.cash, capital.netValue) : null,
-        dailyThetaDecay: greeks.theta, vegaPerIvPoint: greeks.vega,
+        dailyThetaDecay: greeks.theta, vegaPerIvPoint: greeks.vega, greeks,
         unestimatedOptionPositions: holdings.reduce((sum, row) => sum + row.unestimatedOptionPositions, 0),
       };
     }),

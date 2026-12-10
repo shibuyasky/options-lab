@@ -105,7 +105,7 @@ function putCollateral(position: BrokerPosition): number | null {
   return Number.isFinite(collateral) ? collateral : null;
 }
 
-function verifiedCash(account: BrokerPortfolio) {
+export function verifiedCash(account: BrokerPortfolio) {
   const usdBalance = account.balances?.find(item => usd(item.currency));
   const cash = numeric(usdBalance?.cash);
   const buyingPower = numeric(usdBalance?.buyingPower);
@@ -134,8 +134,7 @@ function concentrationExposure(positions: BrokerPosition[]): number | null {
   return Number.isFinite(exposure) ? exposure : null;
 }
 
-export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | null, now: number): TradeRiskReview {
-  const checks: Check[] = [];
+export function accountSnapshot(account: BrokerPortfolio | null, now: number) {
   const freshness = account?.account?.dataFreshness;
   const timestamps = [account?.synced_at, freshness?.balancesAsOf, freshness?.positionsAsOf]
     .map(value => new Date(value ?? NaN).getTime());
@@ -143,11 +142,17 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
   const snapshotAt = Number.isFinite(snapshotMs) ? new Date(snapshotMs).toISOString() : null;
   const fresh = account !== null && snapshotAt !== null && Math.max(...timestamps) <= now &&
     now - snapshotMs <= TRADE_LIMITS.snapshotMaxAgeMs;
-  checks.push({code: 'account_snapshot', status: fresh ? 'pass' : 'blocked',
+  const check: Check = {code: 'account_snapshot', status: fresh ? 'pass' : 'blocked',
     message: fresh ? 'Broker-reported balances and positions are within 30 minutes.' :
-      'Sync the selected account. Approval requires complete, broker-reported balances and positions from the last 30 minutes.'});
+      'Sync the selected account. Approval requires complete, broker-reported balances and positions from the last 30 minutes.'};
+  return {snapshotAt, check};
+}
 
-  if (fresh) {
+export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | null, now: number): TradeRiskReview {
+  const {snapshotAt, check} = accountSnapshot(account, now);
+  const checks = [check];
+
+  if (account && check.status === 'pass') {
     const positions = account.positions.filter(position => tickerOf(position) === ticket.ticker);
     const unidentified = account.positions.some(position => !tickerPattern.test(tickerOf(position)) && numeric(position.quantity) !== 0);
     const requiredShares = ticket.contracts * contractShares;

@@ -21,7 +21,7 @@ export type ScannerKind='CALL'|'PUT'|'all';
 const numeric=(v:unknown):number|null =>
  (typeof v==='number'||(typeof v==='string'&&v.trim()!==''))&&Number.isFinite(Number(v))?Number(v):null;
 
-export const isUsdEquity = (position:Position) =>
+export const isUsdEquity = (position:Pick<Position,'kind'|'currency'>) =>
  ['stock','etf','adr','cef','preferred_stock'].includes(position.kind) &&
  (!position.currency || position.currency.toUpperCase()==='USD');
 

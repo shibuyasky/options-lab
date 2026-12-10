@@ -217,13 +217,13 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     });
   }
 
-  async function overview(symbolsParam: string | null = null, context?: Brokerage) {
+  async function overview(symbolsParam: string | null = null, context?: Brokerage, includeClosed = false) {
     const symbols = tickerList(symbolsParam);
     const time = now(), state = marketState(time), date = marketDate(time);
     const fromBrokerage = state === 'closed' ? null : brokerQuotes(context, symbols);
     const quotes = await Promise.all(symbols.map(async symbol => {
       const etf = profiles.get(symbol)?.[3] ?? false;
-      const [tradier, cboe, nasdaq, intraday, daily, range, broker] = state === 'closed' ?
+      const [tradier, cboe, nasdaq, intraday, daily, range, broker] = state === 'closed' && !includeClosed ?
         [null, null, null, [], [], null, null] as const :
         await Promise.all([feeds.tradierQuote(symbol, time), feeds.publicQuote(symbol), feeds.nasdaq(symbol, etf, time),
           feeds.intraday(symbol), feeds.daily(symbol), feeds.ivRange(symbol), fromBrokerage]);
@@ -269,7 +269,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     return {dataSource, marketState: state, retrievedAt: new Date(time).toISOString(), quotes};
   }
 
-  async function chain(symbolParam: string | null, requested: string | null = null) {
+  async function chain(symbolParam: string | null, requested: string | null = null, includeClosed = false) {
     const symbol = symbolParam?.trim().toUpperCase() ?? '';
     const time = now(), state = marketState(time), today = Date.parse(marketDate(time));
     if (!ticker.test(symbol)) throw new ValidationError('Provide a valid ticker symbol.');
@@ -292,7 +292,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     };
 
     let listed: string[] = [];
-    if (state !== 'closed') {
+    if (state !== 'closed' || includeClosed) {
       const [tradier, dates] = await Promise.all([feeds.tradierQuote(symbol, time), feeds.tradierDates(symbol)]);
       const expirations = available(dates);
       const preferred = requested ?? expirations[0];

@@ -3,9 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Manual research | Options Lab</title>
+  <title>Options Research | Options Lab</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/components/optionStrategyLab.css">
+  <link rel="stylesheet" href="/autopilot.css">
 </head>
 <body>
   <a class="skip-link" href="#research-main">Skip to content</a>
@@ -15,9 +17,12 @@
   </header>
   <main id="research-main" class="manual-research" tabindex="-1">
     <header class="view-header"><div>
-      <h1>Manual options research</h1>
-      <p>Analyze imported chains and review scenarios in a workspace independent of synced brokerage positions.</p>
-    </div><span class="badge" data-tone="warning">Manual import · No execution</span></header>
+      <h1>Options Research</h1>
+      <p>Ask for a trade idea, compare guardrails, and inspect the payoff before staging a paper ticket.</p>
+    </div><span id="research-session-mode" class="badge" data-tone="warning">Sample portfolio</span></header>
+    <div id="research-autopilot" class="autopilot"></div>
+    <details id="advanced" class="manual-drawer">
+    <summary>Advanced / Manual CSV Import</summary>
     <nav class="research-nav" aria-label="Research tools">
       <a href="#recovery">Recovery desk</a><a href="#setup">Strategy</a><a href="#data">Import</a><a href="#board">Leaderboard</a><a href="#risk">Risk lab</a><a href="#journal">Journal</a>
     </nav>
@@ -130,8 +135,10 @@
       <p id="jmsg" class="feedback" role="status"></p>
     </section>
     <small>Research inputs and journal entries are stored for this tab. Download a backup to keep your journal.</small>
+    </details>
   </main>
   <script src="/research/app1.js" defer></script>
   <script src="/research/app2.js" defer></script>
+  <script type="module" src="/research/copilot.js"></script>
 </body>
 </html>
