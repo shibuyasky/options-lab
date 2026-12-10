@@ -50,11 +50,9 @@ test('signed out users see setup and can sign in or fall back to Paper', async (
   assert.equal(element('live-checks').children.length, 4);
   await element('live-connect').listeners.click();
   assert.deepEqual(calls, ['signIn']);
-  assert.equal(controller.resume(), true);
   element('live-paper').listeners.click();
   assert.deepEqual(calls, ['signIn', 'paper']);
   assert.equal(element('live-drawer').open, false);
-  assert.equal(controller.resume(), false);
 });
 
 test('authenticated users without a broker can open SnapTrade directly', async () => {

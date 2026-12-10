@@ -13,13 +13,11 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
   let session;
   let pending = false;
   let generation = 0;
-  const intentKey = 'options-lab.connect-live';
 
   function cancel() {
     generation++;
     pending = false;
     toggle.disabled = false;
-    sessionStorage.removeItem(intentKey);
     if (drawer.open) drawer.close();
   }
 
@@ -57,7 +55,6 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
         if (current !== generation) return;
         if (portfolio.connected === true) {
           if (drawer.open) drawer.close();
-          sessionStorage.removeItem(intentKey);
           await activate();
           return;
         }
@@ -82,12 +79,11 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
     action.disabled = true;
     status.textContent = 'Opening secure sign-in and brokerage connection…';
     try {
-      sessionStorage.setItem(intentKey, 'true');
       if (!session?.authenticated) await signIn();
       else await connect();
     } catch (error) {
       status.textContent = error.message || 'Could not open setup. Try again or continue in Paper Mode.';
     } finally { action.disabled = false; }
   });
-  return {open, cancel, resume: () => sessionStorage.getItem(intentKey) === 'true'};
+  return {open, cancel};
 }

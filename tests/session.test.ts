@@ -219,6 +219,45 @@ test('browser authorization preserves exact audience and callback and rejects co
   }
 });
 
+test('startup and callback returns never replay stored login intent', async () => {
+  const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const initialize = source.slice(source.indexOf('async function initialize()'), source.indexOf('async function brokerApi('));
+  for (const search of ['', '?error=access_denied', '?code=code&state=state', '?state=invalid']) {
+    for (const callbackFails of [false, true]) {
+      const stores = [new Map([['options-lab.connect-live', 'true'], ['options-lab.pkce', 'transaction'], ['unrelated', 'keep']]),
+        new Map([['options-lab.connect-live', 'true'], ['options-lab.pkce', 'transaction'], ['unrelated', 'keep']])];
+      const storage = (values: Map<string, string>) => ({removeItem: (key: string) => values.delete(key)});
+      let callbacks = 0;
+      let message = '';
+      const unexpectedRedirect = () => { throw new Error('Startup must not initiate login or connection'); };
+      const context = vm.createContext({
+        URLSearchParams, location: {search, assign: unexpectedRedirect},
+        localStorage: storage(stores[0]), sessionStorage: storage(stores[1]),
+        transactionKey: 'options-lab.pkce', redirectUri: 'https://options.example/',
+        history: {replaceState() {}}, paperWorkspace: {hidden: true}, AuthRequestError: Error,
+        async completeLogin(params: URLSearchParams) {
+          callbacks++;
+          assert.equal(stores[1].has('options-lab.pkce'), params.has('code') || params.has('state'));
+          stores[1].delete('options-lab.pkce');
+          if (callbackFails) throw new Error('Callback failed');
+        },
+        async renderSession(value: string) {message = value;},
+        startLogin: unexpectedRedirect,
+        liveMode: {resume: () => true, open: unexpectedRedirect},
+        document: {getElementById: () => ({open: true, click: unexpectedRedirect})},
+      });
+      vm.runInContext(initialize, context);
+      await vm.runInContext('initialize()', context);
+      // A second initialization models a hard refresh after callback URL cleanup.
+      vm.runInContext("location.search = ''", context);
+      await vm.runInContext('initialize()', context);
+      assert.equal(callbacks, search ? 1 : 0);
+      assert.equal(message, '');
+      for (const values of stores) assert.deepEqual([...values], [['unrelated', 'keep']]);
+    }
+  }
+});
+
 test('the browser presents signed-out, degraded, and authenticated session states', async () => {
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const elements = new Map<string, {hidden: boolean; textContent?: string; state?: string}>();

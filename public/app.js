@@ -276,6 +276,17 @@ logout.addEventListener('click', async () => {
 
 async function initialize() {
   const params = new URLSearchParams(location.search);
+  // Stored intent must never replay a sign-in or brokerage redirect on load.
+  // Keep PKCE only long enough to validate an actual OAuth callback.
+  for (const storageName of ['localStorage', 'sessionStorage']) {
+    try {
+      const storage = globalThis[storageName];
+      storage.removeItem('options-lab.connect-live');
+      if (storageName === 'localStorage' || (!params.has('code') && !params.has('state'))) {
+        storage.removeItem(transactionKey);
+      }
+    } catch { /* Storage can be disabled by the browser. */ }
+  }
   let message = '';
   if (params.has('code') || params.has('error') || params.has('state')) {
     history.replaceState(null, '', redirectUri);
@@ -286,10 +297,6 @@ async function initialize() {
     }
   }
   if (paperWorkspace.hidden) await renderSession(message);
-  if (liveMode.resume()) {
-    await liveMode.open();
-    if (!message && document.getElementById('live-drawer').open) document.getElementById('live-connect').click();
-  }
 }
 
 
