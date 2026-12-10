@@ -122,13 +122,16 @@ for(const pending of [true,false]){
   }} as unknown as PoolClient;
   const sdk={accountInformation:{
    listAllUserAccounts:async()=>({data:{results:[{id:'account',kind:'investment',display_name:null,masked_account_number:null}]}}),
-   getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null}}),
-   getAllAccountPositions:async()=>({data:pending?null:{results:[{instrument:{kind:'stock',symbol:'ABC'},units:'2',price:'10',cost_basis:null}]}})
+   getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null,
+    data_freshness:{as_of:'2026-01-01T00:00:00Z'}}}),
+   getAllAccountPositions:async()=>({data:pending?null:{results:[{instrument:{kind:'stock',symbol:'ABC'},units:'2',price:'10',cost_basis:null}],
+    data_freshness:{as_of:'2026-01-01T00:00:01Z'}}})
   }} as unknown as ReturnType<typeof snaptradeClient>;
   try{
    await syncBroker(c,'tenant-a',sdk);
    assert.equal(persisted[0],'tenant-a');
-   assert.deepEqual(JSON.parse(String(persisted[2])),{id:'account',name:'',number:''});
+   assert.deepEqual(JSON.parse(String(persisted[2])),{id:'account',name:'',number:'',
+    dataFreshness:{balancesAsOf:pending?null:'2026-01-01T00:00:00Z',positionsAsOf:pending?null:'2026-01-01T00:00:01Z'}});
    const balances=JSON.parse(String(persisted[3])),positions=JSON.parse(String(persisted[4]));
    assert.equal(balances.length,pending?0:1);
    assert.equal(positions.length,pending?0:1);

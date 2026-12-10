@@ -11,6 +11,7 @@ import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
 import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
+import {tradeProposalRoute,tradeProposals} from '../src/services/tradeProposals.ts';
 import {tenant} from '../src/db.ts';
 import {identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {edgeLimit,windowLimit,Throttled,clientIP,failureLimit} from '../src/rate-limit.ts';
@@ -24,7 +25,8 @@ const send=(status:number,data:unknown)=>{res.statusCode=status;res.end(JSON.str
 const path=new URL(req.url??'/', 'http://localhost').pathname.replace(/^\/api\//,'');
 const method=req.method??'';
 const templatePath=strategyTemplatePath(path);
-const allow=templatePath?.allow??(path==='wheel'?['GET','POST','PATCH']:path==='strategies/payoff'?['POST']:['GET','POST']);
+const tradePath=tradeProposalRoute(path);
+const allow=tradePath?.allow??templatePath?.allow??(path==='wheel'?['GET','POST','PATCH']:path==='strategies/payoff'?['POST']:['GET','POST']);
 const cookie=(req.headers.cookie??'').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1]??'';
 try{
 if(!allow.includes(method)){res.setHeader('Allow',allow.join(', '));return send(405,{error:'Method not allowed'});}
@@ -37,7 +39,17 @@ if(path==='auth/config'&&method==='GET'){const {OIDC_CLIENT_ID:clientId,OIDC_ISS
 if(path==='auth/session'&&method==='POST'){const ip=clientIP(req.headers);await failureLimit('invalid-ip',ip);const bearer=req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];try{if(!bearer||bearer.length>8192)throw new InvalidExchange('Token required');const secret=await login(bearer);res.setHeader('Set-Cookie',`__Host-ol=${secret}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800`);return send(200,{authenticated:true});}catch(e){if(!(e instanceof InvalidExchange))throw e;console.warn(JSON.stringify({event:'auth_exchange_failed'}));await failureLimit('invalid-ip',ip,true);return send(401,{error:'Authentication failed'});}}
 const u=await identity(cookie);if(!u||!canRead(u.role))return send(401,{error:'Authentication required'});await windowLimit('session-user',u.id,60,60000);
 if(path==='auth/logout'&&method==='POST'){await logout(cookie);res.setHeader('Set-Cookie','__Host-ol=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return send(200,{authenticated:false});}if(path==='auth/session'&&method==='GET')return send(200,{user:u});
-if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,reason:'Phase 2: no execution engine'});
+if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});
+if(tradePath){
+ const sessionHash=hash(cookie);
+ try{
+  const {status,body}=await tenant(sessionHash,c=>tradeProposals(c,u.id,sessionHash,tradePath,method,b));
+  return send(status,body);
+ }catch(error){
+  if(error instanceof ValidationError)return send(400,{error:error.message});
+  throw error;
+ }
+}
 if(path==='wheel'){
  const sessionHash=hash(cookie);
  try{

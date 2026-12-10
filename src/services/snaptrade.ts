@@ -150,9 +150,13 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
       sdkCall('getAccountBalancesV2',()=>client.accountInformation.getAccountBalancesV2({...auth,accountId:account.id!}),[auth.userSecret]),
       sdkCall('getAllAccountPositions',()=>client.accountInformation.getAllAccountPositions({...auth,accountId:account.id!}),[auth.userSecret])
     ]);
-    snapshots.push({id:account.id,account:{id:account.id,name:account.display_name ?? '',number:account.masked_account_number ?? ''},
+    const rawPositions=positions.data?.results;
+    const positionsComplete=Array.isArray(rawPositions) && rawPositions.every(p=>p?.instrument);
+    snapshots.push({id:account.id,account:{id:account.id,name:account.display_name ?? '',number:account.masked_account_number ?? '',
+      dataFreshness:{balancesAsOf:balances.data?.data_freshness?.as_of ?? null,
+        positionsAsOf:positionsComplete?positions.data.data_freshness?.as_of ?? null:null}},
       balances:normalizeBalances(balances.data),
-      positions:(positions.data?.results ?? []).filter(p=>p?.instrument).map(p=>normalizePosition(p))});
+      positions:(rawPositions ?? []).filter(p=>p?.instrument).map(p=>normalizePosition(p))});
   }
   await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1',[tenantId]);
   for(const s of snapshots) await c.query('INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions) VALUES($1,$2,$3,$4,$5)',

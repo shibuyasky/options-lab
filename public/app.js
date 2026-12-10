@@ -2,6 +2,7 @@ import {currency,quantity,accountLabel} from './formatters.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
+import {setupTradeTicket} from './tradeTicket.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
@@ -114,6 +115,7 @@ async function renderSession(message) {
   strategyBuilder.reset();
   portfolioInsights.reset();
   wheelTracker.reset();
+  tradeTicket.reset();
   login.hidden = true;
   retry.hidden = true;
   try {
@@ -124,6 +126,7 @@ async function renderSession(message) {
       status.textContent = message;
       workspace.hidden = false;
       void strategyBuilder.load();
+      void tradeTicket.load();
       if(new URLSearchParams(location.search).get('broker')==='connected'){
         const url=new URL(location.href);url.searchParams.delete('broker');history.replaceState(null,'',url);
         await syncBrokerage(true);
@@ -172,13 +175,18 @@ async function initialize() {
 const portfolioInsights=setupPortfolioInsights(brokerApi,portfolioTable);
 const strategyBuilder=setupStrategyBuilder();
 const wheelTracker=setupWheelTracker(brokerApi,portfolioTable);
+const tradeTicket=setupTradeTicket(brokerApi);
 initialize();
 
 async function brokerApi(path,method='GET',signal,body={}) {
   const response=await fetch('/api/'+path,{method,signal,credentials:'same-origin',cache:'no-store',
     ...(method!=='GET'?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const data=await response.json();
-  if(!response.ok)throw new Error(data.error || 'Brokerage request failed');
+  if(!response.ok){
+    const error=new Error(data.error || 'Brokerage request failed');
+    error.data=data.data;
+    throw error;
+  }
   return data;
 }
 function portfolioTable(title,headers,rows) {
@@ -198,6 +206,7 @@ async function loadBrokerage() {
     const portfolio=await brokerApi('portfolio');
     portfolioConnected=portfolio.connected===true;updateSyncButton();
     const accounts=portfolio.accounts;
+    tradeTicket.setAccounts(accounts);
     const tables=document.getElementById('broker-tables');tables.replaceChildren();
     feedback.textContent=accounts.length?'Last synced '+accounts.map(a=>a.synced_at).sort().at(-1):'Connect a brokerage to view your portfolio.';
     tables.append(portfolioTable('Connected Accounts',['Name','Account'],accounts.map(a=>[a.account.name,a.account.number])));
@@ -205,7 +214,7 @@ async function loadBrokerage() {
     const positions=accounts.flatMap(a=>a.positions.map(p=>({...p,account:accountLabel(a.account)})));
     tables.append(portfolioTable('Equity Positions',['Account','Ticker','Quantity','Average cost','Market value'],positions.filter(p=>p.kind!=='option').map(p=>[p.account,p.ticker,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
     tables.append(portfolioTable('Option Positions',['Account','Ticker','Strike','Expiration','Put/Call','Quantity','Average cost','Market value'],positions.filter(p=>p.kind==='option').map(p=>[p.account,p.ticker,currency(p.strike,p.currency),p.expiration,p.putCall,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
-  }catch(error){portfolioConnected=false;updateSyncButton();feedback.textContent=error.message;}
+  }catch(error){portfolioConnected=false;tradeTicket.setAccounts([]);updateSyncButton();feedback.textContent=error.message;}
 }
 async function syncBrokerage(afterConnection=false) {
   if(brokerageSyncing || (!portfolioConnected && afterConnection!==true))return;

@@ -11,7 +11,7 @@
   <main>
     <p class="eyebrow">OPTIONS LAB</p>
     <h1>Portfolio workspace</h1>
-    <p class="notice">Analysis only. Real and simulated execution are disabled.</p>
+    <p class="notice">Trade proposals support paper confirmation only. Orders are never sent to a brokerage.</p>
     <p id="status" role="status">Checking session…</p>
     <button id="login" hidden>Sign in</button>
     <button id="retry" hidden>Retry</button>
@@ -25,6 +25,42 @@
         <p id="sync-help">Connect a brokerage first</p>
         <p id="broker-status" role="status"></p>
         <div id="broker-tables"></div>
+      </section>
+      <section class="trade-ticket" aria-labelledby="trade-ticket-heading">
+        <h2 id="trade-ticket-heading">Trade Ticket &amp; Risk Guardrail Review</h2>
+        <div class="builder-columns">
+          <form id="trade-ticket-form">
+            <fieldset id="trade-ticket-fields" disabled>
+              <legend>New paper proposal</legend>
+              <label>Synced brokerage account <select name="accountId" required></select></label>
+              <div class="builder-fields">
+                <label>Underlying ticker <input name="ticker" maxlength="15" required></label>
+                <label>Sell to open
+                  <select name="strategy">
+                    <option value="covered-call">Covered call</option>
+                    <option value="cash-secured-put">Cash-secured put</option>
+                  </select>
+                </label>
+                <label>Expiration <input name="expiration" type="date" required></label>
+                <label>Contracts (100 shares each) <input name="contracts" type="number" value="1" min="1" max="1000" required></label>
+                <label>Strike (USD) <input name="strike" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <label>Limit credit per share (USD) <input name="limitPrice" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <label>Option bid (optional) <input name="bid" type="number" min="0" max="1000000" step="0.01"></label>
+                <label>Option ask (optional) <input name="ask" type="number" min="0.01" max="1000000" step="0.01"></label>
+                <label>Next earnings date (optional) <input name="earningsDate" type="date"></label>
+              </div>
+              <button type="submit">Create draft</button>
+            </fieldset>
+          </form>
+          <div>
+            <div class="builder-actions">
+              <label>Saved proposal <select id="trade-proposal-picker"></select></label>
+              <button id="refresh-proposals" type="button">Refresh proposals</button>
+            </div>
+            <p id="trade-ticket-status" role="status"></p>
+            <div id="trade-ticket-review"></div>
+          </div>
+        </div>
       </section>
       <section class="wheel-tracker" aria-labelledby="wheel-heading">
         <h2 id="wheel-heading">Wheel Cycle Tracker</h2>

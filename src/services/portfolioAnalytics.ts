@@ -22,7 +22,8 @@ export interface BrokerBalance {
 
 export interface BrokerPortfolio {
   account_id: string;
-  account?: {id?: string; name?: string; number?: string};
+  account?: {id?: string; name?: string; number?: string;
+    dataFreshness?: {balancesAsOf: string | null; positionsAsOf: string | null}};
   synced_at?: string | Date;
   balances?: BrokerBalance[];
   positions: BrokerPosition[];

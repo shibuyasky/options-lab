@@ -6,6 +6,24 @@ See [Windows acceptance guide](PHASE2-VERIFICATION.md) for setup and signoff.
 The workspace supports analysis accounts, strategy drafts, manual snapshots and
 journaling. The manual research interface is under `/research/`.
 
+## Trade Ticket & Risk Guardrail Review
+
+Apply `database/007_trade_proposals.sql` after the SnapTrade migration and sync a brokerage account. Create a draft for a standard USD covered call or cash-secured put. The review requires the brokerage to have refreshed balances and positions within 30 minutes. It requires unreserved shares for calls or verified buying power and cash for puts. The projected exposure to the underlying must stay at or below 25% of USD net account value.
+
+Review flags spreads above 20% of midpoint, expiration within seven days, and a supplied earnings date during the trade. The ticket accepts optional bid, ask, and earnings inputs and warns when those details are unavailable. Approval and paper submission each require their own five-minute confirmation and acknowledgment of any warnings. A paper submission records the decision without placing an order or simulating fills.
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | /api/trades/proposals | List saved proposals |
+| POST | /api/trades/proposals | Create a draft with `accountId`, `ticker`, `strategy` (`covered-call` or `cash-secured-put`), `contracts`, `expiration` (YYYY-MM-DD), `strike`, `limitPrice`, and optional `bid`, `ask`, and `earningsDate` |
+| GET | /api/trades/proposals/{id} | Read the proposal and its audit history |
+| POST | /api/trades/proposals/{id}/review | Run checks and issue a confirmation token when they pass |
+| POST | /api/trades/proposals/{id}/approve | Confirm the reviewed draft with `confirmationToken` and `acknowledgeWarnings` |
+| POST | /api/trades/proposals/{id}/reject | Reject a draft or approved proposal with an optional `reason` |
+| POST | /api/trades/proposals/{id}/submit | Record paper submission with a fresh `confirmationToken`, `acknowledgeWarnings`, and optional `mode: "paper"` |
+
+`ENABLE_LIVE_TRADING` defaults to false. Live submission also requires a trading-capable integration. The current SnapTrade connection is read-only.
+
 ## AI Portfolio Insights
 
 Apply `database/004_ai_analysis.sql` after migration 003 and sync your brokerage. Select **Analyze synced portfolio** to save a snapshot and see risk flags, short call assignment alerts, and strategies to evaluate for each holding.
