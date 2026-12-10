@@ -13,7 +13,9 @@ DO $$ BEGIN
  IF EXISTS (SELECT 1 FROM auth_api.read_session(repeat('e',64))) THEN
    RAISE EXCEPTION 'expired session remained active';
  END IF;
- IF has_table_privilege(current_user,'public.sessions','SELECT')
+ IF has_any_column_privilege(current_user,'public.users','SELECT,INSERT,UPDATE')
+    OR has_any_column_privilege(current_user,'public.sessions','SELECT,INSERT,UPDATE')
+    OR has_any_column_privilege(current_user,'public.broker_users','SELECT,INSERT,UPDATE')
     OR has_table_privilege(current_user,'public.accounts','SELECT') THEN
    RAISE EXCEPTION 'auth role has direct table access';
  END IF;
@@ -30,7 +32,9 @@ DO $$ BEGIN
     OR has_function_privilege(current_user,'auth_api.read_session(text)','EXECUTE')
     OR has_function_privilege(current_user,'auth_api.create_session(text,uuid,text,timestamp with time zone)','EXECUTE')
  THEN RAISE EXCEPTION 'application role has identity or credential privileges'; END IF;
- IF has_table_privilege(current_user,'orders','INSERT') THEN RAISE EXCEPTION 'execution permission'; END IF;
+ IF has_table_privilege(current_user,'orders','INSERT,UPDATE,DELETE,TRUNCATE') THEN
+   RAISE EXCEPTION 'execution permission';
+ END IF;
 END $$;
 SELECT set_config('app.session_hash',repeat('b',64),true);
 SELECT set_config('app.user_id','00000000-0000-0000-0000-000000000001',true);

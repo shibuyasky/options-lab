@@ -1,7 +1,7 @@
 import {isIP} from 'node:net';
 import {createHmac} from 'node:crypto';
 import {command} from './redis.ts';
-import {token} from './security.ts';
+import {hash,token} from './security.ts';
 export class Throttled extends Error { retryAfter:number; scope:string; constructor(retryAfter:number,scope:string){super('Rate limit');this.retryAfter=retryAfter;this.scope=scope;} }
 export function clientIP(headers:Record<string,string|string[]|undefined>,vercel=process.env.VERCEL==='1'){
  // Only use platform-overwritten header on a Vercel-hosted function. No raw XFF fallback.
@@ -13,6 +13,54 @@ export function clientIP(headers:Record<string,string|string[]|undefined>,vercel
 export function opaqueKey(value:string){const key=process.env.RATE_LIMIT_HMAC_KEY;if(!key||! /^[a-f0-9]{64}$/i.test(key))throw Error('Rate key unavailable');return createHmac('sha256',Buffer.from(key,'hex')).update(value).digest('hex');}
 export const WINDOW=`local t=redis.call('TIME'); local now=t[1]*1000+math.floor(t[2]/1000); local w=tonumber(ARGV[1]); redis.call('ZREMRANGEBYSCORE',KEYS[1],'-inf',now-w); if redis.call('ZCARD',KEYS[1])>=tonumber(ARGV[2]) then local first=redis.call('ZRANGE',KEYS[1],0,0,'WITHSCORES'); return math.max(1,math.ceil((tonumber(first[2])+w-now)/1000)) end; redis.call('ZADD',KEYS[1],now,ARGV[3]); redis.call('PEXPIRE',KEYS[1],w); return 0`;
 export async function windowLimit(scope:string,key:string,max:number,ms:number){const wait=await command<number>(['EVAL',WINDOW,1,`ol:v22:${scope}:${key}`,ms,max,token()]);if(!Number.isInteger(wait)||wait<0)throw Error('Invalid Redis response');if(wait)throw new Throttled(wait,scope);}
+
+export function createTenantLimiter({
+  max = 60, windowMs = 60_000, maxTenants = 10_000, now = () => performance.now(),
+  redisLimit = windowLimit,
+} = {}) {
+  const scope = 'session-user';
+  const buckets = new Map<string, number[]>();
+  let nextSweep = 0;
+  let redisRetryAt = 0;
+
+  function limitInMemory(tenantId: string) {
+    const time = now();
+    const cutoff = time - windowMs;
+    if (time >= nextSweep) {
+      for (const [key, timestamps] of buckets) {
+        if (timestamps[timestamps.length - 1] <= cutoff) buckets.delete(key);
+      }
+      nextSweep = time + windowMs;
+    }
+    const previous = buckets.get(tenantId);
+    // Preserve existing windows when the in-process store reaches capacity.
+    if (!previous && buckets.size >= maxTenants) {
+      throw new Throttled(Math.max(1, Math.ceil((nextSweep - time) / 1000)), scope);
+    }
+    const recent = previous?.filter(timestamp => timestamp > cutoff) ?? [];
+    if (recent.length >= max) {
+      throw new Throttled(Math.max(1, Math.ceil((recent[0] - cutoff) / 1000)), scope);
+    }
+    recent.push(time);
+    buckets.set(tenantId, recent);
+  }
+
+  return async function limit(tenantId: string): Promise<'redis' | 'memory'> {
+    if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN && now() >= redisRetryAt) {
+      try {
+        await redisLimit(scope, hash(tenantId), max, windowMs);
+        return 'redis';
+      } catch (error) {
+        if (error instanceof Throttled) throw error;
+        redisRetryAt = now() + 5_000;
+      }
+    }
+    limitInMemory(tenantId);
+    return 'memory';
+  };
+}
+
+export const tenantLimit = createTenantLimiter();
 export function emergencyLimit(){const raw=process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE??'10000';const n=Number(raw);if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(n)||n>1000000)throw Error('Invalid emergency limit');return n;}
 export async function edgeLimit(headers:Record<string,string|string[]|undefined>){await windowLimit('ip',opaqueKey(clientIP(headers)),10,60000);await windowLimit('emergency','global',emergencyLimit(),60000);}
 // Atomic failure gate: check without mutation, or record a confirmed failure.

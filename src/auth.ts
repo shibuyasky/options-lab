@@ -4,7 +4,7 @@ import {accountLimit,accountIdentifier,failureLimit} from './rate-limit.ts';
 import {hash,token} from './security.ts';
 import type {Identity} from './types.ts';
 let pool: pg.Pool | undefined;
-function authPool() {
+export function authPool() {
   const connectionString = process.env.AUTH_DATABASE_URL;
   if (!connectionString) throw Error('Authentication database configuration unavailable');
   return pool ??= new pg.Pool({connectionString, max:3, connectionTimeoutMillis:5000});

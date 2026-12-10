@@ -6,6 +6,14 @@ See [Windows acceptance guide](PHASE2-VERIFICATION.md) for setup and signoff.
 The workspace supports analysis accounts, strategy drafts, manual snapshots and
 journaling. The manual research interface is under `/research/`.
 
+## API Hardening and Diagnostics
+
+Apply `database/009_api_hardening.sql` as the migration owner after migration 008. It restores the restricted table grants for the auth and runtime login roles. Run `database/verify.sql` against a disposable database to exercise the role and cross-tenant boundaries.
+
+`GET /api/health` returns `200` when both database pools, RLS isolation, the broker encryption key, and the authenticated SnapTrade SDK probe pass. A failed check yields `503` with individual check statuses. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
+
+Authenticated API traffic is limited to 60 requests per tenant over a rolling minute. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for a shared quota. The quota is local to each function instance when Redis is unavailable or unconfigured. Authentication endpoints also enforce the existing Redis-backed abuse controls.
+
 ## Trade Ticket & Risk Guardrail Review
 
 Apply `database/007_trade_proposals.sql` after the SnapTrade migration and sync a brokerage account. Create a draft for a standard USD covered call or cash-secured put. The review requires the brokerage to have refreshed balances and positions within 30 minutes. It requires unreserved shares for calls or verified buying power and cash for puts. The projected exposure to the underlying must stay at or below 25% of USD net account value.

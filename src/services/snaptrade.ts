@@ -3,7 +3,7 @@ import type {ScannerAccount} from './strategyScanner.ts';
 import {Snaptrade, SnaptradeAuth} from 'snaptrade-typescript-sdk';
 import type {AccountBalancesV2Response,Activity} from 'snaptrade-typescript-sdk';
 import type {PoolClient} from 'pg';
-import {hash,seal,unseal} from '../security.ts';
+import {hash,seal,token,unseal} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
 
 export class BrokerUnavailable extends Error {}
@@ -44,11 +44,29 @@ export function snaptradeClient() {
   try {return new Snaptrade({auth:SnaptradeAuth.commercialApiKey({clientId:clientId!,consumerKey:consumerKey!})});}
   catch(error){logBrokerError('sdk.initialize',error);throw new BrokerUnavailable('Broker integration initialization failed');}
 }
-function encryptionKey() {
+function configuredEncryptionKey() {
   const value=process.env.BROKER_ENCRYPTION_KEY;
-  if(!value || !/^[a-f0-9]{64}$/i.test(value)) configurationFailure('Broker encryption not configured',
+  return value && /^[a-f0-9]{64}$/i.test(value) ? Buffer.from(value,'hex') : null;
+}
+function encryptionKey() {
+  const key=configuredEncryptionKey();
+  const value=process.env.BROKER_ENCRYPTION_KEY;
+  if(!key) configurationFailure('Broker encryption not configured',
     !value?'Missing environment variable: BROKER_ENCRYPTION_KEY':'BROKER_ENCRYPTION_KEY must contain 64 hexadecimal characters');
-  return Buffer.from(value!,'hex');
+  return key;
+}
+export function brokerEncryptionReady() {
+  const key=configuredEncryptionKey();
+  if(!key) return false;
+  const probe=token();
+  const envelope=seal(probe,'health','snaptrade','1',key);
+  return unseal(envelope,'health','snaptrade',{'1':key})===probe;
+}
+export async function snaptradeReady() {
+  if(!process.env.SNAPTRADE_CLIENT_ID?.trim() || !process.env.SNAPTRADE_CONSUMER_KEY?.trim()) return false;
+  const client=snaptradeClient();
+  const {data}=await client.referenceData.listAllBrokerages({timeout:4000,maxRedirects:0});
+  return Array.isArray(data);
 }
 export function brokerUserId(tenantId:string) {return 'ol_'+hash(tenantId);}
 export async function credentials(c:PoolClient,tenantId:string,create:boolean,client= snaptradeClient()) {

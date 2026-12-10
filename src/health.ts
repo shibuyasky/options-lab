@@ -1,0 +1,112 @@
+import type {Pool} from 'pg';
+import {authPool} from './auth.ts';
+import {appPool} from './db.ts';
+import {brokerEncryptionReady, snaptradeReady} from './services/snaptrade.ts';
+
+async function healthQuery(pool: Pool, text: string, values: string[] = []) {
+  const query = {text, values, query_timeout: 4_000};
+  return (await pool.query<{ok: boolean}>(query)).rows[0]?.ok === true;
+}
+
+const privateTables = [
+  'connections', 'accounts', 'strategies', 'strategy_versions', 'snapshots', 'opportunities',
+  'approvals', 'orders', 'executions', 'journal', 'audit',
+  'broker_users', 'broker_portfolios', 'broker_authorizations', 'ai_portfolio_analyses',
+  'strategy_templates', 'wheel_transactions', 'wheel_ledger', 'trade_proposals',
+  'trade_proposal_audit', 'alert_rules', 'alert_history',
+];
+
+const safeRole = `
+  current_user = $1 AND session_user = $1 AND rolcanlogin
+  AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members WHERE member = r.oid)
+  AND NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relowner = r.oid
+  )
+  AND NOT pg_catalog.has_any_column_privilege('public.users', 'SELECT,INSERT,UPDATE,REFERENCES')
+  AND NOT pg_catalog.has_any_column_privilege('public.sessions', 'SELECT,INSERT,UPDATE,REFERENCES')
+  AND NOT pg_catalog.has_table_privilege('public.users', 'DELETE,TRUNCATE,TRIGGER')
+  AND NOT pg_catalog.has_table_privilege('public.sessions', 'DELETE,TRUNCATE,TRIGGER')
+`;
+
+async function databaseReady() {
+  const [runtime, auth] = await Promise.all([
+    healthQuery(appPool(), 'SELECT true AS ok'),
+    healthQuery(authPool(), 'SELECT true AS ok'),
+  ]);
+  return runtime && auth;
+}
+
+async function rlsReady() {
+  const [runtime, auth] = await Promise.all([
+    healthQuery(appPool(), `
+      SELECT (${safeRole}
+        AND NOT pg_catalog.has_function_privilege('auth_api.read_session(text)', 'EXECUTE')
+        AND NOT pg_catalog.has_function_privilege('auth_api.resolve_identity(text,text)', 'EXECUTE')
+        AND NOT pg_catalog.has_function_privilege('auth_api.create_session(text,uuid,text,timestamptz)', 'EXECUTE')
+        AND NOT pg_catalog.has_function_privilege('auth_api.revoke_session(text)', 'EXECUTE')
+        AND NOT pg_catalog.has_column_privilege('public.connections', 'credential_envelope', 'SELECT')
+        AND NOT pg_catalog.has_table_privilege('public.orders', 'INSERT,UPDATE,DELETE,TRUNCATE')
+        AND (
+          SELECT count(*) FROM pg_catalog.pg_class c
+          JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = 'public' AND c.relname = ANY($2::name[])
+            AND c.relforcerowsecurity AND pg_catalog.row_security_active(c.oid)
+            AND EXISTS (SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid)
+        ) = cardinality($2::name[])
+        AND auth_api.current_tenant() IS NULL
+        AND NOT EXISTS (SELECT 1 FROM public.accounts)
+        AND NOT EXISTS (SELECT 1 FROM public.broker_users)
+        AND NOT EXISTS (SELECT 1 FROM public.trade_proposals)
+        AND NOT EXISTS (SELECT 1 FROM public.strategy_templates)
+      ) AS ok FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`,
+    ['options_lab_runtime', `{${privateTables.join(',')}}`]),
+    healthQuery(authPool(), `
+      SELECT (${safeRole}
+        AND NOT pg_catalog.has_any_column_privilege('public.accounts', 'SELECT,INSERT,UPDATE')
+        AND NOT pg_catalog.has_any_column_privilege('public.broker_users', 'SELECT,INSERT,UPDATE')
+        AND NOT EXISTS (SELECT 1 FROM auth_api.read_session(''))
+      ) AS ok FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`,
+    ['options_lab_auth']),
+  ]);
+  return runtime && auth;
+}
+
+type Probe = () => boolean | Promise<boolean>;
+type Checks = Record<'database' | 'rls' | 'encryption' | 'snaptrade', Probe>;
+
+async function runProbe(probe: Probe) {
+  try {
+    if (await probe()) return 'ok';
+  } catch {
+    // Dependency exceptions can contain connection strings or broker responses.
+  }
+  return 'failed';
+}
+
+export function createHealthCheck({
+  database = databaseReady, rls = rlsReady, encryption = brokerEncryptionReady, snaptrade = snaptradeReady,
+}: Partial<Checks> = {}, now = () => performance.now()) {
+  async function runChecks() {
+    const [databaseStatus, rlsStatus, encryptionStatus, snaptradeStatus] = await Promise.all([
+      runProbe(database), runProbe(rls), runProbe(encryption), runProbe(snaptrade),
+    ]);
+    const checks = {database: databaseStatus, rls: rlsStatus, encryption: encryptionStatus, snaptrade: snaptradeStatus};
+    const status = Object.values(checks).every(check => check === 'ok') ? 'ok' as const : 'unavailable' as const;
+    return {status, checks};
+  }
+
+  // Coalesce concurrent checks and bound dependency traffic from unauthenticated probes.
+  let last: Promise<Awaited<ReturnType<typeof runChecks>>> | undefined;
+  let expires = 0;
+  return function health() {
+    if (!last || now() >= expires) {
+      expires = Infinity;
+      last = runChecks().finally(() => { expires = now() + 10_000; });
+    }
+    return last;
+  };
+}
+
+export const health = createHealthCheck();

@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
+import {test} from 'node:test';
+import pg from 'pg';
+import handler from '../api/[...route].ts';
+import {hash, token} from '../src/security.ts';
+
+const origin = 'https://options.example';
+const entryId = '00000000-0000-0000-0000-000000000001';
+const tenantA = '00000000-0000-0000-0000-00000000000a';
+const tenantB = '00000000-0000-0000-0000-00000000000b';
+
+test('API validates JSON, enforces session tenant boundaries, and correlates sanitized responses and logs', async t => {
+  const env = {
+    APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
+    AUTH_DATABASE_URL: 'postgresql://auth@localhost/example',
+    UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
+    BROKER_ENCRYPTION_KEY: 'invalid-private-key', SNAPTRADE_CLIENT_ID: '', SNAPTRADE_CONSUMER_KEY: '',
+  };
+  const previous = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+
+  const sessionA = token();
+  const anotherSessionA = token();
+  const sessionB = token();
+  const sessions = new Map([[hash(sessionA), tenantA], [hash(anotherSessionA), tenantA], [hash(sessionB), tenantB]]);
+  const logs: string[] = [];
+  for (const level of ['info', 'warn', 'error'] as const) {
+    t.mock.method(console, level, (message: string) => { logs.push(message); });
+  }
+
+  let roleHealthy = true;
+  t.mock.method(pg.Pool.prototype, 'query', async (sql: string | {text: string}, params: string[]) => {
+    if (typeof sql === 'object') {
+      if (sql.text.includes('pg_catalog.pg_roles')) return {rows: [{ok: roleHealthy}]};
+      assert.equal(sql.text, 'SELECT true AS ok');
+      return {rows: [{ok: true}]};
+    }
+    assert.match(sql, /auth_api\.read_session/);
+    const id = sessions.get(params[0]);
+    return {rows: id ? [{id, role: 'member'}] : []};
+  });
+
+  const transactions: string[][] = [];
+  const releases: boolean[] = [];
+  let note = 'private-tenant-note';
+  let failDatabase = false;
+  let failRollback = false;
+  t.mock.method(pg.Pool.prototype, 'connect', async () => {
+    let owner: string | undefined;
+    const sqls: string[] = [];
+    transactions.push(sqls);
+    return {release(discard: boolean) { releases.push(discard); }, query: async (sql: string, params: string[] = []) => {
+      sqls.push(sql);
+      if (sql === 'ROLLBACK' && failRollback) throw new Error('rollback failed');
+      if (sql.includes('set_config')) {
+        owner = sessions.get(params[0]);
+        assert.ok(owner);
+      }
+      if (sql.includes('WHERE user_id=$1 AND id=$2')) {
+        assert.deepEqual(params.slice(0, 2), [owner, entryId]);
+        if (failDatabase) throw new Error('database-private-password and token');
+        if (owner !== tenantA) return {rows: []};
+        if (sql.includes('UPDATE journal')) note = params[2];
+        return {rows: [{id: entryId, note}]};
+      }
+      return {rows: []};
+    }};
+  });
+
+  const server = createServer(handler);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  const call = (path: string, method = 'GET', body?: string, session = sessionA, requestOrigin = origin) =>
+    fetch(`http://127.0.0.1:${address.port}/api/${path}`, {
+      method, body, headers: {
+        Origin: requestOrigin, 'Content-Type': 'application/json', Cookie: `__Host-ol=${session}`,
+        'X-Request-Id': 'client-supplied-secret',
+      },
+    });
+
+  const failures = [
+    ['journal', 'POST', '{bad-json', 400],
+    ['journal', 'POST', 'null', 400],
+    ['journal', 'POST', '[]', 400],
+    ['journal', 'POST', '"{}"', 400],
+    ['journal', 'POST', '{"note":"text","tenantId":"forged-tenant"}', 400],
+    ['journal', 'POST', '{"note":"text","__proto__":{}}', 400],
+    ['strategies/create', 'POST', JSON.stringify({accountId: entryId, name: 'Draft',
+      rules: {template: 'wheel', description: 'Test', userId: tenantB}}), 400],
+    ['alerts', 'POST', '{"kind":"expiration","ticker":"XYZ","expiration":"2027-01-01","daysBefore":"3"}', 400],
+    [`journal/${entryId}`, 'PATCH', '{}', 400],
+    [`journal/${entryId}`, 'DELETE', '{"tenantId":"forged-tenant"}', 400],
+    [`journal/${entryId}`, 'PUT', '{}', 405],
+    ['journal', 'POST', JSON.stringify({note: 'a'.repeat(33_000)}), 413],
+  ] as const;
+  for (const [path, method, body, status] of failures) {
+    const response = await call(path, method, body);
+    assert.equal(response.status, status, `${method} ${path}`);
+    const result = await response.json();
+    assert.equal(result.requestId, response.headers.get('x-request-id'));
+    assert.equal(response.headers.get('x-frame-options'), 'DENY');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    assert.match(response.headers.get('content-security-policy') ?? '', /frame-ancestors 'none'/);
+    assert.match(response.headers.get('strict-transport-security') ?? '', /max-age=31536000/);
+  }
+  const wrongOrigin = await call('journal', 'POST', '{"note":"test"}', sessionA, 'https://other.example');
+  assert.equal(wrongOrigin.status, 403);
+  assert.equal(transactions.length, 0);
+
+  const own = await call(`journal/${entryId}`);
+  assert.deepEqual(await own.json(), {data: {id: entryId, note}});
+  const otherRead = await call(`journal/${entryId}?private-query-value=yes`, 'GET', undefined, sessionB);
+  assert.equal(otherRead.status, 404);
+  await otherRead.json();
+  const otherWrite = await call(`journal/${entryId}`, 'PATCH', '{"note":"forged-note"}', sessionB);
+  assert.equal(otherWrite.status, 404);
+  await otherWrite.json();
+  assert.equal(note, 'private-tenant-note');
+  const ownWrite = await call(`journal/${entryId}`, 'PATCH', '{"note":"own edit"}');
+  assert.deepEqual(await ownWrite.json(), {data: {id: entryId, note: 'own edit'}});
+  assert.ok(transactions.every(sqls => sqls[0] === 'BEGIN' && sqls[1].includes('set_config') && sqls.at(-1) === 'COMMIT'));
+
+  failDatabase = true;
+  const unavailable = await call(`journal/${entryId}`);
+  assert.equal(unavailable.status, 503);
+  assert.equal(transactions.at(-1)?.at(-1), 'ROLLBACK');
+  assert.equal(releases.at(-1), false);
+  assert.doesNotMatch(await unavailable.text(), /database-private-password/);
+  failRollback = true;
+  const discarded = await call(`journal/${entryId}`);
+  assert.equal(discarded.status, 503);
+  await discarded.text();
+  assert.equal(releases.at(-1), true);
+
+  roleHealthy = false;
+  const health = await call('health', 'GET', undefined, '');
+  assert.equal(health.status, 503);
+  assert.equal(health.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await health.json(), {
+    status: 'unavailable', checks: {database: 'ok', rls: 'failed', encryption: 'failed', snaptrade: 'failed'},
+    requestId: health.headers.get('x-request-id'),
+  });
+
+  let blocked: Response | undefined;
+  for (let i = 0; i < 61; i++) {
+    const response = await call('risk/status');
+    await response.text();
+    if (response.status === 429) {
+      blocked = response;
+      break;
+    }
+    assert.equal(response.status, 200);
+  }
+  assert.ok(blocked && Number(blocked.headers.get('retry-after')) > 0);
+  const sameTenant = await call('risk/status', 'GET', undefined, anotherSessionA);
+  assert.equal(sameTenant.status, 429);
+  await sameTenant.text();
+  const otherTenant = await call('risk/status', 'GET', undefined, sessionB);
+  assert.equal(otherTenant.status, 200);
+  await otherTenant.text();
+
+  const logged = logs.map(line => JSON.parse(line));
+  assert.equal(new Set(logged.map(entry => entry.requestId)).size, logged.length);
+  assert.ok(logged.some(entry => entry.requestId === unavailable.headers.get('x-request-id') &&
+    entry.route === 'journal/:id' && entry.status === 503 && entry.event === 'api_request_failed'));
+  assert.ok(logged.some(entry => entry.route === 'risk/status' && entry.rateLimitStore === 'memory' &&
+    entry.event === 'api_request_completed'));
+  assert.doesNotMatch(logs.join('\n'), /private-tenant-note|private-query-value|forged-tenant|client-supplied-secret|database-private-password|invalid-private-key/);
+  assert.ok(logs.every(line => !line.includes(sessionA) && !line.includes(entryId)));
+});
