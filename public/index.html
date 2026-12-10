@@ -18,6 +18,13 @@
     <section id="workspace" aria-label="Workspace" hidden>
       <p>Signed in as <strong id="role"></strong></p>
       <button id="logout">Sign out</button>
+      <div class="workspace-tabs" role="tablist" aria-label="Workspace tools">
+        <button type="button" id="tab-portfolio" role="tab" aria-controls="panel-portfolio" aria-selected="true">Portfolio</button>
+        <button type="button" id="tab-alerts" role="tab" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">Alerts Center</button>
+        <button type="button" id="tab-journal" role="tab" aria-controls="panel-journal" aria-selected="false" tabindex="-1">Trade Journal</button>
+        <button type="button" id="tab-backtest" role="tab" aria-controls="panel-backtest" aria-selected="false" tabindex="-1">Strategy Backtester</button>
+      </div>
+      <div id="panel-portfolio" role="tabpanel" aria-labelledby="tab-portfolio">
       <section aria-labelledby="broker-heading">
         <h2 id="broker-heading">Brokerage &amp; Portfolio</h2>
         <button id="connect-broker">Connect Brokerage</button>
@@ -174,6 +181,80 @@
       <h2>Research tools</h2>
       <a href="/research/index.html">Open isolated options analyzer</a>
       <p>Manual research is independent of your brokerage and execution ledger.</p>
+      </div>
+      <section id="panel-alerts" class="phase-panel" role="tabpanel" aria-labelledby="tab-alerts" hidden>
+        <h2>Alerts Center</h2>
+        <p>Check rules on demand. Expiration alerts use New York calendar days and in-the-money alerts use brokerage quotes.</p>
+        <form id="alert-form">
+          <fieldset id="alert-fields">
+            <legend>New alert rule</legend>
+            <div class="builder-fields">
+              <label>Ticker <input name="ticker" maxlength="15" placeholder="AAPL" required></label>
+              <label>Expiration <input name="expiration" type="date" required></label>
+              <label>Alert type <select name="kind"><option value="expiration">Expiration</option><option value="itm">In the money</option></select></label>
+            </div>
+            <label id="alert-expiration-fields">Days before expiration <input name="daysBefore" type="number" min="0" max="365" value="7" required></label>
+            <fieldset id="alert-itm-fields" class="builder-fields" hidden disabled aria-label="In-the-money threshold">
+              <label>Option type <select name="optionType"><option value="CALL">Call</option><option value="PUT">Put</option></select></label>
+              <label>Strike <input name="strike" type="number" min="0.01" max="1000000" step="any" required></label>
+              <label>Minimum ITM % <input name="thresholdPercent" type="number" min="0" max="100" step="0.01" value="0" required></label>
+            </fieldset>
+            <div class="builder-actions">
+              <button type="submit">Add rule</button>
+              <button id="check-alerts" type="button">Check alerts</button>
+            </div>
+          </fieldset>
+        </form>
+        <p id="alerts-status" role="status"></p>
+        <div id="alert-rules"></div>
+        <div id="alert-history"></div>
+      </section>
+      <section id="panel-journal" class="phase-panel" role="tabpanel" aria-labelledby="tab-journal" hidden>
+        <h2>Trade Journal</h2>
+        <form id="journal-form">
+          <fieldset id="journal-fields">
+            <legend id="journal-form-title">New trade note</legend>
+            <div class="builder-fields">
+              <label>Trade date <input name="tradedOn" type="date"></label>
+              <label>Ticker <input name="ticker" maxlength="15" placeholder="AAPL"></label>
+              <label>Strategy <input name="strategy" maxlength="80" placeholder="Covered call"></label>
+            </div>
+            <label>Note <textarea name="note" rows="4" maxlength="4000" required></textarea></label>
+            <label>Tags (one per line) <textarea name="tags" rows="2" maxlength="395" placeholder="earnings&#10;rolled"></textarea></label>
+            <div class="builder-actions">
+              <button type="submit">Save note</button>
+              <button id="cancel-journal-edit" type="button" hidden>Cancel edit</button>
+            </div>
+          </fieldset>
+        </form>
+        <p id="journal-status" role="status"></p>
+        <div id="journal-entries"></div>
+      </section>
+      <section id="panel-backtest" class="phase-panel" role="tabpanel" aria-labelledby="tab-backtest" hidden>
+        <h2>Strategy Backtester</h2>
+        <p>Simulate one contract at a time with modeled option premiums and daily closing prices.</p>
+        <form id="backtest-form">
+          <fieldset id="backtest-fields">
+            <legend>Simulation inputs</legend>
+            <div class="builder-fields">
+              <label>Strategy <select name="strategy"><option value="covered-call">Covered Call</option><option value="wheel">Wheel</option><option value="credit-spread">Credit Spread</option></select></label>
+              <label>Absolute short delta <input name="shortDelta" type="number" min="0.05" max="0.5" step="0.01" value="0.30" required></label>
+              <label>Calendar DTE <input name="dte" type="number" min="1" max="365" value="30" required></label>
+              <label>Starting capital (USD) <input name="initialCapital" type="number" min="1" max="1000000000" step="0.01" value="25000" required></label>
+            </div>
+            <fieldset class="builder-fields" id="backtest-spread-fields" aria-label="Credit spread settings" hidden disabled>
+              <label>Spread type <select name="spreadType"><option value="bull-put">Bull put</option><option value="bear-call">Bear call</option></select></label>
+              <label>Strike width (USD) <input name="spreadWidth" type="number" min="0.01" max="1000000" step="0.01" value="5" required></label>
+            </fieldset>
+            <label>Upload daily OHLCV CSV <input id="backtest-file" type="file" accept=".csv,text/csv,text/plain"></label>
+            <label>Daily OHLCV CSV <textarea name="csv" rows="5" aria-describedby="backtest-csv-format" required></textarea></label>
+            <p class="builder-note" id="backtest-csv-format">Paste or upload 2 to 5,000 daily rows in date, open, high, low, close, volume order. Use YYYY-MM-DD dates and prices adjusted for splits.</p>
+            <button type="submit">Run backtest</button>
+          </fieldset>
+        </form>
+        <p id="backtest-status" role="status"></p>
+        <div id="backtest-results"></div>
+      </section>
     </section>
   </main>
 </body>

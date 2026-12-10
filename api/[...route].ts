@@ -6,7 +6,9 @@ import {strategies} from '../src/services/strategies.ts';
 import {strategyTemplatePath,strategyTemplates} from '../src/services/strategyTemplates.ts';
 import {calculatePayoff,PayoffInputError} from '../src/services/payoffEngine.ts';
 import {portfolio} from '../src/services/portfolio.ts';
-import {journal} from '../src/services/journal.ts';
+import {journal,journalEntryRoute,tradeJournal} from '../src/services/journal.ts';
+import {alertRoute,alertMarketQuotes,checkAlerts,createAlert,listAlerts,updateAlert} from '../src/services/alerts.ts';
+import {simulateBacktest} from '../src/services/backtester.ts';
 import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
@@ -26,13 +28,16 @@ const path=new URL(req.url??'/', 'http://localhost').pathname.replace(/^\/api\//
 const method=req.method??'';
 const templatePath=strategyTemplatePath(path);
 const tradePath=tradeProposalRoute(path);
-const allow=tradePath?.allow??templatePath?.allow??(path==='wheel'?['GET','POST','PATCH']:path==='strategies/payoff'?['POST']:['GET','POST']);
+const journalPath=journalEntryRoute(path);
+const alertsPath=alertRoute(path);
+const allow:readonly string[]=alertsPath?.allow??journalPath?.allow??tradePath?.allow??templatePath?.allow??
+ (path==='wheel'?['GET','POST','PATCH']:path==='strategies/payoff'||path==='backtest'?['POST']:['GET','POST']);
 const cookie=(req.headers.cookie??'').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1]??'';
 try{
 if(!allow.includes(method)){res.setHeader('Allow',allow.join(', '));return send(405,{error:'Method not allowed'});}
 if(method!=='GET'&&(!process.env.APP_ORIGIN||req.headers.origin!==process.env.APP_ORIGIN||String(req.headers['content-type']).split(';')[0].trim().toLowerCase()!=='application/json'))return send(403,{error:'Forbidden'});
 const raw=typeof req.body==='string'?req.body:JSON.stringify(req.body??{});
-if(Buffer.byteLength(raw)>32768)return send(413,{error:'Body too large'});
+if(Buffer.byteLength(raw)>(path==='backtest'?1024*1024:32768))return send(413,{error:'Body too large'});
 let b:Record<string,unknown>;try{b=JSON.parse(raw);if(!b||typeof b!=='object'||Array.isArray(b))throw Error();}catch{return send(400,{error:'Invalid body'});}
 if(path.startsWith('auth/'))await edgeLimit(req.headers);
 if(path==='auth/config'&&method==='GET'){const {OIDC_CLIENT_ID:clientId,OIDC_ISSUER:issuer,OIDC_AUDIENCE:audience}=process.env;return send(200,clientId?{configured:true,issuer:issuer??'',audience:audience??'',clientId}:{configured:false});}
@@ -40,6 +45,22 @@ if(path==='auth/session'&&method==='POST'){const ip=clientIP(req.headers);await 
 const u=await identity(cookie);if(!u||!canRead(u.role))return send(401,{error:'Authentication required'});await windowLimit('session-user',u.id,60,60000);
 if(path==='auth/logout'&&method==='POST'){await logout(cookie);res.setHeader('Set-Cookie','__Host-ol=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return send(200,{authenticated:false});}if(path==='auth/session'&&method==='GET')return send(200,{user:u});
 if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});
+if(journalPath||alertsPath||path==='backtest'){
+ try{
+  if(path==='backtest')return send(200,{data:simulateBacktest(b)});
+  const data=await tenant(hash(cookie),async c=>{
+   if(journalPath)return tradeJournal(c,u.id,method,journalPath.id,b);
+   if(alertsPath?.action==='rule')return updateAlert(c,u.id,alertsPath.id,method,b);
+   if(alertsPath?.action==='check')return checkAlerts(c,u.id,tickers=>alertMarketQuotes(c,u.id,tickers));
+   return method==='GET'?listAlerts(c,u.id):createAlert(c,u.id,b);
+  });
+  const status=method==='POST'&&alertsPath?.action!=='check'?201:200;
+  return data===null?send(404,{error:'Record not found'}):send(status,{data});
+ }catch(error){
+  if(error instanceof ValidationError)return send(400,{error:error.message});
+  throw error;
+ }
+}
 if(tradePath){
  const sessionHash=hash(cookie);
  try{

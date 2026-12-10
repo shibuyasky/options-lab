@@ -3,6 +3,7 @@ import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
 import {setupTradeTicket} from './tradeTicket.js';
+import {setupWorkspaceTabs} from './workspaceTabs.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
@@ -116,6 +117,7 @@ async function renderSession(message) {
   portfolioInsights.reset();
   wheelTracker.reset();
   tradeTicket.reset();
+  workspaceTabs.reset();
   login.hidden = true;
   retry.hidden = true;
   try {
@@ -176,6 +178,7 @@ const portfolioInsights=setupPortfolioInsights(brokerApi,portfolioTable);
 const strategyBuilder=setupStrategyBuilder();
 const wheelTracker=setupWheelTracker(brokerApi,portfolioTable);
 const tradeTicket=setupTradeTicket(brokerApi);
+const workspaceTabs=setupWorkspaceTabs(brokerApi,portfolioTable);
 initialize();
 
 async function brokerApi(path,method='GET',signal,body={}) {

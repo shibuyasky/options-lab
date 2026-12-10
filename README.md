@@ -54,8 +54,25 @@ Raw cost per share is the weighted assignment strike of the shares still held. A
 | POST | /api/wheel | `{}` imports SnapTrade transaction history for synced accounts and refreshes the ledger |
 | PATCH | /api/wheel | `{accountId, cycleId, tracked}` includes or excludes an identified cycle |
 
+## Alerts, Trade Journal, and Strategy Backtester
+
+Apply `database/008_alerts_journal.sql` as the migration owner after the runtime roles are installed. Existing journal entries appear in **Trade Journal**.
+
+In **Alerts Center**, add a ticker and expiration, then choose an expiration window or an ITM threshold for a call or put. **Check alerts** evaluates expiration using New York calendar days and uses the synced brokerage connection to request underlying quotes for ITM rules. Each rule can trigger once. Removing a rule preserves its alert history.
+
+In **Strategy Backtester**, paste or upload daily `date,open,high,low,close,volume` CSV data for one underlying. Premiums and strikes are modeled with Black–Scholes and volatility from the latest 20 close-to-close returns, with 25% annual volatility during warm-up. The model uses the first supplied close on or after the target expiration date for settlement, and marks remaining positions at the final close. It assumes one contract, zero interest and dividends, and no transaction costs, slippage, or early exercise. Win rate uses settled trades and includes share P&L for covered calls. The Sharpe-style ratio annualizes daily equity returns with a zero benchmark and 252 sessions per year.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET / POST | `/api/alerts` | List rules and recent history, or create a rule with `ticker`, `expiration`, and either `kind: "expiration"` with `daysBefore` or `kind: "itm"` with `optionType` (`CALL` or `PUT`), `strike`, and optional `thresholdPercent` |
+| PATCH / DELETE | `/api/alerts/{id}` | Set `{enabled}` or remove the rule |
+| POST | `/api/alerts/check` | Check pending rules and return the number of new alerts and any missing quotes |
+| GET / POST | `/api/journal` | List recent entries or create one with `note` and optional `ticker`, `strategy`, `tradedOn`, `tags`, and `accountId` |
+| GET / PATCH / DELETE | `/api/journal/{id}` | Read, update supplied fields, or delete an entry |
+| POST | `/api/backtest` | Run `covered-call`, `wheel`, or `credit-spread` with `strategy`, `bars` (daily OHLCV objects), and optional `shortDelta`, `dte`, `initialCapital`, `spreadType` (`bull-put` or `bear-call`), and `spreadWidth` |
+
 ## API contracts
-POST and PATCH requests require application/json and exact APP_ORIGIN. All routes except session creation require a session. Responses are JSON. Successful domain reads and writes use `{data: ...}`. The Wheel ledger returns the full reconciled history. Other domain lists return at most 100 records.
+Domain routes require an authenticated session. POST, PATCH, and DELETE requests require application/json and exact APP_ORIGIN. Successful domain reads and writes use `{data: ...}`. The Wheel ledger returns the full reconciled history. The journal and alert history return the 100 most recent records.
 
 | Method | Path | Body |
 |---|---|---|

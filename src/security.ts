@@ -10,3 +10,17 @@ export function text(v:unknown,max=200):string {if(typeof v!=='string'||!v.trim(
 export function timestamp(v:unknown):string {if(typeof v!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v)||!Number.isFinite(Date.parse(v))||new Date(v).toISOString()!==v||Date.parse(v)>Date.now()+5000)throw new ValidationError('Invalid timestamp');return v;}
 
 export class ValidationError extends Error {}
+
+export function calendarDay(value: unknown, label: string): string {
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !value.startsWith('0000-')) {
+    const time = Date.parse(value);
+    if (Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value) return value;
+  }
+  throw new ValidationError(`Enter a valid ${label} in YYYY-MM-DD format.`);
+}
+
+export function underlyingTicker(value: unknown): string {
+  const ticker = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (!/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker)) throw new ValidationError('Enter a valid underlying ticker.');
+  return ticker;
+}
