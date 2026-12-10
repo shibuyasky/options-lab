@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {resolveApiRoute} from '../src/api-input.ts';
+import {marketState} from '../src/services/marketCalendar.ts';
+import {createMarketDataEngine, expectedMove, skewAdjustedIv} from '../src/services/marketDataEngine.ts';
+
+const open = Date.parse('2026-10-19T15:00:00Z');
+const expiry = '2026-10-23';
+const nextExpiry = '2026-11-20';
+const json = Response.json;
+const missing = () => new Response(null, {status: 404});
+const quote = {current_price: 601, prev_day_close: 600, high: 603, low: 598, volume: 12_000, iv30: 20};
+const cboeChain = {data: {...quote, options: [
+  {option: 'SPY261023C00600000', bid: 3, ask: 3.2, last_trade_price: 3.15, volume: 9, open_interest: 15, iv: .2},
+  {option: 'SPY261023P00600000', bid: 2, ask: 2.2, iv: .21},
+  {option: 'SPY261120C00600000', bid: 10, ask: 10.2, iv: .22},
+]}};
+
+test('registers both GET routes', () => {
+  assert.deepEqual(resolveApiRoute('market/overview')?.methods, {GET: null});
+  assert.deepEqual(resolveApiRoute('market/chain')?.methods, {GET: null});
+});
+
+test('public quotes coalesce concurrent requests, expire at 15s, and include overview analytics', async () => {
+  let time = open, calls = 0;
+  const engine = createMarketDataEngine({env: {}, now: () => time, fetcher: async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/quotes/SPY.json')) return json({data: {...quote, current_price: 600 + ++calls}});
+    if (path.includes('/intraday/')) return json({data: [600, 601].map((close, i) => ({
+      datetime: `2026-10-19T10:0${i}:00`, price: {close},
+    }))});
+    if (path.includes('/charts/historical/')) return json({data: Array.from({length: 22}, (_, i) => ({
+      date: `2026-09-${String(i + 1).padStart(2, '0')}`, price: {close: 600 + i + i % 2},
+    }))});
+    if (path.includes('/historical_data/')) return json({data: {iv30_annual_low: 10, iv30_annual_high: 30}});
+    return missing();
+  }});
+  const [first, second] = await Promise.all([engine.overview('spy'), engine.overview('SPY')]);
+  assert.deepEqual(first, second);
+  assert.equal(calls, 1);
+  const [row] = first.quotes;
+  assert.equal(row.dataSource, 'delayed');
+  assert.equal(row.marketState, 'open');
+  assert.equal(row.price, 601);
+  assert.equal(row.netChange, 1);
+  assert.equal(row.pctChange, .17);
+  assert.equal(row.dayHigh, 603);
+  assert.equal(row.dayLow, 598);
+  assert.equal(row.volume, 12_000);
+  assert.equal(row.ivRank, 50);
+  assert.equal(row.ivPercentile, null);
+  assert.equal(row.iv30, 20);
+  assert.ok(row.hv30 && row.hv30 > 0);
+  assert.deepEqual(row.expectedMove, expectedMove(601, .2));
+  assert.deepEqual(row.earnings, {date: null, status: 'not-applicable'});
+  assert.equal(row.sparkline.length, 30);
+  assert.equal(row.sparkline[0], 600);
+  assert.equal(row.sparkline.at(-1), 601);
+  time += 14_999;
+  assert.equal((await engine.overview('SPY')).quotes[0].price, 601);
+  time++;
+  assert.equal((await engine.overview('SPY')).quotes[0].price, 602);
+  assert.equal(calls, 2);
+});
+
+test('Cboe daily IV samples produce an empirical percentile and Nasdaq supplies an earnings badge', async () => {
+  let time = open, iv = 20;
+  const engine = createMarketDataEngine({env: {}, now: () => time, fetcher: async input => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.nasdaq.com') return json({data: {
+      primaryData: {lastSalePrice: '$201', lastTradeTimestamp: 'Oct 19, 2026 11:00 AM ET', isRealTime: true},
+      notifications: [{eventTypes: [{eventName: 'Earnings Date', message: 'Earnings Date : Dec 3, 2026'}]}],
+    }});
+    if (url.pathname.includes('/quotes/')) return json({data: {...quote, iv30: iv}});
+    return missing();
+  }});
+  const initial = (await engine.overview('AAPL')).quotes[0];
+  assert.equal(initial.price, 201);
+  assert.equal(initial.dataSource, 'live');
+  assert.equal(initial.sparklineSource, 'simulated');
+  assert.equal(initial.sparkline.length, 30);
+  assert.deepEqual(initial.earnings, {date: '2026-12-03', status: 'estimated'});
+  let observed = 0;
+  while (observed < 21) {
+    time += 86_400_000;
+    if (marketState(time) !== 'open') continue;
+    iv = observed < 10 ? 19 : observed < 20 ? 21 : 20;
+    observed++;
+    if (observed < 21) await engine.overview('AAPL');
+  }
+  const [row] = (await engine.overview('AAPL')).quotes;
+  assert.equal(row.ivHistoryDays, 21);
+  assert.equal(row.ivPercentile, 47.62);
+});
+
+test('configured Tradier wins and only fetches the selected chain, then falls back to cached public chains', async () => {
+  let time = open, tradierWorks = true, publicChainCalls = 0;
+  const requested: string[] = [];
+  const engine = createMarketDataEngine({env: {OPTION_CHAIN_API_KEY: 'test-key'}, now: () => time,
+    fetcher: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.hostname === 'api.tradier.com') {
+        assert.equal(new Headers(init?.headers).get('Authorization'), 'Bearer test-key');
+        if (!tradierWorks) return new Response(null, {status: 503});
+        if (url.pathname.endsWith('/quotes')) return json({quotes: {quote: {last: 600, trade_date: time}}});
+        if (url.pathname.endsWith('/expirations')) return json({expirations: {date: [expiry, nextExpiry]}});
+        requested.push(url.searchParams.get('expiration')!);
+        return json({options: {option: {symbol: 'SPY261023C00600000', option_type: 'call', strike: 600,
+          bid: 3, ask: 3.2, last: 3.1, greeks: {mid_iv: .2, delta: .52}}}});
+      }
+      if (url.pathname.includes('/options/')) {
+        publicChainCalls++;
+        return json(cboeChain);
+      }
+      return missing();
+    },
+  });
+  const live = await engine.chain('SPY', expiry);
+  assert.equal(live.provider, 'Tradier');
+  assert.equal(live.dataSource, 'live');
+  assert.equal(live.calls[0].delta, .52);
+  assert.equal(live.calls[0].last, 3.1);
+  assert.equal(live.calls[0].itm, false);
+  assert.equal(live.calls[0].otm, false);
+  assert.deepEqual(requested, [expiry]);
+  assert.equal(publicChainCalls, 0);
+  tradierWorks = false;
+  time += 60_000;
+  const delayed = await engine.chain('spy', expiry);
+  assert.equal(delayed.provider, 'Cboe');
+  assert.equal(delayed.dataSource, 'delayed');
+  assert.equal(delayed.calls[0].mark, 3.1);
+  assert.equal(delayed.calls[0].last, 3.15);
+  assert.equal(delayed.calls[0].volume, 9);
+  assert.equal(delayed.calls[0].openInterest, 15);
+  assert.equal(delayed.calls[0].itm, true);
+  assert.equal(delayed.puts[0].otm, true);
+  assert.ok(delayed.calls[0].pop! > 0 && delayed.calls[0].pop! < 100);
+  assert.equal((await engine.chain('SPY', nextExpiry)).calls[0].last, null);
+  time += 59_999;
+  await engine.chain('SPY', expiry);
+  assert.equal(publicChainCalls, 1);
+  time++;
+  await engine.chain('SPY', expiry);
+  assert.equal(publicChainCalls, 2);
+});
+
+test('brokerage quote cache is tenant-scoped and falls back per ticker', async () => {
+  const engine = createMarketDataEngine({env: {}, now: () => open, fetcher: async () => missing()});
+  let loads = 0;
+  const account = (scope: string, price: number) => ({scope, load: async () => {
+    loads++;
+    return [{ticker: 'SPY', last: price, bid: price - .02, ask: price + .02}];
+  }});
+  const first = await engine.overview('SPY,QQQ', account('a', 600));
+  assert.equal(first.quotes[0].provider, 'SnapTrade');
+  assert.equal(first.quotes[0].dataSource, 'delayed');
+  assert.equal(first.quotes[1].dataSource, 'simulated');
+  assert.equal((await engine.overview('QQQ,SPY', account('a', 700))).quotes[1].price, 600);
+  assert.equal((await engine.overview('SPY', account('a', 700))).quotes[0].price, 600);
+  assert.equal((await engine.overview('SPY,QQQ', account('b', 700))).quotes[0].price, 700);
+  assert.equal(loads, 2);
+});
+
+test('honors Retry-After across public requests and aborts a timed-out upstream', async () => {
+  let time = open, blockedCalls = 0;
+  const throttled = createMarketDataEngine({env: {}, now: () => time, fetcher: async input => {
+    if (new URL(String(input)).hostname !== 'cdn.cboe.com') return missing();
+    blockedCalls++;
+    return new Response(null, {status: 429, headers: {'Retry-After': '30'}});
+  }});
+  assert.equal((await throttled.chain('SPY')).dataSource, 'simulated');
+  time += 15_000;
+  assert.equal((await throttled.chain('QQQ')).dataSource, 'simulated');
+  assert.equal(blockedCalls, 1);
+  time += 15_000;
+  await throttled.chain('SPY');
+  assert.equal(blockedCalls, 2);
+
+  const signals: AbortSignal[] = [];
+  const timedOut = createMarketDataEngine({env: {}, now: () => open, timeoutMs: 10, fetcher: async (_input, init) => {
+    signals.push(init!.signal!);
+    return new Promise<Response>(() => {});
+  }});
+  assert.equal((await timedOut.overview('SPY')).dataSource, 'simulated');
+  assert(signals.length > 0 && signals.every(signal => signal.aborted));
+});
+
+test('closed-market simulation moves with micro-ticks and keeps the quote and chain coherent', async () => {
+  let time = Date.parse('2026-10-18T17:00:00Z');
+  const engine = createMarketDataEngine({env: {}, now: () => time, fetcher: async () => assert.fail('Market is closed')});
+  const initial = await engine.overview();
+  assert.equal(initial.quotes.length, 10);
+  assert.equal(initial.marketState, 'closed');
+  assert.equal(initial.dataSource, 'simulated');
+  assert.deepEqual(await engine.overview(), initial);
+  const [spy] = initial.quotes;
+  const chain = await engine.chain('SPY');
+  assert.equal(chain.spot, spy.price);
+  assert.equal(chain.dataSource, 'simulated');
+  assert.equal(chain.marketState, 'closed');
+  assert(chain.expirations.some(date => date.type === 'weekly'));
+  assert(chain.expirations.some(date => date.type === 'monthly'));
+  assert(chain.expirations.some(date => date.type === 'LEAPS'));
+  const savedExpiration = '2026-10-28';
+  assert.equal((await engine.chain('SPY', savedExpiration)).expiration, savedExpiration);
+  assert(chain.calls.length > 30 && chain.calls.length === chain.puts.length);
+  assert(chain.calls.every((call, i) => call.strike === chain.puts[i].strike && call.ask! > call.bid!));
+  assert.equal(spy.sparkline.at(-1), spy.price);
+  assert(spy.ask! > spy.bid!);
+  assert(spy.ivPercentile !== null && spy.hv30 !== null);
+  time += 21_000;
+  assert.notEqual((await engine.overview('SPY')).quotes[0].price, spy.price);
+  time = open;
+  const openEngine = createMarketDataEngine({env: {}, now: () => time, fetcher: async () => missing()});
+  assert.equal((await openEngine.chain('SPY')).expirations[0].type, '0DTE');
+  await assert.rejects(openEngine.chain('SPY', '2026-02-31'), /valid future expiration/);
+  await assert.rejects(openEngine.overview('SPY,,QQQ'), /ticker symbols/);
+  assert.equal(marketState(Date.parse('2026-10-19T12:00:00Z')), 'pre');
+  assert.equal(marketState(Date.parse('2026-10-19T21:00:00Z')), 'after');
+  assert.equal(marketState(Date.parse('2026-11-27T19:00:00Z')), 'after');
+  assert.equal(marketState(Date.parse('2026-12-25T15:00:00Z')), 'closed');
+});
+
+test('volatility skew favors downside protection and varies with expiration', () => {
+  const atm = skewAdjustedIv(100, 100, 30 / 365, .3);
+  const downside = skewAdjustedIv(100, 85, 30 / 365, .3);
+  const upside = skewAdjustedIv(100, 115, 30 / 365, .3);
+  assert(downside > atm && downside > upside);
+  assert(skewAdjustedIv(100, 100, .5, .3) > atm);
+  assert(skewAdjustedIv(100, 300, .5, .3) > atm);
+});
+
+test('fills missing market Greeks with known Black-Scholes benchmark values', async () => {
+  const time = Date.parse('2026-10-19T20:00:00Z');
+  const expiration = '2027-10-19';
+  const engine = createMarketDataEngine({env: {}, now: () => time, fetcher: async () => json({data: {
+    current_price: 100, options: [
+      {option: 'SPY271019C00100000', bid: 9.92, ask: 9.94, iv: .2},
+      {option: 'SPY271019P00100000', bid: 6.0, ask: 6.02, iv: .2},
+    ],
+  }})});
+  const {calls: [call], puts: [put]} = await engine.chain('SPY', expiration);
+  const near = (actual: number | null, wanted: number) => {
+    assert(actual !== null && Math.abs(actual - wanted) < .00002, `${actual} vs ${wanted}`);
+  };
+  near(call.delta, .617911);
+  near(call.gamma, .019069);
+  near(call.theta, -.016133);
+  near(call.vega, .381388);
+  near(call.rho, .518661);
+  near(put.delta, -.382089);
+  near(put.gamma, call.gamma!);
+  near(put.vega, call.vega!);
+  near(put.rho, -.442129);
+  assert.equal(call.pop, 35.44);
+});
+
+test('one-standard-deviation expected move uses annual IV and calendar days', () => {
+  assert.deepEqual(expectedMove(100, .2), {days: 30, dollars: 5.73, percent: 5.73});
+  assert.deepEqual(expectedMove(250, .32, 365), {days: 365, dollars: 80, percent: 32});
+  assert.deepEqual(expectedMove(200, .5, 0), {days: 0, dollars: 0, percent: 0});
+});

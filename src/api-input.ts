@@ -83,6 +83,8 @@ const routes = new Map<string, Methods>([
   })}],
   ['analysis/portfolio', {POST: empty}],
   ['market/quotes', {GET: null}],
+  ['market/overview', {GET: null}],
+  ['market/chain', {GET: null}],
   ['market/options/:symbol', {GET: null}],
   ['brokers', {GET: null}],
   ['brokers/connect', {POST: empty}],

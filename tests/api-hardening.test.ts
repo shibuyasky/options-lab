@@ -118,6 +118,28 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   assert.equal(wrongOrigin.status, 403);
   assert.equal(transactions.length, 0);
 
+  const anonymousOverview = await call('market/overview', 'GET', undefined, '');
+  assert.equal(anonymousOverview.status, 401);
+  await anonymousOverview.json();
+  const clock = t.mock.method(Date, 'now', () => Date.parse('2026-10-18T17:00:00Z'));
+  try {
+    const overview = await call('market/overview?symbols=SPY');
+    assert.equal(overview.status, 200);
+    const {quotes, dataSource} = await overview.json();
+    assert.equal(dataSource, 'simulated');
+    assert.equal(quotes[0].sparkline.length, 30);
+    const chain = await call('[...route]?__path=market/chain&symbol=SPY&expiration=2026-10-23');
+    assert.equal(chain.status, 200);
+    const {calls, puts, spot} = await chain.json();
+    assert.ok(calls.length > 0 && puts.length > 0);
+    assert.equal(spot, quotes[0].price);
+    const invalidChain = await call('market/chain?symbol=SPY&expiration=bad');
+    assert.equal(invalidChain.status, 400);
+    await invalidChain.json();
+  } finally {
+    clock.mock.restore();
+  }
+
   const own = await call(`journal/${entryId}`);
   assert.deepEqual(await own.json(), {data: {id: entryId, note}});
   const otherRead = await call(`journal/${entryId}?private-query-value=yes`, 'GET', undefined, sessionB);

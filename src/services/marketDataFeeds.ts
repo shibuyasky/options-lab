@@ -1,0 +1,324 @@
+import {DAY_MS, optionDte} from '../market-date.ts';
+
+export const QUOTE_TTL = 15_000;
+export const CHAIN_TTL = 60_000;
+
+export async function withinDeadline<T>(timeoutMs: number, run: (signal: AbortSignal) => Promise<T>) {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      run(controller.signal),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          reject(new Error('Market data deadline exceeded'));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export class MarketCache<T> {
+  private readonly entries = new Map<string, {value: T | null; until: number}>();
+  private readonly pending = new Map<string, Promise<T | null>>();
+
+  constructor(maxEntries: number, now: () => number) {
+    this.maxEntries = maxEntries;
+    this.now = now;
+  }
+
+  private readonly maxEntries: number;
+  private readonly now: () => number;
+
+  get(key: string, ttl: number, load: () => Promise<T | null>): Promise<T | null> {
+    const entry = this.entries.get(key);
+    if (entry && entry.until > this.now()) return Promise.resolve(entry.value);
+    const pending = this.pending.get(key);
+    if (pending) return pending;
+    if (this.pending.size >= this.maxEntries) return Promise.resolve(null);
+    const task = Promise.resolve().then(load).catch(() => null).then(value => {
+      this.entries.delete(key);
+      if (this.entries.size >= this.maxEntries) this.entries.delete(this.entries.keys().next().value!);
+      this.entries.set(key, {value, until: this.now() + (value === null ? 5_000 : ttl)});
+      return value;
+    }).finally(() => this.pending.delete(key));
+    this.pending.set(key, task);
+    return task;
+  }
+}
+
+type HostLimit = {active: number; windowStart: number; requests: number; blockedUntil: number};
+
+export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeoutMs: number) {
+  const limits = new Map<string, HostLimit>();
+  const standard = new MarketCache<unknown>(512, now);
+  const chains = new MarketCache<unknown>(24, now);
+
+  async function get<T>(url: URL, ttl: number, headers: Record<string, string> = {}, chain = false): Promise<T | null> {
+    const cache = chain ? chains : standard;
+    return await cache.get(url.href, ttl, async () => {
+      const current = now();
+      const limit = limits.get(url.hostname) ?? {active: 0, windowStart: current, requests: 0, blockedUntil: 0};
+      limits.set(url.hostname, limit);
+      if (current - limit.windowStart >= 60_000) {
+        limit.windowStart = current;
+        limit.requests = 0;
+      }
+      if (limit.blockedUntil > current || limit.active >= 40 || limit.requests >= 120) return null;
+      limit.active++;
+      limit.requests++;
+      try {
+        return await withinDeadline(timeoutMs, async signal => {
+          const response = await fetcher(url, {headers: {Accept: 'application/json', ...headers}, signal, redirect: 'error'});
+          if (!response.ok) {
+            if (response.status === 429) {
+              const retry = response.headers.get('Retry-After');
+              const delay = retry === null ? NaN : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - now();
+              const until = now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 30_000);
+              limit.blockedUntil = Math.max(limit.blockedUntil, until);
+            }
+            void response.body?.cancel().catch(() => {});
+            return null;
+          }
+          return await response.json();
+        });
+      } catch {
+        limit.blockedUntil = Math.max(limit.blockedUntil, now() + 5_000);
+        return null;
+      } finally {
+        limit.active--;
+      }
+    }) as T | null;
+  }
+
+  return get;
+}
+
+export type DataSource = 'live' | 'delayed' | 'simulated';
+export const finite = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+export const positive = (value: unknown) => (finite(value) ?? 0) > 0 ? value as number : null;
+export const nonnegative = (value: unknown) => (finite(value) ?? -1) >= 0 ? value as number : null;
+const array = <T>(value: T | T[] | null | undefined): T[] =>
+  value == null ? [] : Array.isArray(value) ? value : [value];
+
+export interface FeedQuote {
+  price: number;
+  bid: number | null;
+  ask: number | null;
+  previousClose?: number | null;
+  netChange?: number | null;
+  pctChange?: number | null;
+  dayHigh?: number | null;
+  dayLow?: number | null;
+  volume?: number | null;
+  asOf: string | null;
+  dataSource: 'live' | 'delayed';
+  provider: string;
+}
+
+type OptionKind = 'CALL' | 'PUT';
+export interface FeedContract {
+  symbol: string;
+  expiration: string;
+  kind: OptionKind;
+  strike: number;
+  bid: number | null;
+  ask: number | null;
+  last: number | null;
+  volume: number | null;
+  openInterest: number | null;
+  iv: number | null;
+  delta: number | null;
+  gamma: number | null;
+  theta: number | null;
+  vega: number | null;
+  rho: number | null;
+}
+
+type FeedGreeks = Partial<Pick<FeedContract, 'delta' | 'gamma' | 'theta' | 'vega' | 'rho'>>;
+type ChainFields = {bid?: number; ask?: number; volume?: number; open_interest?: number};
+type CboeOption = ChainFields & FeedGreeks & {option?: string; iv?: number; last_trade_price?: number};
+type TradierOption = ChainFields & {
+  symbol?: string; option_type?: string; strike?: number; last?: number; expiration_date?: string;
+  greeks?: FeedGreeks & {mid_iv?: number};
+};
+type CboeQuote = {
+  current_price?: number; prev_day_close?: number; price_change?: number; price_change_percent?: number;
+  bid?: number; ask?: number; high?: number; low?: number; volume?: number; iv30?: number; last_trade_time?: string;
+};
+type TradierQuote = {
+  last?: number; prevclose?: number; change?: number; change_percentage?: number;
+  bid?: number; ask?: number; high?: number; low?: number; volume?: number; trade_date?: number;
+};
+type NasdaqQuote = {
+  primaryData?: {lastSalePrice?: string; netChange?: string; percentageChange?: string; volume?: string;
+    bidPrice?: string; askPrice?: string; isRealTime?: boolean; lastTradeTimestamp?: string};
+  keyStats?: {dayrange?: {value?: string}};
+  notifications?: {eventTypes?: {eventName?: string; message?: string}[]}[];
+};
+type CboeBar = {datetime?: string; date?: string; price?: {close?: number}; close?: number};
+
+function iso(time: number) {
+  const date = new Date(time);
+  return Number.isFinite(date.valueOf()) ? date.toISOString() : null;
+}
+
+function easternTimestamp(value: string | undefined) {
+  if (typeof value !== 'string' || !value) return null;
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.exec(value);
+  if (!match) return iso(Date.parse(value));
+  const utc = Date.parse(`${match[1]}T${match[2]}Z`);
+  return iso(utc + optionDte(match[1], 0) * DAY_MS - Date.parse(`${match[1]}T16:00:00Z`));
+}
+
+function exchangeNumber(value: string | undefined) {
+  if (typeof value !== 'string' || !value) return null;
+  const cleaned = value.replace(/[$,%]/g, '').trim();
+  return cleaned ? finite(Number(cleaned)) : null;
+}
+
+const exchangeDate = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}, \d{4}\b/i;
+function nasdaqTimestamp(value: string | undefined) {
+  if (typeof value !== 'string') return null;
+  const date = value.match(exchangeDate)?.[0];
+  const time = value.match(/(\d{1,2}):(\d{2}) (AM|PM)/i);
+  if (!date || !time) return null;
+  const day = iso(Date.parse(date + ' UTC'))?.slice(0, 10);
+  const hour = Number(time[1]) % 12 + (time[3].toUpperCase() === 'PM' ? 12 : 0);
+  return easternTimestamp(`${day}T${String(hour).padStart(2, '0')}:${time[2]}`);
+}
+
+function prices(fields: ChainFields, greeks: FeedGreeks | undefined, iv: unknown, last: unknown) {
+  return {
+    bid: nonnegative(fields.bid), ask: positive(fields.ask), last: positive(last),
+    volume: nonnegative(fields.volume), openInterest: nonnegative(fields.open_interest),
+    iv: positive(iv), delta: finite(greeks?.delta), gamma: finite(greeks?.gamma),
+    theta: finite(greeks?.theta), vega: finite(greeks?.vega), rho: finite(greeks?.rho),
+  };
+}
+
+export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof marketDataFeeds>) {
+  const key = env.OPTION_CHAIN_API_KEY?.trim();
+  const configured = (env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier') === 'tradier';
+  const environment = env.OPTION_CHAIN_ENVIRONMENT?.trim().toLowerCase() || 'production';
+  const sandbox = environment === 'sandbox';
+
+  function tradier<T>(endpoint: string, params: Record<string, string>, ttl: number, chain = false) {
+    if (!key || !configured || (!sandbox && environment !== 'production')) return Promise.resolve(null);
+    const host = sandbox ? 'sandbox.tradier.com' : 'api.tradier.com';
+    const url = new URL(`https://${host}/v1/markets/${endpoint}`);
+    url.search = new URLSearchParams(params).toString();
+    return get<T>(url, ttl, {Authorization: `Bearer ${key}`}, chain);
+  }
+
+  const cboe = <T>(endpoint: string, symbol: string, ttl: number, chain = false) => get<{data?: T}>(
+    new URL(`https://cdn.cboe.com/api/global/delayed_quotes/${endpoint}/${encodeURIComponent(symbol)}.json`), ttl, {}, chain,
+  );
+  const cboeQuote = (quote: CboeQuote | undefined): FeedQuote | null => {
+    const price = positive(quote?.current_price);
+    if (!quote || price === null) return null;
+    return {price, bid: positive(quote.bid), ask: positive(quote.ask), previousClose: positive(quote.prev_day_close),
+      netChange: finite(quote.price_change), pctChange: finite(quote.price_change_percent), dayHigh: positive(quote.high),
+      dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: easternTimestamp(quote.last_trade_time),
+      dataSource: 'delayed', provider: 'Cboe'};
+  };
+
+  return {
+    async tradierQuote(symbol: string, now: number): Promise<FeedQuote | null> {
+      const data = await tradier<{quotes?: {quote?: TradierQuote | TradierQuote[]}}>(
+        'quotes', {symbols: symbol.replace('.', '/')}, QUOTE_TTL,
+      );
+      const [quote] = array(data?.quotes?.quote);
+      const price = positive(quote?.last);
+      if (!quote || price === null) return null;
+      const tradeDate = positive(quote.trade_date);
+      const time = tradeDate === null ? NaN : tradeDate < 1e11 ? tradeDate * 1000 : tradeDate;
+      return {price, bid: positive(quote.bid), ask: positive(quote.ask), previousClose: positive(quote.prevclose),
+        netChange: finite(quote.change), pctChange: finite(quote.change_percentage), dayHigh: positive(quote.high),
+        dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: iso(time),
+        dataSource: !sandbox && Math.abs(now - time) <= 120_000 ? 'live' : 'delayed', provider: 'Tradier'};
+    },
+    async tradierDates(symbol: string) {
+      const result = await tradier<{expirations?: {date?: string | string[]}}>(
+        'options/expirations', {symbol: symbol.replace('.', '/'), includeAllRoots: 'true'}, CHAIN_TTL,
+      );
+      return array(result?.expirations?.date);
+    },
+    async tradierChain(symbol: string, expiration: string): Promise<FeedContract[]> {
+      const result = await tradier<{options?: {option?: TradierOption | TradierOption[]}}>(
+        'options/chains', {symbol: symbol.replace('.', '/'), expiration, greeks: 'true'}, CHAIN_TTL, true,
+      );
+      return array(result?.options?.option).flatMap(option => {
+        const kind = option?.option_type === 'call' ? 'CALL' : option?.option_type === 'put' ? 'PUT' : null;
+        const strike = positive(option?.strike);
+        if (typeof option?.symbol !== 'string' || !kind || strike === null ||
+            (option.expiration_date && option.expiration_date !== expiration)) return [];
+        return [{symbol: option.symbol, expiration, kind, strike,
+          ...prices(option, option.greeks, option.greeks?.mid_iv, option.last)}];
+      });
+    },
+    async publicQuote(symbol: string) {
+      const {data} = await cboe<CboeQuote>('quotes', symbol, QUOTE_TTL) ?? {};
+      const iv = positive(data?.iv30);
+      return {quote: cboeQuote(data), iv30: iv === null ? null : iv / 100};
+    },
+    async nasdaq(symbol: string, etf: boolean, now: number) {
+      const url = new URL(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info`);
+      url.searchParams.set('assetclass', etf ? 'etf' : 'stocks');
+      const result = await get<{data?: NasdaqQuote}>(url, QUOTE_TTL);
+      const data = result?.data;
+      const primary = data?.primaryData;
+      const price = positive(exchangeNumber(primary?.lastSalePrice));
+      const range = data?.keyStats?.dayrange?.value;
+      const [low, high] = (typeof range === 'string' ? range : '').split(/\s*[-–]\s*/).map(exchangeNumber);
+      const asOf = nasdaqTimestamp(primary?.lastTradeTimestamp);
+      const quote: FeedQuote | null = price === null ? null : {
+        price, netChange: exchangeNumber(primary?.netChange), pctChange: exchangeNumber(primary?.percentageChange),
+        dayLow: positive(low), dayHigh: positive(high), volume: nonnegative(exchangeNumber(primary?.volume)),
+        bid: positive(exchangeNumber(primary?.bidPrice)), ask: positive(exchangeNumber(primary?.askPrice)),
+        asOf, dataSource: primary?.isRealTime && asOf && Math.abs(now - Date.parse(asOf)) <= 120_000 ? 'live' : 'delayed',
+        provider: 'Nasdaq',
+      };
+      const event = array(data?.notifications).flatMap(item => array(item?.eventTypes))
+        .find(item => item?.eventName === 'Earnings Date');
+      const date = typeof event?.message === 'string' ? event.message.match(exchangeDate)?.[0] : null;
+      return {quote, earningsDate: date ? iso(Date.parse(date + ' UTC'))?.slice(0, 10) ?? null : null};
+    },
+    async intraday(symbol: string) {
+      const result = await cboe<CboeBar[]>('charts/intraday', symbol, QUOTE_TTL);
+      return array(result?.data).filter(bar => bar && typeof bar.datetime === 'string')
+        .sort((a, b) => a.datetime!.localeCompare(b.datetime!))
+        .flatMap(bar => positive(bar.price?.close) ?? []);
+    },
+    async daily(symbol: string) {
+      const result = await cboe<CboeBar[]>('charts/historical', symbol, 60 * 60_000);
+      return array(result?.data).filter(bar => bar && typeof (bar.datetime ?? bar.date) === 'string')
+        .sort((a, b) => (a.datetime ?? a.date)!.localeCompare((b.datetime ?? b.date)!))
+        .flatMap(bar => positive(bar.price?.close ?? bar.close) ?? []);
+    },
+    async ivRange(symbol: string) {
+      const result = await cboe<{iv30_annual_low?: number; iv30_annual_high?: number}>('historical_data', symbol, 60 * 60_000);
+      const low = positive(result?.data?.iv30_annual_low), high = positive(result?.data?.iv30_annual_high);
+      return low !== null && high !== null && high > low ? [low / 100, high / 100] as const : null;
+    },
+    async publicChain(symbol: string) {
+      const result = await cboe<CboeQuote & {options?: CboeOption[]}>('options', symbol, CHAIN_TTL, true);
+      const quote = cboeQuote(result?.data);
+      const contracts = array(result?.data?.options).flatMap(option => {
+        if (typeof option?.option !== 'string') return [];
+        const match = /(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/.exec(option.option);
+        if (!match) return [];
+        const [, year, month, day, side, strikeCode] = match;
+        const strike = Number(strikeCode) / 1000;
+        if (!strike) return [];
+        const kind: OptionKind = side === 'C' ? 'CALL' : 'PUT';
+        return [{symbol: option.option, expiration: `20${year}-${month}-${day}`, kind, strike,
+          ...prices(option, option, option.iv, option.last_trade_price)}];
+      });
+      return {quote, contracts};
+    },
+  };
+}

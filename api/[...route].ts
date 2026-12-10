@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
+import {marketDataEngine} from '../src/services/marketDataEngine.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import {brokers} from '../src/services/brokers.ts';
 import {strategies} from '../src/services/strategies.ts';
@@ -192,6 +193,17 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return analysis?send(201,analysis):send(409,{error:'Sync a brokerage account before running portfolio analysis.'});
   }
   if(path==='market/quotes'&&method==='GET')return send(200,await tenant(sessionHash,c=>marketQuotes(c,u.id,url.searchParams.get('symbols')??'')));
+  if(path==='market/overview'){
+   const brokerage=process.env.SNAPTRADE_CLIENT_ID && process.env.SNAPTRADE_CONSUMER_KEY ? {
+    scope:u.id,
+    load:async (symbols:string[],signal:AbortSignal)=>
+     (await tenant(sessionHash,c=>marketQuotes(c,u.id,symbols.join(','),undefined,signal))).quotes,
+   } : undefined;
+   return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage));
+  }
+  if(path==='market/chain'){
+   return send(200,await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration')));
+  }
   if(path.startsWith('market/options/')&&method==='GET'){
    const symbol=path.slice('market/options/'.length).toUpperCase();
    const params=url.searchParams;

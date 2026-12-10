@@ -246,16 +246,17 @@ export async function readAccountTransactions(client:ReturnType<typeof snaptrade
   }
 }
 
-export async function marketQuotes(c:PoolClient,tenantId:string,symbols:string,client=snaptradeClient()) {
+export async function marketQuotes(c:PoolClient,tenantId:string,symbols:string,client=snaptradeClient(),signal?:AbortSignal) {
   const tickers=[...new Set(symbols.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean))];
   if(!tickers.length||tickers.length>10||tickers.some(s=>!/^[A-Z][A-Z0-9.\-]{0,14}$/.test(s)))throw new ValidationError('Provide 1 to 10 ticker symbols');
   const auth=await credentials(c,tenantId,false,client);
   const portfolio=await readPortfolio(c,tenantId);
   const account=portfolio.accounts[0];
   if(!auth||!account)return {quotes:[],available:false,reason:'Connect and sync a brokerage first'};
+  signal?.throwIfAborted();
   const {data}=await sdkCall('getUserAccountQuotes',()=>client.trading.getUserAccountQuotes({
     ...auth,accountId:account.account_id,symbols:tickers.join(','),useTicker:true
-  },requestOptions),[auth.userSecret]);
+  },signal?{...requestOptions,signal}:requestOptions),[auth.userSecret]);
   const quotes=(data ?? []).map(q=>({ticker:q.symbol?.symbol ?? '',last:q.last_trade_price ?? null,bid:q.bid_price ?? null,ask:q.ask_price ?? null}));
   const prices=Object.fromEntries(quotes.filter(q=>q.last!==null).map(q=>[q.ticker,q.last!]));
   return {quotes,analysis:analyzePortfolio(portfolio.accounts,prices,Date.now()),available:true,retrievedAt:new Date().toISOString()};
