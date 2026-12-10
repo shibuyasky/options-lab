@@ -15,6 +15,16 @@
   <link rel="icon" href="data:,">
 </head>
 <body>
+  <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
+    <div class="drawer-heading"><h2 id="live-drawer-heading">Switch to Live Account</h2><button type="button" id="close-live-drawer" aria-label="Close Live account setup">✕</button></div>
+    <p>Connect your brokerage with SnapTrade to load your holdings and balances.</p>
+    <dl id="live-checks" class="live-checks" aria-label="Live service status"></dl>
+    <p id="live-setup-status" class="feedback" role="status"></p>
+    <div class="drawer-actions">
+      <button type="button" id="live-connect" class="button-primary">Sign In &amp; Connect Brokerage (SnapTrade)</button>
+      <button type="button" id="live-paper">Continue in Paper Mode</button>
+    </div>
+  </dialog>
   <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="terminal-header">
     <div class="masthead">
@@ -28,6 +38,10 @@
       <div class="terminal-controls">
         <button type="button" id="open-option-lab" class="button-quiet" aria-label="Option Chain"><span class="lab-nav-full">Option Chain</span><span class="lab-nav-short" aria-hidden="true">Chain</span></button>
         <span id="feed-status" class="feed-status" data-source="simulated" role="status"><i aria-hidden="true"></i><span>Simulated</span></span>
+        <div class="mode-toggle" role="group" aria-label="Account workspace mode">
+          <button type="button" id="mode-paper" aria-pressed="true">Paper</button>
+          <button type="button" id="mode-live" aria-pressed="false">Live</button>
+        </div>
         <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Live 5s</span></button>
         <div id="session-controls" class="session-controls" hidden>
           <span class="session-role sr-only" aria-label="Session role" id="role"></span>
@@ -202,7 +216,7 @@
               </div>
               <div class="builder-actions">
                 <button type="button" id="connect-broker" class="button-primary">Connect brokerage</button>
-                <button type="button" id="sync-broker" disabled title="Connect a brokerage first" aria-describedby="sync-help">Sync now</button>
+                <button type="button" id="sync-broker" disabled title="Connect a brokerage first" aria-describedby="sync-help">Sync Broker</button>
                 <span id="sync-help" class="sr-only">Connect a brokerage first</span>
               </div>
             </div>

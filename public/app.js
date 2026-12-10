@@ -12,6 +12,7 @@ import {setupPaperWorkspace} from './paperWorkspace.js';
 import {setupTerminal} from './terminal.js';
 import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
+import {setupLiveMode} from './liveMode.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
@@ -79,7 +80,7 @@ async function readConfig(signal) {
   return config;
 }
 
-async function startLogin() {
+async function startLogin(reportError = false) {
   const {signal} = brokerageSession;
   login.disabled = true;
   feedback(status, 'Opening sign-in…', 'loading');
@@ -106,6 +107,7 @@ async function startLogin() {
     }));
     location.assign(authorize.href);
   } catch (error) {
+    if (reportError === true && !signal.aborted) throw error;
     if (!signal.aborted) feedback(status, error instanceof AuthRequestError ? error.message : 'Could not start sign-in. Try again.', 'error');
   } finally {
     if (!signal.aborted) login.disabled = false;
@@ -163,6 +165,7 @@ function resetWorkspace() {
 }
 
 function openPaper() {
+  liveMode.cancel();
   resetWorkspace();
   sessionGate.hidden = true;
   terminalHome.hidden = true;
@@ -239,11 +242,7 @@ async function renderSession(message) {
 login.addEventListener('click', startLogin);
 document.getElementById('launch-paper').addEventListener('click', openPaper);
 document.getElementById('switch-paper').addEventListener('click', openPaper);
-document.getElementById('leave-paper').addEventListener('click', async () => {
-  await renderSession('');
-  if (!paperWorkspace.hidden) return;
-  document.getElementById(workspace.hidden ? 'launch-paper' : 'tab-portfolio').focus();
-});
+document.getElementById('leave-paper').addEventListener('click', () => liveMode.open());
 retry.addEventListener('click', () => renderSession(''));
 logout.addEventListener('click', async () => {
   logout.disabled = true;
@@ -270,6 +269,10 @@ async function initialize() {
     }
   }
   if (paperWorkspace.hidden) await renderSession(message);
+  if (liveMode.resume()) {
+    await liveMode.open();
+    if (!message && document.getElementById('live-drawer').open) document.getElementById('live-connect').click();
+  }
 }
 
 
@@ -668,5 +671,23 @@ const terminal = setupTerminal({
     if (button.disabled && available) terminal.selectSymbol(available);
     (button.disabled ? document.getElementById('paper-ticker') : button).focus();
   },
+});
+const liveMode = setupLiveMode({
+  async readSession() {
+    const response = await api('session');
+    await requireAuthSuccess(response, 'Could not check your session.');
+    return response.json();
+  },
+  readHealth: () => brokerApi('health'),
+  readPortfolio: () => brokerApi('portfolio'),
+  activate: () => renderSession(''),
+  signIn: () => startLogin(true),
+  async connect() {
+    const {redirectUri} = await brokerApi('brokers/connect', 'POST', brokerageSession.signal);
+    const url = new URL(redirectUri);
+    if (url.protocol !== 'https:') throw new Error('Could not open the brokerage connection portal.');
+    location.assign(url.href);
+  },
+  paper: openPaper,
 });
 initialize();

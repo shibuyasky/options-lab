@@ -376,6 +376,8 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   }
 
   function setMode(next) {
+    byId('mode-paper').setAttribute('aria-pressed', String(next !== 'live'));
+    byId('mode-live').setAttribute('aria-pressed', String(next === 'live'));
     if (mode === next) return onMode(mode);
     if (palette.open) closePalette();
     stopPolling();
