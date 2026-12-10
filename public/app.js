@@ -212,3 +212,26 @@ document.getElementById('connect-broker').addEventListener('click',async()=>{
   catch(error){document.getElementById('broker-status').textContent=error.message;button.disabled=false;}
 });
 document.getElementById('sync-broker').addEventListener('click',()=>syncBrokerage());
+
+document.getElementById('scan-market').addEventListener('click',async()=>{
+ const button=document.getElementById('scan-market'),feedback=document.getElementById('scanner-status');
+ button.disabled=true;feedback.textContent='Loading brokerage market data?';
+ try{
+  const portfolio=await brokerApi('portfolio');
+  const watched=document.getElementById('watch-symbols').value.trim();
+  const symbols=watched || [...new Set(portfolio.accounts.flatMap(a=>a.positions.filter(p=>p.kind!=='option').map(p=>p.ticker)))].slice(0,10).join(',');
+  if(!symbols)throw Error('Sync holdings or enter watched tickers first.');
+  const result=await brokerApi('market/quotes?symbols='+encodeURIComponent(symbols));
+  const target=document.getElementById('scanner-results');target.replaceChildren();
+  if(!result.available)throw Error(result.reason);
+  target.append(portfolioTable('Brokerage quotes',['Ticker','Last','Bid','Ask'],result.quotes.map(q=>[q.ticker,currency(q.last),currency(q.bid),currency(q.ask)])));
+  for(const account of result.analysis ?? []){
+   const original=portfolio.accounts.find(a=>a.account_id===account.accountId);
+   target.append(portfolioTable('Share coverage ? '+accountLabel(original?.account ?? {id:account.accountId}),['Ticker','Shares','Covered shares','Uncovered shares','Available calls','Uncovered short calls'],account.coverage.map(p=>[p.ticker,quantity(p.shares),quantity(p.coveredShares),quantity(p.uncoveredShares),p.availableContracts,p.uncoveredShortCalls])));
+   target.append(portfolioTable('Short option watch',['Ticker','Expiration','DTE','Within 14 days','In the money'],account.risks.map(p=>[p.ticker,p.expiration,p.dte,p.nearExpiration?'Yes':'No',p.inTheMoney===null?'Quote unavailable':p.inTheMoney?'Yes':'No'])));
+  }
+  const chain=await brokerApi('market/options/'+encodeURIComponent(symbols.split(',')[0].trim()));
+  feedback.textContent=chain.reason;
+ }catch(error){feedback.textContent=error.message;}
+ finally{button.disabled=false;}
+});

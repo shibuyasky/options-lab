@@ -1,4 +1,4 @@
-import {connectBroker,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
+import {marketQuotes,optionChainAvailability,connectBroker,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {brokers} from '../src/services/brokers.ts';
 import {strategies} from '../src/services/strategies.ts';
 import {portfolio} from '../src/services/portfolio.ts';
@@ -19,7 +19,9 @@ if(path==='auth/session'&&method==='POST'){const ip=clientIP(req.headers);await 
 const u=await identity(cookie);if(!u||!canRead(u.role))return send(401,{error:'Authentication required'});await windowLimit('session-user',u.id,60,60000);
 if(path==='auth/logout'&&method==='POST'){await logout(cookie);res.setHeader('Set-Cookie','__Host-ol=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return send(200,{authenticated:false});}if(path==='auth/session'&&method==='GET')return send(200,{user:u});
 if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,reason:'Phase 2: no execution engine'});
-if(path==='market/quotes'||path==='orders/submit')return send(409,{error:'Capability not enabled in Phase 2'});
+if(path==='market/quotes'&&method==='GET')return send(200,await tenant(hash(cookie),c=>marketQuotes(c,u.id,new URL(req.url??'/', 'http://localhost').searchParams.get('symbols')??'')));
+if(path.startsWith('market/options/')&&method==='GET')return send(200,optionChainAvailability(path.slice('market/options/'.length)));
+if(path==='orders/submit')return send(409,{error:'Capability not enabled in Phase 2'});
 if(path==='brokers/connect'&&method==='POST')return send(200,await tenant(hash(cookie),c=>connectBroker(c,u.id)));
 if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(hash(cookie),c=>syncBroker(c,u.id)));
 if(path==='brokers'&&method==='GET')return send(200,await tenant(hash(cookie),c=>listBrokers(c,u.id)));

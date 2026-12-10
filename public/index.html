@@ -26,6 +26,22 @@
         <p id="broker-status" role="status"></p>
         <div id="broker-tables"></div>
       </section>
+      <section aria-labelledby="scanner-heading">
+        <h2 id="scanner-heading">Strategy Scanner &amp; Option Chain</h2>
+        <label for="watch-symbols">Watch tickers (up to 10, comma separated)</label>
+        <input id="watch-symbols" placeholder="AAPL, MSFT" maxlength="160">
+        <label for="scanner-template">Strategy template</label>
+        <select id="scanner-template" disabled title="Live option-chain provider required to enable candidate filtering">
+          <option value="time-efficiency">Time Efficiency</option>
+          <option value="capital-protection">Capital Protection</option>
+          <option value="maximum-income">Maximum Income</option>
+          <option value="wheel">Wheel Strategy</option>
+          <option value="portfolio-recovery">Portfolio Recovery</option>
+        </select>
+        <button id="scan-market">Inspect holdings &amp; quotes</button>
+        <p id="scanner-status" role="status"></p>
+        <div id="scanner-results"></div>
+      </section>
       <h2>Research tools</h2>
       <a href="/research/index.html">Open isolated options analyzer</a>
       <p>Manual research is independent of your brokerage and execution ledger.</p>

@@ -1,3 +1,4 @@
+import {analyzePortfolio} from './strategyScanner.ts';
 import {Snaptrade, SnaptradeAuth} from 'snaptrade-typescript-sdk';
 import type {PoolClient} from 'pg';
 import {hash,seal,unseal} from '../security.ts';
@@ -133,4 +134,23 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
   for(const s of snapshots) await c.query('INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions) VALUES($1,$2,$3,$4,$5)',
     [tenantId,s.id,JSON.stringify(s.account),JSON.stringify(s.balances),JSON.stringify(s.positions)]);
   return readPortfolio(c,tenantId);
+}
+
+export async function marketQuotes(c:PoolClient,tenantId:string,symbols:string,client=snaptradeClient()) {
+  const tickers=[...new Set(symbols.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean))];
+  if(!tickers.length||tickers.length>10||tickers.some(s=>!/^[A-Z][A-Z0-9.\-]{0,14}$/.test(s)))throw new Error('Provide 1 to 10 ticker symbols');
+  const auth=await credentials(c,tenantId,false,client);
+  const portfolio=await readPortfolio(c,tenantId);
+  const account=portfolio.accounts[0];
+  if(!auth||!account)return {quotes:[],available:false,reason:'Connect and sync a brokerage first'};
+  const {data}=await sdkCall('getUserAccountQuotes',()=>client.trading.getUserAccountQuotes({
+    ...auth,accountId:account.account_id,symbols:tickers.join(','),useTicker:true
+  }),[auth.userSecret]);
+  const quotes=(data ?? []).map(q=>({ticker:q.symbol?.symbol ?? '',last:q.last_trade_price ?? null,bid:q.bid_price ?? null,ask:q.ask_price ?? null}));
+  const prices=Object.fromEntries(quotes.filter(q=>q.last!==null).map(q=>[q.ticker,q.last!]));
+  return {quotes,analysis:analyzePortfolio(portfolio.accounts,prices,Date.now()),available:true,retrievedAt:new Date().toISOString()};
+}
+export function optionChainAvailability(symbol:string) {
+ return {available:false,symbol,expirations:[],contracts:[],
+   reason:'The installed SnapTrade SDK does not expose an option-chain API. Live option candidates require a supported market-data provider.'};
 }
