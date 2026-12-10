@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type {IncomingMessage, ServerResponse} from 'node:http';
 import pg from 'pg';
 import handler from '../api/[...route].ts';
+import {marketDataEngine} from '../src/services/marketDataEngine.ts';
 import {diagnosePortfolio} from '../src/services/portfolioAnalysis.ts';
 import {computePortfolioAnalytics} from '../src/services/portfolioAnalytics.ts';
 import {hash} from '../src/security.ts';
@@ -62,6 +63,12 @@ test('portfolio analysis validates, scopes database access to the session, and s
         assert.deepEqual(params, []);
         return {rows: hasAccounts ? accounts : []};
       }
+      if (sql.includes('FROM broker_portfolios')) {
+        assert.equal(sessionHash, hash(session));
+        assert.match(sql, /WHERE tenant_id=\$1/);
+        assert.deepEqual(params, ['server-identity']);
+        return {rows: hasAccounts ? accounts : []};
+      }
       if (sql.includes('INSERT INTO public.ai_portfolio_analyses')) {
         assert.equal(sessionHash, hash(session));
         assert.match(sql, /VALUES \(\(SELECT auth_api\.current_tenant\(\)\)/);
@@ -91,6 +98,29 @@ test('portfolio analysis validates, scopes database access to the session, and s
   assert.equal(statements.filter(sql => sql === 'COMMIT').length, 2);
   assert.match(JSON.stringify(created.result.report), /delivery exposure beyond shares held/);
   assert.equal(created.headers.get('Cache-Control'), 'no-store');
+
+  const payoffUrl = '/api/analytics/payoff';
+  const body = {underlyingPrice: 100, legs: [{side: 'short', kind: 'put', strike: 95, premium: 2, dte: 30}]};
+  assert.equal((await call({url: payoffUrl, body, signedIn: false})).status, 401);
+  assert.equal((await call({url: payoffUrl, body: {...body, underlyingPrice: '100'}})).status, 400);
+  assert.equal((await call({url: payoffUrl, body: {...body, scenario: {ivShiftPts: -50}}})).status, 400);
+  const payoff = await call({url: payoffUrl, body});
+  assert.equal(payoff.status, 200);
+  assert.deepEqual((payoff.result.data as {breakEvens: number[]}).breakEvens, [93]);
+
+  const telemetryUrl = '/api/portfolio/telemetry';
+  const loadMarket = t.mock.method(marketDataEngine, 'portfolioMarketData', async (tickers: string[]) => {
+    assert.deepEqual(tickers, ['SPY', 'AAA']);
+    return {quotes: new Map([['SPY', 500], ['AAA', 100]]), closes: new Map(), sectors: new Map(),
+      volatilities: new Map()};
+  });
+  assert.equal((await call({url: telemetryUrl, method: 'GET', signedIn: false})).status, 401);
+  assert.equal((await call({url: telemetryUrl, method: 'POST'})).status, 405);
+  const telemetry = await call({url: telemetryUrl, method: 'GET'});
+  assert.equal(telemetry.status, 200);
+  assert.equal(telemetry.headers.get('Cache-Control'), 'no-store');
+  assert.equal((telemetry.result.data as {accountCount: number}).accountCount, 1);
+  assert.equal(loadMarket.mock.callCount(), 1);
 
   statements.length = 0;
   hasAccounts = false;

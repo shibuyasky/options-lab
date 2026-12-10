@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {alertRoute} from './services/alerts.ts';
 import {BACKTEST_MAX_BARS} from './services/backtester.ts';
 import {journalEntryRoute} from './services/journal.ts';
+import {scenarioPayoffSchema} from './services/payoffEngine.ts';
 import {strategyTemplatePath} from './services/strategyTemplates.ts';
 import {tradeProposalRoute} from './services/tradeProposals.ts';
 
@@ -82,6 +83,7 @@ const routes = new Map<string, Methods>([
     accountId: text(200), cycleId: z.string().regex(/^[a-f0-9]{64}$/), tracked: z.boolean(),
   })}],
   ['analysis/portfolio', {POST: empty}],
+  ['analytics/payoff', {POST: scenarioPayoffSchema}],
   ['market/quotes', {GET: null}],
   ['market/overview', {GET: null}],
   ['market/chain', {GET: null}],
@@ -98,6 +100,7 @@ const routes = new Map<string, Methods>([
   ['strategies/version', {POST: z.strictObject({strategyId: uuid, rules: draft})}],
   ['strategies/payoff', {POST: payoff}],
   ['portfolio', {GET: null}],
+  ['portfolio/telemetry', {GET: null}],
   ['portfolio/snapshots', {GET: null, POST: z.strictObject({
     accountId: uuid, observedAt: z.iso.datetime({precision: 3}), currency: z.literal('USD'),
     equity: decimal, cash: decimal, realizedPnl: decimal, marginDebit: decimal.refine(value => !value.startsWith('-')),

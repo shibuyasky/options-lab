@@ -1,5 +1,6 @@
 import {blackScholes} from './blackScholes.ts';
-import {optionDte} from '../market-date.ts';
+import {DAY_MS, marketDate, optionDte} from '../market-date.ts';
+import type {DailyClose} from './marketDataFeeds.ts';
 
 export interface BrokerPosition {
   kind: string;
@@ -11,12 +12,15 @@ export interface BrokerPosition {
   strike?: string | number | null;
   expiration?: string | null;
   multiplier?: number | null;
+  sector?: string | null;
+  impliedVolatility?: number | null;
 }
 
 export interface BrokerBalance {
   currency: string | null;
   cash: string | null;
   buyingPower?: string | null;
+  optionsBuyingPower?: string | number | null;
   netValue?: string | null;
   marginDebit?: string | null;
 }
@@ -60,6 +64,11 @@ const numeric = (value: unknown) =>
 const currencyOf = (value?: string | null) => value?.trim().toUpperCase() || 'Unknown';
 const tickerOf = (position: BrokerPosition) => position.ticker?.trim().toUpperCase();
 const holdingKey = (currency: string, ticker: string) => `${currency}:${ticker}`;
+function underlyingSpot(currency: string, ticker: string, spots: ReturnType<typeof syncedSpots>,
+  usdQuotes: ReadonlyMap<string, number>) {
+  const quote = currency === 'USD' ? numeric(usdQuotes.get(ticker)) : null;
+  return quote !== null && quote > 0 ? quote : spots.get(holdingKey(currency, ticker))?.price;
+}
 function percent(numerator: number, denominator: number) {
   const ratio = denominator > 0 ? numerator / denominator * 100 : NaN;
   return Number.isFinite(ratio) ? ratio : null;
@@ -132,7 +141,8 @@ function capitalMetrics(total: ReturnType<typeof emptyCurrency>) {
   };
 }
 
-export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: number, usdQuotes: ReadonlyMap<string, number> = new Map()) {
+export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: number, usdQuotes: ReadonlyMap<string, number> = new Map(),
+  usdVolatilities: ReadonlyMap<string, number> = new Map()) {
   const spots = syncedSpots(accounts);
   const currencies = new Map<string, ReturnType<typeof emptyCurrency>>();
   const holdings = new Map<string, ReturnType<typeof emptyHolding>>();
@@ -182,8 +192,7 @@ export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: numb
       const strike = numeric(position.strike);
       const multiplier = numeric(position.multiplier);
       const units = quantity === null ? null : quantity * (multiplier !== null && multiplier > 0 ? multiplier : 100);
-      const quote = currency === 'USD' ? numeric(usdQuotes.get(ticker)) : null;
-      const spot = quote !== null && quote > 0 ? quote : spots.get(key)?.price;
+      const spot = underlyingSpot(currency, ticker, spots, usdQuotes);
 
       if (units !== null && units < 0 && kind === 'CALL') {
         local.shortCallShares -= units;
@@ -200,7 +209,12 @@ export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: numb
         } else capital.unpricedShortPuts++;
       }
       if (spot && spot > 0 && strike && strike > 0 && days > 0 && units !== null && (kind === 'CALL' || kind === 'PUT')) {
-        addGreeks(holding.greeks, blackScholes(kind, {spot, strike, years: days / 365, ...greekAssumptions}), units);
+        const positionIv = numeric(position.impliedVolatility);
+        const underlyingIv = currency === 'USD' ? numeric(usdVolatilities.get(ticker)) : null;
+        const volatility = positionIv && positionIv >= 0.0001 && positionIv <= 10 ? positionIv
+          : underlyingIv && underlyingIv >= 0.0001 && underlyingIv <= 10 ? underlyingIv : greekAssumptions.volatility;
+        addGreeks(holding.greeks, blackScholes(kind, {spot, strike, years: days / 365,
+          riskFreeRate: greekAssumptions.riskFreeRate, volatility}), units);
         holding.estimatedOptionPositions++;
       } else {
         holding.unestimatedOptionPositions++;
@@ -276,3 +290,196 @@ export function computePortfolioAnalytics(accounts: BrokerPortfolio[], now: numb
 }
 
 export type PortfolioAnalytics = ReturnType<typeof computePortfolioAnalytics>;
+
+interface TelemetryMarketData {
+  quotes?: ReadonlyMap<string, number>;
+  closes?: ReadonlyMap<string, readonly DailyClose[]>;
+  sectors?: ReadonlyMap<string, string>;
+  volatilities?: ReadonlyMap<string, number>;
+}
+
+const benchmark = 'SPY';
+const sectorFunds = new Map(Object.entries({
+  SPY: 'Broad Market', QQQ: 'Broad Market', VTI: 'Broad Market', IWM: 'Broad Market',
+  XLC: 'Communication Services', XLY: 'Consumer Discretionary', XLP: 'Consumer Staples',
+  XLE: 'Energy', XLF: 'Financials', XLV: 'Health Care', XLI: 'Industrials',
+  XLB: 'Materials', XLRE: 'Real Estate', XLK: 'Technology', XLU: 'Utilities',
+}));
+
+export function telemetryMarketTickers(accounts: BrokerPortfolio[]) {
+  const weights = new Map<string, number>();
+  for (const account of accounts) {
+    for (const position of account.positions) {
+      const ticker = tickerOf(position);
+      if (currencyOf(position.currency) !== 'USD' || !numeric(position.quantity) ||
+          !/^[A-Z][A-Z0-9.\-]{0,14}$/.test(ticker)) continue;
+      weights.set(ticker, (weights.get(ticker) ?? 0) + Math.abs(numeric(position.marketValue) ?? 0));
+    }
+  }
+  if (!weights.size) return [];
+  const tickers = [...weights].filter(([ticker]) => ticker !== benchmark)
+    .sort(([a, left], [b, right]) => right - left || a.localeCompare(b));
+  return [benchmark, ...tickers.slice(0, 15).map(([ticker]) => ticker)];
+}
+
+function betaToSpy(asset: readonly DailyClose[], spy: readonly DailyClose[]) {
+  const closes = new Map(asset.map(bar => [bar.date, bar.close]));
+  const matched = spy.filter(bar => closes.has(bar.date)).slice(-61);
+  const returns = matched.slice(1).map((bar, i) => ({
+    market: bar.close / matched[i].close - 1,
+    asset: closes.get(bar.date)! / closes.get(matched[i].date)! - 1,
+  }));
+  if (returns.length < 20) return null;
+  const meanMarket = returns.reduce((sum, row) => sum + row.market, 0) / returns.length;
+  const meanAsset = returns.reduce((sum, row) => sum + row.asset, 0) / returns.length;
+  const variance = returns.reduce((sum, row) => sum + (row.market - meanMarket) ** 2, 0);
+  const covariance = returns.reduce((sum, row) =>
+    sum + (row.market - meanMarket) * (row.asset - meanAsset), 0);
+  return variance > 0 && Number.isFinite(covariance / variance) ? covariance / variance : null;
+}
+
+function upcomingExpirations(accounts: BrokerPortfolio[], now: number, spots: ReturnType<typeof syncedSpots>,
+  quotes: ReadonlyMap<string, number>) {
+  const cells = new Map<string, {
+    currency: string; ticker: string; expiration: string; daysToExpiration: number;
+    longContracts: number; shortCalls: number; shortPuts: number;
+    assignmentRisk: {high: number; watch: number; low: number; unknown: number};
+  }>();
+  for (const account of accounts) {
+    for (const position of account.positions) {
+      if (position.kind !== 'option' || !position.expiration) continue;
+      const expiration = position.expiration;
+      const days = optionDte(expiration, now);
+      const quantity = numeric(position.quantity);
+      if (!(days > 0) || !quantity) continue;
+      const ticker = tickerOf(position) || 'Unknown';
+      const currency = currencyOf(position.currency);
+      const kind = position.putCall?.toUpperCase();
+      if (kind !== 'CALL' && kind !== 'PUT') continue;
+      const key = JSON.stringify([currency, ticker, expiration]);
+      const cell = cells.get(key) ?? {currency, ticker, expiration, daysToExpiration: Math.ceil(days),
+        longContracts: 0, shortCalls: 0, shortPuts: 0, assignmentRisk: {high: 0, watch: 0, low: 0, unknown: 0}};
+      cells.set(key, cell);
+      if (quantity > 0) {
+        cell.longContracts += quantity;
+        continue;
+      }
+      if (kind === 'CALL') cell.shortCalls -= quantity;
+      else cell.shortPuts -= quantity;
+      const spot = underlyingSpot(currency, ticker, spots, quotes);
+      const strike = numeric(position.strike);
+      if (!spot || strike === null || strike <= 0) {
+        cell.assignmentRisk.unknown -= quantity;
+        continue;
+      }
+      const moneyness = (spot / strike - 1) * (kind === 'CALL' ? 1 : -1);
+      const severity = moneyness > 0 ? 'high' : moneyness >= -0.02 - Number.EPSILON ? 'watch' : 'low';
+      cell.assignmentRisk[severity] -= quantity;
+    }
+  }
+  return [...cells.values()].sort((a, b) => a.expiration.localeCompare(b.expiration) ||
+    a.currency.localeCompare(b.currency) || a.ticker.localeCompare(b.ticker));
+}
+
+export function computePortfolioTelemetry(accounts: BrokerPortfolio[], now: number, market: TelemetryMarketData = {}) {
+  const quotes = market.quotes ?? new Map<string, number>();
+  const metrics = computePortfolioAnalytics(accounts, now, quotes, market.volatilities);
+  const spots = syncedSpots(accounts);
+  const positionSectors = new Map<string, string>();
+  const power = new Map<string, {total: number; count: number; generic: number}>();
+  for (const account of accounts) {
+    const balances = new Map((account.balances ?? []).map(balance => [currencyOf(balance.currency), balance]));
+    for (const [currency, balance] of balances) {
+      const options = numeric(balance.optionsBuyingPower);
+      const amount = options ?? numeric(balance.buyingPower);
+      if (amount === null) continue;
+      const aggregate = power.get(currency) ?? {total: 0, count: 0, generic: 0};
+      aggregate.total += amount;
+      aggregate.count++;
+      aggregate.generic += Number(options === null);
+      power.set(currency, aggregate);
+    }
+    for (const position of account.positions) {
+      const sector = position.sector?.trim();
+      if (sector) positionSectors.set(holdingKey(currencyOf(position.currency), tickerOf(position)), sector);
+    }
+  }
+
+  const asOfDate = marketDate(now);
+  const earliestDate = marketDate(now - 120 * DAY_MS);
+  const historical = (ticker: string) => [...new Map((market.closes?.get(ticker) ?? [])
+    .filter(bar => bar.date >= earliestDate && bar.date <= asOfDate && Number.isFinite(bar.close) && bar.close > 0)
+    .map(bar => [bar.date, bar])).values()].sort((a, b) => a.date.localeCompare(b.date));
+  const spy = historical(benchmark);
+  const lastSpy = spy.at(-1);
+  const spySpot = underlyingSpot('USD', benchmark, spots, quotes) ??
+    (lastSpy && lastSpy.date >= marketDate(now - 7 * DAY_MS) ? lastSpy.close : null);
+  const missingBetaTickers: string[] = [];
+  let coveredTickers = 0;
+  let betaDelta = 0;
+
+  const tickerConcentration = metrics.holdings.map(holding => {
+    const {currency, ticker, grossMarketValue, concentrationPct, greeks, unestimatedOptionPositions} = holding;
+    const sector = (currency === 'USD' ? sectorFunds.get(ticker) ?? market.sectors?.get(ticker) : undefined)
+      ?? positionSectors.get(holdingKey(currency, ticker)) ?? 'Unknown';
+    const spot = underlyingSpot(currency, ticker, spots, quotes);
+    const beta = currency === 'USD' ? ticker === benchmark ? 1 : betaToSpy(historical(ticker), spy) : null;
+    let betaWeightedSpyDelta: number | null = null;
+    if (currency === 'USD') {
+      if (!unestimatedOptionPositions && greeks.delta === 0) {
+        betaWeightedSpyDelta = 0;
+        coveredTickers++;
+      } else if (beta !== null && spySpot && (spot || ticker === benchmark)) {
+        betaWeightedSpyDelta = ticker === benchmark ? greeks.delta : greeks.delta * beta * spot! / spySpot;
+        betaDelta += betaWeightedSpyDelta;
+        coveredTickers++;
+      }
+      if (betaWeightedSpyDelta === null || unestimatedOptionPositions) missingBetaTickers.push(ticker);
+    }
+    return {ticker, currency, sector, grossMarketValue, concentrationPct, beta, betaWeightedSpyDelta,
+      unpricedPositions: holding.unpricedPositions, unestimatedOptionPositions};
+  });
+
+  const bySector = new Map<string, {sector: string; currency: string; grossMarketValue: number}>();
+  const grossByCurrency = new Map(metrics.currencies.map(row => [row.currency, row.grossMarketValue]));
+  for (const {sector, currency, grossMarketValue} of tickerConcentration) {
+    const key = holdingKey(currency, sector);
+    const row = bySector.get(key) ?? {currency, sector, grossMarketValue: 0};
+    row.grossMarketValue += grossMarketValue;
+    bySector.set(key, row);
+  }
+  const sectorConcentration = [...bySector.values()].map(row => ({
+    ...row, concentrationPct: percent(row.grossMarketValue, grossByCurrency.get(row.currency)!),
+  })).sort((a, b) => a.currency.localeCompare(b.currency) || b.grossMarketValue - a.grossMarketValue ||
+    a.sector.localeCompare(b.sector));
+
+  const usdHoldings = tickerConcentration.filter(row => row.currency === 'USD');
+  return {
+    asOf: metrics.asOf, accountCount: metrics.accountCount,
+    currencies: metrics.currencies.map(({currency, capital, greeks}) => {
+      const buyingPower = power.get(currency);
+      const completePower = buyingPower?.count === capital.accountCount;
+      const holdings = tickerConcentration.filter(row => row.currency === currency);
+      return {
+        currency, netLiquidity: capital.netValue,
+        optionsBuyingPower: completePower ? buyingPower.total : null,
+        buyingPowerSource: completePower ? buyingPower.generic ? 'includes-broker-buying-power' : 'broker-options-buying-power' : null,
+        cashReservePct: capital.cashAccounts === capital.accountCount && capital.cash !== null && capital.netValue !== null
+          ? percent(capital.cash, capital.netValue) : null,
+        dailyThetaDecay: greeks.theta, vegaPerIvPoint: greeks.vega,
+        unestimatedOptionPositions: holdings.reduce((sum, row) => sum + row.unestimatedOptionPositions, 0),
+      };
+    }),
+    betaWeightedSpyDelta: coveredTickers || !usdHoldings.length ? betaDelta : null,
+    spyPrice: spySpot, missingBetaTickers: missingBetaTickers.sort(),
+    tickerConcentration, sectorConcentration,
+    expirationHeatmap: upcomingExpirations(accounts, now, spots, quotes),
+    assumptions: {
+      ...metrics.greekAssumptions,
+      impliedVolatility: 'Position IV, underlying 30-day IV, or 30% fallback, in that order.',
+      cashReserve: 'Net cash divided by net liquidity in the same currency.',
+      betaWeightedDelta: 'USD holdings in equivalent SPY shares. Beta uses 20 to 60 matched daily returns.',
+      assignmentRisk: 'Short contracts are high when in the money and watch at the money or within 2% out of the money.',
+    },
+  };
+}

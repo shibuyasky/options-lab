@@ -261,3 +261,21 @@ test('one-standard-deviation expected move uses annual IV and calendar days', ()
   assert.deepEqual(expectedMove(250, .32, 365), {days: 365, dollars: 80, percent: 32});
   assert.deepEqual(expectedMove(200, .5, 0), {days: 0, dollars: 0, percent: 0});
 });
+
+test('portfolio market data returns dated closes, quotes, implied volatility and sector metadata', async () => {
+  const engine = createMarketDataEngine({env: {}, now: () => open, fetcher: async input => {
+    const path = new URL(String(input)).pathname;
+    if (path.endsWith('/quotes/AAA.json')) return json({data: {...quote, current_price: 101, iv30: 32}});
+    if (path.endsWith('/charts/historical/AAA.json')) return json({data: [
+      {datetime: '2026-10-16T16:00:00', price: {close: 100}},
+      {date: '2026-10-15', close: 98}, {date: '2026-10-14', close: 0},
+    ]});
+    if (path.endsWith('/AAA/company-profile')) return json({data: {Sector: {value: 'Technology'}}});
+    return missing();
+  }});
+  const {quotes, closes, sectors, volatilities} = await engine.portfolioMarketData(['AAA', 'SPY']);
+  assert.deepEqual([...quotes], [['AAA', 101]]);
+  assert.deepEqual([...volatilities], [['AAA', .32]]);
+  assert.deepEqual([...sectors], [['AAA', 'Technology']]);
+  assert.deepEqual([...closes], [['AAA', [{date: '2026-10-15', close: 98}, {date: '2026-10-16', close: 100}]]]);
+});

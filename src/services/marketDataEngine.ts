@@ -319,7 +319,28 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     return format(tape.quote, expirations, expiration, simulatedContracts(symbol, expiration, state, time, tape));
   }
 
-  return {overview, chain};
+  async function portfolioMarketData(tickers: readonly string[]) {
+    const cutoff = marketDate(now() - 7 * DAY_MS);
+    const quotes = new Map<string, number>();
+    const closes = new Map<string, Awaited<ReturnType<typeof feeds.dailyCloses>>>();
+    const sectors = new Map<string, string>();
+    const volatilities = new Map<string, number>();
+    await Promise.all(tickers.map(async ticker => {
+      const [tape, history, sector] = await Promise.all([
+        feeds.publicQuote(ticker), feeds.dailyCloses(ticker), feeds.companySector(ticker),
+      ]);
+      const latest = history.at(-1);
+      const quote = tape.quote && (!tape.quote.asOf || tape.quote.asOf.slice(0, 10) >= cutoff) ? tape.quote : null;
+      const spot = quote?.price ?? (latest && latest.date >= cutoff ? latest.close : null);
+      if (spot !== null) quotes.set(ticker, spot);
+      if (quote && tape.iv30 !== null) volatilities.set(ticker, tape.iv30);
+      if (history.length) closes.set(ticker, history);
+      if (sector) sectors.set(ticker, sector);
+    }));
+    return {quotes, closes, sectors, volatilities};
+  }
+
+  return {overview, chain, portfolioMarketData};
 }
 
 export const marketDataEngine = createMarketDataEngine();

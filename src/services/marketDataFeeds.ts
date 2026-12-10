@@ -161,6 +161,8 @@ type NasdaqQuote = {
 };
 type CboeBar = {datetime?: string; date?: string; price?: {close?: number}; close?: number};
 
+export interface DailyClose {date: string; close: number}
+
 function iso(time: number) {
   const date = new Date(time);
   return Number.isFinite(date.valueOf()) ? date.toISOString() : null;
@@ -225,6 +227,15 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: easternTimestamp(quote.last_trade_time),
       dataSource: 'delayed', provider: 'Cboe'};
   };
+
+  async function dailyCloses(symbol: string): Promise<DailyClose[]> {
+    const result = await cboe<CboeBar[]>('charts/historical', symbol, 60 * 60_000);
+    return array(result?.data).flatMap(bar => {
+      const date = (bar?.datetime ?? bar?.date)?.slice(0, 10);
+      const close = positive(bar?.price?.close ?? bar?.close);
+      return date && /^\d{4}-\d{2}-\d{2}$/.test(date) && close !== null ? [{date, close}] : [];
+    }).sort((a, b) => a.date.localeCompare(b.date));
+  }
 
   return {
     async tradierQuote(symbol: string, now: number): Promise<FeedQuote | null> {
@@ -293,11 +304,17 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
         .sort((a, b) => a.datetime!.localeCompare(b.datetime!))
         .flatMap(bar => positive(bar.price?.close) ?? []);
     },
+    dailyCloses,
     async daily(symbol: string) {
-      const result = await cboe<CboeBar[]>('charts/historical', symbol, 60 * 60_000);
-      return array(result?.data).filter(bar => bar && typeof (bar.datetime ?? bar.date) === 'string')
-        .sort((a, b) => (a.datetime ?? a.date)!.localeCompare((b.datetime ?? b.date)!))
-        .flatMap(bar => positive(bar.price?.close ?? bar.close) ?? []);
+      return (await dailyCloses(symbol)).map(bar => bar.close);
+    },
+    async companySector(symbol: string) {
+      const result = await get<{data?: {Sector?: {value?: string}}}>(
+        new URL(`https://api.nasdaq.com/api/company/${encodeURIComponent(symbol)}/company-profile`),
+        24 * 60 * 60_000, {Accept: 'application/json', 'User-Agent': 'Mozilla/5.0'},
+      );
+      const sector = result?.data?.Sector?.value;
+      return typeof sector === 'string' && sector.trim() ? sector.trim() : null;
     },
     async ivRange(symbol: string) {
       const result = await cboe<{iv30_annual_low?: number; iv30_annual_high?: number}>('historical_data', symbol, 60 * 60_000);

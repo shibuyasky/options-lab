@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {calculatePayoff, PayoffInputError} from '../src/services/payoffEngine.ts';
+import {calculatePayoff, calculateScenarioPayoff, PayoffInputError} from '../src/services/payoffEngine.ts';
+import {blackScholes, normalCdf} from '../src/services/blackScholes.ts';
 import type {PayoffInput} from '../src/services/payoffEngine.ts';
 
 function payoff(strategy: PayoffInput['strategy'], quotes: [number, number][], stockBasis?: number,
@@ -93,4 +94,150 @@ test('a small positive premium is preserved and does not create a flat break-eve
   assert.deepEqual(modeled.breakEvenRanges, []);
   assert.ok(Math.abs(modeled.breakEvens[0] - 0.0000999999) < 1e-17);
   assert.ok(Number.isFinite(modeled.annualizedRoc));
+});
+
+const leg = (side: 'long' | 'short', kind: 'call' | 'put', strike: number, premium: number, dte = 30, contracts = 1) =>
+  ({side, kind, strike, premium, dte, contracts});
+
+function scenario(legs: ReturnType<typeof leg>[], overrides: Record<string, unknown> = {}) {
+  return calculateScenarioPayoff({underlyingPrice: 100, impliedVolatility: 0.30, riskFreeRate: 0, legs, ...overrides});
+}
+
+function near(actual: number, expected: number, tolerance = 1e-8) {
+  assert.ok(Math.abs(actual - expected) < tolerance, `${actual} differs from ${expected}`);
+}
+
+test('scenario iron condor computes exact roots and risk-neutral probability outside the chart sampling', () => {
+  const result = scenario([leg('long', 'put', 85, 1), leg('short', 'put', 90, 2),
+    leg('short', 'call', 110, 2), leg('long', 'call', 115, 1)]);
+  assert.equal(result.points.length, 120);
+  assert.deepEqual(result.breakEvens, [88, 112]);
+  assert.deepEqual(result.breakEvenRanges, []);
+  assert.equal(result.netCredit, 200);
+  assert.equal(result.netDebit, 0);
+  assert.equal(result.maxProfit, 200);
+  assert.equal(result.maxLoss, 300);
+  assert.equal(result.buyingPower, 300);
+  near(result.annualizedRoc!, (200 / 300) * (365 / 30));
+  const d = (price: number) => (Math.log(price / 100) + 0.30 ** 2 / 2 * 30 / 365) / (0.30 * Math.sqrt(30 / 365));
+  near(result.probabilityOfProfit, normalCdf(d(112)) - normalCdf(d(88)));
+  assert.ok(result.greeks.theta > 0);
+  assert.ok(result.greeks.vega < 0);
+});
+
+test('scenario bull put spread respects arbitrary leg order and contract sizes', () => {
+  const spread = scenario([leg('short', 'put', 95, 2, 30, 2), leg('long', 'put', 90, 1, 30, 2)]);
+  assert.deepEqual(spread.breakEvens, [94]);
+  assert.equal(spread.maxProfit, 200);
+  assert.equal(spread.maxLoss, 800);
+  assert.equal(spread.buyingPower, 800);
+  assert.ok(spread.greeks.delta > 0);
+  const ratio = scenario([leg('short', 'call', 110, 2, 30, 2), leg('long', 'call', 100, 5)]);
+  assert.deepEqual(ratio.breakEvens, [101, 119]);
+  assert.equal(ratio.maxProfit, 900);
+  assert.equal(ratio.maxLoss, null);
+  assert.equal(ratio.buyingPower, null);
+  assert.equal(ratio.annualizedRoc, null);
+});
+
+test('scenario covered calls and collars include stock P/L, shares and entry capital', () => {
+  const stock = {shares: 100, costBasis: 100};
+  const covered = scenario([leg('short', 'call', 110, 2)], {stock});
+  assert.deepEqual(covered.breakEvens, [98]);
+  assert.equal(covered.maxProfit, 1200);
+  assert.equal(covered.maxLoss, 9800);
+  assert.equal(covered.buyingPower, 9800);
+  assert.ok(covered.greeks.delta > 0 && covered.greeks.delta < 100);
+  assert.ok(covered.greeks.rho < 0);
+  const collar = scenario([leg('short', 'call', 110, 2), leg('long', 'put', 90, 3)], {stock});
+  assert.deepEqual(collar.breakEvens, [101]);
+  assert.equal(collar.netDebit, 100);
+  assert.equal(collar.maxProfit, 900);
+  assert.equal(collar.maxLoss, 1100);
+  assert.equal(collar.buyingPower, 10_100);
+  const flat = scenario([leg('short', 'call', 100, 3), leg('long', 'put', 100, 3)], {stock});
+  assert.deepEqual(flat.breakEvens, []);
+  assert.deepEqual(flat.breakEvenRanges, [{from: 0, to: null}]);
+  assert.equal(flat.probabilityOfProfit, 0);
+});
+
+test('cash-secured put and long call include the correct tails and settle after expiry', () => {
+  const cashSecured = scenario([leg('short', 'put', 95, 2)]);
+  assert.deepEqual(cashSecured.breakEvens, [93]);
+  assert.equal(cashSecured.maxProfit, 200);
+  assert.equal(cashSecured.maxLoss, 9300);
+  assert.equal(cashSecured.buyingPower, 9300);
+  const staggeredPuts = scenario([leg('short', 'put', 95, 2), leg('short', 'put', 90, 3, 60)]);
+  assert.equal(staggeredPuts.buyingPower, 18_000);
+  const call = scenario([leg('long', 'call', 180, 100)], {
+    scenario: {underlyingPriceShiftPct: 10, daysForward: 35},
+  });
+  assert.equal(call.scenarioSpot, 100 * 1.1);
+  assert.equal(call.scenarioProfitLoss, -10_000);
+  assert.deepEqual(call.breakEvens, [280]);
+  assert.ok(call.points.at(-1)!.price > 280);
+  assert.equal(call.maxProfit, null);
+  assert.equal(call.maxLoss, 10_000);
+  assert.equal(call.probabilityOfProfit, 0);
+  assert.deepEqual(call.greeks, {delta: 0, gamma: 0, theta: 0, vega: 0, rho: 0});
+  for (const point of call.points) assert.equal(point.expirationProfitLoss, point.theoreticalProfitLoss);
+});
+
+test('calendar values the back leg at the front expiry and solves two break-even prices', () => {
+  for (const kind of ['call', 'put'] as const) {
+    const legs = [leg('short', kind, 100, 2.5), leg('long', kind, 100, 4.5, 60)];
+    const calendar = scenario(legs, {scenario: {daysForward: 30}});
+    const option = (spot: number) => blackScholes(kind === 'call' ? 'CALL' : 'PUT',
+      {spot, strike: 100, years: 30 / 365, volatility: 0.30, riskFreeRate: 0});
+    near(calendar.maxProfit!, (option(100).price - 2) * 100);
+    assert.equal(calendar.maxLoss, 200);
+    assert.equal(calendar.buyingPower, 200);
+    assert.equal(calendar.expirationHorizonDays, 30);
+    assert.equal(calendar.breakEvens.length, 2);
+    assert.ok(calendar.breakEvens[0] < 100 && calendar.breakEvens[1] > 100);
+    for (const root of calendar.breakEvens) {
+      const front = Math.max(0, kind === 'call' ? root - 100 : 100 - root);
+      near(option(root).price - front, 2);
+    }
+    near(calendar.greeks.vega, option(100).vega * 100);
+    assert.equal(calendar.probabilityOfProfit, 1);
+    near(calendar.scenarioProfitLoss, calendar.maxProfit!);
+    for (const point of calendar.points) near(point.expirationProfitLoss, point.theoreticalProfitLoss);
+  }
+});
+
+test('diagonal scenarios apply spot, IV and time shocks independently of the baseline curve', () => {
+  const legs = [leg('short', 'call', 105, 1.5), leg('long', 'call', 100, 4, 60)];
+  const result = scenario(legs, {scenario: {underlyingPriceShiftPct: 5, ivShiftPts: 7, daysForward: 10}});
+  near(result.scenarioSpot, 105);
+  const options = [[100, 50, 1], [105, 20, -1]].map(([strike, days, sign]) => ({
+    sign, value: blackScholes('CALL', {strike, spot: 105, years: days / 365, volatility: .37, riskFreeRate: 0}),
+  }));
+  near(result.scenarioProfitLoss, (options[0].value.price - options[1].value.price - 2.5) * 100);
+  for (const key of ['delta', 'gamma', 'vega', 'theta', 'rho'] as const) {
+    near(result.greeks[key], options.reduce((sum, {value, sign}) => sum + value[key] * sign * 100, 0));
+  }
+  const point = result.points[60];
+  const baseline = (strike: number, days: number) => blackScholes('CALL',
+    {spot: point.price, strike, years: days / 365, volatility: .30, riskFreeRate: 0}).price;
+  near(point.t0ProfitLoss, (baseline(100, 60) - baseline(105, 30) - 2.5) * 100);
+  assert.equal(result.breakEvens.length, 1);
+  assert.equal(result.maxLoss, 250);
+  assert.ok(result.maxProfit! > 250);
+  assert.ok(result.probabilityOfProfit > 0 && result.probabilityOfProfit < 1);
+  const reverse = scenario([leg('long', 'call', 105, 1.5), leg('short', 'call', 100, 4, 60)]);
+  assert.equal(reverse.buyingPower, null);
+});
+
+test('scenario validation enforces complete signed legs, future maturities and usable shocked volatility', () => {
+  const now = Date.parse('2026-12-10T21:00:00Z');
+  const dated = {side: 'long', kind: 'put', strike: 100, premium: 1, expiration: '2026-12-18'};
+  assert.equal(calculateScenarioPayoff({underlyingPrice: 100, legs: [dated]}, now).expirationHorizonDays, 8);
+  for (const invalid of [
+    {legs: []}, {legs: Array(5).fill(dated)}, {legs: [{...dated, dte: 1}]},
+    {legs: [{...dated, expiration: '2026-12-01'}]}, {legs: [{...dated, side: 'buy'}]},
+    {legs: [{...dated, contracts: 0}]}, {scenario: {ivShiftPts: -30}}, {scenario: {unknown: 5}},
+  ]) {
+    assert.throws(() => calculateScenarioPayoff({underlyingPrice: 100, legs: [dated], ...invalid}, now), PayoffInputError);
+  }
 });

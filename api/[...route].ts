@@ -6,7 +6,7 @@ import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/servi
 import {brokers} from '../src/services/brokers.ts';
 import {strategies} from '../src/services/strategies.ts';
 import {strategyTemplates} from '../src/services/strategyTemplates.ts';
-import {calculatePayoff,PayoffInputError} from '../src/services/payoffEngine.ts';
+import {calculatePayoff,calculateScenarioPayoff,PayoffInputError} from '../src/services/payoffEngine.ts';
 import {portfolio} from '../src/services/portfolio.ts';
 import {journal,tradeJournal} from '../src/services/journal.ts';
 import {alertMarketQuotes,checkAlerts,createAlert,listAlerts,updateAlert} from '../src/services/alerts.ts';
@@ -14,6 +14,7 @@ import {simulateBacktest} from '../src/services/backtester.ts';
 import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
+import {computePortfolioTelemetry,telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
 import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
@@ -176,8 +177,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     throw error;
    }
   }
-  if(templatePath||path==='strategies/payoff'){
+  if(templatePath||path==='strategies/payoff'||path==='analytics/payoff'){
    try{
+    if(path==='analytics/payoff')return send(200,{data:calculateScenarioPayoff(b)});
     if(!templatePath)return send(200,{data:calculatePayoff(b)});
     const data=await tenant(sessionHash,c=>strategyTemplates(c,u.id,method,templatePath.id,b));
     return data===null?send(404,{error:'Template not found'}):send(method==='POST'?201:200,{data});
@@ -243,6 +245,12 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(sessionHash,c=>syncBroker(c,u.id)));
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
   if(path==='portfolio'&&method==='GET')return send(200,await tenant(sessionHash,c=>readPortfolio(c,u.id)));
+  if(path==='portfolio/telemetry'){
+   const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
+   const now=Date.now();
+   const market=await marketDataEngine.portfolioMarketData(telemetryMarketTickers(accounts));
+   return send(200,{data:computePortfolioTelemetry(accounts,now,market)});
+  }
   const service = services.get(path.split('/')[0]);
   const result = service ? await tenant(sessionHash,c=>service(c,u,method,path,b)) : null;
   return result === null ? send(404,{error:'Not found'}) : send(method === 'POST' ? 201 : 200,{data:result});

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {blackScholes} from '../src/services/blackScholes.ts';
-import {computePortfolioAnalytics, missingUsdUnderlyingTickers} from '../src/services/portfolioAnalytics.ts';
+import {computePortfolioAnalytics, computePortfolioTelemetry, missingUsdUnderlyingTickers,
+  telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
 import type {BrokerPosition} from '../src/services/portfolioAnalytics.ts';
 
 const now = Date.parse('2026-01-08T21:00:00Z');
@@ -65,4 +66,84 @@ test('option-only and legacy accounts expose missing inputs and can use a broker
   assert.ok(metrics.currencies[0].greeks.theta > 0);
   assert.ok(metrics.currencies[0].greeks.vega < 0);
   assert.equal(metrics.currencies[0].capital.marginUtilizationPct, null);
+});
+
+test('telemetry weights signed delta against SPY and rolls balances, Greeks and concentrations up by currency', () => {
+  const spy: {date: string; close: number}[] = [];
+  const aaa: typeof spy = [];
+  let benchmarkPrice = 400;
+  let assetPrice = 80;
+  for (let i = 0; i < 25; i++) {
+    const date = new Date(now - (24 - i) * 86_400_000).toISOString().slice(0, 10);
+    const change = (i % 5 - 2) / 100;
+    benchmarkPrice *= 1 + change;
+    assetPrice *= 1 + 2 * change;
+    spy.push({date, close: benchmarkPrice});
+    aaa.push({date, close: assetPrice});
+  }
+  const accounts = [{account_id: 'a', positions: [
+    equity('aaa', 100, 10_000),
+    option('AAA', -2, -500, {strike: 101, putCall: 'PUT', multiplier: 50, impliedVolatility: .25}),
+    option('AAA', -1, -300, {strike: 100}),
+    option('AAA', 1, 200, {strike: 105}),
+    option('AAA', -1, -100, {strike: 120, putCall: 'CALL', expiration: '2027-01-15'}),
+    equity('SPY', 10, 5000), equity('CCC', 10, 3000, 'CAD'),
+  ], balances: [
+    {currency: 'USD', cash: '5000', netValue: '20000', buyingPower: '5000', optionsBuyingPower: '3500'},
+    {currency: 'CAD', cash: '1000', buyingPower: '750'},
+  ]}];
+  const telemetry = computePortfolioTelemetry(accounts, now, {
+    quotes: new Map([['AAA', 100], ['SPY', 500]]),
+    closes: new Map([['AAA', aaa], ['SPY', spy]]),
+    sectors: new Map([['AAA', 'Technology']]),
+    volatilities: new Map([['AAA', .35]]),
+  });
+  const [cad, usd] = telemetry.currencies;
+  assert.equal(usd.netLiquidity, 20_000);
+  assert.equal(usd.optionsBuyingPower, 3500);
+  assert.equal(usd.buyingPowerSource, 'broker-options-buying-power');
+  assert.equal(usd.cashReservePct, 25);
+  assert.equal(cad.netLiquidity, 4000);
+  assert.equal(cad.cashReservePct, 25);
+  assert.equal(cad.optionsBuyingPower, 750);
+  assert.equal(cad.buyingPowerSource, 'includes-broker-buying-power');
+  const positionGreeks = [
+    blackScholes('PUT', {spot: 100, strike: 101, years: 1, riskFreeRate: .04, volatility: .25}),
+    blackScholes('CALL', {spot: 100, strike: 100, years: 1, riskFreeRate: .04, volatility: .35}),
+    blackScholes('CALL', {spot: 100, strike: 105, years: 1, riskFreeRate: .04, volatility: .35}),
+    blackScholes('CALL', {spot: 100, strike: 120, years: 372 / 365, riskFreeRate: .04, volatility: .35}),
+  ];
+  const net = (key: 'theta' | 'vega' | 'delta') => positionGreeks.reduce((sum, values, i) =>
+    sum + values[key] * (i === 2 ? 100 : -100), 0);
+  closeTo(usd.dailyThetaDecay, net('theta'));
+  closeTo(usd.vegaPerIvPoint, net('vega'));
+  closeTo(telemetry.tickerConcentration.find(row => row.ticker === 'AAA')!.beta!, 2);
+  closeTo(telemetry.betaWeightedSpyDelta!, 10 + (100 + net('delta')) * 100 * 2 / 500);
+  assert.deepEqual(telemetry.missingBetaTickers, []);
+  assert.deepEqual(telemetryMarketTickers(accounts), ['SPY', 'AAA']);
+  const tech = telemetry.sectorConcentration.find(row => row.sector === 'Technology')!;
+  assert.equal(tech.grossMarketValue, 11_100);
+  closeTo(tech.concentrationPct!, 100 * 11_100 / 16_100);
+  assert.deepEqual(telemetry.expirationHeatmap.map(row => [row.shortCalls, row.shortPuts, row.longContracts, row.assignmentRisk]), [
+    [1, 2, 1, {high: 2, watch: 1, low: 0, unknown: 0}],
+    [1, 0, 0, {high: 0, watch: 0, low: 1, unknown: 0}],
+  ]);
+});
+
+test('telemetry exposes missing coverage and avoids including expired options in the heatmap', () => {
+  const telemetry = computePortfolioTelemetry([
+    {account_id: 'a', balances: [{currency: 'USD', cash: '3000', buyingPower: '3000'}], positions: [
+      option('AAA', -2, -400, {putCall: 'PUT'}),
+      option('AAA', -1, -100, {expiration: '2026-01-08'}),
+    ]},
+    {account_id: 'b', positions: [{...equity('BBB', 100, 0), marketValue: null}]},
+  ], now);
+  assert.equal(telemetry.currencies[0].netLiquidity, null);
+  assert.equal(telemetry.currencies[0].optionsBuyingPower, null);
+  assert.equal(telemetry.currencies[0].cashReservePct, null);
+  assert.equal(telemetry.currencies[0].unestimatedOptionPositions, 2);
+  assert.equal(telemetry.betaWeightedSpyDelta, null);
+  assert.deepEqual(telemetry.missingBetaTickers, ['AAA', 'BBB']);
+  assert.deepEqual(telemetry.expirationHeatmap.map(row => row.assignmentRisk), [{high: 0, watch: 0, low: 0, unknown: 2}]);
+  assert.equal(telemetry.sectorConcentration[0].sector, 'Unknown');
 });
