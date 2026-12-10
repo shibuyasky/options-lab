@@ -23,6 +23,7 @@ import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
 import type {ApiRequest} from '../src/api-input.ts';
 import {health} from '../src/health.ts';
+import {bootstrap} from '../src/bootstrap.ts';
 import type {ServerResponse} from 'node:http';
 
 const securityHeaders = {
@@ -68,7 +69,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   catch { return send(400, {error:'Invalid request URL'}, 'invalid_url'); }
 
   if (!url.pathname.startsWith('/api/')) return send(404, {error:'Not found'});
-  const path = url.pathname.slice('/api/'.length);
+  let path = url.pathname.slice('/api/'.length);
+  // Vercel can forward the rewritten function URL. Direct requests keep their original path.
+  if (path === '[...route]' || path === '%5B...route%5D') path = url.searchParams.get('__path') ?? '';
+  url.searchParams.delete('__path');
   const resolved = resolveApiRoute(path);
   if (!resolved) return send(404, {error:'Not found'});
   const {name, methods, templatePath, tradePath, journalPath, alertsPath} = resolved;
@@ -79,7 +83,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (route === 'health') {
    const diagnostics = await health();
-   return diagnostics.status === 'ok' ? send(200, diagnostics) : send(503, diagnostics, 'health_unavailable');
+   return send(200, diagnostics);
   }
   if (method !== 'GET') {
    const appOrigin = process.env.APP_ORIGIN?.trim();
@@ -117,6 +121,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
 
   const cookie = (req.headers.cookie ?? '').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1] ?? '';
+  if (path === 'auth/session' && method === 'GET') {
+   return send(200, await bootstrap(cookie, url.searchParams.get('mode') === 'demo'));
+  }
   if (path === 'auth/logout' && schema) {
    await readApiBody(req, route, schema);
    if (cookie) await logout(cookie);
@@ -126,7 +133,6 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const u = await identity(cookie);
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
-  if (path === 'auth/session') return send(200,{user:u});
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
   if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});

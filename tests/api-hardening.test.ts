@@ -16,7 +16,7 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
     APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
     AUTH_DATABASE_URL: 'postgresql://auth@localhost/example',
     UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
-    BROKER_ENCRYPTION_KEY: 'invalid-private-key', SNAPTRADE_CLIENT_ID: '', SNAPTRADE_CONSUMER_KEY: '',
+    BROKER_ENCRYPTION_KEY: 'invalid-private-key', SNAPTRADE_CLIENT_ID: '', SNAPTRADE_CONSUMER_KEY: '', OPTION_CHAIN_API_KEY: '',
   };
   const previous = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
   Object.assign(process.env, env);
@@ -145,14 +145,14 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
 
   roleHealthy = false;
   const health = await call('health', 'GET', undefined, '');
-  assert.equal(health.status, 503);
+  assert.equal(health.status, 200);
   assert.equal(health.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await health.json(), {
-    status: 'unavailable', checks: {database: 'ok', rls: 'failed', encryption: 'failed', snaptrade: 'failed'},
-    requestId: health.headers.get('x-request-id'),
+    status: 'degraded', core: {demo: true, live: false},
+    checks: {database: 'ok', rls: 'failed', encryption: 'failed', marketFeed: 'theoretical', snaptrade: 'unconfigured'},
   });
   const healthHead = await call('health', 'HEAD', undefined, '');
-  assert.equal(healthHead.status, 503);
+  assert.equal(healthHead.status, 200);
   assert.equal(healthHead.headers.get('cache-control'), 'no-store');
   assert.equal(await healthHead.text(), '');
   const healthPost = await call('health', 'POST', '{}', '');

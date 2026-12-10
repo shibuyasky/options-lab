@@ -5,6 +5,7 @@ import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
 import {setupTradeTicket} from './tradeTicket.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
+import {setupPaperWorkspace} from './paperWorkspace.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
@@ -24,6 +25,7 @@ const workspace = document.getElementById('workspace');
 const sessionGate = document.getElementById('session-gate');
 const sessionControls = document.getElementById('session-controls');
 const sessionFeedback = document.getElementById('session-feedback');
+const paperWorkspace = document.getElementById('paper-workspace');
 let brokerageSession = new AbortController();
 
 function base64url(bytes) {
@@ -71,10 +73,11 @@ async function readConfig(signal) {
 }
 
 async function startLogin() {
+  const {signal} = brokerageSession;
   login.disabled = true;
   feedback(status, 'Opening sign-in…', 'loading');
   try {
-    const config = await readConfig();
+    const config = await readConfig(signal);
     if (!config) throw new AuthRequestError('Browser sign-in is unavailable on this deployment.');
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -90,13 +93,15 @@ async function startLogin() {
       code_challenge: base64url(new Uint8Array(digest)),
       code_challenge_method: 'S256',
     });
+    if (signal.aborted) return;
     sessionStorage.setItem(transactionKey, JSON.stringify({
       state, verifier, clientId: config.clientId, createdAt: Date.now(),
     }));
     location.assign(authorize.href);
   } catch (error) {
-    feedback(status, error instanceof AuthRequestError ? error.message : 'Could not start sign-in. Try again.', 'error');
-    login.disabled = false;
+    if (!signal.aborted) feedback(status, error instanceof AuthRequestError ? error.message : 'Could not start sign-in. Try again.', 'error');
+  } finally {
+    if (!signal.aborted) login.disabled = false;
   }
 }
 
@@ -133,14 +138,11 @@ async function completeLogin(params) {
   await requireAuthSuccess(session, 'Could not complete sign-in. Try again.');
 }
 
-async function renderSession(message) {
+function resetWorkspace() {
   brokerageSession.abort();
   brokerageSession = new AbortController();
-  const {signal} = brokerageSession;
-  sessionGate.hidden = false;
   sessionControls.hidden = true;
   workspace.hidden = true;
-  feedback(status, 'Checking your session…', 'loading');
   resetBrokerage();
   scanner.reset();
   strategyBuilder.reset();
@@ -148,30 +150,54 @@ async function renderSession(message) {
   wheelTracker.reset();
   tradeTicket.reset();
   workspaceTabs.reset();
+}
+
+function openPaper() {
+  resetWorkspace();
+  sessionGate.hidden = true;
+  paper.open();
+  paperWorkspace.hidden = false;
+  document.getElementById('paper-heading').focus();
+}
+
+async function renderSession(message) {
+  resetWorkspace();
+  const {signal} = brokerageSession;
+  paperWorkspace.hidden = true;
+  sessionGate.hidden = false;
+  feedback(status, 'Checking live workspace availability…', 'loading');
+  login.disabled = false;
   login.hidden = true;
   retry.hidden = true;
-  let user;
+  let session;
   try {
     const response = await api('session', {signal});
-    if (response.status === 401) {
-      const config = await readConfig(signal);
+    if (!response.ok) throw new Error();
+    session = await response.json();
+    if (signal.aborted) return;
+    if (typeof session?.capabilities?.snaptrade !== 'boolean') throw new Error();
+    if (session.mode === 'demo') {
+      const degraded = session.workspace.state === 'unavailable';
+      const config = !session.authenticated && session.capabilities.signIn && await readConfig(signal);
       if (signal.aborted) return;
       login.hidden = !config;
-      feedback(status, message || (config ? 'Sign in to open your workspace.' : 'Browser sign-in is unavailable on this deployment.'),
-        !config || (message && message !== 'Signed out.') ? 'error' : '');
+      retry.hidden = !degraded;
+      sessionControls.hidden = !session.authenticated;
+      document.getElementById('role').textContent = session.user?.role ?? '';
+      feedback(status, message || (degraded ? 'Live workspace temporarily unavailable. You can launch the paper workspace now.' :
+        config ? 'Launch the paper workspace or sign in to connect a brokerage.' : 'Paper workspace ready.'));
       return;
     }
-    await requireAuthSuccess(response, 'The session service is temporarily unavailable.');
-    ({user} = await response.json());
-    if (typeof user?.role !== 'string') throw new AuthRequestError('The session service returned an unexpected response.');
-  } catch (error) {
+    if (session.mode !== 'live' || !session.authenticated || typeof session.user?.role !== 'string') throw new Error();
+  } catch {
     if (signal.aborted) return;
-    feedback(status, error instanceof AuthRequestError ? error.message : 'Could not check your session. Try again.', 'error');
+    feedback(status, 'Live workspace temporarily unavailable. You can launch the paper workspace now.');
     retry.hidden = false;
     return;
   }
-  if (signal.aborted) return;
-  document.getElementById('role').textContent = user.role;
+  document.getElementById('role').textContent = session.user.role;
+  document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
+  document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
   sessionGate.hidden = true;
   sessionControls.hidden = false;
@@ -179,7 +205,7 @@ async function renderSession(message) {
   void strategyBuilder.load();
   void tradeTicket.load();
   const url = new URL(location.href);
-  if (url.searchParams.get('broker') === 'connected') {
+  if (url.searchParams.get('broker') === 'connected' && session.capabilities.snaptrade) {
     url.searchParams.delete('broker');
     history.replaceState(null, '', url);
     await syncBrokerage(true);
@@ -189,6 +215,13 @@ async function renderSession(message) {
 }
 
 login.addEventListener('click', startLogin);
+document.getElementById('launch-paper').addEventListener('click', openPaper);
+document.getElementById('switch-paper').addEventListener('click', openPaper);
+document.getElementById('leave-paper').addEventListener('click', async () => {
+  await renderSession('');
+  if (!paperWorkspace.hidden) return;
+  document.getElementById(workspace.hidden ? 'launch-paper' : 'tab-portfolio').focus();
+});
 retry.addEventListener('click', () => renderSession(''));
 logout.addEventListener('click', async () => {
   logout.disabled = true;
@@ -214,7 +247,7 @@ async function initialize() {
       message = error instanceof AuthRequestError ? error.message : 'Could not complete sign-in. Try again.';
     }
   }
-  await renderSession(message);
+  if (paperWorkspace.hidden) await renderSession(message);
 }
 
 
@@ -244,7 +277,8 @@ const connectBroker = document.getElementById('connect-broker');
 function updateConnectionStatus(connected, syncedAt) {
   brokerConnection.textContent = connected ? 'Connected' : 'Disconnected';
   brokerConnection.dataset.tone = connected ? 'positive' : '';
-  brokerSnapshot.textContent = syncedAt ? 'Last synced ' + timeLabel(syncedAt) : 'Read-only access to accounts, balances, and positions.';
+  brokerSnapshot.textContent = syncedAt ? 'Last synced ' + timeLabel(syncedAt) : connectBroker.hidden
+    ? 'Brokerage connection is unavailable on this deployment.' : 'Read-only access to accounts, balances, and positions.';
   connectBroker.classList.toggle('button-primary', !connected);
   document.getElementById('sync-broker').classList.toggle('button-primary', connected);
 }
@@ -265,6 +299,7 @@ function renderPortfolio(accounts) {
   if (!accounts.length) {
     brokerTables.replaceChildren(portfolioConnected
       ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
+      : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
       : emptyState('Connect your brokerage to get started', 'Your synced accounts, balances, and positions will appear here.'));
     return;
   }
@@ -533,4 +568,5 @@ const wheelTracker = setupWheelTracker(brokerApi, dataTable);
 const tradeTicket = setupTradeTicket(brokerApi);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
+const paper = setupPaperWorkspace();
 initialize();

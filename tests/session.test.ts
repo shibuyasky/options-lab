@@ -14,6 +14,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     'SNAPTRADE_CLIENT_ID', 'SNAPTRADE_CONSUMER_KEY', 'OIDC_ISSUER', 'OIDC_AUDIENCE',
     'OIDC_CLIENT_ID', 'OIDC_JWKS_URL', 'OIDC_TOKEN_TYP', 'RATE_LIMIT_HMAC_KEY',
     'AUTH_GLOBAL_LIMIT_PER_MINUTE', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL',
+    'DATABASE_URL', 'OPTION_CHAIN_API_KEY',
   ];
   const previous = env.map(key => [key, process.env[key]] as const);
   for (const key of env) delete process.env[key];
@@ -29,7 +30,13 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   const user = {id: '00000000-0000-0000-0000-000000000001', role: 'member'};
   let stored = true;
   let databaseAvailable = true;
-  const query = t.mock.method(pg.Pool.prototype, 'query', async (sql: string, [sessionHash]: string[]) => {
+  let workspaceAvailable = true;
+  const query = t.mock.method(pg.Pool.prototype, 'query', async (sql: string | {text: string}, [sessionHash]: string[] = []) => {
+    if (typeof sql === 'object') {
+      if (!workspaceAvailable) throw new Error('private workspace database credentials');
+      assert.match(sql.text, /broker_portfolios/);
+      return {rows: []};
+    }
     if (!databaseAvailable) throw new Error('connection failed using private database credentials');
     if (sql.includes('revoke_session')) {
       assert.equal(sessionHash, hash(session));
@@ -62,19 +69,31 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     assert.doesNotMatch(body.error, /private database credentials/);
   }
 
-  await expectError(await call(), 401, 'authentication_required');
-  await expectError(await getSession(''), 401, 'authentication_required');
-  await expectError(await getSession('%invalid'), 401, 'authentication_required');
+  async function expectSession(response: Response, state: string, signedIn = false, signIn = false, snaptrade = false) {
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('set-cookie'), null);
+    assert.match(response.headers.get('content-type') ?? '', /^application\/json/);
+    const live = state === 'ready';
+    assert.deepEqual(await response.json(), {authenticated: signedIn, mode: live ? 'live' : 'demo',
+      user: signedIn ? user : null, workspace: {name: live ? 'Brokerage workspace' : 'Paper workspace', state},
+      capabilities: {paper: true, signIn, snaptrade}});
+  }
+  await expectSession(await call(), 'signed-out');
+  await expectSession(await call('[...route]?__path=auth%2Fsession&mode=demo'), 'paper');
+  await expectSession(await getSession(''), 'signed-out');
+  await expectSession(await getSession('%invalid'), 'signed-out');
+  await expectError(await call('portfolio?mode=demo&__path=auth/session'), 401, 'authentication_required');
   assert.deepEqual(await (await call('auth/config')).json(), {configured: false});
-  await expectError(await getSession(session), 503, 'session_unavailable');
+  await expectSession(await getSession(session), 'unavailable');
   assert.equal(query.mock.callCount(), 0);
   assert.equal(redis.mock.callCount(), 0);
 
   process.env.APP_DATABASE_URL = 'postgresql://runtime@localhost/example';
   const health = await call('health');
-  assert.equal(health.status, 503);
+  assert.equal(health.status, 200);
   assert.deepEqual((await health.json()).checks, {
-    database: 'failed', rls: 'failed', encryption: 'failed', snaptrade: 'failed',
+    database: 'unconfigured', rls: 'unconfigured', encryption: 'unconfigured', marketFeed: 'theoretical', snaptrade: 'unconfigured',
   });
   assert.equal(query.mock.callCount(), 0);
   delete process.env.APP_DATABASE_URL;
@@ -96,10 +115,10 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   assert.equal(query.mock.callCount(), 0);
 
   process.env.AUTH_DATABASE_URL = 'postgresql://auth@localhost/example';
-  const authenticated = await getSession(session);
-  assert.equal(authenticated.status, 200);
-  assert.deepEqual(await authenticated.json(), {user});
-  await expectError(await getSession(token()), 401, 'authentication_required');
+  await expectSession(await getSession(session), 'unavailable', true);
+  process.env.APP_DATABASE_URL = 'postgresql://runtime@localhost/example';
+  await expectSession(await getSession(session), 'ready', true);
+  await expectSession(await getSession(token()), 'signed-out');
   assert.equal(redis.mock.callCount(), 0);
 
   Object.assign(process.env, {
@@ -119,10 +138,16 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   await expectError(signIn, 503, 'sign_in_unavailable');
   assert.equal(signIn.headers.get('set-cookie'), null);
   assert.equal(redis.mock.callCount(), 1);
-  assert.deepEqual(await (await getSession(session)).json(), {user});
+  await expectSession(await getSession(session), 'ready', true, true);
+  Object.assign(process.env, {BROKER_ENCRYPTION_KEY: 'ab'.repeat(32), SNAPTRADE_CLIENT_ID: 'client', SNAPTRADE_CONSUMER_KEY: 'key'});
+  await expectSession(await getSession(session), 'ready', true, true, true);
+  workspaceAvailable = false;
+  await expectSession(await getSession(session), 'unavailable', true, true);
+  await expectSession(await call('auth/session?mode=demo', {headers: {Cookie: `__Host-ol=${session}`}}), 'paper', true, true);
+  workspaceAvailable = true;
 
   databaseAvailable = false;
-  await expectError(await getSession(session), 503, 'session_unavailable');
+  await expectSession(await getSession(session), 'unavailable', false, true);
   const failedLogout = await post('auth/logout', session);
   await expectError(failedLogout, 503, 'session_unavailable');
   assert.equal(failedLogout.headers.get('set-cookie'), null);
@@ -134,20 +159,21 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   const signedOut = await post('auth/logout', session);
   assert.equal(signedOut.status, 200);
   assert.deepEqual(await signedOut.json(), {authenticated: false});
-  await expectError(await getSession(session), 401, 'authentication_required');
+  await expectSession(await getSession(session), 'signed-out', false, true);
 });
 
 test('the browser presents signed-out, degraded, and authenticated session states', async () => {
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const elements = new Map<string, {hidden: boolean; textContent?: string; state?: string}>();
   const getElementById = (id: string) => {
-    if (!elements.has(id)) elements.set(id, {hidden: false});
+    if (!elements.has(id)) elements.set(id, Object.assign({hidden: false}, {focus() {}}));
     return elements.get(id)!;
   };
   const responses: Response[] = [];
   const requests: string[] = [];
   const tool = {reset() {}, async load() {}};
   const origin = 'https://options.example';
+  let paperOpens = 0;
   const context = vm.createContext({
     document: {getElementById}, location: {origin, href: origin + '/'}, URL, AbortController,
     fetch: async (path: string) => {
@@ -159,35 +185,56 @@ test('the browser presents signed-out, degraded, and authenticated session state
       element.textContent = text;
       element.state = state;
     },
-    resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, strategyBuilder: tool,
+    paper: {open() {paperOpens++;}}, resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, strategyBuilder: tool,
     portfolioInsights: tool, wheelTracker: tool, tradeTicket: tool, workspaceTabs: tool,
   });
   vm.runInContext(source.slice(source.indexOf('const authOrigin'), source.indexOf('login.addEventListener')), context);
   const render = () => vm.runInContext("renderSession('')", context);
 
-  responses.push(Response.json({}, {status: 401}), Response.json({configured: false}));
+  const demo = {mode: 'demo', authenticated: false, user: null, workspace: {state: 'signed-out'},
+    capabilities: {paper: true, signIn: false, snaptrade: false}};
+  responses.push(Response.json(demo));
   await render();
-  assert.deepEqual(requests.splice(0), ['/api/auth/session', '/api/auth/config']);
-  assert.equal(getElementById('status').textContent, 'Browser sign-in is unavailable on this deployment.');
+  assert.deepEqual(requests.splice(0), ['/api/auth/session']);
+  assert.equal(getElementById('status').textContent, 'Paper workspace ready.');
   assert.equal(getElementById('login').hidden, true);
   assert.equal(getElementById('workspace').hidden, true);
 
   responses.push(Response.json({error: 'Session database unavailable.'}, {status: 503}));
   await render();
   assert.deepEqual(requests.splice(0), ['/api/auth/session']);
-  assert.equal(getElementById('status').textContent, 'Session database unavailable.');
+  assert.match(getElementById('status').textContent!, /launch the paper workspace now/i);
   assert.equal(getElementById('retry').hidden, false);
   assert.equal(getElementById('workspace').hidden, true);
 
-  responses.push(Response.json({}, {status: 401}), Response.json({configured: true,
+  vm.runInContext('openPaper()', context);
+  assert.equal(paperOpens, 1);
+  assert.equal(getElementById('paper-workspace').hidden, false);
+  assert.equal(getElementById('session-gate').hidden, true);
+  assert.deepEqual(requests, []);
+
+  responses.push(Response.json({mode: 'live', authenticated: true, user: {role: 'member'}}));
+  await render();
+  assert.equal(getElementById('retry').hidden, false);
+  assert.equal(getElementById('session-gate').hidden, false);
+
+  responses.push(Response.json({...demo, capabilities: {...demo.capabilities, signIn: true}}), Response.json({configured: true,
     appOrigin: origin, issuer: 'https://shibuyasky.us.auth0.com/', audience: 'workspace', clientId: 'public-client'}));
   await render();
-  assert.equal(getElementById('status').textContent, 'Sign in to open your workspace.');
+  assert.match(getElementById('status').textContent!, /sign in to connect a brokerage/);
   assert.equal(getElementById('login').hidden, false);
 
-  responses.push(Response.json({user: {role: 'member'}}));
+  const live = {mode: 'live', authenticated: true, user: {role: 'member'}, capabilities: {snaptrade: true}};
+  responses.push(Response.json(live));
   await render();
   assert.equal(getElementById('role').textContent, 'member');
   assert.equal(getElementById('session-gate').hidden, true);
   assert.equal(getElementById('workspace').hidden, false);
+  assert.equal(getElementById('connect-broker').hidden, false);
+  responses.push(Response.json(live));
+  const pending = render();
+  vm.runInContext('openPaper()', context);
+  await pending;
+  assert.equal(getElementById('paper-workspace').hidden, false);
+  assert.equal(getElementById('workspace').hidden, true);
 });

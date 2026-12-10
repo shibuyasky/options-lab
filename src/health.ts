@@ -1,7 +1,8 @@
 import type {Pool} from 'pg';
 import {authPool} from './auth.ts';
-import {appPool} from './db.ts';
-import {brokerEncryptionReady, snaptradeReady} from './services/snaptrade.ts';
+import {appPool, databaseConnectionString} from './db.ts';
+import {brokerEncryptionReady, snaptradeConfigured, snaptradeReady} from './services/snaptrade.ts';
+import {createOptionChainProvider} from './services/optionChainProvider.ts';
 
 async function healthQuery(pool: Pool, text: string, values: string[] = []) {
   const query = {text, values, query_timeout: 4_000};
@@ -99,12 +100,24 @@ async function rlsReady() {
   return runtime && auth;
 }
 
-type Probe = () => boolean | Promise<boolean>;
-type Checks = Record<'database' | 'rls' | 'encryption' | 'snaptrade', Probe>;
+type ProbeResult = boolean | 'unconfigured' | 'theoretical' | 'configured';
+type Probe = () => ProbeResult | Promise<ProbeResult>;
+type Checks = Record<'database' | 'rls' | 'encryption' | 'marketFeed' | 'snaptrade', Probe>;
+
+function databasesConfigured() {
+  return databaseConnectionString('APP_DATABASE_URL') && databaseConnectionString('AUTH_DATABASE_URL');
+}
+
+function marketFeedState() {
+  createOptionChainProvider(); // Validate the selected provider and environment without consuming a quote.
+  return process.env.OPTION_CHAIN_API_KEY?.trim() ? 'configured' : 'theoretical';
+}
 
 async function runProbe(probe: Probe) {
   try {
-    if (await probe()) return 'ok';
+    const result = await probe();
+    if (typeof result === 'string') return result;
+    if (result) return 'ok';
   } catch {
     // Dependency exceptions can contain connection strings or broker responses.
   }
@@ -112,15 +125,19 @@ async function runProbe(probe: Probe) {
 }
 
 export function createHealthCheck({
-  database = databaseReady, rls = rlsReady, encryption = brokerEncryptionReady, snaptrade = snaptradeReady,
+  database = () => databasesConfigured() ? databaseReady() : 'unconfigured',
+  rls = () => databasesConfigured() ? rlsReady() : 'unconfigured',
+  encryption = () => process.env.BROKER_ENCRYPTION_KEY?.trim() ? brokerEncryptionReady() : 'unconfigured',
+  marketFeed = marketFeedState, snaptrade = () => snaptradeConfigured() ? snaptradeReady() : 'unconfigured',
 }: Partial<Checks> = {}, now = () => performance.now()) {
   async function runChecks() {
-    const [databaseStatus, rlsStatus, encryptionStatus, snaptradeStatus] = await Promise.all([
-      runProbe(database), runProbe(rls), runProbe(encryption), runProbe(snaptrade),
+    const [databaseStatus, rlsStatus, encryptionStatus, marketFeedStatus, snaptradeStatus] = await Promise.all([
+      runProbe(database), runProbe(rls), runProbe(encryption), runProbe(marketFeed), runProbe(snaptrade),
     ]);
-    const checks = {database: databaseStatus, rls: rlsStatus, encryption: encryptionStatus, snaptrade: snaptradeStatus};
-    const status = Object.values(checks).every(check => check === 'ok') ? 'ok' as const : 'unavailable' as const;
-    return {status, checks};
+    const checks = {database: databaseStatus, rls: rlsStatus, encryption: encryptionStatus, marketFeed: marketFeedStatus, snaptrade: snaptradeStatus};
+    const core = {demo: true, live: databaseStatus === 'ok' && rlsStatus === 'ok'};
+    const status = core.live && !Object.values(checks).includes('failed') ? 'ok' : 'degraded';
+    return {status, core, checks};
   }
 
   // Coalesce concurrent checks and bound dependency traffic from unauthenticated probes.

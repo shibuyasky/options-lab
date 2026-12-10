@@ -32,7 +32,9 @@ and broker flows.
 
 Run `database/verify.sql` against a disposable database to exercise role and cross-tenant boundaries.
 
-`GET /api/health` returns `200` when both database pools, RLS isolation, the broker encryption key, and the authenticated SnapTrade SDK probe pass. A failed check yields `503` with individual check statuses. `HEAD /api/health` returns the same status and headers. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
+`GET /api/auth/session` returns a 200 bootstrap with the session identity, workspace mode, and available capabilities. Launch the paper workspace from the home page to explore five sample holdings, inspect Wheel history, and simulate covered calls in the browser. Each launch resets the sample portfolio.
+
+`GET /api/health` returns 200 with `core.demo`, `core.live`, and individual database, RLS, encryption, market feed, and SnapTrade states. The market feed reports its configuration or theoretical fallback. `HEAD /api/health` returns the same status and headers. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
 
 Authenticated API traffic is limited to 60 requests per tenant over a rolling minute. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for a shared quota. The quota is local to each function instance when Redis is unavailable or unconfigured. Authentication endpoints also enforce the existing Redis-backed abuse controls.
 

@@ -34,8 +34,8 @@
                 ],
     "rewrites":  [
                      {
-                         "destination":  "/api/[...route]",
-                         "source":  "/api/(.*)"
+                         "destination":  "/api/[...route]?__path=:__path",
+                         "source":  "/api/:__path(.+)"
                      }
                  ]
 }

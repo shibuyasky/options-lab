@@ -1,0 +1,37 @@
+import {authConfig, identity} from './auth.ts';
+import {appPool} from './db.ts';
+import {canRead} from './risk.ts';
+import {brokerConnectionConfigured} from './services/snaptrade.ts';
+import type {Identity} from './types.ts';
+
+async function workspaceReady() {
+  const probe = {text: 'SELECT account_id FROM public.broker_portfolios LIMIT 0', query_timeout: 3000};
+  await appPool().query(probe);
+}
+
+export async function bootstrap(cookie: string, paperRequested = false, {
+  readIdentity = identity, checkWorkspace = workspaceReady,
+} = {}) {
+  let user: Identity | null = null;
+  let state: 'signed-out' | 'paper' | 'ready' | 'unavailable' = paperRequested ? 'paper' : 'signed-out';
+  try {
+    const session = cookie ? await readIdentity(cookie) : null;
+    if (session && canRead(session.role)) {
+      user = session;
+      if (!paperRequested) {
+        await checkWorkspace();
+        state = 'ready';
+      }
+    }
+  } catch {
+    state = 'unavailable';
+  }
+  const live = state === 'ready';
+  return {
+    authenticated: Boolean(user),
+    mode: live ? 'live' as const : 'demo' as const,
+    user: user && {id: user.id, role: user.role},
+    workspace: {name: live ? 'Brokerage workspace' : 'Paper workspace', state},
+    capabilities: {paper: true, signIn: Boolean(authConfig()), snaptrade: live && brokerConnectionConfigured()},
+  };
+}

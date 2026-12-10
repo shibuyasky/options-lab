@@ -137,6 +137,7 @@ button, summary { cursor: pointer; }
   padding: clamp(1.25rem, 4vw, 3.35rem);
 }
 .view, .result-stack { display: grid; gap: var(--space); min-width: 0; }
+#paper-workspace { max-width: 85rem; margin-inline: auto; padding: clamp(1.25rem, 4vw, 3.35rem); }
 .view > button { justify-self: start; }
 .view-header, .section-heading, .entry-heading {
   display: flex;

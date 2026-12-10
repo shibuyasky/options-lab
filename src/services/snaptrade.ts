@@ -66,8 +66,16 @@ export function brokerEncryptionReady() {
   const envelope=seal(probe,'health','snaptrade','1',key);
   return unseal(envelope,'health','snaptrade',{'1':key})===probe;
 }
+export function snaptradeConfigured() {
+  return Boolean(process.env.SNAPTRADE_CLIENT_ID?.trim() && process.env.SNAPTRADE_CONSUMER_KEY?.trim());
+}
+export function brokerConnectionConfigured() {
+  const origin = URL.parse(process.env.APP_ORIGIN ?? '');
+  return origin?.protocol === 'https:' && origin.origin === process.env.APP_ORIGIN &&
+    snaptradeConfigured() && Boolean(configuredEncryptionKey());
+}
 export async function snaptradeReady() {
-  if(!process.env.SNAPTRADE_CLIENT_ID?.trim() || !process.env.SNAPTRADE_CONSUMER_KEY?.trim()) return false;
+  if(!snaptradeConfigured()) return false;
   const client=snaptradeClient();
   const {data}=await client.referenceData.listAllBrokerages({timeout:4000,maxRedirects:0});
   return Array.isArray(data);

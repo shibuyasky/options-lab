@@ -12,7 +12,9 @@
   <header class="masthead">
     <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Options Lab</span></div>
     <div id="session-controls" class="session-controls" hidden>
-      <span class="session-role" aria-label="Session role" id="role"></span><button type="button" id="logout" class="button-quiet">Sign out</button>
+      <span class="session-role" aria-label="Session role" id="role"></span>
+      <button type="button" id="switch-paper" class="button-quiet">Open paper workspace</button>
+      <button type="button" id="logout" class="button-quiet">Sign out</button>
     </div>
   </header>
   <main id="main-content" tabindex="-1">
@@ -21,9 +23,24 @@
       <h1 id="auth-heading">Research, plan, and review your trades</h1>
       <p>Analyze synced positions, compare options strategies, and review paper trade proposals in one place.</p>
       <p id="status" class="feedback" role="status" data-state="loading">Checking your session…</p>
-      <div class="builder-actions"><button type="button" id="login" class="button-primary" hidden>Sign in</button>
+      <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch Interactive Workspace (Paper/Demo)</button>
+      <button type="button" id="login" hidden>Sign in to live workspace</button>
       <button type="button" id="retry" hidden>Retry</button>
       <a class="button-link button-quiet" href="/research/">Manual research</a></div>
+    </section>
+    <section id="paper-workspace" class="view" aria-labelledby="paper-heading" hidden>
+      <header class="view-header">
+        <div><h1 id="paper-heading" tabindex="-1">Paper workspace</h1>
+        <p>Practice with a simulated portfolio as of December 10, 2026. Changes last until you leave this workspace.</p></div>
+        <button type="button" id="leave-paper">Return to live workspace or sign-in</button>
+      </header>
+      <div id="paper-summary"></div>
+      <div class="section-heading">
+        <label>Filter by ticker <select id="paper-ticker"><option value="">All holdings</option></select></label>
+        <button type="button" id="paper-call" disabled>Simulate selling one covered call</button>
+      </div>
+      <p id="paper-status" class="feedback" role="status"></p>
+      <div id="paper-results" class="result-stack"></div>
     </section>
     <div id="workspace" class="workspace" hidden>
       <aside class="workspace-sidebar" aria-label="Workspace navigation">

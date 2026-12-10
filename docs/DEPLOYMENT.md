@@ -33,7 +33,7 @@ Set the variables for both Vercel targets. A Production deployment uses Producti
 
 Enable **Automatically expose System Environment Variables** in Vercel. The sign-in limiter requires `VERCEL=1` before it trusts the client IP header supplied by Vercel. Session exchanges allow 10 requests per client IP per rolling minute and return `429` with `Retry-After` when throttled. Session exchanges return `503` if the trusted address, Redis, or rate-limit key is unavailable. [Vercel system environment variables](https://vercel.com/docs/environment-variables/system-environment-variables)
 
-With no session cookie, `GET /api/auth/session` returns `401` without querying PostgreSQL or Redis. `GET /api/auth/config` reports whether sign-in is configured without making a network request. Active session checks and logout use the auth database. `/research/` is available when sign-in or database configuration is incomplete.
+With no session cookie, `GET /api/auth/session` returns 200 in demo mode without querying PostgreSQL or Redis. A verified session opens the live workspace when the runtime database is available. A database outage leaves the paper workspace available. `GET /api/auth/config` reports whether sign-in is configured without making a network request.
 
 | Variable | Value |
 | --- | --- |
