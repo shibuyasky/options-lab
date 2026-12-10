@@ -1,14 +1,36 @@
 # Options Lab
 
-Phase 2 remains open pending live acceptance.
+Options Lab is an options research and paper trade review workspace. It combines
+read-only SnapTrade portfolios with strategy screening, payoff modeling, a Wheel
+ledger, alerts, a trade journal, and historical backtests. The standalone manual
+research interface is at `/research/`.
 
-See [Windows acceptance guide](PHASE2-VERIFICATION.md) for setup and signoff.
-The workspace supports analysis accounts, strategy drafts, manual snapshots and
-journaling. The manual research interface is under `/research/`.
+## Setup and verification
+
+Use Node.js 22 and install the locked dependencies with `npm ci`. Provision the
+two Neon login roles described in the deployment guide, then export the direct
+database owner URL as `DATABASE_URL` in your shell and run the migration.
+
+```sh
+npm run db:migrate
+npm run typecheck
+npm test
+npm run build
+```
+
+`db:migrate` applies [the consolidated schema](database/migrate_all.sql) to a
+fresh database or an existing Options Lab schema. It can be rerun and includes
+the Phase 9 privilege restrictions. The build compiles the API and checks the
+browser JavaScript. Run `npm run dev` for local Vercel development with a
+dedicated test environment. Use a protected HTTPS preview for the full sign-in
+and broker flows.
+
+- [Architecture](docs/ARCHITECTURE.md) covers the request and data flows, broker integration, and safety boundaries.
+- [Deployment](docs/DEPLOYMENT.md) covers Neon roles, environment variables, Vercel settings, and smoke tests.
 
 ## API Hardening and Diagnostics
 
-Apply `database/009_api_hardening.sql` as the migration owner after migration 008. It restores the restricted table grants for the auth and runtime login roles. Run `database/verify.sql` against a disposable database to exercise the role and cross-tenant boundaries.
+Run `database/verify.sql` against a disposable database to exercise role and cross-tenant boundaries.
 
 `GET /api/health` returns `200` when both database pools, RLS isolation, the broker encryption key, and the authenticated SnapTrade SDK probe pass. A failed check yields `503` with individual check statuses. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
 
@@ -16,7 +38,7 @@ Authenticated API traffic is limited to 60 requests per tenant over a rolling mi
 
 ## Trade Ticket & Risk Guardrail Review
 
-Apply `database/007_trade_proposals.sql` after the SnapTrade migration and sync a brokerage account. Create a draft for a standard USD covered call or cash-secured put. The review requires the brokerage to have refreshed balances and positions within 30 minutes. It requires unreserved shares for calls or verified buying power and cash for puts. The projected exposure to the underlying must stay at or below 25% of USD net account value.
+Sync a brokerage account and create a draft for a standard USD covered call or cash-secured put. The review requires the brokerage to have refreshed balances and positions within 30 minutes. It requires unreserved shares for calls or verified buying power and cash for puts. The projected exposure to the underlying must stay at or below 25% of USD net account value.
 
 Review flags spreads above 20% of midpoint, expiration within seven days, and a supplied earnings date during the trade. The ticket accepts optional bid, ask, and earnings inputs and warns when those details are unavailable. Approval and paper submission each require their own five-minute confirmation and acknowledgment of any warnings. A paper submission records the decision without placing an order or simulating fills.
 
@@ -30,11 +52,11 @@ Review flags spreads above 20% of midpoint, expiration within seven days, and a 
 | POST | /api/trades/proposals/{id}/reject | Reject a draft or approved proposal with an optional `reason` |
 | POST | /api/trades/proposals/{id}/submit | Record paper submission with a fresh `confirmationToken`, `acknowledgeWarnings`, and optional `mode: "paper"` |
 
-`ENABLE_LIVE_TRADING` defaults to false. Live submission also requires a trading-capable integration. The current SnapTrade connection is read-only.
+Keep `ENABLE_LIVE_TRADING=false`. The current SnapTrade connection is read-only and live submission is unavailable.
 
 ## AI Portfolio Insights
 
-Apply `database/004_ai_analysis.sql` after migration 003 and sync your brokerage. Select **Analyze synced portfolio** to save a snapshot and see risk flags, short call assignment alerts, and strategies to evaluate for each holding.
+Sync your brokerage and select **Analyze synced portfolio** to save a snapshot and see risk flags, short call assignment alerts, and strategies to evaluate for each holding.
 
 Set the server-side `OPENAI_API_KEY` to enable AI summaries and recommendations. `PORTFOLIO_LLM_MODEL` defaults to `gpt-4o-mini`. For another provider that supports Chat Completions with strict JSON Schema output, set `PORTFOLIO_LLM_BASE_URL` to its HTTPS API base, `PORTFOLIO_LLM_API_KEY` to its key, and `PORTFOLIO_LLM_MODEL` to its model. The provider receives aggregate exposure metrics and selected holding and contract details. Reports use deterministic rules when keys are empty or the provider is unavailable.
 
@@ -52,7 +74,7 @@ With an empty key, the scanner displays **Theoretical / Estimated Chain (No Live
 
 ## Wheel Cycle Tracker
 
-Apply `database/006_wheel_ledger.sql` after the SnapTrade schema, sync your brokerage positions, and select **Refresh Wheel ledger** to import transaction history. The ledger follows short puts through assignment and uses the resulting shares for covered calls in the same account and currency. It matches same-day buybacks and replacement sales as rolls. Use **Exclude** for cycles that belong to another strategy, such as spreads.
+Sync your brokerage positions and select **Refresh Wheel ledger** to import transaction history. The ledger follows short puts through assignment and uses the resulting shares for covered calls in the same account and currency. It matches same-day buybacks and replacement sales as rolls. Use **Exclude** for cycles that belong to another strategy, such as spreads.
 
 Raw cost per share is the weighted assignment strike of the shares still held. Adjusted break-even subtracts cumulative net option premium from their cost before dividing by the remaining shares. Annualized yield is net option premium divided by peak tracked capital, scaled to 365 calendar days from opening through today or the close date. Premium totals are reported by currency. The tracker flags active cycles when synced positions lack the recorded shares or contracts. Missing broker history can leave a cycle incomplete.
 
@@ -64,7 +86,7 @@ Raw cost per share is the weighted assignment strike of the shares still held. A
 
 ## Alerts, Trade Journal, and Strategy Backtester
 
-Apply `database/008_alerts_journal.sql` as the migration owner after the runtime roles are installed. Existing journal entries appear in **Trade Journal**.
+Existing journal entries appear in **Trade Journal**.
 
 In **Alerts Center**, add a ticker and expiration, then choose an expiration window or an ITM threshold for a call or put. **Check alerts** evaluates expiration using New York calendar days and uses the synced brokerage connection to request underlying quotes for ITM rules. Each rule can trigger once. Removing a rule preserves its alert history.
 
@@ -101,11 +123,11 @@ Domain routes require an authenticated session. POST, PATCH, and DELETE requests
 
 The options route returns the chain, its source, and candidates screened against synced accounts. `template` accepts `time-efficiency` (default), `capital-protection`, `maximum-income`, `wheel`, or `portfolio-recovery`. `kind` accepts `all` (default), `CALL`, or `PUT`.
 
-IDs are UUIDs. Money fields in the persistence routes are decimal strings. `observedAt` is canonical UTC ISO with milliseconds. Strategy drafts cannot enable execution. Order submit returns 409 by design. Domain routes share a transport dispatcher, and six domain service modules separate persistence operations.
+IDs for manually managed records are UUIDs. Money fields in the legacy snapshot routes are decimal strings. `observedAt` is canonical UTC ISO with milliseconds. Strategy drafts cannot enable execution. Order submit returns 409 by design. Domain routes share a transport dispatcher and delegate business rules and persistence to service modules.
 
 ## Strategy Builder and Payoff Visualizer
 
-Apply `database/005_strategy_templates.sql` after the runtime roles are installed. The builder lists five read-only core templates and your private templates. To customize a core template, edit its fields and save a new copy.
+The builder lists five read-only core templates and your private templates. To customize a core template, edit its fields and save a new copy.
 
 | Method | Path | Purpose |
 |---|---|---|

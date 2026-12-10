@@ -18,14 +18,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --ignore-scripts
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
+      - run: npm run build
       - run: |
-          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f database/001.sql
-          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE options_lab_runtime LOGIN PASSWORD 'test-only-runtime'"
-          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE options_lab_auth LOGIN PASSWORD 'test-only-auth'"
-          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f database/runtime-role.sql
-          psql "$OWNER_URL" -v ON_ERROR_STOP=1 -f database/verify.sql
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE ROLE options_lab_runtime LOGIN PASSWORD 'test-only-runtime'"
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "CREATE ROLE options_lab_auth LOGIN PASSWORD 'test-only-auth'"
+          npm run db:migrate
+          npm run db:migrate
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f database/verify.sql
         env:
-          OWNER_URL: postgresql://postgres:test-only-owner@localhost:5432/postgres
+          DATABASE_URL: postgresql://postgres:test-only-owner@localhost:5432/postgres
