@@ -29,6 +29,10 @@ export interface MarketQuote extends Contract {
   readonly openInterest: number;
   readonly volume: number;
   readonly observedAt: number;
+  readonly delta?: number;
+  readonly gamma?: number;
+  readonly theta?: number;
+  readonly vega?: number;
 }
 export interface Holding {
   readonly shares: number;

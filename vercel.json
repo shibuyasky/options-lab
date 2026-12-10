@@ -29,6 +29,10 @@
   ],
   "rewrites": [
     {
+      "source": "/api/:area(strategies|recovery|journal)",
+      "destination": "/api/dispatch?routeArea=:area"
+    },
+    {
       "source": "/api/:area/:action+",
       "destination": "/api/dispatch?routeArea=:area&routeAction=:action*"
     }

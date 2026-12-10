@@ -9,8 +9,11 @@ journaling. The manual research interface is under `/research/`.
 ## Offline paper engine
 
 Phase 2 stays OPEN while the Windows acceptance guide's live checks are pending.
-The offline engine is an in-memory library. The HTTP API still exposes the
-Phase 2 workspace and keeps order submission disabled.
+The new authenticated routes use a separate fixture workspace for each user.
+Strategy versions, proposals, kill switches and audit events on these routes
+live in a single process and reset if that process restarts. The staged
+`database/002_phase3_trading.sql` migration is separate from this runtime and
+has not been applied. Live order submission remains disabled.
 
 Run all tests with Node 22 or newer, without installing dependencies:
 
@@ -32,9 +35,26 @@ plus adverse marks on open short options since entry. Existing share lots and
 put assignments continue to carry their original costs even when premium is
 collected.
 
-Paper, approval-required, and scoped automation can reach the in-memory
-broker. Analysis-only ends at the proposal. SnapTrade and Alpaca are typed
-skeletons and have no provider transport.
+The core simulator can exercise all four modes. The HTTP approval handler
+only fills proposals when both the account and strategy are in paper mode.
+Alpaca and SnapTrade have injectable read transports. Alpaca order builders
+validate payloads without sending them, and every SnapTrade order entry
+point rejects the request.
+
+Open `public/index.html` directly for the zero-backend paper demo. It uses
+synthetic quotes and Greeks, local storage where available, and an independent
+demo ledger. Open the same page on an authenticated preview and switch off
+Offline Paper Demo to use the authenticated fixture API. No broker credentials
+belong in the browser.
+
+The fixture API uses `GET/POST/PUT /api/strategies` for listing, authoring and
+versioning. `POST` accepts `action: "duplicate"` or `action: "dry-run"`.
+`GET /api/strategies?id=...` reads version history. A `PUT` with the latest
+version and `active: false` archives a strategy. Use `/api/opportunities/scan`
+to obtain a contract, then `/api/orders/proposals` to queue it with an
+idempotency key. The proposal's `approve` and `decline` subroutes accept POST.
+`POST /api/risk/kill-switch` accepts `halted` and optional `strategyId`.
+`GET /api/recovery` and `GET /api/journal` return account metrics and audit history.
 
 ## API contracts
 All POST requests require application/json and exact APP_ORIGIN. All routes except session creation require a session. Responses are JSON; successful domain reads/writes use {data:...}. GET list routes return at most 100 records. No pagination yet.

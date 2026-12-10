@@ -5,7 +5,7 @@ import {apiPath} from '../src/api-routing.ts';
 import {DAY, occContract, RiskBlock} from '../src/risk.ts';
 import type {RiskLimits} from '../src/risk.ts';
 import {draft, evaluateContract, payoff, templates, wheelTransition} from '../src/strategies.ts';
-import {AlpacaPaperOptionsAdapter, FixtureMarketData, InMemoryPaperBroker, SnapTradeAdapter} from '../src/services/brokers.ts';
+import {FixtureMarketData, InMemoryPaperBroker} from '../src/services/brokers.ts';
 import {PaperTradingEngine} from '../src/services/orders.ts';
 import type {ExecutionMode, MarketQuote, OrderProposal} from '../src/types.ts';
 
@@ -212,19 +212,6 @@ test('sync to ranking, queued fill, wheel settlement, journal and recovery end-t
   assert.equal(broker.snapshot(call.expiresAt).holdings.ABC,undefined);
   assert.deepEqual(engine.journal().map(entry => entry.event),['paper-fill','paper-settlement','paper-fill','paper-settlement']);
   assert.deepEqual(engine.recovery(),{netPnl:120_000,remainingLoss:0});
-});
-
-test('provider skeletons validate Alpaca option inputs and fail closed without I/O', () => {
-  const alpaca = new AlpacaPaperOptionsAdapter();
-  const order = {symbol:'ABC260121P00090000',qty:1,timeInForce:'gtc'} as const;
-  assert.deepEqual(alpaca.validate(order),put);
-  blocked(() => alpaca.validate({...order,qty:0.5}),'unsupported-alpaca-option-order');
-  for (const extra of [{timeInForce:'ioc'},{notional:100},{extendedHours:true}]) {
-    blocked(() => alpaca.validate({...order,...extra} as typeof order),'unsupported-alpaca-option-order');
-  }
-  blocked(() => alpaca.validate({...order,symbol:'ABC260231P00090000'}),'invalid-occ-contract');
-  blocked(() => alpaca.snapshot(now),'alpaca-transport-unavailable');
-  blocked(() => new SnapTradeAdapter().snapshot(now),'snaptrade-transport-unavailable');
 });
 
 test('Vercel rewrite names a physical API function for nested paths', () => {

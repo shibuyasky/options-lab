@@ -1,1 +1,75 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Options Lab Phase 2</title><link rel="stylesheet" href="/style.css"><main><p class="eyebrow">OPTIONS LAB / DEVELOPMENT</p><h1>Portfolio workspace</h1><p class="notice">ANALYSIS ONLY · Real and simulated execution disabled</p><p>Managed identity and database configuration are required for account APIs. No brokerage credentials are collected here.</p><button id="refresh">Check session</button><button id="logout">Sign out</button><pre id="status" aria-live="polite"></pre><h2>Research tools</h2><a href="/research/index.html">Open isolated options analyzer</a><p>Manual research is not connected to your brokerage or execution ledger.</p></main><script src="/workspace.js" defer></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Options Lab | Trading Workspace</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./workspace.js" defer></script>
+</head>
+<body>
+<header class="bar">
+  <a class="brand" href="./index.html"><span class="brand-mark" aria-hidden="true">?</span> Options Lab</a>
+  <nav aria-label="Workspace"><a href="#recovery">Recovery</a><a href="#queue">Queue</a><a href="#builder">Strategies</a><a href="./research/index.html">Research</a></nav>
+  <label class="demo-label"><input id="demo" type="checkbox"> Offline Paper Demo</label>
+</header>
+<main>
+  <section class="workspace-title">
+    <div><p class="eyebrow">OPERATIONS / WORKSPACE</p><h1>Trading workspace</h1></div>
+    <button id="kill" class="danger" aria-pressed="false">Halt all execution</button>
+  </section>
+  <div id="banner" class="banner" role="status"><strong id="mode-label">PAPER</strong><span id="mode-note">Fixture account</span><span class="live-gate">Live execution disabled</span></div>
+  <p id="status" class="status" aria-live="polite"></p>
+  <section id="recovery" class="panel">
+    <div class="section-head"><div><p class="eyebrow">PORTFOLIO</p><h2>Recovery dashboard</h2></div><span id="loss" class="subtle"></span></div>
+    <div class="metrics">
+      <div><span>Original cost basis</span><strong id="basis">?</strong></div>
+      <div><span>Realized P&amp;L</span><strong id="realized">?</strong></div>
+      <div><span>Unrealized P&amp;L</span><strong id="unrealized">?</strong></div>
+      <div><span>Cumulative premium</span><strong id="premium">?</strong></div>
+      <div><span>Margin reduction</span><strong id="margin">?</strong></div>
+    </div>
+    <div class="progress"><label for="recovery-progress">Recovery progress</label><progress id="recovery-progress" max="100" value="0"></progress><strong id="progress-value">0%</strong></div>
+  </section>
+  <div class="workspace-grid">
+    <section id="queue" class="panel">
+      <div class="section-head"><div><p class="eyebrow">OPTIONS</p><h2>Opportunity queue</h2></div><button id="scan" type="button">Scan opportunities</button></div>
+      <div class="queue-list" id="opportunities"></div>
+      <h3>Proposals</h3>
+      <div class="queue-list" id="proposals"></div>
+    </section>
+    <section id="builder" class="panel">
+      <div class="section-head"><div><p class="eyebrow">RULES</p><h2>Strategy builder</h2></div></div>
+      <form id="strategy-form">
+        <label>Saved strategy<select id="saved-strategy"><option value="">New strategy</option></select></label>
+        <label>Template<select id="template">
+          <option value="time-efficiency">Time Efficiency</option><option value="capital-protection">Capital Protection</option>
+          <option value="maximum-income">Maximum Income</option><option value="wheel">Wheel Strategy</option>
+          <option value="portfolio-recovery">Portfolio Recovery</option><option value="custom">Custom Strategy</option>
+        </select></label>
+        <label>Strategy name or notes<input id="description" maxlength="200" required placeholder="e.g. Weekly cash-secured puts"></label>
+        <label>Execution mode<select id="mode">
+          <option value="paper">Paper</option><option value="analysis_only">Analysis</option>
+          <option value="approval_required">Approval</option><option value="auto_scoped">Auto</option>
+        </select></label>
+        <fieldset id="custom-rules" hidden>
+          <legend>Custom filters</legend>
+          <label>Minimum days<input id="min-days" type="number" min="1" max="365" value="7"></label>
+          <label>Maximum days<input id="max-days" type="number" min="1" max="365" value="45"></label>
+          <label>Strike buffer (basis points)<input id="min-buffer" type="number" min="0" max="10000" value="300"></label>
+          <label>Minimum credit (cents)<input id="min-credit" type="number" min="1" value="50"></label>
+        </fieldset>
+        <p id="builder-note" class="subtle"></p>
+        <p id="validation" class="validation" aria-live="polite"></p>
+        <div class="actions"><button type="submit">Save strategy</button><button id="dry-run" type="button" class="secondary">Dry run</button><button id="duplicate" type="button" class="secondary">Duplicate</button></div>
+      </form>
+    </section>
+  </div>
+  <section class="panel"><div class="section-head"><h2>Journal &amp; audit</h2></div><ul id="journal" class="journal"></ul></section>
+</main>
+<dialog id="preview" aria-labelledby="preview-title">
+  <div class="drawer-head"><div><p class="eyebrow">ORDER PREVIEW</p><h2 id="preview-title">Contract</h2></div><button id="close-preview" class="secondary" aria-label="Close preview">Close</button></div>
+  <dl id="preview-data"></dl><div id="preview-actions" class="actions"></div>
+</dialog>
+</body>
+</html>

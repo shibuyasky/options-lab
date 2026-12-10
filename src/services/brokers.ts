@@ -1,5 +1,5 @@
 import type {PoolClient} from 'pg';
-import {checkCollateral, DAY, MULTIPLIER, natural, occContract, positive, RiskBlock, tickerValid, verifyContract} from '../risk.ts';
+import {checkCollateral, DAY, MULTIPLIER, natural, positive, RiskBlock, tickerValid, verifyContract} from '../risk.ts';
 import type {AccountState, BrokerAdapter, BrokerCapabilities, Holding, MarketDataProvider, MarketEvent,
   MarketQuote, OrderProposal, PaperFill} from '../types.ts';
 
@@ -150,39 +150,8 @@ export class InMemoryPaperBroker implements BrokerAdapter {
   }
 }
 
-// Provider matrices deliberately expose only the subset targeted by these skeletons.
-export class SnapTradeAdapter implements BrokerAdapter {
-  readonly capabilities = capabilities({supportsRead:true});
-  snapshot(_now:number):AccountState { throw new RiskBlock('snaptrade-transport-unavailable'); }
-  fill(_proposal:OrderProposal,_quote:MarketQuote,_now:number):PaperFill { throw new RiskBlock('snaptrade-transport-unavailable'); }
-}
-
-export interface AlpacaOptionOrder {
-  readonly symbol:string;
-  readonly qty:number;
-  readonly timeInForce:'day'|'gtc';
-  readonly notional?:never;
-  readonly extendedHours?:false;
-}
-
-export class AlpacaPaperOptionsAdapter implements BrokerAdapter {
-  readonly capabilities = capabilities({supportsRead:true,supportsPaperSandbox:true,supportsOptionChains:true,supportsOrderCancel:true});
-  validate(order:AlpacaOptionOrder) {
-    if (!positive(order.qty,10_000) || (order.timeInForce !== 'day' && order.timeInForce !== 'gtc')
-      || 'notional' in order || 'extended_hours' in order
-      || (order.extendedHours !== undefined && order.extendedHours !== false)) {
-      throw new RiskBlock('unsupported-alpaca-option-order');
-    }
-    // Alpaca accepts compact OCC symbols, with the padding omitted.
-    const match = /^([A-Z][A-Z0-9]{0,5})(\d{6}[CP]\d{8})$/.exec(order.symbol);
-    return occContract(match ? match[1].padEnd(6) + match[2] : order.symbol);
-  }
-  snapshot(_now:number):AccountState { throw new RiskBlock('alpaca-transport-unavailable'); }
-  fill(proposal:OrderProposal,_quote:MarketQuote,_now:number):PaperFill {
-    this.validate({symbol:proposal.contract.symbol,qty:proposal.quantity,timeInForce:'day'});
-    throw new RiskBlock('alpaca-transport-unavailable');
-  }
-}
+export {AlpacaPaperTransport} from '../adapters/alpaca.ts';
+export {SnapTradeTransport} from '../adapters/snaptrade.ts';
 
 export async function brokers(c:PoolClient,u:{id:string},method:string,path:string,b:Record<string,unknown>):Promise<unknown> {
   if (method === 'GET' && path === 'brokers/accounts') return (await c.query('SELECT id,label,mode,paused FROM accounts WHERE user_id=$1 ORDER BY id LIMIT 100',[u.id])).rows;
