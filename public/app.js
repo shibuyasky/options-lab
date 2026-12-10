@@ -1,0 +1,157 @@
+const authOrigin = 'https://shibuyasky.us.auth0.com';
+const redirectUri = new URL('/', location.origin).href;
+const transactionKey = 'options-lab.pkce';
+const status = document.getElementById('status');
+const login = document.getElementById('login');
+const logout = document.getElementById('logout');
+const retry = document.getElementById('retry');
+const workspace = document.getElementById('workspace');
+
+function base64url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function api(path, options) {
+  return fetch('/api/auth/' + path, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+    redirect: 'error',
+    ...options,
+  });
+}
+
+function post(path, headers) {
+  return api(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', ...headers},
+    body: '{}',
+  });
+}
+
+async function readConfig() {
+  const response = await api('config');
+  if (!response.ok) throw new Error('Configuration unavailable');
+  const config = await response.json();
+  if (!config.configured) return null;
+  if (![authOrigin, authOrigin + '/'].includes(config.issuer) || !config.audience || !config.clientId) {
+    throw new Error('Invalid authentication configuration');
+  }
+  return config;
+}
+
+async function startLogin() {
+  login.disabled = true;
+  status.textContent = 'Opening Auth0…';
+  try {
+    const config = await readConfig();
+    if (!config) throw new Error('Sign-in is unavailable');
+    const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    const authorize = new URL('/authorize', authOrigin);
+    authorize.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      audience: config.audience,
+      scope: 'openid',
+      state,
+      code_challenge: base64url(new Uint8Array(digest)),
+      code_challenge_method: 'S256',
+    });
+    sessionStorage.setItem(transactionKey, JSON.stringify({
+      state, verifier, clientId: config.clientId, createdAt: Date.now(),
+    }));
+    location.assign(authorize.href);
+  } catch {
+    status.textContent = 'Could not start sign-in. Try again.';
+    login.disabled = false;
+  }
+}
+
+async function completeLogin(params) {
+  const saved = sessionStorage.getItem(transactionKey);
+  sessionStorage.removeItem(transactionKey);
+  const transaction = JSON.parse(saved);
+  const code = params.get('code');
+  if (!transaction || params.getAll('state').length !== 1 || params.get('state') !== transaction.state ||
+      params.getAll('code').length !== 1 || !code || params.has('error') ||
+      Date.now() - transaction.createdAt > 10 * 60 * 1000) {
+    throw new Error('Invalid sign-in response');
+  }
+
+  const config = await readConfig();
+  if (!config || config.clientId !== transaction.clientId) throw new Error('Configuration changed');
+  const response = await fetch(new URL('/oauth/token', authOrigin), {
+    method: 'POST',
+    credentials: 'omit',
+    cache: 'no-store',
+    redirect: 'error',
+    body: new URLSearchParams({
+      grant_type: 'authorization_code',
+      client_id: config.clientId,
+      redirect_uri: redirectUri,
+      code,
+      code_verifier: transaction.verifier,
+    }),
+  });
+  if (!response.ok) throw new Error('Token exchange failed');
+  const {access_token: token} = await response.json();
+  if (typeof token !== 'string' || !token) throw new Error('Access token missing');
+  const session = await post('session', {Authorization: 'Bearer ' + token});
+  if (!session.ok) throw new Error('Session exchange failed');
+}
+
+async function renderSession(message) {
+  workspace.hidden = true;
+  login.hidden = true;
+  retry.hidden = true;
+  try {
+    const response = await api('session');
+    if (response.ok) {
+      const {user} = await response.json();
+      document.getElementById('role').textContent = user.role;
+      status.textContent = message;
+      workspace.hidden = false;
+      return;
+    }
+    if (response.status !== 401) throw new Error('Session unavailable');
+    const config = await readConfig();
+    login.hidden = !config;
+    status.textContent = config ? message || 'Sign in to open your workspace.' : 'Browser sign-in is unavailable.';
+  } catch {
+    status.textContent = 'Could not check your session. Try again.';
+    retry.hidden = false;
+  }
+}
+
+login.addEventListener('click', startLogin);
+retry.addEventListener('click', () => renderSession(''));
+logout.addEventListener('click', async () => {
+  logout.disabled = true;
+  try {
+    const response = await post('logout');
+    if (!response.ok && response.status !== 401) throw new Error('Sign-out failed');
+    await renderSession('Signed out.');
+  } catch {
+    await renderSession('Could not confirm sign-out. Try again.');
+  } finally {
+    logout.disabled = false;
+  }
+});
+
+async function initialize() {
+  const params = new URLSearchParams(location.search);
+  let message = '';
+  if (params.has('code') || params.has('error') || params.has('state')) {
+    history.replaceState(null, '', redirectUri);
+    try {
+      await completeLogin(params);
+    } catch {
+      message = 'Could not complete sign-in. Try again.';
+    }
+  }
+  await renderSession(message);
+}
+
+initialize();

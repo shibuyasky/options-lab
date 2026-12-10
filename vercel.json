@@ -6,7 +6,7 @@
                         "headers":  [
                                         {
                                             "key":  "Content-Security-Policy",
-                                            "value":  "default-src \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; img-src \u0027self\u0027 data: blob:; object-src \u0027none\u0027; frame-ancestors \u0027none\u0027; base-uri \u0027none\u0027; form-action \u0027self\u0027; connect-src \u0027self\u0027"
+                                            "value":  "default-src \u0027self\u0027; script-src \u0027self\u0027; style-src \u0027self\u0027 \u0027unsafe-inline\u0027; img-src \u0027self\u0027 data: blob:; object-src \u0027none\u0027; frame-ancestors \u0027none\u0027; base-uri \u0027none\u0027; form-action \u0027self\u0027; connect-src \u0027self\u0027 https://shibuyasky.us.auth0.com"
                                         },
                                         {
                                             "key":  "Strict-Transport-Security",

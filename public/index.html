@@ -1,1 +1,27 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Options Lab Phase 2</title><link rel="stylesheet" href="/style.css"><main><p class="eyebrow">OPTIONS LAB / DEVELOPMENT</p><h1>Portfolio workspace</h1><p class="notice">ANALYSIS ONLY · Real and simulated execution disabled</p><p>Managed identity and database configuration are required for account APIs. No brokerage credentials are collected here.</p><button id="refresh">Check session</button><button id="logout">Sign out</button><pre id="status" aria-live="polite"></pre><h2>Research tools</h2><a href="/research/index.html">Open isolated options analyzer</a><p>Manual research is not connected to your brokerage or execution ledger.</p></main><script src="/workspace.js" defer></script></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Options Lab</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">OPTIONS LAB</p>
+    <h1>Portfolio workspace</h1>
+    <p class="notice">Analysis only. Real and simulated execution are disabled.</p>
+    <p id="status" role="status">Checking session…</p>
+    <button id="login" hidden>Sign in</button>
+    <button id="retry" hidden>Retry</button>
+    <section id="workspace" aria-label="Workspace" hidden>
+      <p>Signed in as <strong id="role"></strong></p>
+      <button id="logout">Sign out</button>
+      <h2>Research tools</h2>
+      <a href="/research/index.html">Open isolated options analyzer</a>
+      <p>Manual research is independent of your brokerage and execution ledger.</p>
+    </section>
+  </main>
+</body>
+</html>
