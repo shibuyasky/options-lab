@@ -1,3 +1,4 @@
+import {currency,quantity,accountLabel} from './formatters.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
@@ -44,7 +45,7 @@ async function readConfig() {
 
 async function startLogin() {
   login.disabled = true;
-  status.textContent = 'Opening Auth0…';
+  status.textContent = 'Opening Auth0â€¦';
   try {
     const config = await readConfig();
     if (!config) throw new Error('Sign-in is unavailable');
@@ -190,10 +191,10 @@ async function loadBrokerage() {
     const tables=document.getElementById('broker-tables');tables.replaceChildren();
     feedback.textContent=accounts.length?'Last synced '+accounts.map(a=>a.synced_at).sort().at(-1):'Connect a brokerage to view your portfolio.';
     tables.append(portfolioTable('Connected Accounts',['Name','Account'],accounts.map(a=>[a.account.name,a.account.number])));
-    tables.append(portfolioTable('Cash Balances',['Account','Currency','Cash'],accounts.flatMap(a=>a.balances.map(b=>[a.account.name,b.currency,b.cash]))));
-    const positions=accounts.flatMap(a=>a.positions.map(p=>({...p,account:a.account.name})));
-    tables.append(portfolioTable('Equity Positions',['Account','Ticker','Quantity','Average cost','Market value'],positions.filter(p=>p.kind!=='option').map(p=>[p.account,p.ticker,p.quantity,p.averageCost,p.marketValue])));
-    tables.append(portfolioTable('Option Positions',['Ticker','Strike','Expiration','Put/Call','Quantity','Average cost','Market value'],positions.filter(p=>p.kind==='option').map(p=>[p.ticker,p.strike,p.expiration,p.putCall,p.quantity,p.averageCost,p.marketValue])));
+    tables.append(portfolioTable('Cash Balances',['Account','Currency','Cash'],accounts.flatMap(a=>a.balances.map(b=>[accountLabel(a.account),b.currency,currency(b.cash,b.currency)]))));
+    const positions=accounts.flatMap(a=>a.positions.map(p=>({...p,account:accountLabel(a.account)})));
+    tables.append(portfolioTable('Equity Positions',['Account','Ticker','Quantity','Average cost','Market value'],positions.filter(p=>p.kind!=='option').map(p=>[p.account,p.ticker,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
+    tables.append(portfolioTable('Option Positions',['Account','Ticker','Strike','Expiration','Put/Call','Quantity','Average cost','Market value'],positions.filter(p=>p.kind==='option').map(p=>[p.account,p.ticker,currency(p.strike,p.currency),p.expiration,p.putCall,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
   }catch(error){portfolioConnected=false;updateSyncButton();feedback.textContent=error.message;}
 }
 async function syncBrokerage(afterConnection=false) {
