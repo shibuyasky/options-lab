@@ -1,4 +1,4 @@
-import {currency} from './formatters.js';
+import {busy, confirmAction, emptyState, feedback, money, skeleton} from './ui.js';
 
 const structures = {
   'covered-call': {stock: true, legs: [['Short call', 105, 2]]},
@@ -15,20 +15,11 @@ const byId = id => document.getElementById(id);
 const control = (form, name) => form.elements.namedItem(name);
 const percent = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 2});
 
-async function request(path, signal, method = 'GET', body) {
-  const response = await fetch('/api/strategies' + path, {
-    credentials: 'same-origin', cache: 'no-store', signal, method,
-    ...(method === 'GET' ? {} : {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)}),
-  });
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error || 'Strategy request failed.');
-  return result.data;
-}
-
-function setupTemplates(sessionSignal) {
+function setupTemplates(sessionSignal, request) {
   const picker = byId('template-picker'), refresh = byId('refresh-templates'), form = byId('template-form');
   const fields = byId('template-fields'), status = byId('template-status');
   const save = byId('save-template'), remove = byId('delete-template');
+  const editor = picker.closest('details');
   let templates = [];
 
   function fillForm(template) {
@@ -50,22 +41,30 @@ function setupTemplates(sessionSignal) {
     fillForm(templates.find(template => template.id === picker.value));
   }
 
-  function setBusy(busy) {
-    fields.disabled = busy;
-    picker.disabled = busy;
-    refresh.disabled = busy;
+  function setBusy(value) {
+    busy(form, value);
+    fields.disabled = value;
+    picker.disabled = value;
+    refresh.disabled = value;
   }
 
   async function run(task, message) {
+    if (fields.disabled) return;
     const signal = sessionSignal();
+    const trigger = document.activeElement;
     setBusy(true);
-    status.textContent = message;
+    feedback(status, message, 'loading');
     try {
       await task(signal);
     } catch (error) {
-      if (!signal.aborted) status.textContent = error.message;
+      if (!signal.aborted) feedback(status, error.message, 'error');
     } finally {
-      if (!signal.aborted) setBusy(false);
+      if (!signal.aborted) {
+        setBusy(false);
+        if (document.activeElement === document.body && trigger instanceof HTMLElement) {
+          (trigger.hidden ? picker : trigger).focus({preventScroll: true});
+        }
+      }
     }
   }
 
@@ -75,14 +74,14 @@ function setupTemplates(sessionSignal) {
       if (signal.aborted) return;
       templates = data;
       showTemplates(picker.value);
-      status.textContent = '';
+      feedback(status);
     }, 'Loading templates…');
   }
 
   refresh.addEventListener('click', load);
   picker.addEventListener('change', () => {
     fillForm(templates.find(template => template.id === picker.value));
-    status.textContent = '';
+    feedback(status);
   });
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -98,26 +97,29 @@ function setupTemplates(sessionSignal) {
       if (signal.aborted) return;
       templates = [...templates.filter(template => template.id !== saved.id), saved];
       showTemplates(saved.id);
-      status.textContent = 'Template saved.';
+      feedback(status, 'Template saved.', 'success');
     }, 'Saving template…');
   });
-  remove.addEventListener('click', () => {
+  remove.addEventListener('click', async () => {
     const template = templates.find(item => item.id === picker.value && !item.coreKey);
-    if (!template || !window.confirm(`Delete “${template.name}”?`)) return;
+    if (!template || !await confirmAction({title: 'Delete template?',
+      description: '“' + template.name + '” will be removed from your saved templates.', label: 'Delete template'})) return;
+    if (picker.value !== template.id) return;
     void run(async signal => {
       await request('/' + template.id, signal, 'DELETE', {});
       if (signal.aborted) return;
       templates = templates.filter(item => item.id !== template.id);
       showTemplates();
-      status.textContent = 'Template deleted.';
+      feedback(status, 'Template deleted.', 'success');
     }, 'Deleting template…');
   });
   return {
     load,
     reset() {
       templates = [];
+      editor.open = false;
       showTemplates();
-      status.textContent = '';
+      feedback(status);
       setBusy(false);
     },
   };
@@ -204,12 +206,13 @@ function drawPayoff(chart, slider, scenario, result, initialPrice) {
     cursor.setAttribute('x2', x(price));
     marker.setAttribute('cx', x(price));
     marker.setAttribute('cy', y(pnl));
-    const description = `${currency(price)} underlying · ${currency(pnl)} P/L`;
+    const description = `${money(price)} underlying · ${money(pnl)} P/L`;
     scenario.textContent = description;
     slider.setAttribute('aria-valuetext', description);
   }
   slider.oninput = () => selectPrice(slider.valueAsNumber);
   chart.onpointermove = event => {
+    if (event.pointerType === 'touch') return;
     const bounds = chart.getBoundingClientRect();
     const plotX = (event.clientX - bounds.left) / bounds.width * width;
     selectPrice(low + (plotX - left) / (right - left) * (high - low));
@@ -217,10 +220,16 @@ function drawPayoff(chart, slider, scenario, result, initialPrice) {
   selectPrice(initialPrice ?? (firstStrike + lastStrike) / 2);
 }
 
-function setupPayoff(sessionSignal) {
+function setupPayoff(sessionSignal, request) {
   const form = byId('payoff-form'), fields = byId('payoff-fields'), legs = byId('payoff-legs');
   const resultPanel = byId('payoff-result'), status = byId('payoff-status');
   const chart = byId('payoff-chart'), slider = byId('payoff-scenario-price');
+  const placeholder = byId('payoff-placeholder');
+  const resultLink = byId('payoff-result-link');
+  const showPlaceholder = () => {
+    resultLink.hidden = true;
+    placeholder.replaceChildren(emptyState('No payoff calculated', 'Choose a structure and enter your premiums to see the payoff at expiration.'));
+  };
   const strategy = control(form, 'strategy'), stockBasis = control(form, 'stockBasis');
   function resetLegs() {
     const config = structures[strategy.value];
@@ -231,11 +240,13 @@ function setupPayoff(sessionSignal) {
   strategy.addEventListener('change', resetLegs);
   form.addEventListener('input', () => {
     resultPanel.hidden = true;
-    status.textContent = '';
+    showPlaceholder();
+    feedback(status);
   });
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const signal = sessionSignal();
+    const trigger = document.activeElement;
     const body = {
       strategy: strategy.value, dte: control(form, 'dte').valueAsNumber,
       contracts: control(form, 'contracts').valueAsNumber,
@@ -246,25 +257,37 @@ function setupPayoff(sessionSignal) {
       }),
     };
     fields.disabled = true;
-    status.textContent = 'Calculating payoff…';
+    feedback(status, 'Calculating payoff…', 'loading');
+    placeholder.replaceChildren(skeleton());
+    busy(placeholder, true);
     resultPanel.hidden = true;
+    resultLink.hidden = true;
     try {
       const result = await request('/payoff', signal, 'POST', body);
       if (signal.aborted) return;
-      byId('payoff-profit').textContent = currency(result.maxProfit);
-      byId('payoff-loss').textContent = currency(result.maxLoss);
+      byId('payoff-profit').textContent = money(result.maxProfit);
+      byId('payoff-loss').textContent = money(result.maxLoss);
       const ranges = result.breakEvenRanges.map(({from, to}) =>
-        to === null ? `${currency(from)} and above` : `${currency(from)} to ${currency(to)}`);
-      byId('payoff-break-even').textContent = [...result.breakEvens.map(price => currency(price)), ...ranges].join(', ') || 'None';
+        to === null ? `${money(from)} and above` : `${money(from)} to ${money(to)}`);
+      byId('payoff-break-even').textContent = [...result.breakEvens.map(price => money(price)), ...ranges].join(', ') || 'None';
       byId('payoff-roc').textContent = result.annualizedRoc === null ? 'N/A' : percent.format(result.annualizedRoc);
-      byId('payoff-capital').textContent = `Capital used for ROC ${currency(result.capital)}. ROC uses the best expiration payoff and simple 365-day annualization.`;
+      byId('payoff-capital').textContent = `Capital used for ROC ${money(result.capital)}. ROC uses the best expiration payoff and simple 365-day annualization.`;
       drawPayoff(chart, slider, byId('payoff-scenario-result'), result, body.stockBasis);
+      placeholder.replaceChildren();
       resultPanel.hidden = false;
-      status.textContent = 'Payoff calculated.';
+      resultLink.hidden = false;
+      feedback(status, 'Payoff calculated.', 'success');
     } catch (error) {
-      if (!signal.aborted) status.textContent = error.message;
+      if (!signal.aborted) {
+        feedback(status, error.message, 'error');
+        showPlaceholder();
+      }
     } finally {
-      if (!signal.aborted) fields.disabled = false;
+      if (!signal.aborted) {
+        fields.disabled = false;
+        busy(placeholder, false);
+        if (document.activeElement === document.body && form.contains(trigger)) trigger.focus({preventScroll: true});
+      }
     }
   });
   return {
@@ -276,16 +299,20 @@ function setupPayoff(sessionSignal) {
       chart.replaceChildren();
       chart.onpointermove = null;
       slider.oninput = null;
-      status.textContent = '';
+      showPlaceholder();
+      busy(placeholder, false);
+      feedback(status);
     },
   };
 }
 
-export function setupStrategyBuilder() {
+export function setupStrategyBuilder(api) {
+  const request = async (path, signal, method = 'GET', body) =>
+    (await api('strategies' + path, method, signal, body)).data;
   let session = new AbortController();
   const sessionSignal = () => session.signal;
-  const templates = setupTemplates(sessionSignal);
-  const payoff = setupPayoff(sessionSignal);
+  const templates = setupTemplates(sessionSignal, request);
+  const payoff = setupPayoff(sessionSignal, request);
   return {
     load: templates.load,
     reset() {

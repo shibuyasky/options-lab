@@ -1,19 +1,14 @@
-import {accountLabel, currency} from './formatters.js';
+import {accountLabel} from './formatters.js';
+import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 
 const path = 'trades/proposals';
 const strategyLabel = strategy => strategy === 'covered-call' ? 'Covered call' : 'Cash-secured put';
-const statusLabel = proposal => proposal.status === 'submitted' ? 'Paper submitted' : proposal.status;
-const summary = ({ticket}) => `${ticket.ticker} · ${strategyLabel(ticket.strategy)} · ${ticket.expiration} · ${currency(ticket.strike)}`;
-
-function element(tag, text) {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  return node;
-}
-
+const statusLabel = proposal => ({draft: 'Draft', approved: 'Approved', rejected: 'Rejected', submitted: 'Paper submitted'})[proposal.status] ?? 'Unknown status';
+const summary = ({ticket}) => [ticket.ticker, strategyLabel(ticket.strategy), dateLabel(ticket.expiration), money(ticket.strike)].join(' · ');
 export function setupTradeTicket(api) {
   const form = document.getElementById('trade-ticket-form');
   const fields = document.getElementById('trade-ticket-fields');
+  const accountHelp = document.getElementById('ticket-account-help');
   const accountPicker = form.elements.namedItem('accountId');
   const proposalPicker = document.getElementById('trade-proposal-picker');
   const refresh = document.getElementById('refresh-proposals');
@@ -27,6 +22,7 @@ export function setupTradeTicket(api) {
 
   function setAccounts(syncedAccounts) {
     accounts = syncedAccounts;
+    accountHelp.hidden = accounts.length > 0;
     const selectedAccount = accountPicker.value;
     accountPicker.replaceChildren(new Option(accounts.length ? 'Select an account' : 'Sync a brokerage account', ''));
     for (const item of accounts) accountPicker.add(new Option(accountLabel(item.account), item.account_id));
@@ -39,8 +35,8 @@ export function setupTradeTicket(api) {
     selectedId = proposal.id;
   }
 
-  function button(label, handler) {
-    const control = element('button', label);
+  function button(label, handler, className) {
+    const control = node('button', label, className);
     control.type = 'button';
     control.disabled = activeRequest !== null;
     control.addEventListener('click', handler);
@@ -57,22 +53,29 @@ export function setupTradeTicket(api) {
 
     review.replaceChildren();
     const proposal = proposals.find(item => item.id === selectedId);
-    if (!proposal) return;
+    if (!proposal) {
+      review.append(emptyState(proposals.length ? 'Select a proposal' : 'No paper proposals yet',
+        proposals.length ? 'Choose a saved proposal to review its risk checks.' : 'Create a draft to see its risk review and paper confirmation steps.', 'h3'));
+      return;
+    }
     const {ticket, risk_checks: risk} = proposal;
     const account = accounts.find(item => item.account_id === proposal.account_id);
-    review.append(element('h3', summary(proposal)),
-      element('p', `${statusLabel(proposal)} · ${account ? accountLabel(account.account) : proposal.account_id} · ` +
-        `${ticket.contracts} contract(s) at ${currency(ticket.limitPrice)} credit per share`));
-    if (risk.snapshotAt) review.append(element('p', 'Brokerage snapshot ' + new Date(risk.snapshotAt).toLocaleString()));
+    const header = node('div', undefined, 'entry-heading');
+    header.append(node('h3', ticket.ticker + ' · ' + strategyLabel(ticket.strategy)),
+      badge(statusLabel(proposal), {approved: 'positive', submitted: 'positive', rejected: 'negative'}[proposal.status]));
+    review.append(header, node('p', account ? accountLabel(account.account) : 'Synced account unavailable', 'builder-note'),
+      metricGrid([['Contracts', number(ticket.contracts)], ['Strike', money(ticket.strike)],
+        ['Limit credit / share', money(ticket.limitPrice)], ['Expiration', dateLabel(ticket.expiration)]]));
+    if (risk.snapshotAt) review.append(node('p', 'Brokerage snapshot ' + timeLabel(risk.snapshotAt), 'builder-note'));
 
-    const checks = document.createElement('ul');
+    const checks = node('ul', undefined, 'check-list');
     for (const check of risk.checks) {
-      const label = {pass: 'Pass', warning: 'Warning', blocked: 'Blocked'}[check.status];
-      const item = element('li', `${label} · ${check.message}`);
-      item.dataset.check = check.status;
+      const labels = {pass: ['Pass', 'positive'], warning: ['Warning', 'warning'], blocked: ['Blocked', 'negative']};
+      const item = node('li');
+      item.append(badge(...labels[check.status]), node('span', check.message));
       checks.append(item);
     }
-    review.append(checks);
+    review.append(node('h3', 'Risk checks'), checks);
     if (proposal.status === 'submitted' || proposal.status === 'rejected') return;
 
     const actions = document.createElement('div');
@@ -82,36 +85,44 @@ export function setupTradeTicket(api) {
       const warnings = risk.checks.some(check => check.status === 'warning');
       const confirm = button(action === 'approve' ? 'Approve proposal' : 'Confirm paper submission', () =>
         change(action, {confirmationToken: confirmation.token, acknowledgeWarnings: acknowledge.checked,
-          ...(action === 'submit' ? {mode: 'paper'} : {})}));
+          ...(action === 'submit' ? {mode: 'paper'} : {})}), 'button-primary');
       const acknowledge = document.createElement('input');
       acknowledge.type = 'checkbox';
       if (warnings) {
-        const label = document.createElement('label');
+        const label = node('label', undefined, 'check-label');
         acknowledge.disabled = activeRequest !== null;
         label.append(acknowledge, ' I reviewed and accept the warnings.');
         actions.append(label);
         confirm.disabled = true;
         acknowledge.addEventListener('change', () => {confirm.disabled = !acknowledge.checked;});
       }
-      review.append(element('p', 'Confirmation expires at ' + new Date(confirmation.expiresAt).toLocaleTimeString()));
+      review.append(node('p', 'Confirmation expires ' + timeLabel(confirmation.expiresAt) + '.', 'builder-note'));
       actions.append(confirm, button('Refresh risk review', () => change('review')));
     } else {
       actions.append(button(proposal.status === 'draft' ? 'Review for approval' : 'Review for paper submission',
-        () => change('review')));
+        () => change('review'), 'button-primary'));
     }
-    actions.append(button('Reject proposal', () => change('reject')));
+    actions.append(button('Reject proposal', async () => {
+      const confirmed = await confirmAction({title: 'Reject this proposal?',
+        description: 'The proposal will remain in your history with a rejected status.', label: 'Reject proposal'});
+      if (confirmed && selectedId === proposal.id) await change('reject');
+    }, 'button-danger'));
     review.append(actions);
   }
 
-  async function run(request, onSuccess) {
+  async function run(request, onSuccess, pending) {
     if (activeRequest) return;
+    const trigger = document.activeElement;
+    const restoreFocus = form.contains(trigger) || review.closest('.surface').contains(trigger);
     const controller = new AbortController();
     activeRequest = controller;
-    status.textContent = 'Working…';
+    feedback(status, pending, 'loading');
+    busy(review, true);
     render();
+    if (!selectedId) review.replaceChildren(skeleton());
     try {
       const {data} = await request(controller.signal);
-      if (!controller.signal.aborted) status.textContent = onSuccess(data);
+      if (!controller.signal.aborted) feedback(status, onSuccess(data), 'success');
     } catch (error) {
       if (!controller.signal.aborted) {
         if (error.data?.risk_checks) {
@@ -119,12 +130,17 @@ export function setupTradeTicket(api) {
           if (proposal) remember({...proposal, risk_checks: error.data.risk_checks});
         }
         confirmation = null;
-        status.textContent = error.message;
+        feedback(status, error.message, 'error');
       }
     } finally {
       if (activeRequest === controller) {
         activeRequest = null;
+        busy(review, false);
         render();
+        if (restoreFocus && document.activeElement === document.body) {
+          if (trigger.isConnected && !trigger.disabled) trigger.focus({preventScroll: true});
+          else (review.querySelector('.check-label input, .button-primary:not(:disabled)') ?? refresh).focus({preventScroll: true});
+        }
       }
     }
   }
@@ -138,7 +154,7 @@ export function setupTradeTicket(api) {
       if (action === 'approve') return 'Proposal approved. Review it again to confirm paper submission.';
       if (action === 'reject') return 'Proposal rejected.';
       return 'Paper submission recorded.';
-    });
+    }, {review: 'Reviewing guardrails…', approve: 'Approving proposal…', reject: 'Rejecting proposal…', submit: 'Recording paper submission…'}[action]);
   }
 
   function load() {
@@ -147,7 +163,7 @@ export function setupTradeTicket(api) {
       if (!proposals.some(item => item.id === selectedId)) selectedId = proposals[0]?.id ?? '';
       confirmation = null;
       return '';
-    });
+    }, 'Loading paper proposals…');
   }
 
   form.addEventListener('submit', event => {
@@ -162,12 +178,12 @@ export function setupTradeTicket(api) {
       remember(proposal);
       confirmation = null;
       return 'Draft saved. Review it before approval.';
-    });
+    }, 'Saving draft…');
   });
   proposalPicker.addEventListener('change', () => {
     selectedId = proposalPicker.value;
     confirmation = null;
-    status.textContent = '';
+    feedback(status);
     render();
   });
   refresh.addEventListener('click', load);
@@ -179,6 +195,7 @@ export function setupTradeTicket(api) {
     confirmation = null;
     form.reset();
     setAccounts([]);
-    status.textContent = '';
+    busy(review, false);
+    feedback(status);
   }};
 }

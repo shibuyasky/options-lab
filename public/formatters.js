@@ -8,6 +8,8 @@ export function quantity(value) {
   return new Intl.NumberFormat('en-US',{maximumFractionDigits:8}).format(Number(value));
 }
 export function accountLabel(account) {
-  const suffix=String(account.number ?? '').replace(/[^a-z0-9]/gi,'').slice(-4);
-  return (account.name || 'Brokerage account')+(suffix?' (****'+suffix+')':' ('+String(account.id ?? 'unknown')+')');
+  const digits = String(account?.number ?? '').replace(/[^a-z0-9]/gi, '');
+  const suffix = (digits || String(account?.id ?? '')).slice(-4);
+  const name = account?.name || 'Brokerage account';
+  return suffix ? name + ' (****' + suffix + ')' : name;
 }

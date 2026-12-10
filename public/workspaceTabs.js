@@ -1,18 +1,11 @@
-import {currency} from './formatters.js';
+import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 2});
 const quotePrice = new Intl.NumberFormat('en-US', {maximumFractionDigits: 8});
-const money = value => currency(value, 'USD');
 
-function node(tag, label) {
-  const element = document.createElement(tag);
-  if (label !== undefined) element.textContent = label;
-  return element;
-}
-
-function action(label, callback) {
-  const button = node('button', label);
+function action(label, callback, className) {
+  const button = node('button', label, className);
   button.type = 'button';
   button.addEventListener('click', callback);
   return button;
@@ -30,20 +23,24 @@ function setupRequests(fields, status) {
       controller.abort();
       controller = new AbortController();
       fields.disabled = false;
-      status.textContent = '';
+      feedback(status);
     },
     async run(message, work) {
       if (fields.disabled) return;
       const {signal} = controller;
       fields.disabled = true;
-      status.textContent = message;
+      feedback(status, message, 'loading');
+      const trigger = document.activeElement;
       try {
         const result = await work(signal);
-        if (!signal.aborted) status.textContent = result ?? '';
+        if (!signal.aborted) feedback(status, result, 'success');
       } catch (error) {
-        if (!signal.aborted) status.textContent = error.message;
+        if (!signal.aborted) feedback(status, error.message, 'error');
       } finally {
-        if (!signal.aborted) fields.disabled = false;
+        if (!signal.aborted) {
+          fields.disabled = false;
+          if (document.activeElement === document.body && fields.contains(trigger)) trigger.focus({preventScroll: true});
+        }
       }
     },
   };
@@ -66,15 +63,22 @@ function setupAlerts(api, table) {
   async function refresh(signal) {
     const {data} = await api('alerts', 'GET', signal);
     if (signal.aborted) return;
-    rules.replaceChildren(node('h3', 'Alert rules'));
-    if (!data.rules.length) rules.append(node('p', 'No alert rules yet.'));
+    const restoreFocus = rules.contains(document.activeElement);
+    const heading = node('h2', 'Alert rules');
+    heading.tabIndex = -1;
+    rules.replaceChildren(heading);
+    if (!data.rules.length) rules.append(emptyState('No alert rules yet', 'Add an expiration or in-the-money rule to monitor a contract.', 'h3'));
+    const entries = node('div', undefined, 'entry-list');
     for (const rule of data.rules) {
       const threshold = rule.kind === 'expiration' ? `Within ${rule.daysBefore} days of expiration` :
-        `${rule.optionType} at ${quotePrice.format(rule.strike)} · ${rule.thresholdPercent}% minimum ITM`;
+        `${rule.optionType === 'CALL' ? 'Call' : 'Put'} at $${quotePrice.format(rule.strike)} · ${rule.thresholdPercent}% minimum in the money`;
       const state = rule.triggeredAt ? 'Triggered' : rule.enabled ? 'Enabled' : 'Paused';
       const row = node('article');
       row.className = 'phase-entry';
-      row.append(node('h4', `${rule.ticker} · ${rule.expiration}`), node('p', `${threshold} · ${state}`));
+      const heading = node('div', undefined, 'entry-heading');
+      heading.append(node('h3', rule.ticker + ' · ' + dateLabel(rule.expiration)),
+        badge(state, rule.triggeredAt ? 'warning' : rule.enabled ? 'positive' : ''));
+      row.append(heading, node('p', threshold, 'builder-note'));
       const controls = node('div');
       controls.className = 'builder-actions';
       if (!rule.triggeredAt) {
@@ -84,20 +88,26 @@ function setupAlerts(api, table) {
           return 'Rule updated.';
         })));
       }
-      controls.append(action('Remove', () => request.run('Removing rule…', async signal => {
-        await api(`alerts/${rule.id}`, 'DELETE', signal);
-        await refresh(signal);
-        return 'Rule removed.';
-      })));
+      controls.append(action('Remove', async () => {
+        if (!await confirmAction({title: 'Remove alert rule?',
+          description: 'This rule will stop monitoring ' + rule.ticker + '.', label: 'Remove rule'})) return;
+        await request.run('Removing rule…', async signal => {
+          await api('alerts/' + rule.id, 'DELETE', signal);
+          await refresh(signal);
+          return 'Rule removed.';
+        });
+      }, 'button-danger'));
       row.append(controls);
-      rules.append(row);
+      entries.append(row);
     }
+    if (entries.childElementCount) rules.append(entries);
+    if (restoreFocus) heading.focus({preventScroll: true});
     history.replaceChildren(data.history.length ? table('Alert history',
       ['Raised', 'Ticker', 'Trigger', 'Expiration', 'Days left', 'Spot'],
-      data.history.map(event => [new Date(event.triggeredAt).toLocaleString(), event.ticker,
-        event.kind === 'expiration' ? 'Expiration' : `${event.optionType} ITM at ${quotePrice.format(event.strike)}`,
-        event.expiration, event.daysToExpiration, event.spot === null ? '—' : quotePrice.format(event.spot)])) :
-      node('p', 'No alerts have triggered yet.'));
+      data.history.map(event => [timeLabel(event.triggeredAt), event.ticker,
+        event.kind === 'expiration' ? 'Expiration' : `${event.optionType === 'CALL' ? 'Call' : 'Put'} in the money at $${quotePrice.format(event.strike)}`,
+        dateLabel(event.expiration), number(event.daysToExpiration), event.spot === null ? '—' : '$' + quotePrice.format(event.spot)]),
+      {numeric: [4, 5]}) : emptyState('No alert history yet', 'Triggered alerts will appear here after you check your rules.'));
   }
 
   form.addEventListener('submit', event => {
@@ -122,8 +132,18 @@ function setupAlerts(api, table) {
     return `${data.triggered} new ${data.triggered === 1 ? 'alert' : 'alerts'}.${skipped}`;
   }));
   return {
-    load: () => request.run('Loading alerts…', refresh),
-    reset() { request.reset(); form.reset(); toggleFields(); rules.replaceChildren(); history.replaceChildren(); },
+    load: () => request.run('Loading alerts…', async signal => {
+      if (!rules.childElementCount) rules.append(node('h2', 'Alert rules'), skeleton());
+      busy(rules, true);
+      try { await refresh(signal); } finally {
+        if (!signal.aborted) {
+          const pending = rules.querySelector('.skeleton');
+          if (pending) pending.replaceWith(emptyState('Rules unavailable', 'Select Alerts again to reload.', 'h3'));
+          busy(rules, false);
+        }
+      }
+    }),
+    reset() { request.reset(); form.reset(); toggleFields(); rules.replaceChildren(); history.replaceChildren(); busy(rules, false); },
   };
 }
 
@@ -156,26 +176,31 @@ function setupJournal(api) {
   async function refresh(signal) {
     const {data} = await api('journal', 'GET', signal);
     if (signal.aborted) return;
-    list.replaceChildren(node('h3', 'Recent notes'));
-    if (!data.length) list.append(node('p', 'No trade notes yet.'));
+    const restoreFocus = list.contains(document.activeElement);
+    const heading = node('h2', 'Recent notes');
+    heading.tabIndex = -1;
+    list.replaceChildren(heading);
+    if (!data.length) list.append(emptyState('No trade notes yet', 'Save a note to start building your journal.', 'h3'));
+    const entries = node('div', undefined, 'entry-list');
     for (const entry of data) {
-      const heading = [entry.ticker, entry.strategy, entry.tradedOn].filter(Boolean).join(' · ');
+      const heading = [entry.ticker, entry.strategy, entry.tradedOn && dateLabel(entry.tradedOn)].filter(Boolean).join(' · ');
       const article = node('article');
       article.className = 'phase-entry';
       const note = node('p', entry.note);
       note.className = 'journal-note';
-      article.append(node('h4', heading || new Date(entry.createdAt).toLocaleDateString()), note);
+      article.append(node('h3', heading || timeLabel(entry.createdAt)), note);
       if (entry.tags.length) {
         const tags = node('ul');
         tags.className = 'journal-tags';
         tags.setAttribute('aria-label', 'Tags');
-        tags.append(...entry.tags.map(tag => node('li', tag)));
+        tags.append(...entry.tags.map(tag => node('li', tag, 'badge')));
         article.append(tags);
       }
       const controls = node('div');
       controls.className = 'builder-actions';
-      controls.append(action('Edit', () => edit(entry)), action('Delete', () => {
-        if (fields.disabled || !window.confirm('Delete this trade note?')) return;
+      controls.append(action('Edit', () => edit(entry)), action('Delete', async () => {
+        if (fields.disabled || !await confirmAction({title: 'Delete trade note?',
+          description: 'This note and its tags will be removed from the journal.', label: 'Delete note'})) return;
         void request.run('Deleting note…', async signal => {
           await api(`journal/${entry.id}`, 'DELETE', signal);
           if (signal.aborted) return;
@@ -183,13 +208,18 @@ function setupJournal(api) {
           await refresh(signal);
           return 'Note deleted.';
         });
-      }));
+      }, 'button-danger'));
       article.append(controls);
-      list.append(article);
+      entries.append(article);
     }
+    if (entries.childElementCount) list.append(entries);
+    if (restoreFocus) heading.focus({preventScroll: true});
   }
 
-  cancel.addEventListener('click', clearForm);
+  cancel.addEventListener('click', () => {
+    clearForm();
+    form.elements.note.focus();
+  });
   form.addEventListener('submit', event => {
     event.preventDefault();
     const {ticker, strategy, tradedOn, note, tags} = form.elements;
@@ -203,7 +233,20 @@ function setupJournal(api) {
       return 'Note saved.';
     });
   });
-  return {load: () => request.run('Loading notes…', refresh), reset() { request.reset(); clearForm(); list.replaceChildren(); }};
+  return {
+    load: () => request.run('Loading notes…', async signal => {
+      if (!list.childElementCount) list.append(node('h2', 'Recent notes'), skeleton());
+      busy(list, true);
+      try { await refresh(signal); } finally {
+        if (!signal.aborted) {
+          const pending = list.querySelector('.skeleton');
+          if (pending) pending.replaceWith(emptyState('Notes unavailable', 'Select Journal again to reload.', 'h3'));
+          busy(list, false);
+        }
+      }
+    }),
+    reset() { request.reset(); clearForm(); list.replaceChildren(); busy(list, false); },
+  };
 }
 
 function parseBacktestCsv(value) {
@@ -220,36 +263,72 @@ function parseBacktestCsv(value) {
 }
 
 function equityChart(points) {
+  const chart = node('div', undefined, 'chart-scroll');
+  chart.tabIndex = 0;
+  chart.setAttribute('role', 'region');
+  chart.setAttribute('aria-label', 'Equity chart');
   const canvas = node('canvas');
-  canvas.width = 720;
-  canvas.height = 210;
+  chart.append(canvas);
+  const width = 840, height = 280, left = 104, right = 810, top = 20, bottom = 230;
+  const resolution = Math.min(2, devicePixelRatio || 1);
+  canvas.width = width * resolution;
+  canvas.height = height * resolution;
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', `Account equity from ${points[0].date} to ${points.at(-1).date}, ` +
-    `${money(points[0].equity)} to ${money(points.at(-1).equity)}`);
-  const context = canvas.getContext('2d');
-  if (!context) return canvas;
+  const start = points[0], end = points.at(-1);
   const values = points.map(point => point.equity);
-  const low = Math.min(...values);
-  const high = Math.max(...values);
-  const x = index => 18 + index * 684 / (points.length - 1);
-  const y = value => low === high ? 105 : 174 - (value - low) * 130 / (high - low);
-  context.fillStyle = '#b3c2d7';
-  context.font = '15px system-ui';
-  context.fillText(money(high), 18, 30);
-  if (low !== high) context.fillText(money(low), 18, 196);
-  context.strokeStyle = '#9ddbd2';
-  context.lineWidth = 2.5;
-  context.beginPath();
-  context.moveTo(x(0), y(values[0]));
-  for (let index = 1; index < values.length; index++) context.lineTo(x(index), y(values[index]));
-  context.stroke();
-  return canvas;
-}
+  const low = Math.min(...values), high = Math.max(...values);
+  canvas.setAttribute('aria-label', 'Simulated equity from ' + dateLabel(start.date) + ' to ' + dateLabel(end.date) +
+    ', starting at ' + money(start.equity) + ' and ending at ' + money(end.equity) +
+    '. Range ' + money(low) + ' to ' + money(high) + '.');
+  const context = canvas.getContext('2d');
+  if (!context) return chart;
+  context.scale(resolution, resolution);
+  const size = high === low ? Math.max(1, high * .01) : (high - low) * .08;
+  const min = low - size, max = high + size;
+  const x = index => left + index * (right - left) / Math.max(1, points.length - 1);
+  const y = value => bottom - (value - min) * (bottom - top) / (max - min);
+  const tokens = getComputedStyle(document.documentElement);
+  const accent = tokens.getPropertyValue('--accent').trim();
+  context.fillStyle = tokens.getPropertyValue('--muted').trim();
+  context.strokeStyle = tokens.getPropertyValue('--line').trim();
+  context.font = '17px system-ui';
+  context.textAlign = 'right';
+  const label = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 2});
+  for (let tick = 0; tick <= 4; tick++) {
+    const value = min + (max - min) * tick / 4;
+    const position = y(value);
+    context.beginPath();
+    context.moveTo(left, position);
+    context.lineTo(right, position);
+    context.stroke();
+    context.fillText(label.format(value), left - 12, position + 5);
+  }
+  context.fillText(dateLabel(end.date), right, 258);
+  context.textAlign = 'left';
+  context.fillText(dateLabel(start.date), left, 258);
 
+  const trace = () => {
+    context.beginPath();
+    context.moveTo(x(0), y(start.equity));
+    for (let index = 1; index < values.length; index++) context.lineTo(x(index), y(values[index]));
+  };
+  trace();
+  context.lineTo(x(values.length - 1), bottom);
+  context.lineTo(left, bottom);
+  context.closePath();
+  context.fillStyle = tokens.getPropertyValue('--positive-bg').trim();
+  context.fill();
+  trace();
+  context.strokeStyle = accent;
+  context.lineWidth = 3;
+  context.stroke();
+  return chart;
+}
 function setupBacktest(api, table) {
   const form = byId('backtest-form');
   const status = byId('backtest-status');
   const results = byId('backtest-results');
+  const resultLink = byId('backtest-result-link');
   const file = byId('backtest-file');
   const request = setupRequests(byId('backtest-fields'), status);
   const showSpread = () => setConditionalFields(byId('backtest-spread-fields'), form.elements.strategy.value === 'credit-spread');
@@ -263,69 +342,108 @@ function setupBacktest(api, table) {
   }));
 
   function render({metrics, equityCurve, trades, openTrade, endingShares}) {
-    const summary = node('dl');
-    summary.className = 'payoff-metrics';
-    const ratio = value => value === null ? '—' : percent.format(value);
-    for (const [label, value] of [['Total return', ratio(metrics.totalReturn)], ['Win rate', ratio(metrics.winRate)],
-      ['Max drawdown', ratio(metrics.maxDrawdown)], ['Sharpe-style ratio', metrics.sharpeRatio?.toFixed(2) ?? '—'],
-      ['Ending equity', money(metrics.endingEquity)], ['Settled trades', trades.length]]) {
-      const item = node('div');
-      item.append(node('dt', label), node('dd', value));
-      summary.append(item);
+    const ratio = value => value == null ? '—' : percent.format(value);
+    const tone = value => value > 0 ? 'positive' : value < 0 ? 'negative' : '';
+    const summary = metricGrid([['Total return', ratio(metrics.totalReturn), tone(metrics.totalReturn)],
+      ['Win rate', ratio(metrics.winRate)], ['Max drawdown', ratio(metrics.maxDrawdown)],
+      ['Sharpe-style ratio', metrics.sharpeRatio?.toFixed(2) ?? '—'], ['Ending equity', money(metrics.endingEquity)],
+      ['Settled trades', number(trades.length)]]);
+    const equity = node('section', undefined, 'surface');
+    equity.append(node('h2', 'Simulated equity'), equityChart(equityCurve));
+    if (openTrade) equity.append(node('p', 'Open ' + openTrade.kind.toLowerCase() + ' marked at the last close · ' + money(openTrade.pnl) + ' P&L.', 'builder-note'));
+    if (endingShares) equity.append(node('p', 'Shares held at the last close: ' + number(endingShares) + '.', 'builder-note'));
+    results.replaceChildren(summary, equity);
+    if (!trades.length) {
+      results.append(emptyState('No settled trades', 'No simulated trades settled during this price history.'));
+      return;
     }
-    results.replaceChildren(summary, node('h3', 'Equity curve'), equityChart(equityCurve));
-    if (openTrade) results.append(node('p', `Open ${openTrade.kind.toLowerCase()} marked at the last close · ${money(openTrade.pnl)} P&L.`));
-    if (endingShares) results.append(node('p', `Shares held at the last close: ${endingShares}.`));
-    if (trades.length) {
-      const detail = node('details');
-      detail.append(node('summary', 'Settled trades'), table('Trade results',
-        ['Opened', 'Settled', 'Option', 'Short strike', 'Long strike', 'Outcome', 'P&L'], trades.map(trade => [
-          trade.openedOn, trade.closedOn, trade.kind, money(trade.shortStrike),
-          trade.longStrike === null ? '—' : money(trade.longStrike), trade.outcome.replaceAll('-', ' '), money(trade.pnl),
-        ])));
-      results.append(detail);
-    }
+    const labels = {expired: 'Expired', assigned: 'Assigned', 'called-away': 'Called away', 'spread-settled': 'Spread settled'};
+    const detail = node('details');
+    const tradesTable = table('Settled trades', ['Opened', 'Settled', 'Option', 'Short strike', 'Long strike', 'Outcome', 'P&L'],
+      trades.map(trade => [dateLabel(trade.openedOn), dateLabel(trade.closedOn), trade.kind === 'CALL' ? 'Call' : 'Put', money(trade.shortStrike),
+        money(trade.longStrike), badge(labels[trade.outcome] ?? trade.outcome), money(trade.pnl)]), {numeric: [3, 4, 6]});
+    tradesTable.querySelector('h2').classList.add('sr-only');
+    detail.append(node('summary', 'Settled trades (' + number(trades.length) + ')'), tradesTable);
+    results.append(detail);
   }
-
   form.addEventListener('submit', event => {
     event.preventDefault();
-    results.replaceChildren();
     const {strategy, shortDelta, dte, initialCapital, spreadType, spreadWidth, csv} = form.elements;
     void request.run('Running backtest…', async signal => {
-      const body = {strategy: strategy.value, shortDelta: shortDelta.valueAsNumber, dte: dte.valueAsNumber,
-        initialCapital: initialCapital.valueAsNumber, bars: parseBacktestCsv(csv.value)};
-      if (body.strategy === 'credit-spread') Object.assign(body, {spreadType: spreadType.value, spreadWidth: spreadWidth.valueAsNumber});
-      const {data} = await api('backtest', 'POST', signal, body);
-      if (signal.aborted) return;
-      render(data);
-      return `Simulated ${data.equityCurve.length} daily bars.`;
+      resultLink.hidden = true;
+      results.replaceChildren(skeleton());
+      busy(results, true);
+      try {
+        const body = {strategy: strategy.value, shortDelta: shortDelta.valueAsNumber, dte: dte.valueAsNumber,
+          initialCapital: initialCapital.valueAsNumber, bars: parseBacktestCsv(csv.value)};
+        if (body.strategy === 'credit-spread') Object.assign(body, {spreadType: spreadType.value, spreadWidth: spreadWidth.valueAsNumber});
+        const {data} = await api('backtest', 'POST', signal, body);
+        if (signal.aborted) return;
+        render(data);
+        resultLink.hidden = false;
+        return 'Simulated ' + number(data.equityCurve.length) + ' daily bars.';
+      } finally {
+        if (!signal.aborted) {
+          const pending = results.querySelector('.skeleton');
+          if (pending) pending.replaceWith(emptyState('No simulation results', 'Review the inputs and run the backtest again.'));
+          busy(results, false);
+        }
+      }
     });
   });
-  return {reset() { request.reset(); form.reset(); showSpread(); results.replaceChildren(); }};
+  return {reset() {
+    request.reset();
+    form.reset();
+    showSpread();
+    resultLink.hidden = true;
+    busy(results, false);
+    results.replaceChildren(emptyState('No simulation run yet', 'Upload or paste daily prices, then run the backtest to see returns, equity, and simulated trades.'));
+  }};
 }
 
 export function setupWorkspaceTabs(api, table) {
-  const tabs = [...document.querySelectorAll('.workspace-tabs [role="tab"]')];
+  const tablist = document.querySelector('.workspace-tabs');
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')];
   const panels = tabs.map(tab => byId(tab.getAttribute('aria-controls')));
-  const tools = [null, setupAlerts(api, table), setupJournal(api), setupBacktest(api, table)];
+  const tools = new Map([['tab-alerts', setupAlerts(api, table)], ['tab-journal', setupJournal(api)],
+    ['tab-backtest', setupBacktest(api, table)]]);
+  const mobile = matchMedia('(max-width: 760px)');
+  const updateOrientation = () => tablist.setAttribute('aria-orientation', mobile.matches ? 'horizontal' : 'vertical');
+  mobile.addEventListener('change', updateOrientation);
+  updateOrientation();
+  let selected = 0;
+
+  function setTabStop(index) {
+    tabs.forEach((tab, i) => { tab.tabIndex = i === index ? 0 : -1; });
+  }
+
   function select(index, load = true) {
+    selected = index;
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i === index));
-      tab.tabIndex = i === index ? 0 : -1;
       panels[i].hidden = i !== index;
     });
-    if (load) void tools[index]?.load?.();
+    setTabStop(index);
+    if (load && panels[index].getBoundingClientRect().top < 0) window.scrollTo(0, 0);
+    if (mobile.matches && load) tabs[index].scrollIntoView({block: 'nearest', inline: 'nearest'});
+    if (load) void tools.get(tabs[index].id)?.load?.();
   }
+
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => select(index));
     tab.addEventListener('keydown', event => {
-      const next = {ArrowLeft: (index - 1 + tabs.length) % tabs.length, ArrowRight: (index + 1) % tabs.length,
+      const prev = mobile.matches ? 'ArrowLeft' : 'ArrowUp';
+      const next = mobile.matches ? 'ArrowRight' : 'ArrowDown';
+      const destination = {[prev]: (index - 1 + tabs.length) % tabs.length, [next]: (index + 1) % tabs.length,
         Home: 0, End: tabs.length - 1}[event.key];
-      if (next === undefined) return;
+      if (destination === undefined) return;
       event.preventDefault();
-      select(next);
-      tabs[next].focus();
+      setTabStop(destination);
+      tabs[destination].focus();
     });
   });
-  return {reset() { tools.forEach(tool => tool?.reset()); select(0, false); }};
+  tablist.addEventListener('focusout', event => {
+    if (!tablist.contains(event.relatedTarget)) setTabStop(selected);
+  });
+  return {reset() { tools.forEach(tool => tool.reset()); select(0, false); }};
 }

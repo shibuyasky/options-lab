@@ -17,13 +17,15 @@ test('sync button stays disabled until connected and during sync',()=>{
 
 test('scanner submits selected filters for every watch ticker and labels estimates',async()=>{
  const source=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
- const node=()=>({textContent:'',children:[] as unknown[],append(child:unknown){this.children.push(child);},
-  replaceChildren(){this.children.length=0;}});
- let click:()=>Promise<void>=async()=>assert.fail('Scan handler missing');
- const target=node();
+ const node=(tag:string,textContent='',className='')=>({tag,textContent,className,dataset:{} as Record<string,string>,
+  children:[] as unknown[],append(...children:unknown[]){this.children.push(...children);}});
+ let submit:(event:{preventDefault:()=>void})=>Promise<void>=async()=>assert.fail('Scan handler missing');
+ const target={...node('div'),replaceChildren(...children:unknown[]){this.children=children;}};
+ const status=node('p');
  const elements:Record<string,unknown>={
-  'scan-market':{disabled:false,addEventListener:(_type:string,handler:()=>Promise<void>)=>{click=handler;}},
-  'scanner-status':node(),
+  'scanner-form':{contains:()=>false,addEventListener:(type:string,handler:typeof submit)=>{assert.equal(type,'submit');submit=handler;}},
+  'scan-market':{disabled:false},
+  'scanner-status':status,
   'scanner-results':target,
   'watch-symbols':{value:'abc, XYZ, abc'},
   'scanner-template':{value:'wheel',selectedOptions:[{textContent:'Wheel Strategy'}]},
@@ -31,9 +33,14 @@ test('scanner submits selected filters for every watch ticker and labels estimat
  };
  const requests:string[]=[];
  const context=vm.createContext({
-  document:{getElementById:(id:string)=>elements[id],createElement:node},URLSearchParams,
-  currency:(value:number)=>`$${value}`,accountLabel:(account:{name:string})=>account.name,
-  portfolioTable:(title:string,headers:string[],rows:unknown[][])=>({title,headers,rows}),
+  document:{getElementById:(id:string)=>elements[id]},URLSearchParams,AbortController,node,
+  money:(value:number)=>'$'+value,accountLabel:(account:{name:string})=>account.name,
+  number:String,dateLabel:String,badge:(text:string)=>node('span',text,'badge'),
+  dataTable:(title:string,headers:string[],rows:unknown[][])=>({title,headers,rows}),
+  busy:()=>{},
+  skeleton:()=>({replaceWith(this:unknown,element:unknown){target.children[target.children.indexOf(this)]=element;}}),
+  emptyState:(title:string,description:string)=>({title,description}),
+  feedback:(element:typeof status,text:string,state:string)=>{element.textContent=text;element.dataset.state=state;},
   brokerApi:async(path:string)=>{
    requests.push(path);
    if(path==='portfolio')return {accounts:[]};
@@ -44,14 +51,17 @@ test('scanner submits selected filters for every watch ticker and labels estimat
      dte:12,annualizedYield:0.4,maxContracts:1}]};
   },
  });
- vm.runInContext(source.slice(source.indexOf('function appendScannerText')),context);
- await click();
+ vm.runInContext(source.slice(source.indexOf('function optionType'),source.indexOf('const portfolioInsights ='))+
+  '\nsetupScanner(brokerApi);',context);
+ await submit({preventDefault(){}});
  assert.deepEqual(requests,['portfolio','market/options/ABC?template=wheel&kind=PUT','market/options/XYZ?template=wheel&kind=PUT']);
  const rendered=JSON.stringify(target.children);
- assert.match(rendered,/Theoretical \/ Estimated Chain \(No Live Chain API Key\)/);
+ assert.match(rendered,/Theoretical · Black–Scholes/);
  assert.match(rendered,/Estimated premium \/ share/);
  assert.match(rendered,/Market data unavailable/);
  assert.match(rendered,/\$1.25/);
  assert.doesNotMatch(rendered,/"Bid"|"Ask"/);
+ assert.equal(status.dataset.state,'error');
+ assert.match(status.textContent,/1 of 2 tickers scanned/);
 });
 

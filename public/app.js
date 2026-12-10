@@ -1,4 +1,5 @@
-import {currency,quantity,accountLabel} from './formatters.js';
+import {accountLabel} from './formatters.js';
+import {badge, busy, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
@@ -6,7 +7,12 @@ import {setupTradeTicket} from './tradeTicket.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
-function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
+function updateSyncButton() {
+  const button = document.getElementById('sync-broker');
+  button.disabled = !portfolioConnected || brokerageSyncing;
+  button.title = portfolioConnected ? 'Sync portfolio' : 'Connect a brokerage first';
+  document.getElementById('sync-help').textContent = portfolioConnected ? '' : 'Connect a brokerage first';
+}
 const authOrigin = 'https://shibuyasky.us.auth0.com';
 const redirectUri = new URL('/', location.origin).href;
 const transactionKey = 'options-lab.pkce';
@@ -15,6 +21,10 @@ const login = document.getElementById('login');
 const logout = document.getElementById('logout');
 const retry = document.getElementById('retry');
 const workspace = document.getElementById('workspace');
+const sessionGate = document.getElementById('session-gate');
+const sessionControls = document.getElementById('session-controls');
+const sessionFeedback = document.getElementById('session-feedback');
+let brokerageSession = new AbortController();
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -50,7 +60,7 @@ async function readConfig() {
 
 async function startLogin() {
   login.disabled = true;
-  status.textContent = 'Opening Auth0â€¦';
+  feedback(status, 'Opening sign-in…', 'loading');
   try {
     const config = await readConfig();
     if (!config) throw new Error('Sign-in is unavailable');
@@ -73,7 +83,7 @@ async function startLogin() {
     }));
     location.assign(authorize.href);
   } catch {
-    status.textContent = 'Could not start sign-in. Try again.';
+    feedback(status, 'Could not start sign-in. Try again.', 'error');
     login.disabled = false;
   }
 }
@@ -112,7 +122,14 @@ async function completeLogin(params) {
 }
 
 async function renderSession(message) {
+  brokerageSession.abort();
+  brokerageSession = new AbortController();
+  sessionGate.hidden = false;
+  sessionControls.hidden = true;
   workspace.hidden = true;
+  feedback(status, 'Checking your session…', 'loading');
+  resetBrokerage();
+  scanner.reset();
   strategyBuilder.reset();
   portfolioInsights.reset();
   wheelTracker.reset();
@@ -125,22 +142,29 @@ async function renderSession(message) {
     if (response.ok) {
       const {user} = await response.json();
       document.getElementById('role').textContent = user.role;
-      status.textContent = message;
+      feedback(sessionFeedback, message, message.startsWith('Could not') ? 'error' : '');
+      sessionGate.hidden = true;
+      sessionControls.hidden = false;
       workspace.hidden = false;
       void strategyBuilder.load();
       void tradeTicket.load();
-      if(new URLSearchParams(location.search).get('broker')==='connected'){
-        const url=new URL(location.href);url.searchParams.delete('broker');history.replaceState(null,'',url);
+      const url = new URL(location.href);
+      if (url.searchParams.get('broker') === 'connected') {
+        url.searchParams.delete('broker');
+        history.replaceState(null, '', url);
         await syncBrokerage(true);
-      }else await Promise.all([loadBrokerage(),wheelTracker.load()]);
+      } else {
+        await Promise.all([loadBrokerage(), wheelTracker.load()]);
+      }
       return;
     }
     if (response.status !== 401) throw new Error('Session unavailable');
     const config = await readConfig();
     login.hidden = !config;
-    status.textContent = config ? message || 'Sign in to open your workspace.' : 'Browser sign-in is unavailable.';
+    feedback(status, config ? message || 'Sign in to open your workspace.' : 'Browser sign-in is unavailable.',
+      !config || message.startsWith('Could not') ? 'error' : '');
   } catch {
-    status.textContent = 'Could not check your session. Try again.';
+    feedback(status, 'Could not check your session. Try again.', 'error');
     retry.hidden = false;
   }
 }
@@ -174,146 +198,320 @@ async function initialize() {
   await renderSession(message);
 }
 
-const portfolioInsights=setupPortfolioInsights(brokerApi,portfolioTable);
-const strategyBuilder=setupStrategyBuilder();
-const wheelTracker=setupWheelTracker(brokerApi,portfolioTable);
-const tradeTicket=setupTradeTicket(brokerApi);
-const workspaceTabs=setupWorkspaceTabs(brokerApi,portfolioTable);
-initialize();
 
-async function brokerApi(path,method='GET',signal,body={}) {
-  const response=await fetch('/api/'+path,{method,signal,credentials:'same-origin',cache:'no-store',
-    ...(method!=='GET'?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
-  const data=await response.json();
-  if(!response.ok){
-    const error=new Error(data.error || 'Brokerage request failed');
-    error.data=data.data;
+async function brokerApi(path, method = 'GET', signal, body = {}) {
+  const response = await fetch('/api/' + path, {
+    method, signal, credentials: 'same-origin', cache: 'no-store',
+    ...(method !== 'GET' ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) {
+    const message = response.status === 401 ? 'Your session has expired. Sign in again to continue.' :
+      response.status === 429 ? 'Too many requests. Wait a moment and try again.' :
+      payload?.error === 'Request rejected or service unavailable' ? null : payload?.error;
+    const error = new Error(message || 'Could not complete the request. Try again.');
+    error.data = payload?.data;
     throw error;
   }
-  return data;
+  return payload;
 }
-function portfolioTable(title,headers,rows) {
-  const section=document.createElement('section');
-  const heading=document.createElement('h3');heading.textContent=title;section.append(heading);
-  const table=document.createElement('table');
-  const head=document.createElement('tr');
-  for(const label of headers){const th=document.createElement('th');th.textContent=label;th.scope='col';head.append(th);}
-  const thead=document.createElement('thead');thead.append(head);table.append(thead);
-  const body=document.createElement('tbody');
-  for(const values of rows){const tr=document.createElement('tr');for(const value of values){const td=document.createElement('td');td.textContent=value ?? '?';tr.append(td);}body.append(tr);}
-  table.append(body);section.append(table);return section;
+
+const brokerStatus = document.getElementById('broker-status');
+const brokerTables = document.getElementById('broker-tables');
+const brokerConnection = document.getElementById('broker-connection');
+const brokerSnapshot = document.getElementById('broker-snapshot');
+const connectBroker = document.getElementById('connect-broker');
+
+function updateConnectionStatus(connected, syncedAt) {
+  brokerConnection.textContent = connected ? 'Connected' : 'Disconnected';
+  brokerConnection.dataset.tone = connected ? 'positive' : '';
+  brokerSnapshot.textContent = syncedAt ? 'Last synced ' + timeLabel(syncedAt) : 'Read-only access to accounts, balances, and positions.';
+  connectBroker.classList.toggle('button-primary', !connected);
+  document.getElementById('sync-broker').classList.toggle('button-primary', connected);
 }
+
+function resetBrokerage() {
+  portfolioConnected = false;
+  brokerageSyncing = false;
+  connectBroker.disabled = false;
+  updateConnectionStatus(false);
+  brokerConnection.textContent = '';
+  feedback(brokerStatus);
+  brokerTables.replaceChildren();
+  busy(brokerTables, false);
+  updateSyncButton();
+}
+
+function renderPortfolio(accounts) {
+  if (!accounts.length) {
+    brokerTables.replaceChildren(portfolioConnected
+      ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
+      : emptyState('Connect your brokerage to get started', 'Your synced accounts, balances, and positions will appear here.'));
+    return;
+  }
+
+  const positions = accounts.flatMap(({account, positions}) =>
+    positions.map(position => ({...position, account: accountLabel(account)})));
+  const equities = positions.filter(position => position.kind !== 'option');
+  const options = positions.filter(position => position.kind === 'option');
+  const balances = accounts.flatMap(({account, balances}) =>
+    balances.map(balance => [accountLabel(account), balance.currency, money(balance.cash, balance.currency)]));
+  const counts = metricGrid([
+    ['Synced accounts', number(accounts.length)],
+    ['Equity positions', number(equities.length)],
+    ['Option positions', number(options.length)],
+  ]);
+  counts.classList.add('portfolio-counts');
+  const section = (title, headers, rows, numeric, description) => rows.length
+    ? dataTable(title, headers, rows, {numeric})
+    : emptyState(title, description);
+
+  const accountDetails = node('div', undefined, 'builder-columns');
+  accountDetails.append(
+    dataTable('Connected accounts', ['Account', 'Last sync'],
+      accounts.map(item => [accountLabel(item.account), timeLabel(item.synced_at)])),
+    section('Cash balances', ['Account', 'Currency', 'Cash'], balances, [2], 'No cash balances were returned.'));
+  brokerTables.replaceChildren(counts,
+    section('Equity positions', ['Ticker', 'Account', 'Shares', 'Average cost', 'Market value'],
+      equities.map(p => [p.ticker, p.account, number(p.quantity), money(p.averageCost, p.currency), money(p.marketValue, p.currency)]),
+      [2, 3, 4], 'There are no synced equity positions.'),
+    section('Option positions', ['Ticker', 'Account', 'Type', 'Strike', 'Expiration', 'Contracts', 'Average cost', 'Market value'],
+      options.map(p => [p.ticker, p.account, optionType(p.putCall), money(p.strike, p.currency), dateLabel(p.expiration),
+        number(p.quantity), money(p.averageCost, p.currency), money(p.marketValue, p.currency)]),
+      [3, 5, 6, 7], 'There are no synced option positions.'),
+    accountDetails);
+}
+
 async function loadBrokerage() {
-  const feedback=document.getElementById('broker-status');
+  const {signal} = brokerageSession;
+  feedback(brokerStatus, 'Loading your portfolio…', 'loading');
+  busy(brokerTables, true);
+  if (!brokerTables.childElementCount) brokerTables.append(skeleton());
   try {
-    const portfolio=await brokerApi('portfolio');
-    portfolioConnected=portfolio.connected===true;updateSyncButton();
-    const accounts=portfolio.accounts;
-    tradeTicket.setAccounts(accounts);
-    const tables=document.getElementById('broker-tables');tables.replaceChildren();
-    feedback.textContent=accounts.length?'Last synced '+accounts.map(a=>a.synced_at).sort().at(-1):'Connect a brokerage to view your portfolio.';
-    tables.append(portfolioTable('Connected Accounts',['Name','Account'],accounts.map(a=>[a.account.name,a.account.number])));
-    tables.append(portfolioTable('Cash Balances',['Account','Currency','Cash'],accounts.flatMap(a=>a.balances.map(b=>[accountLabel(a.account),b.currency,currency(b.cash,b.currency)]))));
-    const positions=accounts.flatMap(a=>a.positions.map(p=>({...p,account:accountLabel(a.account)})));
-    tables.append(portfolioTable('Equity Positions',['Account','Ticker','Quantity','Average cost','Market value'],positions.filter(p=>p.kind!=='option').map(p=>[p.account,p.ticker,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
-    tables.append(portfolioTable('Option Positions',['Account','Ticker','Strike','Expiration','Put/Call','Quantity','Average cost','Market value'],positions.filter(p=>p.kind==='option').map(p=>[p.account,p.ticker,currency(p.strike,p.currency),p.expiration,p.putCall,quantity(p.quantity),currency(p.averageCost,p.currency),currency(p.marketValue,p.currency)])));
-  }catch(error){portfolioConnected=false;tradeTicket.setAccounts([]);updateSyncButton();feedback.textContent=error.message;}
-}
-async function syncBrokerage(afterConnection=false) {
-  if(brokerageSyncing || (!portfolioConnected && afterConnection!==true))return;
-  brokerageSyncing=true;
-  const button=document.getElementById('sync-broker');button.disabled=true;
-  document.getElementById('broker-status').textContent='Syncing portfolio?';
-  try{await brokerApi('brokers/sync','POST');portfolioInsights.reset();await Promise.all([loadBrokerage(),wheelTracker.load()]);}
-  catch(error){document.getElementById('broker-status').textContent=error.message;}
-  finally{brokerageSyncing=false;updateSyncButton();}
-}
-document.getElementById('connect-broker').addEventListener('click',async()=>{
-  const button=document.getElementById('connect-broker');button.disabled=true;
-  try{const {redirectUri}=await brokerApi('brokers/connect','POST');const url=new URL(redirectUri);if(url.protocol!=='https:')throw Error('Invalid portal URL');location.assign(url.href);}
-  catch(error){document.getElementById('broker-status').textContent=error.message;button.disabled=false;}
-});
-document.getElementById('sync-broker').addEventListener('click',()=>syncBrokerage());
-
-function appendScannerText(target,tag,text) {
-  const element=document.createElement(tag);
-  element.textContent=text;
-  target.append(element);
-}
-
-function renderScan(target,result,accounts) {
-  appendScannerText(target,'p',result.sourceLabel);
-  if(result.underlying){
-    const quote=result.underlying;
-    const date=quote.asOf?' · '+new Date(quote.asOf).toLocaleString():'';
-    appendScannerText(target,'p',`Underlying ${currency(quote.price)} · ${quote.source}${date}`);
-  }
-  const theoretical=result.source==='theoretical';
-  if(theoretical&&result.available){
-    const {volatility,riskFreeRate,dividendYield}=result.assumptions;
-    appendScannerText(target,'p',`Black–Scholes assumes ${(volatility*100).toFixed(0)}% volatility, a ${(riskFreeRate*100).toFixed(0)}% rate, and ${(dividendYield*100).toFixed(0)}% dividends. Strikes and expirations are modeled.`);
-  }
-  const coverage=[],risks=[];
-  for(const account of result.analysis){
-    const original=accounts.find(a=>a.account_id===account.accountId);
-    const label=accountLabel(original?.account ?? {id:account.accountId});
-    for(const p of account.coverage)coverage.push([label,quantity(p.shares),quantity(p.coveredShares),p.availableContracts,p.uncoveredShortCalls]);
-    for(const p of account.risks)risks.push([label,p.putCall,currency(p.strike),p.expiration,p.dte,p.inTheMoney===null?'Unknown':p.inTheMoney?'Yes':'No']);
-  }
-  if(coverage.length)target.append(portfolioTable('Share coverage',['Account','Shares','Covered shares','Available calls','Uncovered short calls'],coverage));
-  if(risks.length)target.append(portfolioTable('Short option watch',['Account','Type','Strike','Expiration','DTE','In the money'],risks));
-  if(!result.available){
-    appendScannerText(target,'p',result.reason);
-    return;
-  }
-  if(!result.candidates.length){
-    appendScannerText(target,'p',accounts.length?'No candidates match the selected strategy and synced holdings.':'Sync a brokerage account to screen candidates against its shares and cash.');
-    return;
-  }
-  const priceHeaders=theoretical?['Estimated premium / share']:['Bid','Ask'];
-  for(const kind of ['CALL','PUT']){
-    const candidates=result.candidates.filter(candidate=>candidate.kind===kind);
-    if(!candidates.length)continue;
-    const title=kind==='CALL'?'Covered calls':'Cash-secured puts';
-    const rows=candidates.slice(0,10).map(c=>[accountLabel(c.account),c.expiration,currency(c.strike),
-      ...(theoretical?[currency(c.estimatedPrice)]:[currency(c.bid),currency(c.ask)]),
-      c.dte.toFixed(1),`${(c.annualizedYield*100).toFixed(1)}%`,c.maxContracts]);
-    target.append(portfolioTable(candidates.length>10?`${title} · Top 10 of ${candidates.length}`:title,
-      ['Account','Expiration','Strike',...priceHeaders,'DTE','Annualized yield','Max contracts per candidate'],rows));
-  }
-}
-
-document.getElementById('scan-market').addEventListener('click',async()=>{
-  const button=document.getElementById('scan-market'),feedback=document.getElementById('scanner-status');
-  const target=document.getElementById('scanner-results');
-  const watch=document.getElementById('watch-symbols'),template=document.getElementById('scanner-template');
-  const kind=document.getElementById('scanner-kind');
-  const controls=[button,watch,template,kind];
-  for(const control of controls)control.disabled=true;
-  feedback.textContent='Loading option chains…';
-  target.replaceChildren();
-  try{
-    const {accounts}=await brokerApi('portfolio');
-    const watched=[...new Set(watch.value.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean))];
-    const validTicker=s=>/^[A-Z][A-Z0-9.\-]{0,14}$/.test(s);
-    if(watched.length>10||watched.some(s=>!validTicker(s)))throw Error('Enter up to 10 valid ticker symbols.');
-    const held=[...new Set(accounts.flatMap(a=>a.positions.map(p=>String(p.ticker??'').trim().toUpperCase()).filter(validTicker)))];
-    const symbols=watched.length?watched:held.slice(0,10);
-    if(!symbols.length)throw Error('Sync holdings or enter watched tickers first.');
-    const query=new URLSearchParams({template:template.value,kind:kind.value});
-    const templateName=template.selectedOptions[0].textContent;
-    for(let i=0;i<symbols.length;i+=2){
-      const batch=symbols.slice(i,i+2);
-      const results=await Promise.allSettled(batch.map(symbol=>brokerApi('market/options/'+encodeURIComponent(symbol)+'?'+query)));
-      results.forEach((result,index)=>{
-        const section=document.createElement('section');
-        appendScannerText(section,'h3',batch[index]);
-        if(result.status==='fulfilled')renderScan(section,result.value,accounts);
-        else appendScannerText(section,'p',result.reason.message);
-        target.append(section);
-      });
+    const portfolio = await brokerApi('portfolio', 'GET', signal);
+    if (signal.aborted) return;
+    portfolioConnected = portfolio.connected === true;
+    updateSyncButton();
+    tradeTicket.setAccounts(portfolio.accounts);
+    renderPortfolio(portfolio.accounts);
+    const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
+    updateConnectionStatus(portfolioConnected, latest);
+    feedback(brokerStatus);
+  } catch (error) {
+    if (signal.aborted) return;
+    const initialLoad = !brokerConnection.textContent;
+    if (initialLoad) {
+      const retry = node('button', 'Reload portfolio');
+      retry.type = 'button';
+      retry.addEventListener('click', loadBrokerage);
+      const state = emptyState('Portfolio unavailable', 'Reload to check your brokerage connection and synced positions.');
+      state.append(retry);
+      brokerTables.replaceChildren(state);
     }
-    feedback.textContent=`${templateName} · ${symbols.length} ticker${symbols.length===1?'':'s'} scanned`;
-  }catch(error){feedback.textContent=error.message;}
-  finally{for(const control of controls)control.disabled=false;}
+    feedback(brokerStatus, error.message, 'error');
+  } finally {
+    if (!signal.aborted) busy(brokerTables, false);
+  }
+}
+
+async function syncBrokerage(afterConnection = false) {
+  if (brokerageSyncing || (!portfolioConnected && !afterConnection)) return;
+  const {signal} = brokerageSession;
+  brokerageSyncing = true;
+  updateSyncButton();
+  feedback(brokerStatus, 'Syncing brokerage accounts…', 'loading');
+  try {
+    await brokerApi('brokers/sync', 'POST', signal);
+    if (signal.aborted) return;
+    portfolioInsights.reset();
+    await Promise.all([loadBrokerage(), wheelTracker.load()]);
+  } catch (error) {
+    if (!signal.aborted) {
+      await loadBrokerage();
+      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message, 'error');
+    }
+  } finally {
+    if (!signal.aborted) {
+      brokerageSyncing = false;
+      updateSyncButton();
+    }
+  }
+}
+
+connectBroker.addEventListener('click', async () => {
+  const {signal} = brokerageSession;
+  connectBroker.disabled = true;
+  feedback(brokerStatus, 'Opening the brokerage connection portal…', 'loading');
+  try {
+    const {redirectUri} = await brokerApi('brokers/connect', 'POST', signal);
+    if (signal.aborted) return;
+    const url = new URL(redirectUri);
+    if (url.protocol !== 'https:') throw new Error('Could not open the brokerage connection portal.');
+    location.assign(url.href);
+  } catch (error) {
+    if (!signal.aborted) {
+      feedback(brokerStatus, error.message, 'error');
+      connectBroker.disabled = false;
+    }
+  }
 });
+document.getElementById('sync-broker').addEventListener('click', () => syncBrokerage());
+
+function optionType(value) {
+  return {CALL: 'Call', PUT: 'Put'}[String(value).toUpperCase()] ?? '—';
+}
+
+function renderScan(target, result, accounts) {
+  const theoretical = result.source === 'theoretical';
+  const quote = result.underlying;
+  const quoteDetails = quote ? [quote.source, quote.asOf && timeLabel(quote.asOf)].filter(Boolean).join(' · ') : '';
+  const source = theoretical ? 'Theoretical · Black–Scholes' : result.sourceLabel;
+  const header = node('header', undefined, 'section-heading');
+  header.append(node('h2', result.symbol), badge(source, theoretical ? 'warning' : ''));
+  target.append(header);
+  if (quote) target.append(node('p', 'Underlying ' + money(quote.price) + ' · ' + quoteDetails, 'builder-note'));
+  if (theoretical && result.available) {
+    const {volatility, riskFreeRate, dividendYield} = result.assumptions;
+    const percent = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 2});
+    const note = node('p', 'Modeled strikes, expirations, and premiums. Assumes ' + percent.format(volatility) +
+      ' volatility, a ' + percent.format(riskFreeRate) + ' risk-free rate, and ' + percent.format(dividendYield) + ' dividend yield.', 'mode-note');
+    note.dataset.tone = 'warning';
+    target.append(note);
+  }
+
+  if (!result.available) {
+    target.append(emptyState('Option chain unavailable', result.reason, 'h3'));
+  } else if (!result.candidates.length) {
+    target.append(emptyState('No matching candidates', accounts.length
+      ? 'Try a different strategy template or option type.'
+      : 'Sync a brokerage account to screen candidates against shares and cash.', 'h3'));
+  } else {
+    for (const kind of ['CALL', 'PUT']) {
+      const candidates = result.candidates.filter(candidate => candidate.kind === kind);
+      if (!candidates.length) continue;
+      const title = kind === 'CALL' ? 'Covered calls' : 'Cash-secured puts';
+      const count = candidates.length;
+      const rows = candidates.slice(0, 10).map(c => [accountLabel(c.account), dateLabel(c.expiration), money(c.strike),
+        ...(theoretical ? [money(c.estimatedPrice)] : [money(c.bid), money(c.ask)]),
+        c.dte.toFixed(1), (c.annualizedYield * 100).toFixed(1) + '%', number(c.maxContracts)]);
+      target.append(dataTable(count > 10 ? title + ' · Top 10 of ' + count : title,
+        ['Account', 'Expiration', 'Strike', ...(theoretical ? ['Estimated premium / share'] : ['Bid', 'Ask']),
+          'Days left', 'Annualized yield', 'Max contracts'], rows,
+        {level: 'h3', numeric: theoretical ? [2, 3, 4, 5, 6] : [2, 3, 4, 5, 6, 7]}));
+    }
+  }
+
+  const coverage = [], risks = [];
+  for (const account of result.analysis) {
+    const original = accounts.find(a => a.account_id === account.accountId);
+    const label = accountLabel(original?.account ?? {id: account.accountId});
+    for (const p of account.coverage) {
+      coverage.push([label, number(p.shares), number(p.coveredShares), number(p.availableContracts), number(p.uncoveredShortCalls)]);
+    }
+    for (const p of account.risks) {
+      risks.push([label, optionType(p.putCall), money(p.strike), dateLabel(p.expiration), number(p.dte),
+        p.inTheMoney === null ? 'Unknown' : p.inTheMoney ? badge('Yes', 'warning') : 'No']);
+    }
+  }
+  if (coverage.length) target.append(dataTable('Share coverage',
+    ['Account', 'Shares', 'Covered shares', 'Available calls', 'Uncovered short calls'], coverage, {level: 'h3', numeric: [1, 2, 3, 4]}));
+  if (risks.length) target.append(dataTable('Short option watch',
+    ['Account', 'Type', 'Strike', 'Expiration', 'Days left', 'In the money'], risks, {level: 'h3', numeric: [2, 4]}));
+}
+
+function setupScanner(api) {
+  const form = document.getElementById('scanner-form');
+  const status = document.getElementById('scanner-status');
+  const target = document.getElementById('scanner-results');
+  const watch = document.getElementById('watch-symbols');
+  const template = document.getElementById('scanner-template');
+  const kind = document.getElementById('scanner-kind');
+  const button = document.getElementById('scan-market');
+  const controls = [button, watch, template, kind];
+  let session = new AbortController();
+  let running = false;
+
+  function setBusy(value) {
+    running = value;
+    busy(target, value);
+    for (const control of controls) control.disabled = value;
+  }
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (running) return;
+    const {signal} = session;
+    const watched = [...new Set(watch.value.toUpperCase().split(',').map(symbol => symbol.trim()).filter(Boolean))];
+    const validTicker = symbol => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(symbol);
+    if (watched.length > 10 || watched.some(symbol => !validTicker(symbol))) {
+      feedback(status, 'Enter up to 10 valid ticker symbols.', 'error');
+      watch.focus();
+      return;
+    }
+    const query = new URLSearchParams({template: template.value, kind: kind.value});
+    const templateName = template.selectedOptions[0].textContent;
+    const trigger = document.activeElement;
+    setBusy(true);
+    feedback(status, 'Loading option chains…', 'loading');
+    target.replaceChildren(skeleton());
+    try {
+      const {accounts} = await api('portfolio', 'GET', signal);
+      if (signal.aborted) return;
+      const held = [...new Set(accounts.flatMap(account => account.positions
+        .map(p => String(p.ticker ?? '').trim().toUpperCase()).filter(validTicker)))];
+      const symbols = watched.length ? watched : held.slice(0, 10);
+      if (!symbols.length) throw new Error('Enter watch tickers or sync a brokerage account, then scan again.');
+      const pending = new Map(symbols.map(symbol => [symbol, skeleton()]));
+      target.replaceChildren(...pending.values());
+      let failed = 0;
+      for (let index = 0; index < symbols.length; index += 2) {
+        const batch = symbols.slice(index, index + 2);
+        const results = await Promise.allSettled(batch.map(symbol =>
+          api('market/options/' + encodeURIComponent(symbol) + '?' + query, 'GET', signal)));
+        if (signal.aborted) return;
+        results.forEach((result, offset) => {
+          const symbol = batch[offset];
+          const section = node('section', undefined, 'surface scan-result');
+          if (result.status === 'fulfilled') renderScan(section, {symbol, ...result.value}, accounts);
+          else {
+            failed++;
+            const error = node('p', result.reason.message, 'feedback');
+            error.dataset.state = 'error';
+            section.append(node('h2', symbol), error);
+          }
+          pending.get(symbol).replaceWith(section);
+        });
+      }
+      const completed = symbols.length - failed;
+      const summary = completed + ' of ' + symbols.length + ' tickers scanned · ' + templateName;
+      feedback(status, failed ? summary + '. See unavailable tickers below.' : summary, failed ? 'error' : 'success');
+    } catch (error) {
+      if (!signal.aborted) {
+        target.replaceChildren(emptyState('No scan results', 'Review the filters and try another scan.'));
+        feedback(status, error.message, 'error');
+      }
+    } finally {
+      if (!signal.aborted) {
+        setBusy(false);
+        if (form.contains(trigger) && document.activeElement === document.body) trigger.focus({preventScroll: true});
+      }
+    }
+  });
+
+  return {reset() {
+    session.abort();
+    session = new AbortController();
+    form.reset();
+    feedback(status);
+    target.replaceChildren(emptyState('Ready to scan', 'Scan your synced holdings or a watchlist to find candidates and review share coverage.'));
+    setBusy(false);
+  }};
+}
+
+const portfolioInsights = setupPortfolioInsights(brokerApi, dataTable);
+const strategyBuilder = setupStrategyBuilder(brokerApi);
+const wheelTracker = setupWheelTracker(brokerApi, dataTable);
+const tradeTicket = setupTradeTicket(brokerApi);
+const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
+const scanner = setupScanner(brokerApi);
+initialize();

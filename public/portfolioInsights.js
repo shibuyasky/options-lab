@@ -1,55 +1,65 @@
-import {accountLabel, currency, quantity} from './formatters.js';
+import {accountLabel} from './formatters.js';
+import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 
-const percent = value => value === null ? 'Unavailable' : `${value.toFixed(1)}%`;
-const money = (value, code) => value === null ? 'Unavailable' : code === 'Unknown' ? quantity(value) : currency(value, code);
+const percent = value => value == null ? '—' : value.toFixed(1) + '%';
+const amount = (value, code) => code === 'Unknown' ? number(value) : money(value, code);
 
-function appendText(container, tag, content) {
-  const element = document.createElement(tag);
-  element.textContent = content;
-  container.append(element);
-  return element;
-}
+function renderInsights(results, {report, metrics, createdAt}, table) {
+  const overview = node('section', undefined, 'surface');
+  const heading = node('header', undefined, 'section-heading');
+  heading.append(node('h2', 'Portfolio summary'), badge(report.source === 'llm' ? 'AI-assisted' : 'Rule-based'));
+  overview.append(heading, node('p', report.summary), node('p', 'Generated ' + timeLabel(createdAt), 'builder-note'));
+  results.replaceChildren(metricGrid([['Accounts analyzed', number(metrics.accountCount)],
+    ['Risk flags', number(report.riskFlags.length), report.riskFlags.length ? 'negative' : ''],
+    ['Short call alerts', number(metrics.assignmentAlerts.length)]]), overview);
 
-function renderInsights(results, {report, metrics}, table) {
-  appendText(results, 'p', report.summary);
-  appendText(results, 'h3', 'Risk flags');
   if (report.riskFlags.length) {
-    const flags = appendText(results, 'ul', '');
+    const risk = node('section', undefined, 'surface');
+    const flags = node('ul', undefined, 'check-list');
     for (const flag of report.riskFlags) {
-      const item = appendText(flags, 'li', `${flag.severity === 'high' ? 'High' : 'Watch'} — ${flag.message}`);
-      item.dataset.severity = flag.severity;
+      const item = node('li');
+      item.append(flag.severity === 'high' ? badge('High', 'negative') : badge('Watch', 'warning'), node('span', flag.message));
+      flags.append(item);
     }
+    risk.append(node('h2', 'Risk flags'), flags);
+    results.append(risk);
   } else {
-    appendText(results, 'p', 'No risk flags from the available data.');
+    results.append(emptyState('No risk flags', 'The report found no risk flags in the available data.'));
   }
 
   if (metrics.assignmentAlerts.length) {
-    results.append(table('Short call assignment alerts', ['Holding', 'Account', 'Risk', 'Contracts', 'Expiry', 'Days', 'Strike', 'Underlying'],
+    results.append(table('Short call assignment alerts',
+      ['Holding', 'Account', 'Risk', 'Contracts', 'Expiration', 'Days left', 'Strike', 'Underlying'],
       metrics.assignmentAlerts.map(alert => [alert.ticker, accountLabel(alert.account ?? {id: alert.accountId}),
-        alert.severity === 'high' ? 'In the money' : 'Near strike', quantity(alert.contracts), alert.expiration,
-        alert.daysToExpiration, money(alert.strike, alert.currency), money(alert.spot, alert.currency)])));
+        alert.severity === 'high' ? badge('In the money', 'negative') : badge('Near strike', 'warning'),
+        number(alert.contracts), dateLabel(alert.expiration), number(alert.daysToExpiration),
+        amount(alert.strike, alert.currency), amount(alert.spot, alert.currency)]), {numeric: [3, 5, 6, 7]}));
   } else {
-    appendText(results, 'h3', 'Short call assignment alerts');
-    appendText(results, 'p', 'No near- or in-the-money short calls identified from available prices.');
+    results.append(emptyState('No short call alerts', 'No short calls were near or in the money at the available prices.'));
   }
 
   if (metrics.holdings.length) {
-    const recommendations = new Map(report.recommendations.map(item => [`${item.currency}:${item.ticker}`, item.strategy]));
-    results.append(table('Strategies to evaluate', ['Holding', 'Concentration', 'Shares covered / uncovered', 'Recommendation'],
-      metrics.holdings.map(holding => [`${holding.ticker} · ${holding.currency}`, percent(holding.concentrationPct),
-        `${quantity(holding.coveredShares)} / ${quantity(holding.uncoveredShares)}`,
-        recommendations.get(`${holding.currency}:${holding.ticker}`)])));
+    const recommendations = new Map(report.recommendations.map(item => [item.currency + ':' + item.ticker, item.strategy]));
+    results.append(table('Strategies to evaluate', ['Holding', 'Concentration', 'Covered shares', 'Uncovered shares', 'Recommendation'],
+      metrics.holdings.map(holding => [holding.ticker + ' · ' + holding.currency, percent(holding.concentrationPct),
+        number(holding.coveredShares), number(holding.uncoveredShares), recommendations.get(holding.currency + ':' + holding.ticker)]),
+      {numeric: [1, 2, 3]}));
   }
 
   if (metrics.currencies.length) {
-    results.append(table('Estimated net Greeks', ['Currency', 'Delta (shares)', 'Gamma', 'Theta / day', 'Vega / volatility point'],
-      metrics.currencies.map(({currency: code, greeks}) => [code, quantity(greeks.delta), quantity(greeks.gamma),
-        money(greeks.theta, code), money(greeks.vega, code)])));
+    const greeksTable = table('Estimated net Greeks', ['Currency', 'Delta (shares)', 'Gamma', 'Theta / day', 'Vega / volatility point'],
+      metrics.currencies.map(({currency: code, greeks}) => [code, number(greeks.delta), number(greeks.gamma),
+        amount(greeks.theta, code), amount(greeks.vega, code)]), {numeric: [1, 2, 3, 4]});
     const {volatility, riskFreeRate, dividendYield} = metrics.greekAssumptions;
-    appendText(results, 'p', `Option estimates use ${percent(volatility * 100)} volatility, a ${percent(riskFreeRate * 100)} risk-free rate, and ${percent(dividendYield * 100)} dividends.`);
-    results.append(table('Cash and margin', ['Currency', 'Cash', 'Buying power', 'Estimated cash used for short puts', 'Margin debit', 'Margin debit / equity'],
-      metrics.currencies.map(({currency: code, capital}) => [code, money(capital.cash, code), money(capital.buyingPower, code),
-        percent(capital.cashUtilizationPct), money(capital.marginDebit, code), percent(capital.marginUtilizationPct)])));
+    const note = node('p', 'Black–Scholes estimates assume ' + percent(volatility * 100) + ' volatility, a ' +
+      percent(riskFreeRate * 100) + ' risk-free rate, and ' + percent(dividendYield * 100) + ' dividend yield.', 'mode-note');
+    note.dataset.tone = 'warning';
+    greeksTable.querySelector('.table-scroll').before(note);
+    results.append(greeksTable, table('Cash and margin',
+      ['Currency', 'Cash', 'Buying power', 'Cash used for short puts (est.)', 'Margin debit', 'Margin debit / equity'],
+      metrics.currencies.map(({currency: code, capital}) => [code, amount(capital.cash, code), amount(capital.buyingPower, code),
+        percent(capital.cashUtilizationPct), amount(capital.marginDebit, code), percent(capital.marginUtilizationPct)]),
+      {numeric: [1, 2, 3, 4, 5]}));
   }
 }
 
@@ -58,31 +68,40 @@ export function setupPortfolioInsights(request, table) {
   const status = document.getElementById('portfolio-insights-status');
   const results = document.getElementById('portfolio-insights-results');
   let active;
+
   function reset() {
     active?.abort();
     active = undefined;
     button.disabled = false;
-    results.replaceChildren();
-    status.textContent = '';
+    results.replaceChildren(emptyState('No portfolio report yet', 'Analyze your synced holdings to see your portfolio summary and risk flags.'));
+    busy(results, false);
+    feedback(status);
   }
 
   button.addEventListener('click', async () => {
-    reset();
     const controller = new AbortController();
+    const restoreFocus = document.activeElement === button;
     active = controller;
     button.disabled = true;
-    status.textContent = 'Analyzing synced holdings…';
+    results.replaceChildren(skeleton());
+    busy(results, true);
+    feedback(status, 'Analyzing synced holdings…', 'loading');
     try {
       const analysis = await request('analysis/portfolio', 'POST', controller.signal);
       if (active !== controller) return;
       renderInsights(results, analysis, table);
-      status.textContent = `${analysis.report.source === 'llm' ? 'AI-assisted' : 'Rule-based'} report · ${new Date(analysis.createdAt).toLocaleString()}`;
+      feedback(status, 'Portfolio report ready.', 'success');
     } catch (error) {
-      if (active === controller) status.textContent = error.message;
+      if (active === controller) {
+        results.replaceChildren(emptyState('Report unavailable', 'Run the analysis again when your synced portfolio is ready.'));
+        feedback(status, error.message, 'error');
+      }
     } finally {
       if (active === controller) {
         active = undefined;
+        busy(results, false);
         button.disabled = false;
+        if (restoreFocus && document.activeElement === document.body) button.focus({preventScroll: true});
       }
     }
   });
