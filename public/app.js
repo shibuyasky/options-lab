@@ -6,6 +6,7 @@ import {setupWheelTracker} from './wheelTracker.js';
 import {setupTradeTicket} from './tradeTicket.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
+import {setupTerminal} from './terminal.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
@@ -23,6 +24,7 @@ const logout = document.getElementById('logout');
 const retry = document.getElementById('retry');
 const workspace = document.getElementById('workspace');
 const sessionGate = document.getElementById('session-gate');
+const terminalHome = document.getElementById('terminal-home');
 const sessionControls = document.getElementById('session-controls');
 const sessionFeedback = document.getElementById('session-feedback');
 const paperWorkspace = document.getElementById('paper-workspace');
@@ -155,8 +157,10 @@ function resetWorkspace() {
 function openPaper() {
   resetWorkspace();
   sessionGate.hidden = true;
-  paper.open();
+  terminalHome.hidden = true;
   paperWorkspace.hidden = false;
+  terminal.setMode('paper');
+  paper.open(terminal.selectedSymbol());
   document.getElementById('paper-heading').focus();
 }
 
@@ -165,6 +169,9 @@ async function renderSession(message) {
   const {signal} = brokerageSession;
   paperWorkspace.hidden = true;
   sessionGate.hidden = false;
+  terminalHome.hidden = false;
+  terminal.setMode('preview');
+  paper.preview();
   feedback(status, 'Checking live workspace availability…', 'loading');
   login.disabled = false;
   login.hidden = true;
@@ -200,8 +207,10 @@ async function renderSession(message) {
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
   sessionGate.hidden = true;
+  terminalHome.hidden = true;
   sessionControls.hidden = false;
   workspace.hidden = false;
+  terminal.setMode('live');
   void strategyBuilder.load();
   void tradeTicket.load();
   const url = new URL(location.href);
@@ -351,6 +360,21 @@ async function loadBrokerage() {
     const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
     updateConnectionStatus(portfolioConnected, latest);
     feedback(brokerStatus);
+    if (!portfolio.accounts.length) terminal.setAccount();
+    else {
+      try {
+        const {data} = await brokerApi('portfolio/telemetry', 'GET', signal);
+        if (signal.aborted) return;
+        const usd = data.currencies.find(item => item.currency === 'USD');
+        terminal.setAccount({
+          net: usd?.netLiquidity, power: usd?.optionsBuyingPower,
+          delta: usd ? data.betaWeightedSpyDelta : null, theta: usd?.dailyThetaDecay,
+          missingBeta: data.missingBetaTickers, missingTheta: usd?.unestimatedOptionPositions,
+        });
+      } catch {
+        if (!signal.aborted) terminal.setAccount();
+      }
+    }
   } catch (error) {
     if (signal.aborted) return;
     const initialLoad = !brokerConnection.textContent;
@@ -568,5 +592,34 @@ const wheelTracker = setupWheelTracker(brokerApi, dataTable);
 const tradeTicket = setupTradeTicket(brokerApi);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
-const paper = setupPaperWorkspace();
+const paper = setupPaperWorkspace(account => terminal.setAccount(account));
+const terminal = setupTerminal({
+  onSymbol(symbol) {
+    document.getElementById('watch-symbols').value = symbol;
+    for (const id of ['trade-ticket-form', 'alert-form', 'journal-form']) {
+      const field = document.getElementById(id).elements.ticker;
+      field.value = symbol;
+    }
+    if (!paperWorkspace.hidden) paper.setSymbol(symbol);
+  },
+  onTab(tab) {
+    tab.click();
+    tab.focus();
+  },
+  onPreset(preset) {
+    document.getElementById('tab-strategy').click();
+    const form = document.getElementById('payoff-form');
+    form.elements.strategy.value = preset;
+    form.elements.strategy.dispatchEvent(new Event('change', {bubbles: true}));
+    form.elements.strategy.dispatchEvent(new Event('input', {bubbles: true}));
+    (form.elements.strategy.matches(':disabled') ? document.getElementById('tab-strategy') : form.elements.strategy).focus();
+  },
+  onPaperPreset() {
+    const button = document.getElementById('paper-call');
+    if (paperWorkspace.hidden) openPaper();
+    const available = paper.coveredCallSymbol();
+    if (button.disabled && available) terminal.selectSymbol(available);
+    (button.disabled ? document.getElementById('paper-ticker') : button).focus();
+  },
+});
 initialize();

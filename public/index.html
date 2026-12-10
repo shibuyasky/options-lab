@@ -4,30 +4,76 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Options Lab</title>
+  <meta name="theme-color" content="#070b14">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link id="terminal-fonts" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to content</a>
-  <header class="masthead">
-    <div class="brand"><span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Options Lab</span></div>
-    <div id="session-controls" class="session-controls" hidden>
-      <span class="session-role" aria-label="Session role" id="role"></span>
-      <button type="button" id="switch-paper" class="button-quiet">Open paper workspace</button>
-      <button type="button" id="logout" class="button-quiet">Sign out</button>
+  <header class="terminal-header">
+    <div class="masthead">
+      <a class="brand" href="/" aria-label="Options Lab home">
+        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Options<span class="brand-lab">Lab</span></span>
+      </a>
+      <button type="button" id="command-trigger" class="command-trigger" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
+        <span>Search or run a command</span><kbd id="command-shortcut">Ctrl K</kbd>
+      </button>
+      <div class="terminal-controls">
+        <span id="feed-status" class="feed-status" data-source="simulated" role="status"><i aria-hidden="true"></i><span>Simulated</span></span>
+        <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Live 5s</span></button>
+        <div id="session-controls" class="session-controls" hidden>
+          <span class="session-role sr-only" aria-label="Session role" id="role"></span>
+          <button type="button" id="switch-paper" class="button-quiet">Paper</button>
+          <button type="button" id="logout" class="button-quiet">Sign out</button>
+        </div>
+      </div>
+    </div>
+    <div class="account-ribbon">
+      <div class="account-mode"><span class="eyebrow">Account overview</span><span id="account-mode">Paper preview · USD</span></div>
+      <dl class="account-summary" aria-label="USD account summary" tabindex="0">
+        <div><dt>Net Liq</dt><dd id="account-net">—</dd></div>
+        <div><dt>Buying Power</dt><dd id="account-power">—</dd></div>
+        <div><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
+        <div><dt title="Portfolio beta-weighted delta in equivalent SPY shares">β-Weighted Δ</dt><dd id="account-delta">—</dd></div>
+        <div><dt>Daily Theta $</dt><dd id="account-theta">—</dd></div>
+      </dl>
+    </div>
+    <div class="watch-ribbon">
+      <div class="watch-heading"><span class="eyebrow">Watchlist</span><span id="active-symbol" class="active-symbol" hidden></span></div>
+      <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
     </div>
   </header>
   <main id="main-content" tabindex="-1">
-    <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">
-      <p class="eyebrow">Options workspace</p>
-      <h1 id="auth-heading">Research, plan, and review your trades</h1>
-      <p>Analyze synced positions, compare options strategies, and review paper trade proposals in one place.</p>
-      <p id="status" class="feedback" role="status" data-state="loading">Checking your session…</p>
-      <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch Interactive Workspace (Paper/Demo)</button>
-      <button type="button" id="login" hidden>Sign in to live workspace</button>
-      <button type="button" id="retry" hidden>Retry</button>
-      <a class="button-link button-quiet" href="/research/">Manual research</a></div>
-    </section>
+    <div id="terminal-home" class="terminal-home">
+      <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">
+        <p class="eyebrow">Options workspace</p>
+        <h1 id="auth-heading">Research, plan, and review your trades<span>.</span></h1>
+        <p>Analyze synced positions, compare options strategies, and review paper trade proposals.</p>
+        <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch paper workspace <span aria-hidden="true">↗</span></button>
+        <button type="button" id="login" hidden>Sign in to live workspace</button>
+        <button type="button" id="retry" hidden>Retry</button></div>
+        <div class="auth-footer"><p id="status" class="feedback" role="status" data-state="loading">Checking your session…</p>
+        <a href="/research/">Manual research <span aria-hidden="true">↗</span></a></div>
+      </section>
+      <section class="market-card" aria-labelledby="market-heading">
+        <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span id="market-source">Simulated</span></div>
+        <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
+        <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
+        <div class="market-chart">
+          <svg id="market-chart" viewBox="0 0 540 170" preserveAspectRatio="none" role="img" aria-label="Price history">
+            <defs><linearGradient id="market-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
+            <path class="market-grid" d="M0 12H540M0 60H540M0 108H540M0 156H540"/>
+            <path class="market-area"/><path class="market-line"/>
+          </svg>
+          <div class="market-axis" aria-hidden="true"><span id="market-axis-high">—</span><span id="market-axis-low">—</span></div>
+        </div>
+        <dl class="market-stats"><div><dt>Prev. close</dt><dd id="market-close">—</dd></div><div><dt>Day low</dt><dd id="market-low">—</dd></div><div><dt>Day high</dt><dd id="market-high">—</dd></div><div><dt>Updated</dt><dd id="market-time">—</dd></div></dl>
+      </section>
+    </div>
     <section id="paper-workspace" class="view" aria-labelledby="paper-heading" hidden>
       <header class="view-header">
         <div><h1 id="paper-heading" tabindex="-1">Paper workspace</h1>
@@ -178,6 +224,7 @@
           <div class="builder-columns">
             <div class="surface">
               <h2>Expiration payoff</h2>
+              <p id="payoff-underlying" class="builder-note" hidden></p>
               <form id="payoff-form">
                 <fieldset id="payoff-fields">
                   <label>Structure
@@ -343,6 +390,12 @@
       </div>
     </div>
   </main>
+  <dialog id="command-palette" aria-labelledby="command-title">
+    <div class="command-heading"><h2 id="command-title">Command palette</h2><button type="button" id="command-close" aria-label="Close command palette"><kbd>Esc</kbd></button></div>
+    <label class="command-search"><span class="sr-only">Find a symbol, strategy preset, or workspace tab</span><input id="command-input" type="search" placeholder="Find a symbol, strategy, or workspace tab…" autocomplete="off" spellcheck="false"></label>
+    <div id="command-results" class="command-results"></div>
+    <div class="command-footer"><span><kbd>↑</kbd> <kbd>↓</kbd> Navigate</span><span><kbd>Enter</kbd> Open</span></div>
+  </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description">
     <form method="dialog">
       <h2 id="confirm-title"></h2>

@@ -1,0 +1,399 @@
+import {money} from './ui.js';
+
+const byId = id => document.getElementById(id);
+const symbols = new Map([
+  ['SPY', ['SPDR S&P 500 ETF', 594.36, .48]],
+  ['QQQ', ['Invesco QQQ Trust', 512.75, .72]],
+  ['NVDA', ['NVIDIA', 158.75, 1.82]],
+  ['AAPL', ['Apple', 231.18, .36]],
+  ['TSLA', ['Tesla', 335.72, -1.24]],
+  ['COIN', ['Coinbase', 238.40, -1.68]],
+  ['AMD', ['Advanced Micro Devices', 146.55, .94]],
+]);
+const validTicker = /^[A-Z][A-Z0-9.-]{0,14}$/;
+const refreshMs = 5_000;
+const formatPercent = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero'});
+const formatDelta = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
+const marketTime = new Intl.DateTimeFormat('en-US', {hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short'});
+const sourceLabels = {live: 'Live', simulated: 'Simulated', delayed: 'Delayed', mixed: 'Mixed feed',
+  connecting: 'Connecting', unavailable: 'Unavailable'};
+const svgNS = 'http://www.w3.org/2000/svg';
+
+const fixed = value => Number.isFinite(value) ? value.toFixed(2) : '—';
+const usd = value => Number.isFinite(value) ? money(value, 'USD') : '—';
+const direction = value => value > 0 ? 'up' : value < 0 ? 'down' : 'flat';
+const pct = value => Number.isFinite(value) ? formatPercent.format(value) + '%' : '—';
+const signedMoney = value => value > 0 ? '+' + usd(value) : usd(value);
+const cents = value => Math.round(value * 100) / 100;
+
+function simulatedQuote(symbol, now) {
+  const seed = [...symbol].reduce((hash, letter) => (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0, 0);
+  const [, base, change] = symbols.get(symbol) ?? [symbol, 45 + seed % 280, (seed % 301 - 150) / 100];
+  const tick = Math.floor(now / refreshMs);
+  const wave = offset => Math.sin((tick + offset) / 9 + seed) * .0014;
+  const price = cents(base * (1 + wave(0)));
+  const previousClose = cents(base / (1 + change / 100));
+  const sparkline = Array.from({length: 45}, (_, index) => {
+    const progress = index / 44;
+    const swing = (Math.sin(index * .6 + seed) * .0011 + Math.cos(index * 1.37 + seed) * .0007) * (1 - progress);
+    return cents(previousClose + (price - previousClose) * progress + base * (swing + (wave(index - 44) - wave(0)) * .45));
+  });
+  return {symbol, price, previousClose, pctChange: (price / previousClose - 1) * 100,
+    dayLow: Math.min(...sparkline), dayHigh: Math.max(...sparkline), sparkline,
+    dataSource: 'simulated', sparklineSource: 'simulated', asOf: new Date(tick * refreshMs).toISOString()};
+}
+
+function chartGeometry(values, width, height, padding) {
+  const low = Math.min(...values), high = Math.max(...values);
+  const range = high - low;
+  const line = values.map((value, index) => {
+    const x = index * width / Math.max(1, values.length - 1);
+    const y = range ? padding + (high - value) / range * (height - 2 * padding) : height / 2;
+    return (index ? 'L' : 'M') + x.toFixed(2) + ' ' + y.toFixed(2);
+  }).join(' ');
+  return {line, low, high};
+}
+
+function watchItem(symbol, onSelect) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'watch-item';
+  const label = document.createElement('span');
+  label.className = 'watch-symbol';
+  label.textContent = symbol;
+  const price = document.createElement('span');
+  price.className = 'watch-price';
+  const change = document.createElement('span');
+  change.className = 'watch-change';
+  const spark = document.createElementNS(svgNS, 'svg');
+  spark.classList.add('watch-trace');
+  spark.setAttribute('viewBox', '0 0 52 18');
+  spark.setAttribute('preserveAspectRatio', 'none');
+  spark.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(svgNS, 'path');
+  spark.append(path);
+  button.append(label, spark, price, change);
+  button.addEventListener('click', () => onSelect(symbol));
+  price.addEventListener('animationend', () => { delete button.dataset.tick; });
+  return {button, price, change, spark, path};
+}
+
+export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
+  byId('terminal-fonts').media = 'all';
+  const header = document.querySelector('.terminal-header');
+  new ResizeObserver(() => {
+    document.documentElement.style.setProperty('--header-height', header.offsetHeight + 'px');
+  }).observe(header);
+
+  const palette = byId('command-palette');
+  const commandTrigger = byId('command-trigger');
+  const input = byId('command-input');
+  const results = byId('command-results');
+  const status = byId('feed-status');
+  const refresh = byId('refresh-toggle');
+  const chart = byId('market-chart');
+  const watch = new Map([...symbols.keys()].map(symbol => [symbol, watchItem(symbol, selectSymbol)]));
+  const quotes = new Map();
+  let mode = 'preview', symbol = 'SPY', source = 'simulated';
+  let running = true, chosen = false;
+  let inFlight, nextRun;
+  let activeOption = 0;
+  let focusBeforePalette;
+  const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+  byId('command-shortcut').textContent = isApple ? '⌘ K' : 'Ctrl K';
+  commandTrigger.setAttribute('aria-keyshortcuts', isApple ? 'Meta+K' : 'Control+K');
+  commandTrigger.setAttribute('aria-label', 'Open command palette');
+  byId('watchlist').append(...[...watch.values()].map(item => item.button));
+
+  function setSource(next) {
+    if (source === next) return;
+    source = next;
+    status.dataset.source = next;
+    status.lastElementChild.textContent = sourceLabels[next];
+  }
+
+  function renderSelection() {
+    const quote = quotes.get(symbol);
+    const series = quote?.sparkline ?? [];
+    const {line, low, high} = chartGeometry(series, 540, 170, 12);
+    chart.dataset.trend = direction(quote?.pctChange);
+    chart.setAttribute('aria-label', series.length ? symbol + ' price history' : symbol + ' price history unavailable');
+    chart.querySelector('.market-line').setAttribute('d', line);
+    chart.querySelector('.market-area').setAttribute('d', line ? line + ' L540 170 L0 170 Z' : '');
+    byId('active-symbol').textContent = symbol;
+    byId('active-symbol').title = symbol;
+    byId('active-symbol').hidden = !chosen;
+    byId('market-symbol').textContent = symbol;
+    byId('market-name').textContent = symbols.get(symbol)?.[0] ?? '';
+    byId('market-price').textContent = usd(quote?.price);
+    const change = byId('market-change');
+    change.textContent = pct(quote?.pctChange);
+    change.dataset.direction = direction(quote?.pctChange);
+    const chartSource = quote?.sparklineSource;
+    const quoteSource = sourceLabels[quote?.dataSource ?? source];
+    byId('market-source').textContent = source === 'unavailable' && quote ? 'Stale' :
+      chartSource && chartSource !== quote.dataSource ? quoteSource + ' quote · ' + sourceLabels[chartSource].toLowerCase() + ' chart' : quoteSource;
+    byId('market-axis-high').textContent = fixed(high);
+    byId('market-axis-low').textContent = fixed(low);
+    byId('market-close').textContent = usd(quote?.previousClose);
+    byId('market-low').textContent = usd(quote?.dayLow);
+    byId('market-high').textContent = usd(quote?.dayHigh);
+    const asOf = Date.parse(quote?.asOf);
+    byId('market-time').textContent = Number.isFinite(asOf) ? marketTime.format(asOf) : '—';
+    const underlying = byId('payoff-underlying');
+    underlying.hidden = !chosen;
+    underlying.textContent = chosen ? 'Underlying reference · ' + symbol +
+      (quote ? ' · ' + usd(quote.price) + ' · ' + (source === 'unavailable' ? 'Stale' : quoteSource) : '') : '';
+  }
+
+  function renderWatch(flash = false) {
+    for (const [ticker, {button, price, change, spark, path}] of watch) {
+      const quote = quotes.get(ticker);
+      const previous = Number(price.dataset.value || NaN);
+      const current = quote?.price;
+      const moved = Number.isFinite(previous) && Number.isFinite(current) && previous !== current;
+      button.setAttribute('aria-pressed', String(ticker === symbol));
+      button.title = symbols.get(ticker)[0] + ' · ' + (source === 'unavailable' ? 'Feed unavailable' : sourceLabels[quote?.dataSource ?? source]);
+      price.textContent = fixed(current);
+      price.dataset.value = current ?? '';
+      change.textContent = pct(quote?.pctChange);
+      change.dataset.direction = direction(quote?.pctChange);
+      spark.dataset.trend = direction(quote?.pctChange);
+      path.setAttribute('d', chartGeometry(quote?.sparkline ?? [], 52, 18, 2).line);
+      if (flash && moved) button.dataset.tick = direction(current - previous);
+      else delete button.dataset.tick;
+    }
+    renderSelection();
+  }
+
+  function updateQuotes(rows, fallbackSource) {
+    for (const row of rows) quotes.set(row.symbol, row);
+    const kinds = new Set(rows.map(row => row.dataSource));
+    setSource(kinds.size > 1 ? 'mixed' : fallbackSource);
+    renderWatch(true);
+  }
+
+  function schedule(delay = refreshMs) {
+    clearTimeout(nextRun);
+    if (running && !document.hidden) nextRun = setTimeout(poll, delay);
+  }
+
+  async function poll() {
+    if (!running || inFlight || document.hidden) return;
+    if (mode !== 'live') {
+      const now = Date.now();
+      updateQuotes([...new Set([...symbols.keys(), symbol])].map(ticker => simulatedQuote(ticker, now)), 'simulated');
+      schedule();
+      return;
+    }
+
+    const request = new AbortController();
+    const startedAt = performance.now();
+    const timeout = setTimeout(() => request.abort('timeout'), 12_000);
+    let delay = refreshMs;
+    inFlight = request;
+    try {
+      const query = new URLSearchParams({symbols: [...new Set([...symbols.keys(), symbol])].join(',')});
+      const response = await fetch('/api/market/overview?' + query, {cache: 'no-store', signal: request.signal});
+      if (!response.ok) {
+        const retry = Number(response.headers.get('Retry-After'));
+        if (response.status === 429 && retry > 0) delay = Math.max(refreshMs, retry * 1_000);
+        throw new Error('Market quotes unavailable');
+      }
+      const snapshot = await response.json();
+      if (inFlight !== request) return;
+      if (!Array.isArray(snapshot.quotes) || !snapshot.quotes.length || !Object.hasOwn(sourceLabels, snapshot.dataSource)) {
+        throw new Error('Invalid market quote response');
+      }
+      updateQuotes(snapshot.quotes, snapshot.dataSource);
+    } catch {
+      if (inFlight === request) {
+        setSource('unavailable');
+        renderWatch();
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (inFlight === request) {
+        inFlight = null;
+        const elapsed = performance.now() - startedAt;
+        schedule(delay > refreshMs ? delay : Math.max(250, delay - elapsed));
+      }
+    }
+  }
+
+  function stopPolling() {
+    clearTimeout(nextRun);
+    inFlight?.abort();
+    inFlight = null;
+  }
+
+  function selectSymbol(next) {
+    if (!symbols.has(next)) {
+      for (const ticker of quotes.keys()) if (!symbols.has(ticker) && ticker !== next) quotes.delete(ticker);
+    }
+    symbol = next;
+    chosen = true;
+    onSymbol(symbol);
+    if (mode !== 'live' && !quotes.has(symbol)) quotes.set(symbol, simulatedQuote(symbol, Date.now()));
+    renderWatch();
+    if (mode === 'live' && !quotes.has(symbol)) {
+      stopPolling();
+      void poll();
+    }
+  }
+
+  refresh.addEventListener('click', () => {
+    running = !running;
+    refresh.setAttribute('aria-pressed', String(running));
+    refresh.lastElementChild.textContent = running ? 'Live 5s' : 'Paused';
+    if (running) void poll();
+    else stopPolling();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopPolling();
+    else void poll();
+  });
+
+  function matchingCommands() {
+    const query = input.value.trim();
+    const commands = [...symbols].map(([ticker, [name]]) => ({
+      label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker),
+    }));
+    if (mode === 'live') {
+      for (const tab of document.querySelectorAll('.workspace-tabs [role="tab"]')) {
+        commands.push({label: tab.textContent.trim(), detail: 'Workspace', run: () => onTab(tab)});
+      }
+      for (const option of byId('payoff-form').elements.strategy.options) {
+        commands.push({label: option.textContent, detail: 'Strategy preset', run: () => onPreset(option.value)});
+      }
+    } else if (mode === 'paper') {
+      commands.push({label: 'Paper portfolio', detail: 'Workspace', run: () => byId('paper-heading').focus()});
+    } else {
+      commands.push({label: 'Launch paper workspace', detail: 'Workspace', run: () => byId('launch-paper').click()});
+    }
+    if (mode !== 'live') commands.push({label: 'Covered call', detail: 'Paper strategy preset', run: onPaperPreset});
+    const matches = commands.filter(command => [command.label, command.detail, command.terms].join(' ').toLowerCase().includes(query.toLowerCase()));
+    const ticker = query.toUpperCase();
+    if (validTicker.test(ticker) && !symbols.has(ticker)) {
+      matches.push({label: 'Load ' + ticker, detail: 'Symbol', run: () => selectSymbol(ticker)});
+    }
+    return matches;
+  }
+
+  function setActive(index, focus = false) {
+    const options = [...results.querySelectorAll('button')];
+    if (!options.length) return;
+    activeOption = (index + options.length) % options.length;
+    options.forEach((option, position) => { option.dataset.active = String(position === activeOption); });
+    if (focus) options[activeOption].focus();
+  }
+
+  function renderCommands() {
+    const commands = matchingCommands();
+    results.replaceChildren(...commands.map(({label, detail, run}, index) => {
+      const option = document.createElement('button');
+      option.type = 'button';
+      const title = document.createElement('span');
+      const group = document.createElement('span');
+      title.textContent = label;
+      group.textContent = detail;
+      option.append(title, group);
+      option.addEventListener('focus', () => setActive(index));
+      option.addEventListener('click', () => {
+        closePalette();
+        run();
+      });
+      return option;
+    }));
+    if (!commands.length) {
+      const empty = document.createElement('p');
+      empty.textContent = 'No matching commands.';
+      results.append(empty);
+    }
+    results.scrollTop = 0;
+    setActive(0);
+  }
+
+  function closePalette() {
+    palette.close();
+    (focusBeforePalette?.isConnected ? focusBeforePalette : commandTrigger).focus({preventScroll: true});
+  }
+
+  function openPalette() {
+    if (palette.open || document.querySelector('dialog[open]')) return;
+    focusBeforePalette = document.activeElement;
+    input.value = '';
+    renderCommands();
+    palette.showModal();
+    input.focus();
+  }
+
+  commandTrigger.addEventListener('click', openPalette);
+  byId('command-close').addEventListener('click', closePalette);
+  palette.addEventListener('cancel', event => {
+    event.preventDefault();
+    closePalette();
+  });
+  input.addEventListener('input', renderCommands);
+  palette.addEventListener('keydown', event => {
+    if (event.target === input && event.key === 'Enter') {
+      event.preventDefault();
+      results.querySelector('[data-active="true"]')?.click();
+    }
+    if (event.target !== input && !results.contains(event.target)) return;
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+    event.preventDefault();
+    if (event.target === input && event.key === 'ArrowDown') setActive(activeOption, true);
+    else setActive(activeOption + (event.key === 'ArrowDown' ? 1 : -1), true);
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      if (palette.open) closePalette();
+      else openPalette();
+    }
+  });
+
+  function setAccount({net, power, pnl, delta, theta, missingBeta = [], missingTheta = 0} = {}) {
+    for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {
+      const field = byId('account-' + key);
+      const signed = ['pnl', 'theta', 'delta'].includes(key);
+      field.textContent = key === 'delta' && Number.isFinite(value) ? formatDelta.format(value) :
+        signed ? signedMoney(value) : usd(value);
+      field.dataset.direction = signed ? direction(value) : 'flat';
+      field.title = Number.isFinite(value) ? '' : key === 'pnl' && mode === 'live' ?
+        'The synced brokerage snapshot does not provide daily P&L.' : 'Unavailable';
+    }
+    if (missingBeta.length && Number.isFinite(delta)) {
+      byId('account-delta').title = 'Partial estimate. Missing coverage for ' + missingBeta.join(', ') + '.';
+      byId('account-delta').textContent = '≈' + formatDelta.format(delta);
+    }
+    if (missingTheta && Number.isFinite(theta)) {
+      byId('account-theta').title = 'Partial estimate. Some option positions could not be modeled.';
+      byId('account-theta').textContent = '≈' + signedMoney(theta);
+    }
+  }
+
+  function setMode(next) {
+    if (mode === next) return;
+    if (palette.open) closePalette();
+    stopPolling();
+    mode = next;
+    quotes.clear();
+    byId('account-mode').textContent = {preview: 'Paper preview · USD', paper: 'Paper account · USD', live: 'Synced account · USD'}[mode];
+    setAccount();
+    setSource(mode === 'live' ? running ? 'connecting' : 'unavailable' : 'simulated');
+    if (mode !== 'live') {
+      const now = Date.now();
+      updateQuotes([...new Set([...symbols.keys(), symbol])].map(ticker => simulatedQuote(ticker, now)), 'simulated');
+      schedule();
+    } else {
+      renderWatch();
+      void poll();
+    }
+    if (chosen) onSymbol(symbol);
+  }
+
+  void poll();
+  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : ''};
+}
