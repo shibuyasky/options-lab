@@ -24,8 +24,20 @@ Set `OPTION_CHAIN_API_KEY` to a server-side Tradier token. `OPTION_CHAIN_PROVIDE
 
 With an empty key, the scanner displays **Theoretical / Estimated Chain (No Live Chain API Key)**. It uses a synced position price or a SnapTrade underlying quote and generates weekly expirations and a strike grid using Black–Scholes with 30% annual volatility, a 4% annual risk-free rate, and zero dividends. The output includes estimated premiums and Greeks. Option bid, ask, volume, and open interest are unset.
 
+## Wheel Cycle Tracker
+
+Apply `database/006_wheel_ledger.sql` after the SnapTrade schema, sync your brokerage positions, and select **Refresh Wheel ledger** to import transaction history. The ledger follows short puts through assignment and uses the resulting shares for covered calls in the same account and currency. It matches same-day buybacks and replacement sales as rolls. Use **Exclude** for cycles that belong to another strategy, such as spreads.
+
+Raw cost per share is the weighted assignment strike of the shares still held. Adjusted break-even subtracts cumulative net option premium from their cost before dividing by the remaining shares. Annualized yield is net option premium divided by peak tracked capital, scaled to 365 calendar days from opening through today or the close date. Premium totals are reported by currency. The tracker flags active cycles when synced positions lack the recorded shares or contracts. Missing broker history can leave a cycle incomplete.
+
+| Method | Path | Body |
+|---|---|---|
+| GET | /api/wheel | Loads the ledger, active and historical cycles, and premium totals |
+| POST | /api/wheel | `{}` imports SnapTrade transaction history for synced accounts and refreshes the ledger |
+| PATCH | /api/wheel | `{accountId, cycleId, tracked}` includes or excludes an identified cycle |
+
 ## API contracts
-All POST requests require application/json and exact APP_ORIGIN. All routes except session creation require a session. Responses are JSON; successful domain reads/writes use {data:...}. GET list routes return at most 100 records. No pagination yet.
+POST and PATCH requests require application/json and exact APP_ORIGIN. All routes except session creation require a session. Responses are JSON. Successful domain reads and writes use `{data: ...}`. The Wheel ledger returns the full reconciled history. Other domain lists return at most 100 records.
 
 | Method | Path | Body |
 |---|---|---|

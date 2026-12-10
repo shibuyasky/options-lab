@@ -1,6 +1,7 @@
 import {currency,quantity,accountLabel} from './formatters.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
+import {setupWheelTracker} from './wheelTracker.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
@@ -112,6 +113,7 @@ async function renderSession(message) {
   workspace.hidden = true;
   strategyBuilder.reset();
   portfolioInsights.reset();
+  wheelTracker.reset();
   login.hidden = true;
   retry.hidden = true;
   try {
@@ -125,7 +127,7 @@ async function renderSession(message) {
       if(new URLSearchParams(location.search).get('broker')==='connected'){
         const url=new URL(location.href);url.searchParams.delete('broker');history.replaceState(null,'',url);
         await syncBrokerage(true);
-      }else await loadBrokerage();
+      }else await Promise.all([loadBrokerage(),wheelTracker.load()]);
       return;
     }
     if (response.status !== 401) throw new Error('Session unavailable');
@@ -169,11 +171,12 @@ async function initialize() {
 
 const portfolioInsights=setupPortfolioInsights(brokerApi,portfolioTable);
 const strategyBuilder=setupStrategyBuilder();
+const wheelTracker=setupWheelTracker(brokerApi,portfolioTable);
 initialize();
 
-async function brokerApi(path,method='GET',signal) {
+async function brokerApi(path,method='GET',signal,body={}) {
   const response=await fetch('/api/'+path,{method,signal,credentials:'same-origin',cache:'no-store',
-    ...(method==='POST'?{headers:{'Content-Type':'application/json'},body:'{}'}:{})});
+    ...(method!=='GET'?{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error || 'Brokerage request failed');
   return data;
@@ -209,7 +212,7 @@ async function syncBrokerage(afterConnection=false) {
   brokerageSyncing=true;
   const button=document.getElementById('sync-broker');button.disabled=true;
   document.getElementById('broker-status').textContent='Syncing portfolio?';
-  try{await brokerApi('brokers/sync','POST');portfolioInsights.reset();await loadBrokerage();}
+  try{await brokerApi('brokers/sync','POST');portfolioInsights.reset();await Promise.all([loadBrokerage(),wheelTracker.load()]);}
   catch(error){document.getElementById('broker-status').textContent=error.message;}
   finally{brokerageSyncing=false;updateSyncButton();}
 }

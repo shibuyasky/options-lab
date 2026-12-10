@@ -1,7 +1,7 @@
 import {analyzePortfolio} from './strategyScanner.ts';
 import type {ScannerAccount} from './strategyScanner.ts';
 import {Snaptrade, SnaptradeAuth} from 'snaptrade-typescript-sdk';
-import type {AccountBalancesV2Response} from 'snaptrade-typescript-sdk';
+import type {AccountBalancesV2Response,Activity} from 'snaptrade-typescript-sdk';
 import type {PoolClient} from 'pg';
 import {hash,seal,unseal} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
@@ -158,6 +158,24 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
   for(const s of snapshots) await c.query('INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions) VALUES($1,$2,$3,$4,$5)',
     [tenantId,s.id,JSON.stringify(s.account),JSON.stringify(s.balances),JSON.stringify(s.positions)]);
   return readPortfolio(c,tenantId);
+}
+
+export async function readAccountTransactions(client:ReturnType<typeof snaptradeClient>,
+  auth:{userId:string;userSecret:string},accountId:string):Promise<Activity[]> {
+  const limit=1000;
+  const activities:Activity[]=[];
+  const type='BUY,SELL,OPTIONASSIGNMENT,OPTIONEXPIRATION,OPTIONEXERCISE';
+  while(true) {
+    const {data}=await sdkCall('getAccountTransactions',()=>client.accountInformation.getAccountTransactions({
+      ...auth,accountId,type,limit,offset:activities.length,
+    }),[auth.userSecret]);
+    if(!Array.isArray(data?.data)) throw new BrokerUnavailable('Brokerage transaction history is unavailable');
+    activities.push(...data.data);
+    const total=data.pagination?.total;
+    const pageSize=data.pagination?.limit||limit;
+    if(typeof total!=='number' ? data.data.length<pageSize : activities.length>=total) return activities;
+    if(!data.data.length) throw new BrokerUnavailable('Brokerage transaction history is incomplete');
+  }
 }
 
 export async function marketQuotes(c:PoolClient,tenantId:string,symbols:string,client=snaptradeClient()) {

@@ -1,0 +1,364 @@
+import type {PoolClient} from 'pg';
+import type {Activity} from 'snaptrade-typescript-sdk';
+import {hash,ValidationError} from '../security.ts';
+import {BrokerUnavailable,credentials,readAccountTransactions,readPortfolio,snaptradeClient} from './snaptrade.ts';
+
+const dayMs=86_400_000;
+const tickerPattern=/^[A-Z][A-Z0-9.-]{0,14}$/;
+const currencyPattern=/^[A-Z]{3}$/;
+const equityKinds=new Set(['stock','etf','adr','preferred_stock','cef']);
+const actions={
+  SELL_TO_OPEN:'open', BUY_TO_CLOSE:'close', OPTIONEXPIRATION:'expire',
+  OPTIONASSIGNMENT:'assign', BUY_TO_OPEN:'long_open', SELL_TO_CLOSE:'long_close',
+  OPTIONEXERCISE:'exercise', BUY:'buy', SELL:'sell',
+} as const;
+
+interface Contract { kind:'PUT'|'CALL'; strike:number; expiration:string; multiplier:number }
+export interface WheelEvent {
+  id:string; ticker:string; currency:string; date:string; action:typeof actions[keyof typeof actions];
+  contract:Contract; contracts:number; netPremium:number;
+}
+interface OpenOption extends Contract { contracts:number }
+type ClosedStatus='put_expired'|'put_closed'|'called_away';
+type Status='put_open'|'shares_held'|'call_open'|ClosedStatus;
+interface Cycle {
+  id:string; ticker:string; currency:string; startedAt:string; closedAt:string|null;
+  status:Status; shares:number; shareCost:number; capital:number; netPremium:number;
+  rolledContracts:number; openOptions:OpenOption[];
+}
+type BuildingCycle=Omit<Cycle,'status'|'openOptions'> & {
+  closingStatus:ClosedStatus|null; legs:Map<string,OpenOption>;
+};
+interface ShortLot { cycle:BuildingCycle|null; contracts:number }
+
+function numeric(value:unknown) {
+  if(typeof value!=='number' && (typeof value!=='string'||!value.trim())) return null;
+  const number=Number(value);
+  return Number.isFinite(number)?number:null;
+}
+
+function contract(kind:unknown,strike:unknown,expiration:unknown,multiplier:unknown):Contract|null {
+  const price=numeric(strike), size=numeric(multiplier);
+  if((kind!=='PUT'&&kind!=='CALL')||price===null||price<=0||size===null||!Number.isSafeInteger(size)||size<=0||
+    typeof expiration!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(expiration)||
+    !Number.isFinite(Date.parse(expiration))||new Date(expiration).toISOString().slice(0,10)!==expiration) return null;
+  return {kind,strike:price,expiration,multiplier:size};
+}
+const contractKey=(c:Contract)=>JSON.stringify([c.kind,c.strike,c.expiration,c.multiplier]);
+const groupKey=(ticker:string,currency:string)=>JSON.stringify([ticker,currency]);
+
+/** Normalize brokerage fills and lifecycle events, retaining distinct fills even without a provider ID. */
+export function normalizeWheelTransactions(activities:readonly Activity[]):WheelEvent[] {
+  const events=new Map<string,WheelEvent>(), occurrences=new Map<string,number>();
+  for(const activity of activities) {
+    const instrument=activity.instrument;
+    if(instrument?.kind!=='option'||!Object.hasOwn(actions,activity.type)) continue;
+    if(activity.priced_in&&activity.priced_in.kind!=='cash') continue;
+    const action=actions[activity.type as keyof typeof actions];
+    const ticker=instrument.underlying?.symbol?.trim().toUpperCase();
+    const currency=activity.priced_in?.kind==='cash'?activity.priced_in.code:instrument.underlying?.currency;
+    const option=contract(instrument.option_type,instrument.strike_price,instrument.expiration_date,instrument.multiplier);
+    const units=Math.abs(numeric(activity.units)??0), date=Date.parse(activity.date);
+    if(!ticker||!tickerPattern.test(ticker)||typeof currency!=='string'||!currencyPattern.test(currency)||
+      !option||!Number.isSafeInteger(units)||units<1||!Number.isFinite(date)) continue;
+    // Strikes and cash flows must use the same denomination.
+    if(instrument.underlying?.currency && instrument.underlying.currency!==currency) continue;
+
+    const fee=Math.abs(numeric(activity.fee)??0);
+    const price=numeric(activity.price);
+    const amount=numeric(activity.amount);
+    let netPremium=-fee;
+    if(action==='open'||action==='sell'||action==='close'||action==='buy') {
+      const credit=action==='open'||action==='sell';
+      if(price!==null&&price>=0) netPremium+=(credit?1:-1)*price*units*option.multiplier;
+      else if(amount!==null&&(credit?amount>=0:amount<=0)) netPremium=amount;
+      else continue;
+    }
+    if(!Number.isFinite(netPremium)) continue;
+    const event={ticker,currency,date:new Date(date).toISOString(),action,contract:option,contracts:units,netPremium};
+    let id:string;
+    if(activity.transaction_id) id='tx:'+activity.transaction_id;
+    else {
+      const fingerprint=hash(JSON.stringify(event));
+      const occurrence=(occurrences.get(fingerprint)??0)+1;
+      occurrences.set(fingerprint,occurrence);
+      id='fill:'+fingerprint+':'+occurrence;
+    }
+    events.set(id,{id,...event});
+  }
+  return [...events.values()];
+}
+
+interface RollFill { cycle:BuildingCycle; key:string; kind:Contract['kind']; contracts:number }
+
+function matchRolls(openings:RollFill[],buybacks:RollFill[]) {
+  for(const closing of buybacks) {
+    for(const opening of openings) {
+      if(opening.cycle!==closing.cycle||opening.kind!==closing.kind||opening.key===closing.key) continue;
+      const matched=Math.min(opening.contracts,closing.contracts);
+      opening.contracts-=matched;
+      closing.contracts-=matched;
+      opening.cycle.rolledContracts+=matched;
+      if(!closing.contracts) break;
+    }
+  }
+}
+
+function committedCapital(cycle:BuildingCycle) {
+  let capital=cycle.shareCost;
+  for(const leg of cycle.legs.values()) if(leg.kind==='PUT') capital+=leg.strike*leg.multiplier*leg.contracts;
+  return capital;
+}
+
+// Date-only feeds frequently timestamp assignment and the next call at midnight.
+function eventOrder(e:WheelEvent) {
+  if(e.action==='open'||e.action==='sell') return e.contract.kind==='PUT'?0:2;
+  return e.contract.kind==='PUT'?1:3;
+}
+
+function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>) {
+  const openings=history.filter(e=>e.action==='open'||e.action==='sell');
+  return history.map(event=>{
+    const key=contractKey(event.contract);
+    const carried=shorts.get(key)?.some(lot=>lot.cycle);
+    // Inputs can list a replacement before its buyback. Release the old leg's
+    // collateral first when it was already short coming into the trade date.
+    const replacement=carried&&(event.action==='close'||event.action==='buy')
+      ? openings.find(e=>e.date<=event.date&&e.contract.kind===event.contract.kind&&contractKey(e.contract)!==key)
+      : undefined;
+    const releasesCollateral=replacement||(carried&&(event.action==='expire'||event.action==='assign'));
+    return {event,date:replacement?.date??event.date,priority:releasesCollateral?-1:eventOrder(event)};
+  }).sort((a,b)=>a.date.localeCompare(b.date)||a.priority-b.priority||a.event.id.localeCompare(b.event.id))
+    .map(({event})=>event);
+}
+
+function replayGroup(history:WheelEvent[]):Cycle[] {
+  const byDay=new Map<string,WheelEvent[]>();
+  for(const event of history.sort((a,b)=>a.date.localeCompare(b.date))) {
+    const date=event.date.slice(0,10);
+    const events=byDay.get(date)??[];
+    events.push(event);
+    byDay.set(date,events);
+  }
+  const cycles:BuildingCycle[]=[], shorts=new Map<string,ShortLot[]>(), longs=new Map<string,number>();
+  let active:BuildingCycle|null=null;
+
+  for(const day of byDay.values()) {
+    if(active?.closedAt) active=null;
+    const openings:RollFill[]=[], buybacks:RollFill[]=[];
+    const touched=new Set<BuildingCycle>();
+    for(const event of orderDay(day,shorts)) {
+      const {contract:option}=event, key=contractKey(option);
+      const lots=shorts.get(key)??[];
+      let remaining=event.contracts;
+      if(event.action==='sell'||event.action==='long_close'||event.action==='exercise') {
+        const longClosed=Math.min(longs.get(key)??0,remaining);
+        if(longClosed) longs.set(key,longs.get(key)!-longClosed);
+        remaining-=longClosed;
+      }
+      if(event.action==='open'||event.action==='sell') {
+        if(!remaining) continue;
+        if(option.kind==='PUT'&&(!active||active.closedAt)) {
+          const previous=active;
+          if(previous?.closingStatus==='put_closed'&&buybacks.some(fill=>fill.cycle===previous&&fill.key!==key)) {
+            previous.closedAt=null;
+            previous.closingStatus=null;
+          } else {
+            active={
+              id:hash(event.id),ticker:event.ticker,currency:event.currency,startedAt:event.date,closedAt:null,
+              closingStatus:null,shares:0,shareCost:0,capital:option.strike*option.multiplier*remaining,
+              netPremium:0,rolledContracts:0,legs:new Map(),
+            };
+            cycles.push(active);
+          }
+        }
+        const cycle=active?.closedAt?null:active;
+        let tracked=cycle?remaining:0;
+        if(cycle&&option.kind==='CALL') {
+          let reservedShares=0;
+          for(const leg of cycle.legs.values()) if(leg.kind==='CALL') reservedShares+=leg.contracts*leg.multiplier;
+          tracked=Math.min(tracked,Math.floor((cycle.shares-reservedShares)/option.multiplier));
+        }
+        if(cycle&&tracked>0) {
+          const leg=cycle.legs.get(key)??{...option,contracts:0};
+          leg.contracts+=tracked;
+          cycle.legs.set(key,leg);
+          cycle.netPremium+=event.netPremium*tracked/event.contracts;
+          touched.add(cycle);
+          lots.push({cycle,contracts:tracked});
+          openings.push({cycle,key,kind:option.kind,contracts:tracked});
+          remaining-=tracked;
+        }
+        if(remaining) lots.push({cycle:null,contracts:remaining});
+        shorts.set(key,lots);
+        continue;
+      }
+      if(event.action==='long_open') {
+        longs.set(key,(longs.get(key)??0)+remaining);
+        continue;
+      }
+      if(event.action==='long_close'||event.action==='exercise') continue;
+
+      while(remaining&&lots.length) {
+        const lot=lots[0];
+        const closed=Math.min(lot.contracts,remaining);
+        lot.contracts-=closed;
+        remaining-=closed;
+        if(!lot.contracts) lots.shift();
+        const cycle=lot.cycle;
+        if(!cycle) continue;
+        touched.add(cycle);
+        const leg=cycle.legs.get(key)!;
+        leg.contracts-=closed;
+        if(!leg.contracts) cycle.legs.delete(key);
+        cycle.netPremium+=event.netPremium*closed/event.contracts;
+        if(event.action==='close'||event.action==='buy') buybacks.push({cycle,key,kind:option.kind,contracts:closed});
+        if(event.action==='assign') {
+          const shares=closed*option.multiplier;
+          if(option.kind==='PUT') {
+            cycle.shares+=shares;
+            cycle.shareCost+=shares*option.strike;
+          } else {
+            cycle.shareCost*=1-shares/cycle.shares;
+            cycle.shares-=shares;
+          }
+        }
+        if(!cycle.legs.size&&!cycle.shares) {
+          cycle.closedAt=event.date;
+          cycle.closingStatus=option.kind==='CALL'?'called_away':event.action==='expire'?'put_expired':'put_closed';
+        }
+      }
+      if(event.action==='buy'&&remaining) longs.set(key,(longs.get(key)??0)+remaining);
+      if(event.action==='expire'&&remaining) longs.set(key,Math.max(0,(longs.get(key)??0)-remaining));
+    }
+    matchRolls(openings,buybacks);
+    for(const cycle of touched) cycle.capital=Math.max(cycle.capital,committedCapital(cycle));
+  }
+  return cycles.map(({legs,closingStatus,...cycle})=>{
+    const openOptions=[...legs.values()];
+    const status=closingStatus??(openOptions.some(leg=>leg.kind==='CALL')?'call_open':cycle.shares?'shares_held':'put_open');
+    return {...cycle,status,openOptions};
+  });
+}
+
+export function reconcileWheelCycles(events:readonly WheelEvent[]):Cycle[] {
+  const groups=new Map<string,WheelEvent[]>();
+  for(const event of new Map(events.map(event=>[event.id,event])).values()) {
+    const key=groupKey(event.ticker,event.currency);
+    const group=groups.get(key)??[];
+    group.push(event);
+    groups.set(key,group);
+  }
+  return [...groups.values()].flatMap(replayGroup);
+}
+
+export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>,now=Date.now()) {
+  const end=cycle.closedAt?Date.parse(cycle.closedAt):now;
+  const days=Math.max(1,Math.floor(end/dayMs)-Math.floor(Date.parse(cycle.startedAt)/dayMs));
+  return {
+    rawCostBasis:cycle.shares?cycle.shareCost/cycle.shares:null,
+    adjustedCostBasis:cycle.shares?(cycle.shareCost-cycle.netPremium)/cycle.shares:null,
+    annualizedYield:cycle.netPremium/cycle.capital*365/days,
+  };
+}
+
+interface LedgerRow {
+  account_id:string; cycle_id:string; ticker:string; currency:string; status:Status;
+  started_at:Date; closed_at:Date|null; shares:string; share_cost:string; capital:string;
+  net_premium:string; rolled_contracts:string; open_options:OpenOption[]; tracked:boolean;
+}
+
+type SyncedAccount=Awaited<ReturnType<typeof readPortfolio>>['accounts'][number];
+
+function snapshotMatches(cycle:Cycle,account:SyncedAccount|undefined) {
+  if(!account) return false;
+  const positions=account.positions.filter(p=>p.ticker?.toUpperCase()===cycle.ticker&&p.currency===cycle.currency);
+  const shares=positions.filter(p=>equityKinds.has(p.kind)).reduce((total,p)=>total+(numeric(p.quantity)??0),0);
+  if(shares<cycle.shares) return false;
+  const options=new Map<string,number>();
+  for(const position of positions) {
+    if(position.kind!=='option') continue;
+    const option=contract(position.putCall,position.strike,position.expiration,position.multiplier??100);
+    if(!option) continue;
+    const key=contractKey(option);
+    options.set(key,(options.get(key)??0)-(numeric(position.quantity)??0));
+  }
+  return cycle.openOptions.every(leg=>(options.get(contractKey(leg))??0)>=leg.contracts);
+}
+
+export async function readWheelLedger(c:PoolClient,tenantId:string) {
+  const {accounts,connected}=await readPortfolio(c,tenantId);
+  const byAccount=new Map(accounts.map(account=>[account.account_id,account]));
+  const {rows}=await c.query<LedgerRow>(`SELECT account_id,cycle_id,ticker,currency,status,started_at,closed_at,
+    shares,share_cost,capital,net_premium,rolled_contracts,open_options,tracked
+    FROM wheel_ledger WHERE tenant_id=$1 AND reconciled ORDER BY started_at DESC,account_id,cycle_id`,[tenantId]);
+  const now=Date.now();
+  const totals=new Map<string,number>();
+  const cycles=rows.map(row=>{
+    const cycle:Cycle={
+      id:row.cycle_id,ticker:row.ticker,currency:row.currency,status:row.status,
+      startedAt:row.started_at.toISOString(),closedAt:row.closed_at?.toISOString()??null,shares:Number(row.shares),
+      shareCost:Number(row.share_cost),capital:Number(row.capital),netPremium:Number(row.net_premium),
+      rolledContracts:Number(row.rolled_contracts),openOptions:row.open_options,
+    };
+    if(row.tracked) totals.set(cycle.currency,(totals.get(cycle.currency)??0)+cycle.netPremium);
+    const account=byAccount.get(row.account_id);
+    return {...cycle,...wheelMetrics(cycle,now),accountId:row.account_id,account:account?.account??{},
+      tracked:row.tracked,positionsMatch:cycle.closedAt?null:snapshotMatches(cycle,account)};
+  });
+  return {connected,cycles,premiumTotals:[...totals].map(([currency,netPremium])=>({currency,netPremium}))};
+}
+
+async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:WheelEvent[]) {
+  await c.query(`INSERT INTO wheel_transactions (tenant_id,account_id,source_id,event)
+    SELECT $1,$2,event->>'id',event FROM jsonb_array_elements($3::jsonb) AS item(event)
+    ON CONFLICT (tenant_id,account_id,source_id) DO UPDATE SET event=EXCLUDED.event
+    WHERE wheel_transactions.event IS DISTINCT FROM EXCLUDED.event`,[tenantId,accountId,JSON.stringify(events)]);
+  const {rows}=await c.query<{event:WheelEvent}>(
+    'SELECT event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId]);
+  const cycles=reconcileWheelCycles(rows.map(row=>row.event));
+  await c.query(`UPDATE wheel_ledger SET reconciled=false
+    WHERE tenant_id=$1 AND account_id=$2 AND reconciled AND NOT (cycle_id=ANY($3::text[]))`,
+    [tenantId,accountId,cycles.map(cycle=>cycle.id)]);
+  await c.query(`INSERT INTO wheel_ledger
+    (tenant_id,account_id,cycle_id,ticker,currency,status,started_at,closed_at,shares,share_cost,capital,net_premium,
+      rolled_contracts,open_options)
+    SELECT $1,$2,id,ticker,currency,status,"startedAt","closedAt",shares,"shareCost",capital,"netPremium",
+      "rolledContracts","openOptions"
+    FROM jsonb_to_recordset($3::jsonb) AS cycle(id text,ticker text,currency text,status text,
+      "startedAt" timestamptz,"closedAt" timestamptz,shares bigint,"shareCost" numeric,capital numeric,
+      "netPremium" numeric,"rolledContracts" bigint,"openOptions" jsonb)
+    ON CONFLICT (tenant_id,account_id,cycle_id) DO UPDATE SET
+      ticker=EXCLUDED.ticker,currency=EXCLUDED.currency,status=EXCLUDED.status,started_at=EXCLUDED.started_at,
+      closed_at=EXCLUDED.closed_at,shares=EXCLUDED.shares,share_cost=EXCLUDED.share_cost,capital=EXCLUDED.capital,
+      net_premium=EXCLUDED.net_premium,rolled_contracts=EXCLUDED.rolled_contracts,open_options=EXCLUDED.open_options,
+      reconciled=true,reconciled_at=statement_timestamp()`,[tenantId,accountId,JSON.stringify(cycles)]);
+}
+
+export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:ReturnType<typeof snaptradeClient>) {
+  // Serialize against position sync as well as concurrent ledger refreshes.
+  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['snaptrade:'+tenantId]);
+  const {accounts}=await readPortfolio(c,tenantId);
+  if(!accounts.length) return null;
+  client??=snaptradeClient();
+  const auth=await credentials(c,tenantId,false,client);
+  if(!auth) return null;
+  for(const {account_id} of accounts) {
+    let activities:Activity[];
+    try { activities=await readAccountTransactions(client,auth,account_id); }
+    catch { throw new BrokerUnavailable('Could not import SnapTrade transaction history'); }
+    await saveAccountCycles(c,tenantId,account_id,normalizeWheelTransactions(activities));
+  }
+  return readWheelLedger(c,tenantId);
+}
+
+export async function updateWheelTracking(c:PoolClient,tenantId:string,body:Record<string,unknown>) {
+  const {accountId,cycleId,tracked}=body;
+  if(typeof accountId!=='string'||!accountId.trim()||accountId.length>200||
+     typeof cycleId!=='string'||!/^[a-f0-9]{64}$/.test(cycleId)||typeof tracked!=='boolean') {
+    throw new ValidationError('Provide an accountId, cycleId, and tracked boolean.');
+  }
+  const result=await c.query(`UPDATE wheel_ledger SET tracked=$4
+    WHERE tenant_id=$1 AND account_id=$2 AND cycle_id=$3 AND reconciled`,[tenantId,accountId,cycleId,tracked]);
+  return result.rowCount?readWheelLedger(c,tenantId):null;
+}

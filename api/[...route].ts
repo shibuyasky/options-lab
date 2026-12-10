@@ -10,6 +10,7 @@ import {journal} from '../src/services/journal.ts';
 import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
+import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tenant} from '../src/db.ts';
 import {identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {edgeLimit,windowLimit,Throttled,clientIP,failureLimit} from '../src/rate-limit.ts';
@@ -23,7 +24,7 @@ const send=(status:number,data:unknown)=>{res.statusCode=status;res.end(JSON.str
 const path=new URL(req.url??'/', 'http://localhost').pathname.replace(/^\/api\//,'');
 const method=req.method??'';
 const templatePath=strategyTemplatePath(path);
-const allow=templatePath?.allow??(path==='strategies/payoff'?['POST']:['GET','POST']);
+const allow=templatePath?.allow??(path==='wheel'?['GET','POST','PATCH']:path==='strategies/payoff'?['POST']:['GET','POST']);
 const cookie=(req.headers.cookie??'').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1]??'';
 try{
 if(!allow.includes(method)){res.setHeader('Allow',allow.join(', '));return send(405,{error:'Method not allowed'});}
@@ -37,6 +38,21 @@ if(path==='auth/session'&&method==='POST'){const ip=clientIP(req.headers);await 
 const u=await identity(cookie);if(!u||!canRead(u.role))return send(401,{error:'Authentication required'});await windowLimit('session-user',u.id,60,60000);
 if(path==='auth/logout'&&method==='POST'){await logout(cookie);res.setHeader('Set-Cookie','__Host-ol=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');return send(200,{authenticated:false});}if(path==='auth/session'&&method==='GET')return send(200,{user:u});
 if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,reason:'Phase 2: no execution engine'});
+if(path==='wheel'){
+ const sessionHash=hash(cookie);
+ try{
+  if(method==='GET')return send(200,{data:await tenant(sessionHash,c=>readWheelLedger(c,u.id))});
+  if(method==='POST'){
+   const data=await tenant(sessionHash,c=>refreshWheelLedger(c,u.id));
+   return data===null?send(409,{error:'Sync a brokerage account before refreshing the Wheel ledger.'}):send(200,{data});
+  }
+  const data=await tenant(sessionHash,c=>updateWheelTracking(c,u.id,b));
+  return data===null?send(404,{error:'Wheel cycle not found'}):send(200,{data});
+ }catch(error){
+  if(error instanceof ValidationError)return send(400,{error:error.message});
+  throw error;
+ }
+}
 if(templatePath||path==='strategies/payoff'){
  try{
   if(!templatePath)return send(200,{data:calculatePayoff(b)});

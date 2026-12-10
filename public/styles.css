@@ -48,6 +48,24 @@ button:disabled {
   outline-offset: 4px;
 }
 
+.wheel-tracker {
+  margin: 2rem 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  background: #172235;
+  border: 1px solid #394e67;
+  border-radius: .5rem;
+}
+
+.wheel-tracker h2 { margin-top: 0; }
+.wheel-premium { font-weight: 650; color: #9ddbd2; }
+.wheel-table-scroll { overflow-x: auto; }
+.wheel-table-scroll table { display: table; }
+.wheel-table-scroll th, .wheel-table-scroll td { padding: .5rem; text-align: left; }
+.wheel-table-scroll th { vertical-align: bottom; }
+.wheel-table-scroll button { padding: .25rem .5rem; white-space: nowrap; }
+.wheel-tracker details { margin-top: .75rem; }
+.wheel-tracker summary { cursor: pointer; }
+
 .strategy-builder {
   margin: 2rem 0;
   padding: clamp(1rem, 3vw, 1.5rem);
