@@ -1,11 +1,38 @@
 import pg from 'pg';
 import type {PoolClient} from 'pg';
 const {Pool}=pg;
+
+type DatabaseVariable = 'APP_DATABASE_URL' | 'AUTH_DATABASE_URL';
+
+export class DatabaseUnavailable extends Error {
+  constructor(database: DatabaseVariable) {
+    super(database === 'AUTH_DATABASE_URL' ? 'Session database is unavailable.' : 'Workspace database is unavailable.');
+  }
+}
+
+export function databaseConnectionString(name: DatabaseVariable) {
+  const connectionString = process.env[name]?.trim();
+  if (!connectionString) return null;
+  const url = URL.parse(connectionString);
+  if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) ||
+      !url.hostname || !url.username || url.pathname.length < 2) return null;
+  return connectionString;
+}
+
+export function createDatabasePool(name: DatabaseVariable, connectionString: string) {
+  const pool = new Pool({
+    connectionString, max: 3, connectionTimeoutMillis: 5000,
+    query_timeout: name === 'AUTH_DATABASE_URL' ? 5000 : undefined,
+  });
+  pool.on('error', () => console.error(JSON.stringify({event: 'database_idle_connection_error', database: name})));
+  return pool;
+}
+
 let pool: pg.Pool | undefined;
 export function appPool() {
-  const connectionString = process.env.APP_DATABASE_URL;
-  if (!connectionString) throw Error('Application database configuration unavailable');
-  return pool ??= new Pool({connectionString, max:3, connectionTimeoutMillis:5000});
+  const connectionString = databaseConnectionString('APP_DATABASE_URL');
+  if (!connectionString) throw new DatabaseUnavailable('APP_DATABASE_URL');
+  return pool ??= createDatabasePool('APP_DATABASE_URL', connectionString);
 }
 export async function tenant<T>(sessionHash: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const client = await appPool().connect();

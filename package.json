@@ -7,7 +7,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
-    "dev": "vercel dev",
+    "dev:vercel": "vercel dev",
     "db:migrate": "node scripts/migrate.mjs",
     "migrate": "npm run db:migrate"
   },

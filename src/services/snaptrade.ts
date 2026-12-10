@@ -117,7 +117,7 @@ export async function connectBroker(loadCredentials:(client:ReturnType<typeof sn
 export async function listBrokers(c:PoolClient,tenantId:string) {
   const stored=async()=>({authorizations:(await c.query('SELECT "authorization" FROM broker_authorizations WHERE tenant_id=$1',[tenantId])).rows.map(r=>r.authorization),
     ...(await readPortfolio(c,tenantId))});
-  if(!process.env.SNAPTRADE_CLIENT_ID || !process.env.SNAPTRADE_CONSUMER_KEY) return stored();
+  if(!process.env.SNAPTRADE_CLIENT_ID || !process.env.SNAPTRADE_CONSUMER_KEY || !configuredEncryptionKey()) return stored();
   const client=snaptradeClient();
   await lockBrokerSync(c,tenantId);
   const auth=await credentials(c,tenantId,false,client);

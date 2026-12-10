@@ -151,6 +151,13 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
     status: 'unavailable', checks: {database: 'ok', rls: 'failed', encryption: 'failed', snaptrade: 'failed'},
     requestId: health.headers.get('x-request-id'),
   });
+  const healthHead = await call('health', 'HEAD', undefined, '');
+  assert.equal(healthHead.status, 503);
+  assert.equal(healthHead.headers.get('cache-control'), 'no-store');
+  assert.equal(await healthHead.text(), '');
+  const healthPost = await call('health', 'POST', '{}', '');
+  assert.equal(healthPost.status, 405);
+  assert.equal(healthPost.headers.get('allow'), 'GET, HEAD');
 
   let blocked: Response | undefined;
   for (let i = 0; i < 61; i++) {

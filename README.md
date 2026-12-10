@@ -21,7 +21,7 @@ npm run build
 `db:migrate` applies [the consolidated schema](database/migrate_all.sql) to a
 fresh database or an existing Options Lab schema. It can be rerun and includes
 the Phase 9 privilege restrictions. The build compiles the API and checks the
-browser JavaScript. Run `npm run dev` for local Vercel development with a
+browser JavaScript. Run `npm run dev:vercel` for local Vercel development with a
 dedicated test environment. Use a protected HTTPS preview for the full sign-in
 and broker flows.
 
@@ -32,7 +32,7 @@ and broker flows.
 
 Run `database/verify.sql` against a disposable database to exercise role and cross-tenant boundaries.
 
-`GET /api/health` returns `200` when both database pools, RLS isolation, the broker encryption key, and the authenticated SnapTrade SDK probe pass. A failed check yields `503` with individual check statuses. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
+`GET /api/health` returns `200` when both database pools, RLS isolation, the broker encryption key, and the authenticated SnapTrade SDK probe pass. A failed check yields `503` with individual check statuses. `HEAD /api/health` returns the same status and headers. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
 
 Authenticated API traffic is limited to 60 requests per tenant over a rolling minute. Configure `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for a shared quota. The quota is local to each function instance when Redis is unavailable or unconfigured. Authentication endpoints also enforce the existing Redis-backed abuse controls.
 

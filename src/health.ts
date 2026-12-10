@@ -34,16 +34,20 @@ const safeRole = `
 `;
 
 async function databaseReady() {
+  const runtimePool = appPool();
+  const sessionPool = authPool();
   const [runtime, auth] = await Promise.all([
-    healthQuery(appPool(), 'SELECT true AS ok'),
-    healthQuery(authPool(), 'SELECT true AS ok'),
+    healthQuery(runtimePool, 'SELECT true AS ok'),
+    healthQuery(sessionPool, 'SELECT true AS ok'),
   ]);
   return runtime && auth;
 }
 
 async function rlsReady() {
+  const runtimePool = appPool();
+  const sessionPool = authPool();
   const [runtime, auth] = await Promise.all([
-    healthQuery(appPool(), `
+    healthQuery(runtimePool, `
       SELECT (${safeRole}
         AND NOT pg_catalog.has_function_privilege('auth_api.read_session(text)', 'EXECUTE')
         AND NOT pg_catalog.has_function_privilege('auth_api.resolve_identity(text,text)', 'EXECUTE')
@@ -76,7 +80,7 @@ async function rlsReady() {
         AND NOT EXISTS (SELECT 1 FROM public.strategy_templates)
       ) AS ok FROM pg_catalog.pg_roles r WHERE r.rolname = current_user`,
     ['options_lab_runtime', `{${privateTables.join(',')}}`]),
-    healthQuery(authPool(), `
+    healthQuery(sessionPool, `
       SELECT (${safeRole}
         AND NOT pg_catalog.has_function_privilege('auth_api.current_tenant()', 'EXECUTE')
         AND pg_catalog.has_function_privilege('auth_api.resolve_identity(text,text)', 'EXECUTE')

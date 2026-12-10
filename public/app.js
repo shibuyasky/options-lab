@@ -47,13 +47,25 @@ function post(path, headers) {
   });
 }
 
-async function readConfig() {
-  const response = await api('config');
-  if (!response.ok) throw new Error('Configuration unavailable');
+class AuthRequestError extends Error {}
+
+async function requireAuthSuccess(response, fallback) {
+  if (response.ok) return;
+  const failure = await response.json().catch(() => null);
+  throw new AuthRequestError(typeof failure?.error === 'string' && failure.error ? failure.error : fallback);
+}
+
+async function readConfig(signal) {
+  const response = await api('config', {signal});
+  await requireAuthSuccess(response, 'Browser sign-in is temporarily unavailable.');
   const config = await response.json();
-  if (!config.configured) return null;
+  if (config?.configured === false) return null;
+  if (config?.configured !== true) throw new AuthRequestError('Sign-in returned an unexpected response.');
   if (![authOrigin, authOrigin + '/'].includes(config.issuer) || !config.audience || !config.clientId) {
-    throw new Error('Invalid authentication configuration');
+    throw new AuthRequestError('Browser sign-in is unavailable on this deployment.');
+  }
+  if (config.appOrigin && config.appOrigin !== location.origin) {
+    throw new AuthRequestError('Browser sign-in is unavailable at this address.');
   }
   return config;
 }
@@ -63,7 +75,7 @@ async function startLogin() {
   feedback(status, 'Opening sign-in…', 'loading');
   try {
     const config = await readConfig();
-    if (!config) throw new Error('Sign-in is unavailable');
+    if (!config) throw new AuthRequestError('Browser sign-in is unavailable on this deployment.');
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -82,8 +94,8 @@ async function startLogin() {
       state, verifier, clientId: config.clientId, createdAt: Date.now(),
     }));
     location.assign(authorize.href);
-  } catch {
-    feedback(status, 'Could not start sign-in. Try again.', 'error');
+  } catch (error) {
+    feedback(status, error instanceof AuthRequestError ? error.message : 'Could not start sign-in. Try again.', 'error');
     login.disabled = false;
   }
 }
@@ -118,12 +130,13 @@ async function completeLogin(params) {
   const {access_token: token} = await response.json();
   if (typeof token !== 'string' || !token) throw new Error('Access token missing');
   const session = await post('session', {Authorization: 'Bearer ' + token});
-  if (!session.ok) throw new Error('Session exchange failed');
+  await requireAuthSuccess(session, 'Could not complete sign-in. Try again.');
 }
 
 async function renderSession(message) {
   brokerageSession.abort();
   brokerageSession = new AbortController();
+  const {signal} = brokerageSession;
   sessionGate.hidden = false;
   sessionControls.hidden = true;
   workspace.hidden = true;
@@ -137,35 +150,41 @@ async function renderSession(message) {
   workspaceTabs.reset();
   login.hidden = true;
   retry.hidden = true;
+  let user;
   try {
-    const response = await api('session');
-    if (response.ok) {
-      const {user} = await response.json();
-      document.getElementById('role').textContent = user.role;
-      feedback(sessionFeedback, message, message.startsWith('Could not') ? 'error' : '');
-      sessionGate.hidden = true;
-      sessionControls.hidden = false;
-      workspace.hidden = false;
-      void strategyBuilder.load();
-      void tradeTicket.load();
-      const url = new URL(location.href);
-      if (url.searchParams.get('broker') === 'connected') {
-        url.searchParams.delete('broker');
-        history.replaceState(null, '', url);
-        await syncBrokerage(true);
-      } else {
-        await Promise.all([loadBrokerage(), wheelTracker.load()]);
-      }
+    const response = await api('session', {signal});
+    if (response.status === 401) {
+      const config = await readConfig(signal);
+      if (signal.aborted) return;
+      login.hidden = !config;
+      feedback(status, message || (config ? 'Sign in to open your workspace.' : 'Browser sign-in is unavailable on this deployment.'),
+        !config || (message && message !== 'Signed out.') ? 'error' : '');
       return;
     }
-    if (response.status !== 401) throw new Error('Session unavailable');
-    const config = await readConfig();
-    login.hidden = !config;
-    feedback(status, config ? message || 'Sign in to open your workspace.' : 'Browser sign-in is unavailable.',
-      !config || message.startsWith('Could not') ? 'error' : '');
-  } catch {
-    feedback(status, 'Could not check your session. Try again.', 'error');
+    await requireAuthSuccess(response, 'The session service is temporarily unavailable.');
+    ({user} = await response.json());
+    if (typeof user?.role !== 'string') throw new AuthRequestError('The session service returned an unexpected response.');
+  } catch (error) {
+    if (signal.aborted) return;
+    feedback(status, error instanceof AuthRequestError ? error.message : 'Could not check your session. Try again.', 'error');
     retry.hidden = false;
+    return;
+  }
+  if (signal.aborted) return;
+  document.getElementById('role').textContent = user.role;
+  feedback(sessionFeedback, message, message ? 'error' : '');
+  sessionGate.hidden = true;
+  sessionControls.hidden = false;
+  workspace.hidden = false;
+  void strategyBuilder.load();
+  void tradeTicket.load();
+  const url = new URL(location.href);
+  if (url.searchParams.get('broker') === 'connected') {
+    url.searchParams.delete('broker');
+    history.replaceState(null, '', url);
+    await syncBrokerage(true);
+  } else {
+    await Promise.all([loadBrokerage(), wheelTracker.load()]);
   }
 }
 
@@ -175,10 +194,10 @@ logout.addEventListener('click', async () => {
   logout.disabled = true;
   try {
     const response = await post('logout');
-    if (!response.ok && response.status !== 401) throw new Error('Sign-out failed');
+    if (response.status !== 401) await requireAuthSuccess(response, 'Could not confirm sign-out. Try again.');
     await renderSession('Signed out.');
-  } catch {
-    await renderSession('Could not confirm sign-out. Try again.');
+  } catch (error) {
+    await renderSession(error instanceof AuthRequestError ? error.message : 'Could not confirm sign-out. Try again.');
   } finally {
     logout.disabled = false;
   }
@@ -191,8 +210,8 @@ async function initialize() {
     history.replaceState(null, '', redirectUri);
     try {
       await completeLogin(params);
-    } catch {
-      message = 'Could not complete sign-in. Try again.';
+    } catch (error) {
+      message = error instanceof AuthRequestError ? error.message : 'Could not complete sign-in. Try again.';
     }
   }
   await renderSession(message);

@@ -15,8 +15,8 @@ import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
 import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
-import {tenant} from '../src/db.ts';
-import {identity,login,logout,InvalidExchange} from '../src/auth.ts';
+import {DatabaseUnavailable,tenant} from '../src/db.ts';
+import {authConfig,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {edgeLimit,tenantLimit,Throttled,clientIP,failureLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
@@ -33,8 +33,11 @@ const securityHeaders = {
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 const loggableMethods = new Set(['GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD']);
+const sessionCookie = '__Host-ol';
+const cookieFlags = 'Path=/; Secure; HttpOnly; SameSite=Strict';
 const services = new Map([['brokers',brokers],['strategies',strategies],['portfolio',portfolio],
   ['journal',journal],['opportunities',opportunities],['orders',orders]]);
 
@@ -49,7 +52,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
  const send = (status: number, data: object, errorCode?: string) => {
   const body = JSON.stringify(status >= 400 ? {...data, requestId} : data);
   res.statusCode = status;
-  res.end(body);
+  res.end(method === 'HEAD' ? undefined : body);
   const entry = JSON.stringify({
    event: status >= 400 ? 'api_request_failed' : 'api_request_completed',
    timestamp: new Date().toISOString(), requestId, route, method: loggableMethods.has(method) ? method : 'OTHER',
@@ -64,7 +67,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   try { url = new URL(req.url ?? '/', 'http://localhost'); }
   catch { return send(400, {error:'Invalid request URL'}, 'invalid_url'); }
 
-  const path = url.pathname.replace(/^\/api\//,'');
+  if (!url.pathname.startsWith('/api/')) return send(404, {error:'Not found'});
+  const path = url.pathname.slice('/api/'.length);
   const resolved = resolveApiRoute(path);
   if (!resolved) return send(404, {error:'Not found'});
   const {name, methods, templatePath, tradePath, journalPath, alertsPath} = resolved;
@@ -75,28 +79,35 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (route === 'health') {
    const diagnostics = await health();
-   return send(diagnostics.status === 'ok' ? 200 : 503, diagnostics);
+   return diagnostics.status === 'ok' ? send(200, diagnostics) : send(503, diagnostics, 'health_unavailable');
   }
-  if (method !== 'GET' && (!process.env.APP_ORIGIN || req.headers.origin !== process.env.APP_ORIGIN ||
-    req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json')) {
-   return send(403,{error:'Forbidden'});
+  if (method !== 'GET') {
+   const appOrigin = process.env.APP_ORIGIN?.trim();
+   if (!appOrigin) return send(503,{error:'Workspace writes are unavailable on this deployment.',code:'origin_unconfigured'}, 'origin_unconfigured');
+   if (req.headers.origin !== appOrigin || req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+    return send(403,{error:'Forbidden'});
+   }
   }
 
   const schema = methods[method];
-  if (path.startsWith('auth/')) await edgeLimit(req.headers);
   if (path === 'auth/config') {
-   const {OIDC_CLIENT_ID:clientId,OIDC_ISSUER:issuer,OIDC_AUDIENCE:audience} = process.env;
-   return send(200,clientId ? {configured:true,issuer:issuer??'',audience:audience??'',clientId} : {configured:false});
+   const config = authConfig();
+   if (!config) return send(200,{configured:false});
+   const {issuer,audience,clientId,appOrigin} = config;
+   return send(200,{configured:true,issuer,audience,clientId,appOrigin});
   }
   if (path === 'auth/session' && schema) {
    await readApiBody(req, route, schema);
+   const config = authConfig();
+   if (!config) return send(503,{error:'Sign-in is unavailable on this deployment.',code:'auth_unconfigured'}, 'auth_unconfigured');
+   await edgeLimit(req.headers);
    const ip = clientIP(req.headers);
    await failureLimit('invalid-ip',ip);
    const bearer = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
    try {
     if (!bearer || bearer.length > 8192) throw new InvalidExchange('Token required');
-    const secret = await login(bearer);
-    res.setHeader('Set-Cookie',`__Host-ol=${secret}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=28800`);
+    const secret = await login(bearer, config);
+    res.setHeader('Set-Cookie',`${sessionCookie}=${secret}; ${cookieFlags}; Max-Age=28800`);
     return send(200,{authenticated:true});
    } catch (error) {
     if (!(error instanceof InvalidExchange)) throw error;
@@ -106,16 +117,17 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
 
   const cookie = (req.headers.cookie ?? '').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1] ?? '';
-  const u = await identity(cookie);
-  if (!u || !canRead(u.role)) return send(401,{error:'Authentication required'});
-  rateLimitStore = await tenantLimit(u.id);
-  const b = schema ? await readApiBody(req, route, schema) : {};
-  if (path === 'auth/logout') {
-   await logout(cookie);
-   res.setHeader('Set-Cookie','__Host-ol=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0');
+  if (path === 'auth/logout' && schema) {
+   await readApiBody(req, route, schema);
+   if (cookie) await logout(cookie);
+   res.setHeader('Set-Cookie',`${sessionCookie}=; ${cookieFlags}; Max-Age=0`);
    return send(200,{authenticated:false});
   }
+  const u = await identity(cookie);
+  if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
+  rateLimitStore = await tenantLimit(u.id);
   if (path === 'auth/session') return send(200,{user:u});
+  const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
   if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});
   if(journalPath||alertsPath||path==='backtest'){
@@ -207,7 +219,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     throw error;
    }
   }
-  if(path==='orders/submit')return send(409,{error:'Capability not enabled in Phase 2'});
+  if(path==='orders/submit')return send(409,{error:'Live order submission is unavailable.'});
   if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker(client=>
    tenant(sessionHash,c=>credentials(c,u.id,true,client))));
   if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(sessionHash,c=>syncBroker(c,u.id)));
@@ -225,8 +237,17 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   const code = (error as {code?: unknown} | null)?.code;
   if (error instanceof ValidationError || code === '23503' || code === '23514') {
-   return send(400,{error:'Request rejected or service unavailable'}, 'invalid_input');
+   return send(400,{error:'Invalid request data.'}, 'invalid_input');
   }
-  return send(503,{error:'Request rejected or service unavailable'}, 'dependency_failure');
+  if (route === 'auth/session' && method === 'POST') {
+   return send(503,{error:'Sign-in is temporarily unavailable. Try again later.',code:'sign_in_unavailable'}, 'sign_in_unavailable');
+  }
+  if (route === 'auth/session' || route === 'auth/logout') {
+   return send(503,{error:'The session service is temporarily unavailable. Try again later.',code:'session_unavailable'}, 'session_unavailable');
+  }
+  if (error instanceof DatabaseUnavailable) {
+   return send(503,{error:error.message,code:'database_unavailable'}, 'database_unavailable');
+  }
+  return send(503,{error:'The requested service is temporarily unavailable.',code:'dependency_failure'}, 'dependency_failure');
  }
 }

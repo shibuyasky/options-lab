@@ -1,6 +1,6 @@
 import type {PoolClient} from 'pg';
 import {audit} from '../db.ts';
-import {decimal,uuid,text,timestamp} from '../security.ts';
+import {uuid,text} from '../security.ts';
 import {draft} from '../strategies.ts';
 export async function strategies(c:PoolClient,u:{id:string},method:string,path:string,b:Record<string,unknown>):Promise<unknown>{
 if(method==='GET'&&path==='strategies/list')return (await c.query('SELECT s.id,s.name,s.account_id,s.paused,v.version,v.rules FROM strategies s JOIN LATERAL (SELECT version,rules FROM strategy_versions WHERE user_id=s.user_id AND strategy_id=s.id ORDER BY version DESC LIMIT 1) v ON true WHERE s.user_id=$1 LIMIT 100',[u.id])).rows;
