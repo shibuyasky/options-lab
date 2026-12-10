@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS broker_portfolios (
 );
 CREATE TABLE IF NOT EXISTS broker_authorizations (
  tenant_id uuid NOT NULL REFERENCES users(id), authorization_id text NOT NULL,
- authorization jsonb NOT NULL,PRIMARY KEY(tenant_id,authorization_id)
+ "authorization" jsonb NOT NULL,PRIMARY KEY(tenant_id,authorization_id)
 );
 DO $$ DECLARE t text; BEGIN
  FOREACH t IN ARRAY ARRAY['broker_users','broker_portfolios','broker_authorizations'] LOOP

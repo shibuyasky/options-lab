@@ -48,4 +48,64 @@ button:disabled {
   outline-offset: 4px;
 }
 
+.strategy-builder {
+  margin: 2rem 0;
+  padding: clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #40546d;
+  border-radius: .5rem;
+  background: #172235;
+}
+
+.strategy-builder h2, .strategy-builder h3 { margin-top: 0; }
+.strategy-builder [hidden] { display: none; }
+.builder-columns, .builder-fields, .payoff-metrics { display: grid; gap: .75rem; }
+.builder-columns { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1.5rem; }
+.builder-fields, .payoff-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
+.builder-actions { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.strategy-builder fieldset { border: 0; padding: 0; margin: 0; min-inline-size: 0; }
+.strategy-builder label { display: block; margin-bottom: .5rem; }
+.strategy-builder input, .strategy-builder select {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  padding: .4rem .5rem;
+  color: inherit;
+  border: 1px solid #50637b;
+  border-radius: .25rem;
+  background: #101827;
+  font: inherit;
+  color-scheme: dark;
+}
+.strategy-builder .builder-actions label { margin-bottom: 0; }
+.builder-actions label { flex: 1 0 9rem; }
+#template-form { margin-top: .75rem; }
+#payoff-legs fieldset { padding-top: .5rem; }
+#payoff-legs legend { color: #9ddbd2; }
+.builder-note, .payoff-metrics dt { color: #b3c2d7; font-size: .875rem; }
+.payoff-metrics div { border-top: 1px solid #50637b; padding-top: .5rem; }
+.payoff-metrics dd { margin: .2rem 0 0; font-size: 1.125rem; font-weight: 600; }
+#payoff-chart { width: 100%; height: auto; border-radius: .25rem; background: #101827; }
+#payoff-chart text { fill: #b3c2d7; font-size: 14px; }
+#payoff-chart .payoff-grid { stroke: #36475d; }
+#payoff-chart .payoff-zero { stroke: #94a3b8; stroke-dasharray: 5 5; }
+#payoff-chart .payoff-gain { stroke: #9ddbd2; }
+#payoff-chart .payoff-drawdown { stroke: #f2a28f; }
+#payoff-chart .payoff-curve { stroke-width: 3; stroke-linecap: round; }
+#payoff-chart .payoff-cursor { stroke: #e8eef7; }
+#payoff-chart .payoff-marker { fill: #e8eef7; }
+.strategy-builder input[type="range"] { accent-color: #9ddbd2; padding: 0; }
+#payoff-scenario-result { display: block; font-variant-numeric: tabular-nums; }
+
 table{width:100%;border-collapse:collapse;display:block;overflow:auto;margin-bottom:1.5rem}th,td{text-align:left;padding:.6rem;border-bottom:1px solid #445}#broker-status{min-height:1.5em}
+
+.portfolio-insights {
+  margin: 2rem 0;
+  padding: 1rem clamp(1rem, 3vw, 1.5rem);
+  border: 1px solid #40546d;
+  border-radius: .5rem;
+  background: #172235;
+}
+
+.portfolio-insights h2 { margin-top: 0; }
+.portfolio-insights [data-severity="high"] { color: #f3cb7d; }
+#portfolio-insights-status { color: #b3c2d7; }

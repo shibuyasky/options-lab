@@ -26,21 +26,108 @@
         <p id="broker-status" role="status"></p>
         <div id="broker-tables"></div>
       </section>
+      <section class="portfolio-insights" aria-labelledby="portfolio-insights-heading">
+        <h2 id="portfolio-insights-heading">AI Portfolio Insights</h2>
+        <button id="analyze-portfolio" type="button">Analyze synced portfolio</button>
+        <p id="portfolio-insights-status" role="status"></p>
+        <div id="portfolio-insights-results"></div>
+      </section>
       <section aria-labelledby="scanner-heading">
         <h2 id="scanner-heading">Strategy Scanner &amp; Option Chain</h2>
         <label for="watch-symbols">Watch tickers (up to 10, comma separated)</label>
         <input id="watch-symbols" placeholder="AAPL, MSFT" maxlength="160">
         <label for="scanner-template">Strategy template</label>
-        <select id="scanner-template" disabled title="Live option-chain provider required to enable candidate filtering">
+        <select id="scanner-template">
           <option value="time-efficiency">Time Efficiency</option>
           <option value="capital-protection">Capital Protection</option>
           <option value="maximum-income">Maximum Income</option>
           <option value="wheel">Wheel Strategy</option>
           <option value="portfolio-recovery">Portfolio Recovery</option>
         </select>
-        <button id="scan-market">Inspect holdings &amp; quotes</button>
+        <label for="scanner-kind">Option strategy</label>
+        <select id="scanner-kind">
+          <option value="all">Covered calls and cash-secured puts</option>
+          <option value="CALL">Covered calls</option>
+          <option value="PUT">Cash-secured puts</option>
+        </select>
+        <button id="scan-market">Scan for candidates</button>
         <p id="scanner-status" role="status"></p>
         <div id="scanner-results"></div>
+      </section>
+      <section id="strategy-builder" class="strategy-builder" aria-labelledby="builder-heading">
+        <h2 id="builder-heading">Strategy Builder &amp; Payoff Visualizer</h2>
+        <div class="builder-columns">
+          <div>
+            <h3>Strategy templates</h3>
+            <div class="builder-actions">
+              <label>Template <select id="template-picker"><option value="">New template</option></select></label>
+              <button id="refresh-templates" type="button">Refresh</button>
+            </div>
+            <form id="template-form">
+              <fieldset id="template-fields" disabled>
+                <label>Template name <input name="name" maxlength="100" required></label>
+                <div class="builder-fields">
+                  <label>Minimum DTE <input name="minDte" type="number" min="0" max="2147483647" step="1" required></label>
+                  <label>Maximum DTE <input name="maxDte" type="number" min="0" max="2147483647" step="1" required></label>
+                  <label>Target absolute delta <input name="targetDelta" type="number" min="0" max="1" step="any"></label>
+                  <label>Target OTM (%) <input name="targetOtmPct" type="number" min="0" max="100" step="any"></label>
+                  <label>Minimum annualized yield (%) <input name="minAnnualizedYieldPct" type="number" min="0" step="any" required></label>
+                  <label>Maximum assignment risk (%) <input name="maxAssignmentRiskPct" type="number" min="0" max="100" step="any" required></label>
+                </div>
+                <p class="builder-note">Enter a delta target, an OTM target, or both. Separate tickers with commas.</p>
+                <label>Ticker allowlist <input name="tickerAllowlist" placeholder="AAPL, MSFT"></label>
+                <label>Ticker denylist <input name="tickerDenylist"></label>
+                <div class="builder-actions">
+                  <button id="save-template" type="submit">Save template</button>
+                  <button id="delete-template" type="button" hidden>Delete</button>
+                </div>
+              </fieldset>
+            </form>
+            <p id="template-status" role="status"></p>
+          </div>
+          <div>
+            <h3>Expiration payoff</h3>
+            <form id="payoff-form">
+              <fieldset id="payoff-fields">
+                <label>Structure
+                  <select name="strategy">
+                    <option value="covered-call">Covered call</option>
+                    <option value="cash-secured-put">Cash-secured put</option>
+                    <option value="bull-put-spread">Bull put spread</option>
+                    <option value="bear-call-spread">Bear call spread</option>
+                    <option value="iron-condor">Iron condor</option>
+                    <option value="collar">Collar</option>
+                  </select>
+                </label>
+                <div class="builder-fields">
+                  <label>Days to expiration <input name="dte" type="number" min="1" max="3650" step="1" value="30" required></label>
+                  <label>Contracts per leg <input name="contracts" type="number" min="1" max="10000" step="1" value="1" required></label>
+                  <label id="stock-basis-label">Stock cost per share ($)
+                    <input name="stockBasis" type="number" min="0" max="1000000" step="any" value="100" required>
+                  </label>
+                </div>
+                <div id="payoff-legs"></div>
+                <p class="builder-note">Use one expiration, 100 shares per contract, and enter premiums per share. Payoff excludes fees, dividends, financing, and early exercise.</p>
+                <button type="submit">Calculate payoff</button>
+              </fieldset>
+            </form>
+            <p id="payoff-status" role="status"></p>
+          </div>
+        </div>
+        <div id="payoff-result" hidden>
+          <dl class="payoff-metrics">
+            <div><dt>Max profit</dt><dd id="payoff-profit"></dd></div>
+            <div><dt>Max loss</dt><dd id="payoff-loss"></dd></div>
+            <div><dt>Break-even prices</dt><dd id="payoff-break-even"></dd></div>
+            <div><dt>Annualized ROC</dt><dd id="payoff-roc"></dd></div>
+          </dl>
+          <p id="payoff-capital" class="builder-note"></p>
+          <svg id="payoff-chart" viewBox="0 0 720 320" role="img" aria-label="Expiration profit and loss by underlying price"></svg>
+          <label class="payoff-scenario">Underlying price at expiration
+            <input id="payoff-scenario-price" type="range" min="0" step="0.0001">
+          </label>
+          <output id="payoff-scenario-result" for="payoff-scenario-price" aria-live="off"></output>
+        </div>
       </section>
       <h2>Research tools</h2>
       <a href="/research/index.html">Open isolated options analyzer</a>

@@ -1,4 +1,6 @@
 import {currency,quantity,accountLabel} from './formatters.js';
+import {setupStrategyBuilder} from './strategyBuilder.js';
+import {setupPortfolioInsights} from './portfolioInsights.js';
 let portfolioConnected=false;
 let brokerageSyncing=false;
 function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
@@ -108,6 +110,8 @@ async function completeLogin(params) {
 
 async function renderSession(message) {
   workspace.hidden = true;
+  strategyBuilder.reset();
+  portfolioInsights.reset();
   login.hidden = true;
   retry.hidden = true;
   try {
@@ -117,6 +121,7 @@ async function renderSession(message) {
       document.getElementById('role').textContent = user.role;
       status.textContent = message;
       workspace.hidden = false;
+      void strategyBuilder.load();
       if(new URLSearchParams(location.search).get('broker')==='connected'){
         const url=new URL(location.href);url.searchParams.delete('broker');history.replaceState(null,'',url);
         await syncBrokerage(true);
@@ -162,10 +167,12 @@ async function initialize() {
   await renderSession(message);
 }
 
+const portfolioInsights=setupPortfolioInsights(brokerApi,portfolioTable);
+const strategyBuilder=setupStrategyBuilder();
 initialize();
 
-async function brokerApi(path,method='GET') {
-  const response=await fetch('/api/'+path,{method,credentials:'same-origin',cache:'no-store',
+async function brokerApi(path,method='GET',signal) {
+  const response=await fetch('/api/'+path,{method,signal,credentials:'same-origin',cache:'no-store',
     ...(method==='POST'?{headers:{'Content-Type':'application/json'},body:'{}'}:{})});
   const data=await response.json();
   if(!response.ok)throw new Error(data.error || 'Brokerage request failed');
@@ -202,7 +209,7 @@ async function syncBrokerage(afterConnection=false) {
   brokerageSyncing=true;
   const button=document.getElementById('sync-broker');button.disabled=true;
   document.getElementById('broker-status').textContent='Syncing portfolio?';
-  try{await brokerApi('brokers/sync','POST');await loadBrokerage();}
+  try{await brokerApi('brokers/sync','POST');portfolioInsights.reset();await loadBrokerage();}
   catch(error){document.getElementById('broker-status').textContent=error.message;}
   finally{brokerageSyncing=false;updateSyncButton();}
 }
@@ -213,25 +220,85 @@ document.getElementById('connect-broker').addEventListener('click',async()=>{
 });
 document.getElementById('sync-broker').addEventListener('click',()=>syncBrokerage());
 
-document.getElementById('scan-market').addEventListener('click',async()=>{
- const button=document.getElementById('scan-market'),feedback=document.getElementById('scanner-status');
- button.disabled=true;feedback.textContent='Loading brokerage market data?';
- try{
-  const portfolio=await brokerApi('portfolio');
-  const watched=document.getElementById('watch-symbols').value.trim();
-  const symbols=watched || [...new Set(portfolio.accounts.flatMap(a=>a.positions.filter(p=>p.kind!=='option').map(p=>p.ticker)))].slice(0,10).join(',');
-  if(!symbols)throw Error('Sync holdings or enter watched tickers first.');
-  const result=await brokerApi('market/quotes?symbols='+encodeURIComponent(symbols));
-  const target=document.getElementById('scanner-results');target.replaceChildren();
-  if(!result.available)throw Error(result.reason);
-  target.append(portfolioTable('Brokerage quotes',['Ticker','Last','Bid','Ask'],result.quotes.map(q=>[q.ticker,currency(q.last),currency(q.bid),currency(q.ask)])));
-  for(const account of result.analysis ?? []){
-   const original=portfolio.accounts.find(a=>a.account_id===account.accountId);
-   target.append(portfolioTable('Share coverage ? '+accountLabel(original?.account ?? {id:account.accountId}),['Ticker','Shares','Covered shares','Uncovered shares','Available calls','Uncovered short calls'],account.coverage.map(p=>[p.ticker,quantity(p.shares),quantity(p.coveredShares),quantity(p.uncoveredShares),p.availableContracts,p.uncoveredShortCalls])));
-   target.append(portfolioTable('Short option watch',['Ticker','Expiration','DTE','Within 14 days','In the money'],account.risks.map(p=>[p.ticker,p.expiration,p.dte,p.nearExpiration?'Yes':'No',p.inTheMoney===null?'Quote unavailable':p.inTheMoney?'Yes':'No'])));
+function appendScannerText(target,tag,text) {
+  const element=document.createElement(tag);
+  element.textContent=text;
+  target.append(element);
+}
+
+function renderScan(target,result,accounts) {
+  appendScannerText(target,'p',result.sourceLabel);
+  if(result.underlying){
+    const quote=result.underlying;
+    const date=quote.asOf?' · '+new Date(quote.asOf).toLocaleString():'';
+    appendScannerText(target,'p',`Underlying ${currency(quote.price)} · ${quote.source}${date}`);
   }
-  const chain=await brokerApi('market/options/'+encodeURIComponent(symbols.split(',')[0].trim()));
-  feedback.textContent=chain.reason;
- }catch(error){feedback.textContent=error.message;}
- finally{button.disabled=false;}
+  const theoretical=result.source==='theoretical';
+  if(theoretical&&result.available){
+    const {volatility,riskFreeRate,dividendYield}=result.assumptions;
+    appendScannerText(target,'p',`Black–Scholes assumes ${(volatility*100).toFixed(0)}% volatility, a ${(riskFreeRate*100).toFixed(0)}% rate, and ${(dividendYield*100).toFixed(0)}% dividends. Strikes and expirations are modeled.`);
+  }
+  const coverage=[],risks=[];
+  for(const account of result.analysis){
+    const original=accounts.find(a=>a.account_id===account.accountId);
+    const label=accountLabel(original?.account ?? {id:account.accountId});
+    for(const p of account.coverage)coverage.push([label,quantity(p.shares),quantity(p.coveredShares),p.availableContracts,p.uncoveredShortCalls]);
+    for(const p of account.risks)risks.push([label,p.putCall,currency(p.strike),p.expiration,p.dte,p.inTheMoney===null?'Unknown':p.inTheMoney?'Yes':'No']);
+  }
+  if(coverage.length)target.append(portfolioTable('Share coverage',['Account','Shares','Covered shares','Available calls','Uncovered short calls'],coverage));
+  if(risks.length)target.append(portfolioTable('Short option watch',['Account','Type','Strike','Expiration','DTE','In the money'],risks));
+  if(!result.available){
+    appendScannerText(target,'p',result.reason);
+    return;
+  }
+  if(!result.candidates.length){
+    appendScannerText(target,'p',accounts.length?'No candidates match the selected strategy and synced holdings.':'Sync a brokerage account to screen candidates against its shares and cash.');
+    return;
+  }
+  const priceHeaders=theoretical?['Estimated premium / share']:['Bid','Ask'];
+  for(const kind of ['CALL','PUT']){
+    const candidates=result.candidates.filter(candidate=>candidate.kind===kind);
+    if(!candidates.length)continue;
+    const title=kind==='CALL'?'Covered calls':'Cash-secured puts';
+    const rows=candidates.slice(0,10).map(c=>[accountLabel(c.account),c.expiration,currency(c.strike),
+      ...(theoretical?[currency(c.estimatedPrice)]:[currency(c.bid),currency(c.ask)]),
+      c.dte.toFixed(1),`${(c.annualizedYield*100).toFixed(1)}%`,c.maxContracts]);
+    target.append(portfolioTable(candidates.length>10?`${title} · Top 10 of ${candidates.length}`:title,
+      ['Account','Expiration','Strike',...priceHeaders,'DTE','Annualized yield','Max contracts per candidate'],rows));
+  }
+}
+
+document.getElementById('scan-market').addEventListener('click',async()=>{
+  const button=document.getElementById('scan-market'),feedback=document.getElementById('scanner-status');
+  const target=document.getElementById('scanner-results');
+  const watch=document.getElementById('watch-symbols'),template=document.getElementById('scanner-template');
+  const kind=document.getElementById('scanner-kind');
+  const controls=[button,watch,template,kind];
+  for(const control of controls)control.disabled=true;
+  feedback.textContent='Loading option chains…';
+  target.replaceChildren();
+  try{
+    const {accounts}=await brokerApi('portfolio');
+    const watched=[...new Set(watch.value.toUpperCase().split(',').map(s=>s.trim()).filter(Boolean))];
+    const validTicker=s=>/^[A-Z][A-Z0-9.\-]{0,14}$/.test(s);
+    if(watched.length>10||watched.some(s=>!validTicker(s)))throw Error('Enter up to 10 valid ticker symbols.');
+    const held=[...new Set(accounts.flatMap(a=>a.positions.map(p=>String(p.ticker??'').trim().toUpperCase()).filter(validTicker)))];
+    const symbols=watched.length?watched:held.slice(0,10);
+    if(!symbols.length)throw Error('Sync holdings or enter watched tickers first.');
+    const query=new URLSearchParams({template:template.value,kind:kind.value});
+    const templateName=template.selectedOptions[0].textContent;
+    for(let i=0;i<symbols.length;i+=2){
+      const batch=symbols.slice(i,i+2);
+      const results=await Promise.allSettled(batch.map(symbol=>brokerApi('market/options/'+encodeURIComponent(symbol)+'?'+query)));
+      results.forEach((result,index)=>{
+        const section=document.createElement('section');
+        appendScannerText(section,'h3',batch[index]);
+        if(result.status==='fulfilled')renderScan(section,result.value,accounts);
+        else appendScannerText(section,'p',result.reason.message);
+        target.append(section);
+      });
+    }
+    feedback.textContent=`${templateName} · ${symbols.length} ticker${symbols.length===1?'':'s'} scanned`;
+  }catch(error){feedback.textContent=error.message;}
+  finally{for(const control of controls)control.disabled=false;}
 });

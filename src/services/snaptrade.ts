@@ -1,5 +1,7 @@
 import {analyzePortfolio} from './strategyScanner.ts';
+import type {ScannerAccount} from './strategyScanner.ts';
 import {Snaptrade, SnaptradeAuth} from 'snaptrade-typescript-sdk';
+import type {AccountBalancesV2Response} from 'snaptrade-typescript-sdk';
 import type {PoolClient} from 'pg';
 import {hash,seal,unseal} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
@@ -83,7 +85,7 @@ export async function connectBroker(c:PoolClient,tenantId:string,client=snaptrad
   return {redirectUri:data.redirectURI,status:'pending_connection'};
 }
 export async function listBrokers(c:PoolClient,tenantId:string) {
-  const stored=async()=>({authorizations:(await c.query('SELECT authorization FROM broker_authorizations WHERE tenant_id=$1',[tenantId])).rows.map(r=>r.authorization),
+  const stored=async()=>({authorizations:(await c.query('SELECT "authorization" FROM broker_authorizations WHERE tenant_id=$1',[tenantId])).rows.map(r=>r.authorization),
     ...(await readPortfolio(c,tenantId))});
   if(!process.env.SNAPTRADE_CLIENT_ID || !process.env.SNAPTRADE_CONSUMER_KEY) return stored();
   const client=snaptradeClient();
@@ -94,24 +96,46 @@ export async function listBrokers(c:PoolClient,tenantId:string) {
   catch {return stored();}
   const normalized=authorizations.map(a=>({id:a.id,brokerage:a.brokerage,disabled:a.disabled}));
   await c.query('DELETE FROM broker_authorizations WHERE tenant_id=$1',[tenantId]);
-  for(const a of normalized) await c.query('INSERT INTO broker_authorizations(tenant_id,authorization_id,authorization) VALUES($1,$2,$3)',[tenantId,a.id,JSON.stringify(a)]);
+  for(const a of normalized) await c.query('INSERT INTO broker_authorizations(tenant_id,authorization_id,"authorization") VALUES($1,$2,$3)',[tenantId,a.id,JSON.stringify(a)]);
   return stored();
 }
 export async function readPortfolio(c:PoolClient,tenantId:string) {
-  const {rows}=await c.query('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
+  const {rows}=await c.query<ScannerAccount>('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
   return {connected:rows.length>0,accounts:rows};
 }
 export function normalizePosition(position:{instrument:Record<string,unknown>;units?:string|null;price?:string|null;cost_basis?:string|null;currency?:string|null}) {
   const i=position.instrument;
   const underlying=i.underlying as {symbol?:string}|undefined;
   const quantity=position.units ?? null, price=position.price ?? null;
-  const multiplier=i.kind==='option'?Number(i.multiplier):1;
-  const value=quantity!==null && price!==null && Number.isFinite(Number(quantity)*Number(price)*multiplier)
-    ? String(Number(quantity)*Number(price)*multiplier):null;
+  const reportedMultiplier=Number(i.multiplier);
+  const multiplier=i.kind==='option'&&Number.isFinite(reportedMultiplier)&&reportedMultiplier>0?reportedMultiplier:null;
+  const valueMultiplier=i.kind==='option'?multiplier??100:1;
+  const value=quantity!==null && price!==null && Number.isFinite(Number(quantity)*Number(price)*valueMultiplier)
+    ? String(Number(quantity)*Number(price)*valueMultiplier):null;
   return {kind:i.kind,symbol:i.symbol,ticker:underlying?.symbol ?? i.symbol,
     strike:i.kind==='option'?i.strike_price:null,expiration:i.kind==='option'?i.expiration_date:null,
     putCall:i.kind==='option'?i.option_type:null,quantity,averageCost:position.cost_basis ?? null,
+    multiplier,
     marketValue:value,currency:position.currency ?? null};
+}
+function normalizeBalances(data: AccountBalancesV2Response | null | undefined) {
+  if (!data) return [];
+  const cash = data.cash ?? [];
+  const buyingPower = data.buying_power ?? [];
+  const loans = data.margin?.loan_balances;
+  const netValue = data.net_value;
+  const currencies = new Set([
+    ...cash.map(balance => balance.currency), ...buyingPower.map(balance => balance.currency),
+    ...(loans ?? []).map(balance => balance.currency), ...(netValue ? [netValue.currency] : []),
+  ]);
+  return [...currencies].map(currency => ({
+    currency: currency ?? null,
+    cash: cash.find(balance => balance.currency === currency)?.amount ?? null,
+    buyingPower: buyingPower.find(balance => balance.currency === currency)?.amount ?? null,
+    netValue: netValue?.currency === currency ? netValue?.amount ?? null : null,
+    marginDebit: loans?.find(balance => balance.currency === currency)?.amount ??
+      (loans || data.cash_or_margin === 'cash' ? '0' : null),
+  }));
 }
 export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeClient()) {
   const auth=await credentials(c,tenantId,false,client);
@@ -127,7 +151,7 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
       sdkCall('getAllAccountPositions',()=>client.accountInformation.getAllAccountPositions({...auth,accountId:account.id!}),[auth.userSecret])
     ]);
     snapshots.push({id:account.id,account:{id:account.id,name:account.display_name ?? '',number:account.masked_account_number ?? ''},
-      balances:(balances.data?.cash ?? []).map(b=>({currency:b.currency ?? null,cash:b.amount ?? null,buyingPower:balances.data?.buying_power?.find(bp=>bp.currency===b.currency)?.amount ?? null})),
+      balances:normalizeBalances(balances.data),
       positions:(positions.data?.results ?? []).filter(p=>p?.instrument).map(p=>normalizePosition(p))});
   }
   await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1',[tenantId]);
@@ -149,8 +173,4 @@ export async function marketQuotes(c:PoolClient,tenantId:string,symbols:string,c
   const quotes=(data ?? []).map(q=>({ticker:q.symbol?.symbol ?? '',last:q.last_trade_price ?? null,bid:q.bid_price ?? null,ask:q.ask_price ?? null}));
   const prices=Object.fromEntries(quotes.filter(q=>q.last!==null).map(q=>[q.ticker,q.last!]));
   return {quotes,analysis:analyzePortfolio(portfolio.accounts,prices,Date.now()),available:true,retrievedAt:new Date().toISOString()};
-}
-export function optionChainAvailability(symbol:string) {
- return {available:false,symbol,expirations:[],contracts:[],
-   reason:'The installed SnapTrade SDK does not expose an option-chain API. Live option candidates require a supported market-data provider.'};
 }

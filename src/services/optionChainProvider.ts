@@ -1,0 +1,198 @@
+import {blackScholes} from './blackScholes.ts';
+
+export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
+export const SCANNER_MAX_DTE = 60;
+const day = 86_400_000;
+const exchangeHour = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23',
+});
+
+export function optionDte(expiration: string, now: number) {
+  const utcClose = Date.parse(expiration + 'T20:00:00Z');
+  if (!Number.isFinite(utcClose) || new Date(utcClose).toISOString().slice(0, 10) !== expiration) return NaN;
+  const hourAdjustment = (16 - Number(exchangeHour.format(utcClose))) * 3_600_000;
+  return (utcClose + hourAdjustment - now) / day;
+}
+
+export interface UnderlyingQuote {
+  price: number;
+  bid: number | null;
+  ask: number | null;
+  source: string;
+  asOf: string | null;
+}
+
+type Greeks = {[K in 'delta' | 'gamma' | 'theta' | 'vega' | 'rho']: number | null};
+
+export interface OptionContract {
+  symbol: string;
+  kind: 'CALL' | 'PUT';
+  strike: number;
+  expiration: string;
+  contractSize: number | null;
+  bid: number | null;
+  ask: number | null;
+  volume: number | null;
+  openInterest: number | null;
+  estimatedPrice: number | null;
+  impliedVolatility: number | null;
+  greeks: Greeks | null;
+}
+
+export interface OptionChain {
+  available: boolean;
+  symbol: string;
+  source: 'market' | 'theoretical';
+  sourceLabel: string;
+  underlying: UnderlyingQuote | null;
+  expirations: string[];
+  contracts: OptionContract[];
+  reason?: string;
+  assumptions?: {volatility: number; riskFreeRate: number; dividendYield: number};
+}
+
+export interface OptionChainProvider {
+  getChain(symbol: string, now: number): Promise<OptionChain>;
+}
+
+type ReferenceQuote = (symbol: string) => Promise<UnderlyingQuote | null>;
+
+export class OptionChainUnavailable extends Error {}
+
+const theoreticalAssumptions = {volatility: 0.30, riskFreeRate: 0.04, dividendYield: 0};
+
+class TheoreticalOptionChainProvider implements OptionChainProvider {
+  private readonly referenceQuote: ReferenceQuote;
+
+  constructor(referenceQuote: ReferenceQuote) {
+    this.referenceQuote = referenceQuote;
+  }
+
+  async getChain(symbol: string, now: number): Promise<OptionChain> {
+    const underlying = await this.referenceQuote(symbol);
+    const metadata = {symbol, source: 'theoretical' as const, sourceLabel: THEORETICAL_CHAIN_LABEL,
+      assumptions: theoreticalAssumptions};
+    if (!underlying || !Number.isFinite(underlying.price) || underlying.price <= 0) {
+      return {...metadata, available: false, underlying: null, expirations: [], contracts: [],
+        reason: 'A synced position price or brokerage quote is required to estimate this chain.'};
+    }
+
+    const date = new Date(now);
+    date.setUTCHours(0, 0, 0, 0);
+    const firstFriday = date.getTime() + ((5 - date.getUTCDay() + 7) % 7 || 7) * day;
+    const expirations = Array.from({length: 8}, (_, week) =>
+      new Date(firstFriday + week * 7 * day).toISOString().slice(0, 10));
+    const strikes = [...new Set(Array.from({length: 17}, (_, i) =>
+      Math.round(underlying.price * (0.8 + i * 0.025) * 100) / 100))].filter(strike => strike > 0);
+    const contracts = expirations.flatMap(expiration => {
+      const years = optionDte(expiration, now) / 365;
+      return strikes.flatMap(strike => (['CALL', 'PUT'] as const).map(kind => {
+        const {price, ...greeks} = blackScholes(kind, {spot: underlying.price, strike, years, ...theoreticalAssumptions});
+        return {symbol: `${symbol} ${expiration} ${kind} ${strike}`, kind, strike, expiration, contractSize: 100,
+          estimatedPrice: Math.round(price * 100) / 100, greeks, impliedVolatility: null,
+          bid: null, ask: null, volume: null, openInterest: null};
+      }));
+    });
+    return {...metadata, available: true, underlying, expirations, contracts};
+  }
+}
+
+const numberOrNull = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? value : null;
+const asArray = <T>(value: T | T[] | null | undefined): T[] =>
+  value == null ? [] : Array.isArray(value) ? value : [value];
+
+type TradierOption = {
+  symbol?: string; option_type?: string; strike?: number; contract_size?: number;
+  bid?: number; ask?: number; volume?: number; open_interest?: number;
+  greeks?: Partial<Greeks> & {mid_iv?: number};
+};
+type TradierQuote = {last?: number; bid?: number; ask?: number; trade_date?: number};
+
+function tradierContracts(options: TradierOption[], expiration: string): OptionContract[] {
+  return options.flatMap(option => {
+    const kind = option.option_type === 'call' ? 'CALL' : option.option_type === 'put' ? 'PUT' : null;
+    const strike = numberOrNull(option.strike);
+    if (!option.symbol || !kind || strike === null || strike <= 0) return [];
+    const g = option.greeks;
+    const greeks = g ? {delta: numberOrNull(g.delta), gamma: numberOrNull(g.gamma), theta: numberOrNull(g.theta),
+      vega: numberOrNull(g.vega), rho: numberOrNull(g.rho)} : null;
+    return [{symbol: option.symbol, kind, strike, expiration, contractSize: numberOrNull(option.contract_size),
+      bid: numberOrNull(option.bid), ask: numberOrNull(option.ask), volume: numberOrNull(option.volume),
+      openInterest: numberOrNull(option.open_interest), greeks, impliedVolatility: numberOrNull(g?.mid_iv),
+      estimatedPrice: null}];
+  });
+}
+
+class TradierOptionChainProvider implements OptionChainProvider {
+  private readonly key: string;
+  private readonly sandbox: boolean;
+  private readonly fetcher: typeof fetch;
+
+  constructor(key: string, sandbox: boolean, fetcher: typeof fetch) {
+    this.key = key;
+    this.sandbox = sandbox;
+    this.fetcher = fetcher;
+  }
+
+  private async get<T>(endpoint: string, params: Record<string, string>): Promise<T> {
+    const host = this.sandbox ? 'sandbox.tradier.com' : 'api.tradier.com';
+    const url = new URL(`https://${host}/v1/markets/${endpoint}`);
+    url.search = new URLSearchParams(params).toString();
+    try {
+      const response = await this.fetcher(url, {
+        headers: {Accept: 'application/json', Authorization: `Bearer ${this.key}`},
+        redirect: 'error', signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return await response.json() as T;
+    } catch {
+      throw new OptionChainUnavailable('Tradier market data is unavailable.');
+    }
+  }
+
+  async getChain(symbol: string, now: number): Promise<OptionChain> {
+    const upstreamSymbol = symbol.replace('.', '/');
+    const [quoteResponse, expirationResponse] = await Promise.all([
+      this.get<{quotes?: {quote?: TradierQuote | TradierQuote[]}}>('quotes',
+        {symbols: upstreamSymbol}),
+      this.get<{expirations?: {date?: string | string[]}}>('options/expirations', {symbol: upstreamSymbol}),
+    ]);
+    const [quote] = asArray(quoteResponse?.quotes?.quote);
+    const price = numberOrNull(quote?.last);
+    const sourceLabel = this.sandbox ? 'Tradier Sandbox Market Data (Delayed)' : 'Tradier Market Data';
+    const metadata = {symbol, source: 'market' as const, sourceLabel};
+    if (price === null || price <= 0) {
+      return {...metadata, available: false, underlying: null, expirations: [], contracts: [],
+        reason: 'Tradier did not return an underlying price for this ticker.'};
+    }
+    const timestamp = new Date(numberOrNull(quote?.trade_date) ?? NaN);
+    const underlying = {price, bid: numberOrNull(quote?.bid), ask: numberOrNull(quote?.ask), source: sourceLabel,
+      asOf: Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : null};
+    const dates = asArray(expirationResponse?.expirations?.date);
+    const expirations = [...new Set(dates)].filter(date => {
+      const dte = optionDte(date, now);
+      return dte > 0 && dte <= SCANNER_MAX_DTE;
+    }).sort();
+    const chains = await Promise.all(expirations.map(async expiration => {
+      const chain = await this.get<{options?: {option?: TradierOption | TradierOption[]}}>('options/chains',
+        {symbol: upstreamSymbol, expiration, greeks: 'true'});
+      return tradierContracts(asArray(chain?.options?.option), expiration);
+    }));
+    return {...metadata, available: true, underlying, expirations, contracts: chains.flat()};
+  }
+}
+
+export function createOptionChainProvider(env = process.env, {
+  referenceQuote = async () => null, fetcher = fetch,
+}: {referenceQuote?: ReferenceQuote; fetcher?: typeof fetch} = {}): OptionChainProvider {
+  const key = env.OPTION_CHAIN_API_KEY?.trim();
+  if (!key) return new TheoreticalOptionChainProvider(referenceQuote);
+  const provider = env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier';
+  if (provider !== 'tradier') throw new OptionChainUnavailable('Unsupported option chain provider.');
+  const environment = env.OPTION_CHAIN_ENVIRONMENT?.trim().toLowerCase() || 'production';
+  if (environment !== 'production' && environment !== 'sandbox') {
+    throw new OptionChainUnavailable('Unsupported option chain environment.');
+  }
+  return new TradierOptionChainProvider(key, environment === 'sandbox', fetcher);
+}
