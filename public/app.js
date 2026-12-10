@@ -1,3 +1,6 @@
+let portfolioConnected=false;
+let brokerageSyncing=false;
+function updateSyncButton(){const b=document.getElementById('sync-broker');b.disabled=!portfolioConnected||brokerageSyncing;b.title=portfolioConnected?'Sync portfolio':'Connect a brokerage first';document.getElementById('sync-help').textContent=portfolioConnected?'':'Connect a brokerage first';}
 const authOrigin = 'https://shibuyasky.us.auth0.com';
 const redirectUri = new URL('/', location.origin).href;
 const transactionKey = 'options-lab.pkce';
@@ -115,7 +118,7 @@ async function renderSession(message) {
       workspace.hidden = false;
       if(new URLSearchParams(location.search).get('broker')==='connected'){
         const url=new URL(location.href);url.searchParams.delete('broker');history.replaceState(null,'',url);
-        await syncBrokerage();
+        await syncBrokerage(true);
       }else await loadBrokerage();
       return;
     }
@@ -181,7 +184,9 @@ function portfolioTable(title,headers,rows) {
 async function loadBrokerage() {
   const feedback=document.getElementById('broker-status');
   try {
-    const accounts=(await brokerApi('portfolio')).accounts;
+    const portfolio=await brokerApi('portfolio');
+    portfolioConnected=portfolio.connected===true;updateSyncButton();
+    const accounts=portfolio.accounts;
     const tables=document.getElementById('broker-tables');tables.replaceChildren();
     feedback.textContent=accounts.length?'Last synced '+accounts.map(a=>a.synced_at).sort().at(-1):'Connect a brokerage to view your portfolio.';
     tables.append(portfolioTable('Connected Accounts',['Name','Account'],accounts.map(a=>[a.account.name,a.account.number])));
@@ -189,18 +194,20 @@ async function loadBrokerage() {
     const positions=accounts.flatMap(a=>a.positions.map(p=>({...p,account:a.account.name})));
     tables.append(portfolioTable('Equity Positions',['Account','Ticker','Quantity','Average cost','Market value'],positions.filter(p=>p.kind!=='option').map(p=>[p.account,p.ticker,p.quantity,p.averageCost,p.marketValue])));
     tables.append(portfolioTable('Option Positions',['Ticker','Strike','Expiration','Put/Call','Quantity','Average cost','Market value'],positions.filter(p=>p.kind==='option').map(p=>[p.ticker,p.strike,p.expiration,p.putCall,p.quantity,p.averageCost,p.marketValue])));
-  }catch(error){feedback.textContent=error.message;}
+  }catch(error){portfolioConnected=false;updateSyncButton();feedback.textContent=error.message;}
 }
-async function syncBrokerage() {
+async function syncBrokerage(afterConnection=false) {
+  if(brokerageSyncing || (!portfolioConnected && afterConnection!==true))return;
+  brokerageSyncing=true;
   const button=document.getElementById('sync-broker');button.disabled=true;
   document.getElementById('broker-status').textContent='Syncing portfolio?';
   try{await brokerApi('brokers/sync','POST');await loadBrokerage();}
   catch(error){document.getElementById('broker-status').textContent=error.message;}
-  finally{button.disabled=false;}
+  finally{brokerageSyncing=false;updateSyncButton();}
 }
 document.getElementById('connect-broker').addEventListener('click',async()=>{
   const button=document.getElementById('connect-broker');button.disabled=true;
   try{const {redirectUri}=await brokerApi('brokers/connect','POST');const url=new URL(redirectUri);if(url.protocol!=='https:')throw Error('Invalid portal URL');location.assign(url.href);}
   catch(error){document.getElementById('broker-status').textContent=error.message;button.disabled=false;}
 });
-document.getElementById('sync-broker').addEventListener('click',syncBrokerage);
+document.getElementById('sync-broker').addEventListener('click',()=>syncBrokerage());

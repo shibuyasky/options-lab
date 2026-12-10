@@ -1,8 +1,9 @@
+import {seal} from '../src/security.ts';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type {PoolClient} from 'pg';
-import {brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError} from '../src/services/snaptrade.ts';
+import {brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
 
 test('tenant-bound encrypted secrets and read-only portal never expose credentials',async()=>{
  const previous=process.env.BROKER_ENCRYPTION_KEY, origin=process.env.APP_ORIGIN;
@@ -41,7 +42,7 @@ test('portfolio reads always bind tenant and normalize option economics',async()
  const c={query:async(sql:string,args:unknown[])=>{
   assert.match(sql,/WHERE tenant_id=\$1/);assert.deepEqual(args,['tenant-b']);return {rows:[]};
  }} as unknown as PoolClient;
- assert.deepEqual(await readPortfolio(c,'tenant-b'),{accounts:[]});
+ assert.deepEqual(await readPortfolio(c,'tenant-b'),{connected:false,accounts:[]});
  const p=normalizePosition({instrument:{kind:'option',symbol:'OCC',underlying:{symbol:'ABC'},strike_price:'100',expiration_date:'2027-01-01',option_type:'PUT',multiplier:'100'},units:'-2',price:'1.5',cost_basis:'2'});
  assert.equal(p.marketValue,'-300');assert.equal(p.putCall,'PUT');assert.equal(p.averageCost,'2');
 });
@@ -107,3 +108,31 @@ test('broker diagnostics preserve status and message while removing secrets and 
   assert(!logs[0].includes('https://example'));
  }finally{console.error=original;}
 });
+
+for(const pending of [true,false]){
+ test('modern account sync handles '+(pending?'pending null':'populated')+' balances and positions',async()=>{
+  const previous=process.env.BROKER_ENCRYPTION_KEY;
+  process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
+  const envelope=seal('secret','tenant-a','snaptrade','1',Buffer.from('ab'.repeat(32),'hex'));
+  let persisted:unknown[]=[];
+  const c={query:async(sql:string,args:unknown[])=>{
+   if(sql.startsWith('SELECT user_id'))return {rows:[{user_id:'derived',secret:envelope}]};
+   if(sql.startsWith('INSERT INTO broker_portfolios'))persisted=args;
+   return {rows:[]};
+  }} as unknown as PoolClient;
+  const sdk={accountInformation:{
+   listAllUserAccounts:async()=>({data:{results:[{id:'account',kind:'investment',display_name:null,masked_account_number:null}]}}),
+   getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null}}),
+   getAllAccountPositions:async()=>({data:pending?null:{results:[{instrument:{kind:'stock',symbol:'ABC'},units:'2',price:'10',cost_basis:null}]}})
+  }} as unknown as ReturnType<typeof snaptradeClient>;
+  try{
+   await syncBroker(c,'tenant-a',sdk);
+   assert.equal(persisted[0],'tenant-a');
+   assert.deepEqual(JSON.parse(String(persisted[2])),{id:'account',name:'',number:''});
+   const balances=JSON.parse(String(persisted[3])),positions=JSON.parse(String(persisted[4]));
+   assert.equal(balances.length,pending?0:1);
+   assert.equal(positions.length,pending?0:1);
+   if(!pending){assert.equal(balances[0].buyingPower,null);assert.equal(positions[0].marketValue,'20');}
+  }finally{if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;}
+ });
+}

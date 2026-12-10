@@ -21,7 +21,8 @@
       <section aria-labelledby="broker-heading">
         <h2 id="broker-heading">Brokerage &amp; Portfolio</h2>
         <button id="connect-broker">Connect Brokerage</button>
-        <button id="sync-broker">Sync Now</button>
+        <button id="sync-broker" disabled title="Connect a brokerage first" aria-describedby="sync-help">Sync Now</button>
+        <p id="sync-help">Connect a brokerage first</p>
         <p id="broker-status" role="status"></p>
         <div id="broker-tables"></div>
       </section>

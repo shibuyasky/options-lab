@@ -98,7 +98,7 @@ export async function listBrokers(c:PoolClient,tenantId:string) {
 }
 export async function readPortfolio(c:PoolClient,tenantId:string) {
   const {rows}=await c.query('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
-  return {accounts:rows};
+  return {connected:rows.length>0,accounts:rows};
 }
 export function normalizePosition(position:{instrument:Record<string,unknown>;units?:string|null;price?:string|null;cost_basis?:string|null;currency?:string|null}) {
   const i=position.instrument;
@@ -114,18 +114,20 @@ export function normalizePosition(position:{instrument:Record<string,unknown>;un
 }
 export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeClient()) {
   const auth=await credentials(c,tenantId,false,client);
-  if(!auth) return {accounts:[]};
-  const {data:accounts}=await sdkCall('listUserAccounts',()=>client.accountInformation.listUserAccounts(auth),[auth.userSecret]);
+  if(!auth) return {connected:false,accounts:[]};
+  const {data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth),[auth.userSecret]);
+  const accounts=data?.results ?? [];
   const snapshots=[];
   for(const account of accounts) {
+    if(account.kind!=='investment') continue;
     if(!account.id) throw new BrokerUnavailable('Invalid broker account');
     const [balances,positions]=await Promise.all([
-      sdkCall('getUserAccountBalance',()=>client.accountInformation.getUserAccountBalance({...auth,accountId:account.id!}),[auth.userSecret]),
+      sdkCall('getAccountBalancesV2',()=>client.accountInformation.getAccountBalancesV2({...auth,accountId:account.id!}),[auth.userSecret]),
       sdkCall('getAllAccountPositions',()=>client.accountInformation.getAllAccountPositions({...auth,accountId:account.id!}),[auth.userSecret])
     ]);
-    snapshots.push({id:account.id,account:{id:account.id,name:account.name,number:account.number},
-      balances:balances.data.map(b=>({currency:b.currency?.code ?? null,cash:b.cash ?? null,buyingPower:b.buying_power ?? null})),
-      positions:positions.data.results.map(p=>normalizePosition(p))});
+    snapshots.push({id:account.id,account:{id:account.id,name:account.display_name ?? '',number:account.masked_account_number ?? ''},
+      balances:(balances.data?.cash ?? []).map(b=>({currency:b.currency ?? null,cash:b.amount ?? null,buyingPower:balances.data?.buying_power?.find(bp=>bp.currency===b.currency)?.amount ?? null})),
+      positions:(positions.data?.results ?? []).filter(p=>p?.instrument).map(p=>normalizePosition(p))});
   }
   await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1',[tenantId]);
   for(const s of snapshots) await c.query('INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions) VALUES($1,$2,$3,$4,$5)',
