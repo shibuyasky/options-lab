@@ -211,6 +211,7 @@ async function renderSession(message) {
     return;
   }
   document.getElementById('role').textContent = session.user.role;
+  if (session.user.id) workspaceTabs.setUser(session.user.id);
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');

@@ -1,4 +1,4 @@
-import {dateLabel, feedback, node} from '../ui.js';
+import {confirmAction, dateLabel, feedback, node} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
 import {expiryDays, marketDay} from './optionMath.js';
@@ -368,10 +368,15 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     });
     input.addEventListener('change', () => { if (!input.validity.valid) input.value = draft.stock[key]; });
   }
-  stage.addEventListener('click', () => {
+  stage.addEventListener('click', async () => {
     if (!analytics || draft.pending.size) return;
-    onStage({symbol, spot: chain.spot, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
-      strategy: presets.find(([key]) => key === draft.preset)?.[1] ?? 'Custom strategy', analytics});
+    const snapshot = analytics;
+    const staged = {symbol, spot: chain.spot, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
+      strategy: presets.find(([key]) => key === draft.preset)?.[1] ?? 'Custom strategy', analytics};
+    const confirmed = await confirmAction({title: 'Stage strategy for review?',
+      description: `${staged.symbol} · ${staged.strategy} · ${staged.legs.length} option legs. The staged ticket will show the leg details and estimated collateral.`,
+      label: 'Stage for review'});
+    if (confirmed && analytics === snapshot && !draft.pending.size) onStage(staged);
   });
   date.addEventListener('input', updateSliders);
   iv.addEventListener('input', updateSliders);

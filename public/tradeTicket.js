@@ -1,9 +1,14 @@
 import {accountLabel} from './formatters.js';
-import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {checklist, collateralLabel, credit, hasQuote, legSummary, preview} from './ticketPreview.js';
 
 const path = 'trades/proposals';
 const strategyLabel = strategy => strategy === 'covered-call' ? 'Covered call' : 'Cash-secured put';
-const statusLabel = proposal => ({draft: 'Draft', approved: 'Approved', rejected: 'Rejected', submitted: 'Paper submitted'})[proposal.status] ?? 'Unknown status';
+const statusLabel = proposal => ({draft: 'Draft', approved: 'Approved', rejected: 'Rejected',
+  submitted: proposal.submission_mode === 'live' ? 'Live submitted' : 'Paper submitted'})[proposal.status] ?? 'Unknown status';
+const statusBadge = proposal => badge(statusLabel(proposal),
+  {approved: 'positive', submitted: 'positive', rejected: 'negative'}[proposal.status]);
+const modeBadge = proposal => proposal.submission_mode === 'live' ? badge('LIVE', 'negative') : badge('PAPER / SIMULATED', 'warning');
 const summary = ({ticket}) => [ticket.ticker, strategyLabel(ticket.strategy), dateLabel(ticket.expiration), money(ticket.strike)].join(' · ');
 export function setupTradeTicket(api) {
   const form = document.getElementById('trade-ticket-form');
@@ -14,12 +19,65 @@ export function setupTradeTicket(api) {
   const refresh = document.getElementById('refresh-proposals');
   const status = document.getElementById('trade-ticket-status');
   const review = document.getElementById('trade-ticket-review');
+  const blotter = document.getElementById('order-blotter');
+  const draftPreview = document.getElementById('ticket-preview');
+  const priceModes = document.getElementById('ticket-price-modes');
+  const slider = document.getElementById('ticket-limit-slider');
+  const priceHint = document.getElementById('ticket-price-hint');
+  const stageButton = document.getElementById('ticket-stage');
   let accounts = [];
   let proposals = [];
   let selectedId = '';
   let confirmation = null;
   let activeRequest = null;
   let unstagedFields = null;
+  let stageConfirmation = null;
+  let priceMode = 'custom';
+
+  function readTicket() {
+    const {ticker, strategy, expiration, contracts, strike, limitPrice, bid, ask, earningsDate} = form.elements;
+    return {ticker: ticker.value.trim().toUpperCase(), strategy: strategy.value, expiration: expiration.value,
+      contracts: contracts.valueAsNumber, strike: strike.valueAsNumber, limitPrice: limitPrice.valueAsNumber,
+      bid: bid.valueAsNumber, ask: ask.valueAsNumber, earningsDate: earningsDate.value || null};
+  }
+
+  function renderPricing() {
+    const {limitPrice, bid, ask} = form.elements;
+    const quote = readTicket();
+    ask.setCustomValidity((bid.value || ask.value) && !hasQuote(quote) ? 'Enter both bid and ask, with ask at or above bid.' : '');
+    const quoted = hasQuote(quote) && bid.validity.valid && ask.validity.valid;
+    const natural = quoted && quote.bid > 0;
+    const midpoint = quoted ? Math.round((Math.round(quote.bid * 100) + Math.round(quote.ask * 100)) / 2) / 100 : null;
+    if ((!quoted && priceMode === 'mid') || (!natural && priceMode === 'natural')) priceMode = 'custom';
+    if (priceMode !== 'custom') limitPrice.value = priceMode === 'mid' ? midpoint : quote.bid;
+    for (const control of priceModes.querySelectorAll('button')) {
+      const mode = control.dataset.priceMode;
+      control.disabled = mode === 'mid' ? !quoted : mode === 'natural' && !natural;
+      control.setAttribute('aria-pressed', String(mode === priceMode));
+    }
+    slider.disabled = !quoted || quote.ask === Math.max(.01, quote.bid);
+    if (quoted) {
+      slider.min = Math.max(.01, quote.bid);
+      slider.max = quote.ask;
+      slider.value = Number.isFinite(limitPrice.valueAsNumber) ? limitPrice.valueAsNumber : midpoint;
+    }
+    priceHint.textContent = quoted ? `Bid ${money(quote.bid)} · Mid ${money(midpoint)} · Ask ${money(quote.ask)}` :
+      'Enter both bid and ask to enable quote presets and the slider.';
+    draftPreview.replaceChildren(...preview(readTicket()));
+  }
+
+  form.addEventListener('input', event => {
+    if (event.target === slider) form.elements.limitPrice.value = slider.value;
+    if (event.target === slider || event.target === form.elements.limitPrice) priceMode = 'custom';
+    renderPricing();
+  });
+  priceModes.addEventListener('click', event => {
+    const control = event.target.closest('[data-price-mode]');
+    if (!control || control.disabled) return;
+    priceMode = control.dataset.priceMode;
+    renderPricing();
+    if (priceMode === 'custom') form.elements.limitPrice.focus();
+  });
 
   function setAccounts(syncedAccounts) {
     accounts = syncedAccounts;
@@ -51,6 +109,8 @@ export function setupTradeTicket(api) {
     proposalPicker.replaceChildren(new Option(proposals.length ? 'Select a proposal' : 'No saved proposals', ''));
     for (const proposal of proposals) proposalPicker.add(new Option(`${summary(proposal)} · ${statusLabel(proposal)}`, proposal.id));
     proposalPicker.value = selectedId;
+    renderPricing();
+    renderBlotter();
 
     review.replaceChildren();
     const proposal = proposals.find(item => item.id === selectedId);
@@ -62,21 +122,14 @@ export function setupTradeTicket(api) {
     const {ticket, risk_checks: risk} = proposal;
     const account = accounts.find(item => item.account_id === proposal.account_id);
     const header = node('div', undefined, 'entry-heading');
-    header.append(node('h3', ticket.ticker + ' · ' + strategyLabel(ticket.strategy)),
-      badge(statusLabel(proposal), {approved: 'positive', submitted: 'positive', rejected: 'negative'}[proposal.status]));
+    header.append(node('h3', ticket.ticker + ' · ' + strategyLabel(ticket.strategy)), statusBadge(proposal), modeBadge(proposal));
     review.append(header, node('p', account ? accountLabel(account.account) : 'Synced account unavailable', 'builder-note'),
-      metricGrid([['Contracts', number(ticket.contracts)], ['Strike', money(ticket.strike)],
-        ['Limit credit / share', money(ticket.limitPrice)], ['Expiration', dateLabel(ticket.expiration)]]));
+      node('p', legSummary(ticket), 'ticket-leg'),
+      metricGrid([['Limit credit / share', money(ticket.limitPrice)], ['Estimated credit', money(credit(ticket))],
+        ['Est. buying power impact', collateralLabel(ticket)]]));
     if (risk.snapshotAt) review.append(node('p', 'Brokerage snapshot ' + timeLabel(risk.snapshotAt), 'builder-note'));
 
-    const checks = node('ul', undefined, 'check-list');
-    for (const check of risk.checks) {
-      const labels = {pass: ['Pass', 'positive'], warning: ['Warning', 'warning'], blocked: ['Blocked', 'negative']};
-      const item = node('li');
-      item.append(badge(...labels[check.status]), node('span', check.message));
-      checks.append(item);
-    }
-    review.append(node('h3', 'Risk checks'), checks);
+    review.append(checklist(ticket, risk.checks));
     if (proposal.status === 'submitted' || proposal.status === 'rejected') return;
 
     const actions = document.createElement('div');
@@ -97,8 +150,11 @@ export function setupTradeTicket(api) {
         confirm.disabled = true;
         acknowledge.addEventListener('change', () => {confirm.disabled = !acknowledge.checked;});
       }
-      review.append(node('p', 'Confirmation expires ' + timeLabel(confirmation.expiresAt) + '.', 'builder-note'));
-      actions.append(confirm, button('Refresh risk review', () => change('review')));
+      review.append(node('p', (action === 'submit' ? 'Confirm to record a paper submission in Options Lab. ' :
+        'Confirm to approve this proposal for paper submission. ') +
+        'Confirmation expires ' + timeLabel(confirmation.expiresAt) + '.', 'builder-note'));
+      actions.append(confirm, button('Cancel confirmation', () => selectProposal(proposal.id)),
+        button('Refresh risk review', () => change('review')));
     } else {
       actions.append(button(proposal.status === 'draft' ? 'Review for approval' : 'Review for paper submission',
         () => change('review'), 'button-primary'));
@@ -109,6 +165,29 @@ export function setupTradeTicket(api) {
       if (confirmed && selectedId === proposal.id) await change('reject');
     }, 'button-danger'));
     review.append(actions);
+  }
+
+  function selectProposal(id) {
+    selectedId = id;
+    confirmation = null;
+    feedback(status);
+    render();
+    proposalPicker.focus({preventScroll: false});
+  }
+
+  function renderBlotter() {
+    const rows = proposals.map(proposal => {
+      const {ticket} = proposal;
+      const select = button(ticket.ticker, () => selectProposal(proposal.id), 'blotter-select');
+      select.setAttribute('aria-label', 'Review ' + summary(proposal));
+      if (proposal.id === selectedId) select.setAttribute('aria-current', 'true');
+      return [select, strategyLabel(ticket.strategy), dateLabel(ticket.expiration), money(ticket.strike),
+        number(ticket.contracts), money(ticket.limitPrice), modeBadge(proposal), statusBadge(proposal),
+        timeLabel(proposal.updated_at ?? proposal.created_at)];
+    });
+    blotter.replaceChildren(rows.length ? dataTable('Order Blotter',
+      ['Ticker', 'Strategy', 'Expiration', 'Strike', 'Qty', 'Limit / sh', 'Mode', 'Status', 'Updated'],
+      rows, {numeric: [3, 4, 5]}) : emptyState('Order Blotter', 'Staged proposals will appear here.'));
   }
 
   async function run(request, onSuccess, pending) {
@@ -160,8 +239,15 @@ export function setupTradeTicket(api) {
 
   function load(requestedId) {
     if (typeof requestedId === 'string') {
-      return run(signal => api(path + '/' + encodeURIComponent(requestedId), 'GET', signal), data => {
-        remember(data);
+      return run(async signal => {
+        const [{data}, {data: list}] = await Promise.all([
+          api(path + '/' + encodeURIComponent(requestedId), 'GET', signal),
+          api(path, 'GET', signal).catch(() => ({data: proposals})),
+        ]);
+        return {data: {proposal: data, list}};
+      }, ({proposal, list}) => {
+        proposals = list;
+        remember(proposal);
         confirmation = null;
         return 'Autopilot draft staged for review.';
       }, 'Loading staged proposal…');
@@ -174,38 +260,49 @@ export function setupTradeTicket(api) {
     }, 'Loading paper proposals…');
   }
 
-  form.addEventListener('submit', event => {
+  form.addEventListener('submit', async event => {
     event.preventDefault();
-    const input = new FormData(form);
-    const optionalPrice = key => input.get(key) === '' ? null : Number(input.get(key));
-    const body = {accountId: input.get('accountId'), ticker: input.get('ticker'), strategy: input.get('strategy'),
-      expiration: input.get('expiration'), contracts: Number(input.get('contracts')), strike: Number(input.get('strike')),
-      limitPrice: Number(input.get('limitPrice')), bid: optionalPrice('bid'), ask: optionalPrice('ask'),
-      earningsDate: input.get('earningsDate') || null};
+    if (stageConfirmation || activeRequest || !form.reportValidity()) return;
+    const ticket = readTicket();
+    const account = accounts.find(item => item.account_id === accountPicker.value);
+    if (!account) return;
+    const body = {...ticket, accountId: account.account_id,
+      bid: Number.isFinite(ticket.bid) ? ticket.bid : null, ask: Number.isFinite(ticket.ask) ? ticket.ask : null};
+    const pending = {};
+    stageConfirmation = pending;
+    stageButton.disabled = true;
+    const confirmed = await confirmAction({title: 'Stage this paper proposal?',
+      description: `${legSummary(ticket)} at ${money(ticket.limitPrice)} per share. Estimated credit ${money(credit(ticket))}. ` +
+        `Estimated collateral ${collateralLabel(ticket)} · ${accountLabel(account.account)}. This saves a draft for risk review.`,
+      label: 'Stage paper draft'});
+    if (stageConfirmation !== pending) return;
+    stageConfirmation = null;
+    stageButton.disabled = false;
+    stageButton.focus({preventScroll: true});
+    if (!confirmed) return;
     return run(signal => api(path, 'POST', signal, body), proposal => {
       remember(proposal);
       confirmation = null;
       return 'Draft saved. Review it before approval.';
     }, 'Saving draft…');
   });
-  proposalPicker.addEventListener('change', () => {
-    selectedId = proposalPicker.value;
-    confirmation = null;
-    feedback(status);
-    render();
-  });
+  proposalPicker.addEventListener('change', () => selectProposal(proposalPicker.value));
   refresh.addEventListener('click', load);
   function stage(values) {
     const controls = [...form.elements].filter(control => control.name && control !== accountPicker);
     unstagedFields ??= new Map(controls.map(control => [control, control.value]));
     form.hidden = !values;
     if (values) for (const [name, value] of Object.entries(values)) form.elements.namedItem(name).value = value;
+    priceMode = 'custom';
+    renderPricing();
   }
 
   function clearStage() {
     if (unstagedFields) for (const [control, value] of unstagedFields) control.value = value;
     unstagedFields = null;
     form.hidden = false;
+    priceMode = 'custom';
+    renderPricing();
   }
 
   return {load, setAccounts, stage, clearStage, openDraft(proposal) {
@@ -216,12 +313,15 @@ export function setupTradeTicket(api) {
     render();
   }, setTicker(symbol) {
     if (!unstagedFields) form.elements.ticker.value = symbol;
+    renderPricing();
   }, reset() {
     activeRequest?.abort();
     activeRequest = null;
     proposals = [];
     selectedId = '';
     confirmation = null;
+    stageConfirmation = null;
+    stageButton.disabled = false;
     clearStage();
     form.reset();
     setAccounts([]);

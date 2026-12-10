@@ -1,4 +1,4 @@
-import {dateLabel, node} from '../ui.js';
+import {badge, dateLabel, node} from '../ui.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {expiryDays} from './optionMath.js';
@@ -59,7 +59,11 @@ export function setupStagedGuardrail(section, {onClose}) {
     if (draft.legs.some(leg => leg.source === 'simulated')) checks.append(node('li', 'This strategy includes simulated quotes.'));
     if (!ready) checks.append(node('li', 'Account coverage and buying power are unverified.'));
     const stock = draft.stock.shares ? node('p', draft.stock.shares + ' shares at ' + usd(draft.stock.basis) + ' cost basis', 'builder-note') : null;
-    body.replaceChildren(scroll, ...(stock ? [stock] : []), node('p', amounts.join(' · '), 'lab-staged-totals'), checks);
+    const simulated = draft.legs.some(leg => leg.source === 'simulated');
+    const mode = node('div', undefined, 'builder-actions');
+    mode.append(badge('PAPER / SIMULATED', 'warning'));
+    if (!simulated && draft.legs.every(leg => leg.source === 'live')) mode.append(badge('LIVE QUOTES', 'positive'));
+    body.replaceChildren(mode, scroll, ...(stock ? [stock] : []), node('p', amounts.join(' · '), 'lab-staged-totals'), checks);
     section.hidden = false;
     heading.focus();
   }

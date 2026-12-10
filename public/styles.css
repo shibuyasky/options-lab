@@ -318,6 +318,53 @@ details > :not(summary) { border: 0; box-shadow: none; padding-top: 0; }
 #trade-ticket-review .payoff-metrics dd { font-size: 1.18rem; }
 .chart-scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: .65rem; background: var(--inset); }
 .chart-scroll svg, .chart-scroll canvas { display: block; width: 100%; min-width: 25rem; height: auto; }
+.ticket-pricing, .ticket-leg {
+  padding: .8rem;
+  border: 1px solid var(--line);
+  border-radius: .65rem;
+  background: var(--inset);
+}
+.ticket-pricing legend { padding-inline: .35rem; }
+.ticket-pricing button[aria-pressed="true"] { border-color: var(--accent); background: var(--positive-bg); color: var(--mint); }
+.ticket-pricing input[type="range"], #backtest-results input[type="range"] {
+  width: 100%;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.ticket-leg { font-family: var(--mono); }
+.ticket-checklist { display: grid; gap: .65rem; }
+.ticket-checklist .check-list .badge { align-self: start; }
+.blotter-select { padding: .35rem .65rem; font-weight: 700; }
+.blotter-select[aria-current="true"] { color: var(--mint); border-color: var(--accent); }
+#alert-banners:empty, #journal-metrics:empty { display: none; }
+.trigger-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem .8rem;
+  align-items: center;
+  padding: .8rem 1rem;
+  border: 1px solid var(--warning);
+  border-radius: .65rem;
+  background: var(--warning-bg);
+}
+.trigger-banner > :last-child { color: var(--muted); }
+#journal-metrics { display: grid; gap: .55rem; }
+.journal-strategy { color: var(--mint); background: var(--positive-bg); border-color: var(--accent); }
+.backtest-chart svg { min-width: 35rem; cursor: crosshair; }
+.backtest-chart text { fill: var(--muted); font-size: 14px; }
+.backtest-chart .plot-title { fill: var(--ink); font-weight: 700; }
+.backtest-chart .plot-grid { stroke: var(--control); }
+.backtest-chart .plot-line { fill: none; stroke-width: 2; }
+.backtest-chart .plot-line.equity { stroke: var(--accent); }
+.backtest-chart .plot-line.drawdown { stroke: var(--negative); }
+.backtest-chart .plot-fill.equity { fill: var(--positive-bg); }
+.backtest-chart .plot-fill.drawdown { fill: var(--negative-bg); }
+.backtest-chart .plot-cursor { stroke: var(--muted); stroke-dasharray: 4 4; }
+.backtest-chart .plot-marker { stroke: var(--ink); stroke-width: 1.25; }
+.backtest-chart .plot-marker.equity { fill: var(--accent); }
+.backtest-chart .plot-marker.drawdown { fill: var(--negative); }
+.backtest-readout { display: flex; flex-wrap: wrap; gap: .45rem 1rem; font-family: var(--mono); }
+.backtest-readout > span { color: var(--muted); }
 #payoff-chart text { fill: var(--muted); font-size: 14px; }
 #payoff-chart .payoff-grid { stroke: var(--line); }
 #payoff-chart .payoff-zero { stroke: var(--muted); stroke-dasharray: 5 5; }

@@ -211,9 +211,9 @@
         </section>
         <section id="panel-ticket" class="view" role="tabpanel" aria-labelledby="tab-ticket" tabindex="0" hidden>
           <header class="view-header">
-            <div><h1 id="trade-ticket-heading">Trade Guardrails Ticket</h1>
+            <div><h1 id="trade-ticket-heading">Guardrailed Trade Ticket</h1>
             <p>Draft covered calls or cash-secured puts and review the risk checks before paper confirmation.</p></div>
-            <span class="badge" data-tone="warning">Paper trading</span>
+            <span class="badge" data-tone="warning">PAPER / SIMULATED</span>
           </header>
           <p class="mode-note" data-tone="warning">Paper confirmations are recorded in Options Lab. No brokerage order is placed.</p>
           <div id="live-lab-staged"></div>
@@ -239,7 +239,18 @@
                   <label>Option ask (optional) <input name="ask" type="number" min="0.01" max="1000000" step="0.01"></label>
                   <label>Next earnings date (optional) <input name="earningsDate" type="date"></label>
                 </div>
-                <button class="button-primary" type="submit">Create draft</button>
+                <fieldset class="ticket-pricing">
+                  <legend>Limit pricing</legend>
+                  <div id="ticket-price-modes" class="builder-actions" role="group" aria-label="Limit price preset">
+                    <button type="button" data-price-mode="mid" aria-pressed="false">Mid</button>
+                    <button type="button" data-price-mode="natural" aria-pressed="false">Natural</button>
+                    <button type="button" data-price-mode="custom" aria-pressed="true">Custom Limit</button>
+                  </div>
+                  <label>Custom limit across bid–ask <input id="ticket-limit-slider" type="range" step="0.01" disabled></label>
+                  <p id="ticket-price-hint" class="builder-note"></p>
+                </fieldset>
+                <div id="ticket-preview" class="result-stack"></div>
+                <button id="ticket-stage" class="button-primary" type="submit">Review &amp; stage draft</button>
               </fieldset>
             </form>
             <div class="surface">
@@ -252,6 +263,7 @@
               <div id="trade-ticket-review" class="result-stack"></div>
             </div>
           </div>
+          <div id="order-blotter"></div>
         </section>
         <section id="panel-wheel" class="view" role="tabpanel" aria-labelledby="tab-wheel" tabindex="0" hidden>
           <header class="view-header">
@@ -393,9 +405,10 @@
         </section>
         <section id="panel-alerts" class="view" role="tabpanel" aria-labelledby="tab-alerts" tabindex="0" hidden>
           <header class="view-header">
-            <div><h1 id="alerts-heading">Alerts</h1>
-            <p>Check expiration and in-the-money rules on demand using New York calendar days and brokerage quotes.</p></div>
+            <div><h1 id="alerts-heading">Alerts Center</h1>
+            <p>Check date and market thresholds on demand. Delta, profit target, and IV Rank rules are saved in this browser for your sign-in.</p></div>
           </header>
+          <div id="alert-banners" class="result-stack" aria-live="polite"></div>
           <div class="builder-columns workspace-columns">
           <form id="alert-form" class="surface">
             <fieldset id="alert-fields">
@@ -403,13 +416,25 @@
               <div class="builder-fields">
                 <label>Ticker <input name="ticker" maxlength="15" placeholder="AAPL" required></label>
                 <label>Expiration <input name="expiration" type="date" required></label>
-                <label>Alert type <select name="kind"><option value="expiration">Expiration</option><option value="itm">In the money</option></select></label>
+                <label>Alert type <select name="kind">
+                  <option value="expiration">DTE ≤ N days</option><option value="delta">Absolute delta threshold</option>
+                  <option value="profit">Profit target %</option><option value="iv-rank">IV Rank spike</option>
+                  <option value="itm">In the money</option>
+                </select></label>
               </div>
               <label id="alert-expiration-fields">Days before expiration <input name="daysBefore" type="number" min="0" max="365" value="7" required></label>
-              <fieldset id="alert-itm-fields" class="builder-fields" hidden disabled aria-label="In-the-money threshold">
+              <fieldset id="alert-contract-fields" class="builder-fields" hidden disabled aria-label="Option contract">
                 <label>Option type <select name="optionType"><option value="CALL">Call</option><option value="PUT">Put</option></select></label>
                 <label>Strike <input name="strike" type="number" min="0.01" max="1000000" step="any" required></label>
-                <label>Minimum ITM % <input name="thresholdPercent" type="number" min="0" max="100" step="0.01" value="0" required></label>
+              </fieldset>
+              <label id="alert-itm-fields" hidden>Minimum ITM % <input name="thresholdPercent" type="number" min="0" max="100" step="0.01" value="0" required disabled></label>
+              <label id="alert-market-threshold" hidden><span id="alert-threshold-label"></span>
+                <input name="marketThreshold" type="number" step="0.01" required disabled>
+              </label>
+              <fieldset id="alert-profit-fields" class="builder-fields" hidden disabled aria-label="Entry premium">
+                <label>Position side <select name="positionSide"><option value="short">Short</option><option value="long">Long</option></select></label>
+                <label>Entry premium per share (USD) <input name="entryPrice" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                <p class="builder-note">Profit uses the bid to close a long and the ask to close a short, as a percentage of entry premium before fees.</p>
               </fieldset>
               <div class="builder-actions">
                 <button class="button-primary" type="submit">Add rule</button>
@@ -425,8 +450,9 @@
         <section id="panel-journal" class="view" role="tabpanel" aria-labelledby="tab-journal" tabindex="0" hidden>
           <header class="view-header">
             <div><h1 id="journal-heading">Trade Journal</h1>
-            <p>Record decisions, review trade notes, and organize them with tags.</p></div>
+            <p>Record trade decisions, strategy tags, and realized results.</p></div>
           </header>
+          <div id="journal-metrics"></div>
           <div class="builder-columns workspace-columns">
           <form id="journal-form" class="surface">
             <fieldset id="journal-fields">
@@ -435,6 +461,7 @@
                 <label>Trade date <input name="tradedOn" type="date"></label>
                 <label>Ticker <input name="ticker" maxlength="15" placeholder="AAPL"></label>
                 <label>Strategy <input name="strategy" maxlength="80" placeholder="Covered call"></label>
+                <label>Realized P&amp;L (USD) <input name="realizedPnl" type="number" step="0.01" min="-1000000000" max="1000000000" placeholder="Blank for open or untracked"></label>
               </div>
               <label>Note <textarea name="note" rows="4" maxlength="4000" required></textarea></label>
               <label>Tags (one per line) <textarea name="tags" rows="2" maxlength="395" placeholder="earnings&#10;rolled"></textarea></label>
@@ -450,7 +477,7 @@
         </section>
         <section id="panel-backtest" class="view" role="tabpanel" aria-labelledby="tab-backtest" tabindex="0" hidden>
           <header class="view-header">
-            <div><h1 id="backtest-heading">Strategy Backtester</h1>
+            <div><h1 id="backtest-heading">Historical Strategy Backtester</h1>
             <p>Simulate one contract at a time from historical daily closing prices and modeled option premiums.</p></div>
             <span class="badge" data-tone="warning">Theoretical · Black–Scholes</span>
           </header>

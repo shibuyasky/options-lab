@@ -1,5 +1,5 @@
 import {accountLabel} from './formatters.js';
-import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, timeLabel} from './ui.js';
+import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid, money, node, number, timeLabel} from './ui.js';
 import {setupPayoffChart} from './components/payoffChart.js';
 import {analyzeStrategy} from './components/strategyAnalytics.js';
 import {isoDay, optionValue, rate} from './components/optionMath.js';
@@ -210,10 +210,14 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft}) {
     const stageStatus = node('p', undefined, 'feedback');
     stageStatus.setAttribute('role', 'status');
     let staged = false, savedDraft;
-    const stage = button('Approve & Stage Ticket', async () => {
+    const stage = button('Review & Stage Ticket', async () => {
       if (isBlocked(proposal)) return;
       if (staged) return showTicket(proposal, savedDraft);
       const {signal} = lifetime;
+      const confirmed = await confirmAction({title: 'Stage this paper ticket?',
+        description: proposal.ticker + ' · ' + strategyLabel[proposal.strategy] + '. Review the staged ticket before paper confirmation.',
+        label: 'Stage paper ticket'});
+      if (!confirmed || signal.aborted || !card.isConnected) return;
       stage.disabled = true;
       feedback(stageStatus, 'Staging ticket…', 'loading');
       try {
