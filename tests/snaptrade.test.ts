@@ -1,0 +1,109 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import type {PoolClient} from 'pg';
+import {brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError} from '../src/services/snaptrade.ts';
+
+test('tenant-bound encrypted secrets and read-only portal never expose credentials',async()=>{
+ const previous=process.env.BROKER_ENCRYPTION_KEY, origin=process.env.APP_ORIGIN;
+ process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);process.env.APP_ORIGIN='https://workspace.example';
+ const rows=new Map<string,{user_id:string;secret:unknown}>();
+ const c={query:async(sql:string,args:unknown[])=>{
+  if(sql.startsWith('SELECT user_id'))return {rows:rows.has(String(args[0]))?[rows.get(String(args[0]))]:[]};
+  if(sql.startsWith('INSERT INTO broker_users'))rows.set(String(args[0]),{user_id:String(args[1]),secret:JSON.parse(String(args[2]))});
+  return {rows:[]};
+ }} as unknown as PoolClient;
+ let registrations=0;
+ const sdk={authentication:{
+  registerSnapTradeUser:async({userId}:{userId:string})=>{registrations++;return {data:{userId,userSecret:'sensitive-secret'}};},
+  loginSnapTradeUser:async(input:Record<string,unknown>)=>{
+   assert.equal(input.connectionType,'read');
+   assert.equal(input.customRedirect,'https://workspace.example/?broker=connected');
+   return {data:{redirectURI:'https://connect.snaptrade.com/test'}};
+  }
+ }} as unknown as ReturnType<typeof snaptradeClient>;
+ try{
+  const response=await connectBroker(c,'tenant-a',sdk);
+  assert(!JSON.stringify(response).includes('secret'));
+  assert(!JSON.stringify(rows.get('tenant-a')).includes('sensitive-secret'));
+  assert.equal((await credentials(c,'tenant-a',false,sdk))?.userSecret,'sensitive-secret');
+  assert.equal(await credentials(c,'tenant-b',false,sdk),null);
+  await connectBroker(c,'tenant-a',sdk);assert.equal(registrations,1);
+  assert.notEqual(brokerUserId('tenant-a'),brokerUserId('tenant-b'));
+  rows.set('tenant-b',rows.get('tenant-a')!);
+  await assert.rejects(credentials(c,'tenant-b',false,sdk));
+ }finally{
+  if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;
+  if(origin===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=origin;
+ }
+});
+test('portfolio reads always bind tenant and normalize option economics',async()=>{
+ const c={query:async(sql:string,args:unknown[])=>{
+  assert.match(sql,/WHERE tenant_id=\$1/);assert.deepEqual(args,['tenant-b']);return {rows:[]};
+ }} as unknown as PoolClient;
+ assert.deepEqual(await readPortfolio(c,'tenant-b'),{accounts:[]});
+ const p=normalizePosition({instrument:{kind:'option',symbol:'OCC',underlying:{symbol:'ABC'},strike_price:'100',expiration_date:'2027-01-01',option_type:'PUT',multiplier:'100'},units:'-2',price:'1.5',cost_basis:'2'});
+ assert.equal(p.marketValue,'-300');assert.equal(p.putCall,'PUT');assert.equal(p.averageCost,'2');
+});
+test('read-only routes retain execution gate and schema uses active session RLS',()=>{
+ const api=readFileSync(new URL('../api/[...route].ts',import.meta.url),'utf8');
+ assert.match(api,/path==='orders\/submit'/);assert.match(api,/executionEnabled:false/);
+ const sql=readFileSync(new URL('../database/003_snaptrade_readonly.sql',import.meta.url),'utf8');
+ assert.match(sql,/FORCE ROW LEVEL SECURITY/);assert.match(sql,/tenant_id = \(SELECT auth_api.current_tenant/);
+});
+
+
+for (const cleanupFails of [false,true]) {
+ test('registration persistence failure preserves the database error when cleanup '+(cleanupFails?'fails':'succeeds'),async()=>{
+  const previous=process.env.BROKER_ENCRYPTION_KEY;
+  process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
+  const persistenceError=new Error('Credential persistence failed');
+  const calls:string[]=[];
+  const c={query:async(sql:string)=>{
+   if(sql.startsWith('INSERT INTO broker_users')){calls.push('save');throw persistenceError;}
+   return {rows:[]};
+  }} as unknown as PoolClient;
+  const sdk={authentication:{
+   registerSnapTradeUser:async(input:{userId:string})=>{
+    assert.equal(input.userId,brokerUserId('tenant-a'));
+    calls.push('register');return {data:{userSecret:'sensitive-secret'}};
+   },
+   deleteSnapTradeUser:async(input:{userId:string})=>{
+    assert.deepEqual(input,{userId:brokerUserId('tenant-a')});
+    calls.push('delete');
+    if(cleanupFails)throw new Error('Cleanup unavailable');
+    return {data:{}};
+   }
+  }} as unknown as ReturnType<typeof snaptradeClient>;
+  try {
+   await assert.rejects(credentials(c,'tenant-a',true,sdk),(error:unknown)=>error===persistenceError);
+   assert.deepEqual(calls,['register','save','delete']);
+  }finally{
+   if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;
+   else process.env.BROKER_ENCRYPTION_KEY=previous;
+  }
+ });
+}
+
+test('SnapTrade migration table and index creation is guarded for reruns',()=>{
+ const sql=readFileSync(new URL('../database/003_snaptrade_readonly.sql',import.meta.url),'utf8');
+ const statements=sql.match(/CREATE\s+(?:TABLE|(?:UNIQUE\s+)?INDEX)\b[^;]*/gi) ?? [];
+ assert.equal(statements.length,3);
+ for(const statement of statements)assert.match(statement,/^CREATE\s+(?:TABLE|(?:UNIQUE\s+)?INDEX)\s+IF NOT EXISTS\b/i);
+});
+
+test('broker diagnostics preserve status and message while removing secrets and request URLs',()=>{
+ const original=console.error;
+ const logs:string[]=[];
+ console.error=(value:unknown)=>{logs.push(String(value));};
+ try{
+  logBrokerError('listUserAccounts',{message:'Request failed at https://example.com/?userSecret=hidden',
+    response:{status:403,data:{message:'Access denied for runtime-secret',userSecret:'runtime-secret'}}},['runtime-secret']);
+  const entry=JSON.parse(logs[0]);
+  assert.equal(entry.status,403);
+  assert.equal(entry.operation,'listUserAccounts');
+  assert.match(entry.sdkMessage,/Access denied/);
+  assert(!logs[0].includes('runtime-secret'));
+  assert(!logs[0].includes('https://example'));
+ }finally{console.error=original;}
+});

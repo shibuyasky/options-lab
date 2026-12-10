@@ -47,3 +47,5 @@ button:disabled {
   outline: 2px solid #9ddbd2;
   outline-offset: 4px;
 }
+
+table{width:100%;border-collapse:collapse;display:block;overflow:auto;margin-bottom:1.5rem}th,td{text-align:left;padding:.6rem;border-bottom:1px solid #445}#broker-status{min-height:1.5em}
