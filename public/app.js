@@ -282,6 +282,14 @@ async function initialize() {
     try {
       const storage = globalThis[storageName];
       storage.removeItem('options-lab.connect-live');
+      // Remove legacy intent flags without touching saved workspace data.
+      const staleKeys = [];
+      for (let index = 0; index < storage.length; index++) {
+        const key = storage.key(index);
+        if (/^options[-_.]?lab[.:_-]/i.test(key ?? '') &&
+            /(?:pending|login|redirect|connect[-_.]?live)/i.test(key)) staleKeys.push(key);
+      }
+      for (const key of staleKeys) storage.removeItem(key);
       if (storageName === 'localStorage' || (!params.has('code') && !params.has('state'))) {
         storage.removeItem(transactionKey);
       }
@@ -294,6 +302,9 @@ async function initialize() {
       await completeLogin(params);
     } catch (error) {
       message = error instanceof AuthRequestError ? error.message : 'Could not complete sign-in. Try again.';
+    } finally {
+      // Failed callbacks must not leave a transaction available for replay.
+      try { sessionStorage.removeItem(transactionKey); } catch { /* Storage may be disabled. */ }
     }
   }
   if (paperWorkspace.hidden) await renderSession(message);

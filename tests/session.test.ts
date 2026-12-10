@@ -222,11 +222,22 @@ test('browser authorization preserves exact audience and callback and rejects co
 test('startup and callback returns never replay stored login intent', async () => {
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const initialize = source.slice(source.indexOf('async function initialize()'), source.indexOf('async function brokerApi('));
-  for (const search of ['', '?error=access_denied', '?code=code&state=state', '?state=invalid']) {
+  for (const search of ['', '?broker=connected', '?error=access_denied', '?code=code&state=state', '?state=invalid']) {
     for (const callbackFails of [false, true]) {
       const stores = [new Map([['options-lab.connect-live', 'true'], ['options-lab.pkce', 'transaction'], ['unrelated', 'keep']]),
         new Map([['options-lab.connect-live', 'true'], ['options-lab.pkce', 'transaction'], ['unrelated', 'keep']])];
-      const storage = (values: Map<string, string>) => ({removeItem: (key: string) => values.delete(key)});
+      for (const values of stores) {
+        values.set('options-lab.pending-login', 'true');
+        values.set('options-lab.redirect', '/authorize');
+        values.set('optionslab.pendingRedirect', '/authorize');
+        values.set('options-lab.workspace', 'keep');
+        values.set('unrelated.pending-login', 'keep');
+      }
+      const storage = (values: Map<string, string>) => ({
+        get length() { return values.size; },
+        key: (index: number) => [...values.keys()][index] ?? null,
+        removeItem: (key: string) => values.delete(key),
+      });
       let callbacks = 0;
       let message = '';
       const unexpectedRedirect = () => { throw new Error('Startup must not initiate login or connection'); };
@@ -238,8 +249,8 @@ test('startup and callback returns never replay stored login intent', async () =
         async completeLogin(params: URLSearchParams) {
           callbacks++;
           assert.equal(stores[1].has('options-lab.pkce'), params.has('code') || params.has('state'));
-          stores[1].delete('options-lab.pkce');
           if (callbackFails) throw new Error('Callback failed');
+          stores[1].delete('options-lab.pkce');
         },
         async renderSession(value: string) {message = value;},
         startLogin: unexpectedRedirect,
@@ -251,9 +262,11 @@ test('startup and callback returns never replay stored login intent', async () =
       // A second initialization models a hard refresh after callback URL cleanup.
       vm.runInContext("location.search = ''", context);
       await vm.runInContext('initialize()', context);
-      assert.equal(callbacks, search ? 1 : 0);
+      assert.equal(callbacks, /[?&](code|state|error)=/.test(search) ? 1 : 0);
       assert.equal(message, '');
-      for (const values of stores) assert.deepEqual([...values], [['unrelated', 'keep']]);
+      for (const values of stores) assert.deepEqual([...values], [
+        ['unrelated', 'keep'], ['options-lab.workspace', 'keep'], ['unrelated.pending-login', 'keep'],
+      ]);
     }
   }
 });
