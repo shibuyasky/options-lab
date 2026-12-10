@@ -68,3 +68,19 @@ Use a SnapTrade commercial integration authorized for the relevant brokerage. Th
 - [ ] Connect and sync a test brokerage. Verify authorization, balance, position, and freshness fields. Exercise strategy templates and payoff, portfolio analysis, the scanner and its source label, the Wheel ledger, alerts, journal, and a sample backtest.
 - [ ] Review a paper proposal with fresh test data. Confirm that stale or insufficiently covered proposals are blocked, warnings require acknowledgment, and approval and submission require separate confirmations. Confirm the paper audit is recorded and live submission is blocked.
 - [ ] Verify production variables and migration target, then repeat health, sign-in, and read-only broker checks on the staged production build before promotion. Keep the previous deployment available for application rollback. A Vercel rollback only changes the app deployment, so handle any database restore separately using the recorded Neon restore point.
+
+## Final integration audit
+
+Run the three release checks from the repository root.
+
+```sh
+npm run typecheck
+npm test
+npm run build
+```
+
+The additional database integration test requires a disposable migrated PostgreSQL database with separate runtime and auth logins. Supply loopback-only `AUDIT_APP_DATABASE_URL` and `AUDIT_AUTH_DATABASE_URL`, then run `node --experimental-strip-types --test tests/integration/backend.test.ts`. Apply `database/migrate_all.sql` twice to verify rerun behavior before testing.
+
+The final local audit exercised the real HTTPS browser, rewritten API routes, and PostgreSQL RLS with fixture identity, brokerage, Redis, and market transports. It covered brokerage return synchronization, scanner filters, chain expiration changes, templates, payoff charts, Wheel tracking, journal CRUD, alerts, backtests, and the paper proposal lifecycle. Browser instrumentation captured zero console errors and zero unhandled rejections after fixing the research confirmation dialog. External fonts were fulfilled locally during the network-isolated browser run.
+
+Production and Preview require their own configured environment scopes. Confirm dependency readiness fields in health, then repeat the authenticated acceptance flow on the intended deployment. Local fixture verification does not certify provider availability or Vercel cold-start latency.

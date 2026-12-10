@@ -141,3 +141,11 @@ Template fields are `name`, `minDte`, `maxDte`, `targetDelta` (absolute value fr
 
 Payoff requests specify `strategy`, `dte`, `contracts`, `legs` in ascending strike order, and `stockBasis` for a covered call or collar. Each leg supplies a `strike` and an unsigned per-share `premium`. The six strategy keys are `covered-call`, `cash-secured-put`, `bull-put-spread`, `bear-call-spread`, `iron-condor`, and `collar`. The simulator assumes 100 shares per contract and reports simple annualized return on capital as best expiration P/L divided by capital, multiplied by 365 divided by DTE. Capital is net stock cost for stock positions, cash collateral less premium for cash-secured puts, and maximum loss for spreads.
 
+
+## Integrated trading workspace
+
+The workspace includes the ticker ribbon and command palette, account telemetry with beta-weighted SPY delta, an interactive option chain ladder, and a strategy tray with expiration and theoretical payoff curves. Presets support single-leg and multi-leg analysis, stock coverage, target dates, and IV scenarios. Quote badges identify live, delayed, and simulated inputs.
+
+AI Autopilot ranks proposals using synced holdings and available market data. The Wheel ledger reconciles brokerage transactions. Alerts, structured journal entries, and the historical backtester share the authenticated workspace. Research-page proposal staging uses the same confirmation dialog as the main workspace.
+
+Browser contracts use top-level objects for authentication, brokerage, market feeds, and portfolio analysis. Strategy templates, telemetry, Wheel, alerts, journal, backtests, and paper proposals use `{data: ...}`. Consult the architecture guide for the browser endpoint map.

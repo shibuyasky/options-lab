@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {blackScholes} from '../src/services/blackScholes.ts';
@@ -56,4 +57,15 @@ test('credit-spread presets skip delta targets with no quoted protective wing', 
   ];
   const preset = selectPreset('bear-call-spread', {spot: 100, days: 30, calls, puts: []});
   assert.deepEqual(preset.legs, [{contract: calls[0], side: 'sell'}, {contract: calls[1], side: 'buy'}]);
+});
+
+
+test('both browser entry points provide the shared staging confirmation dialog', () => {
+  for (const page of ['index.html', 'research/index.html']) {
+    const html = readFileSync(new URL('../public/' + page, import.meta.url), 'utf8');
+    for (const id of ['confirm-dialog', 'confirm-title', 'confirm-description', 'confirm-action']) {
+      assert.equal(html.split('id="' + id + '"').length - 1, 1, page + ' requires ' + id);
+    }
+    assert.match(html, /<form method="dialog">/);
+  }
 });

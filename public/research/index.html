@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/components/optionStrategyLab.css">
   <link rel="stylesheet" href="/autopilot.css">
+  <link rel="icon" href="data:,">
 </head>
 <body>
   <a class="skip-link" href="#research-main">Skip to content</a>
@@ -140,5 +141,15 @@
   <script src="/research/app1.js" defer></script>
   <script src="/research/app2.js" defer></script>
   <script type="module" src="/research/copilot.js"></script>
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title" aria-describedby="confirm-description">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-description"></p>
+      <div class="builder-actions">
+        <button value="cancel" autofocus>Cancel</button>
+        <button id="confirm-action" class="button-danger" value="confirm">Confirm</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

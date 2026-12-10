@@ -52,3 +52,29 @@ flowchart LR
 - Review warns about missing or wide quotes, upcoming expiration, and missing or relevant earnings dates. Approval and paper submission rerun risk checks and each require a fresh, one-use, session-bound confirmation valid for five minutes. Warnings require explicit acknowledgment. The proposal audit is append-only.
 - A paper submission records the decision without a broker order or fill simulation. The SnapTrade integration requests read access, legacy order submission is blocked, and the app has no live connector. Keep `ENABLE_LIVE_TRADING=false`.
 - API responses use `Cache-Control: no-store` and an `X-Request-Id` that correlates with structured request logs. `GET /api/health` returns 200 with core demo and live readiness, database and RLS probes, broker encryption and SnapTrade states, and market feed configuration. Results are reused for 10 seconds per function instance.
+
+## Terminal integration contracts
+
+The browser loads ES modules from `public/`. `app.js` owns session transitions and the JSON transport. Feature modules render values through text nodes and DOM APIs. The option chain and chart components live in `public/components/`. Both HTML entry points provide the shared confirmation dialog.
+
+| Browser flow | Method and route | Success response |
+| --- | --- | --- |
+| Session and public configuration | GET `/api/auth/session`, GET `/api/auth/config` | Bootstrap or configuration object |
+| Sign-in and logout | POST `/api/auth/session`, POST `/api/auth/logout` | Authentication state |
+| Brokerage portal and sync | POST `/api/brokers/connect`, POST `/api/brokers/sync` | Redirect URI or connected/accounts |
+| Portfolio and telemetry | GET `/api/portfolio`, GET `/api/portfolio/telemetry` | Connected/accounts or data |
+| Ticker ribbon | GET `/api/market/overview?symbols=SPY,QQQ` | Quotes, source, retrieval timestamp |
+| Interactive chain | GET `/api/market/chain?symbol=SPY&expiration=YYYY-MM-DD` | Expirations, calls, puts, spot, provenance |
+| Account scanner | GET `/api/market/options/{symbol}?template=wheel&kind=CALL` | Chain, candidates, account analysis |
+| Autopilot and portfolio report | POST `/api/analysis/autopilot`, POST `/api/analysis/portfolio` | Data or report/metrics object |
+| Templates | GET/POST `/api/strategies`, PATCH/DELETE `/api/strategies/{id}` | Data |
+| Payoff | POST `/api/strategies/payoff` | Data |
+| Wheel | GET/POST/PATCH `/api/wheel` | Data |
+| Alerts | GET/POST `/api/alerts`, PATCH/DELETE `/api/alerts/{id}`, POST `/api/alerts/check` | Data |
+| Journal | GET/POST `/api/journal`, PATCH/DELETE `/api/journal/{id}` | Data |
+| Backtest | POST `/api/backtest` | Data |
+| Paper proposals | GET/POST `/api/trades/proposals`, GET `/api/trades/proposals/{id}`, POST actions `review`, `approve`, `reject`, `submit` | Data |
+
+The rewrite forwards the original API path through `__path` and preserves ordinary query parameters. Direct API paths take precedence over a caller-supplied `__path`. Route resolution checks HTTP methods before invoking services. Writes require the exact configured Origin and JSON content type, then pass strict Zod body validation.
+
+Cold imports initialize service objects while database pools remain lazy. Anonymous bootstrap skips database access. Health returns HTTP 200 with individual readiness states, including degraded dependencies. A healthy HTTP response alone does not establish live readiness. Authenticated tenant quotas use Redis with an instance-local fallback. Sign-in abuse controls require Redis and a trusted platform IP.
