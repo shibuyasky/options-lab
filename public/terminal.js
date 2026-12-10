@@ -78,7 +78,7 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
+export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, presets}) {
   byId('terminal-fonts').media = 'all';
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
@@ -233,8 +233,8 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
     }
     symbol = next;
     chosen = true;
-    onSymbol(symbol);
     if (mode !== 'live' && !quotes.has(symbol)) quotes.set(symbol, simulatedQuote(symbol, Date.now()));
+    onSymbol(symbol);
     renderWatch();
     if (mode === 'live' && !quotes.has(symbol)) {
       stopPolling();
@@ -259,12 +259,13 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
     const commands = [...symbols].map(([ticker, [name]]) => ({
       label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker),
     }));
+    commands.push({label: 'Option Chain', detail: 'Workspace', run: onOptionLab});
+    for (const [key, label] of presets) {
+      commands.push({label, detail: 'Strategy Builder preset', run: () => onPreset(key)});
+    }
     if (mode === 'live') {
       for (const tab of document.querySelectorAll('.workspace-tabs [role="tab"]')) {
         commands.push({label: tab.textContent.trim(), detail: 'Workspace', run: () => onTab(tab)});
-      }
-      for (const option of byId('payoff-form').elements.strategy.options) {
-        commands.push({label: option.textContent, detail: 'Strategy preset', run: () => onPreset(option.value)});
       }
     } else if (mode === 'paper') {
       commands.push({label: 'Paper portfolio', detail: 'Workspace', run: () => byId('paper-heading').focus()});
@@ -375,7 +376,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
   }
 
   function setMode(next) {
-    if (mode === next) return;
+    if (mode === next) return onMode(mode);
     if (palette.open) closePalette();
     stopPolling();
     mode = next;
@@ -391,9 +392,10 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset}) {
       renderWatch();
       void poll();
     }
+    onMode(mode);
     if (chosen) onSymbol(symbol);
   }
 
   void poll();
-  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : ''};
+  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', quotePrice: ticker => quotes.get(ticker)?.price};
 }

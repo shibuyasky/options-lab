@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link id="terminal-fonts" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/components/optionStrategyLab.css">
   <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -23,6 +24,7 @@
         <span>Search or run a command</span><kbd id="command-shortcut">Ctrl K</kbd>
       </button>
       <div class="terminal-controls">
+        <button type="button" id="open-option-lab" class="button-quiet" aria-label="Option Chain"><span class="lab-nav-full">Option Chain</span><span class="lab-nav-short" aria-hidden="true">Chain</span></button>
         <span id="feed-status" class="feed-status" data-source="simulated" role="status"><i aria-hidden="true"></i><span>Simulated</span></span>
         <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Live 5s</span></button>
         <div id="session-controls" class="session-controls" hidden>
@@ -54,6 +56,7 @@
         <h1 id="auth-heading">Research, plan, and review your trades<span>.</span></h1>
         <p>Analyze synced positions, compare options strategies, and review paper trade proposals.</p>
         <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch paper workspace <span aria-hidden="true">↗</span></button>
+        <button type="button" id="preview-option-lab">Explore the option chain</button>
         <button type="button" id="login" hidden>Sign in to live workspace</button>
         <button type="button" id="retry" hidden>Retry</button></div>
         <div class="auth-footer"><p id="status" class="feedback" role="status" data-state="loading">Checking your session…</p>
@@ -88,6 +91,83 @@
       <p id="paper-status" class="feedback" role="status"></p>
       <div id="paper-results" class="result-stack"></div>
     </section>
+    <div id="option-lab-home">
+      <section id="option-lab" class="option-lab" aria-labelledby="lab-heading">
+        <header class="lab-header">
+          <div>
+            <p class="eyebrow">Options terminal</p>
+            <h1 id="lab-heading" tabindex="-1">Option Chain <span>&amp; Strategy Builder</span></h1>
+          </div>
+          <form id="lab-symbol-form" class="lab-symbol-form">
+            <label for="lab-symbol" class="sr-only">Underlying ticker</label>
+            <input id="lab-symbol" type="search" value="SPY" maxlength="15" autocomplete="off" spellcheck="false" required>
+            <button type="submit">Load ticker</button>
+          </form>
+        </header>
+        <div class="lab-market">
+          <div class="lab-instrument"><strong id="lab-symbol-label">SPY</strong><span id="lab-spot">—</span></div>
+          <dl><div><dt>ATM IV</dt><dd id="lab-iv">—</dd></div><div><dt>1 SD expected move</dt><dd id="lab-move">—</dd></div></dl>
+          <span id="lab-source" class="lab-source">Option quotes</span>
+          <button id="lab-refresh" type="button" aria-label="Refresh option chain" title="Refresh option chain">↻</button>
+        </div>
+        <div class="lab-expiry-bar">
+          <h2 id="lab-expiry-heading">Expiration</h2>
+          <button id="lab-prev-expiries" type="button" aria-label="Scroll to earlier expirations">‹</button>
+          <div id="lab-expirations" role="group" aria-labelledby="lab-expiry-heading"></div>
+          <button id="lab-next-expiries" type="button" aria-label="Scroll to later expirations">›</button>
+        </div>
+        <p id="lab-status" class="feedback" role="status"></p>
+        <div class="lab-grid">
+          <section class="lab-panel lab-chain" aria-labelledby="lab-chain-heading">
+            <div class="lab-panel-header">
+              <div><h2 id="lab-chain-heading">Strike ladder</h2><p id="lab-chain-date">Choose an expiration</p></div>
+              <button id="lab-center" type="button">Center on spot</button>
+            </div>
+            <div class="lab-ladder-key"><span>Bid <strong>Sell</strong></span><span>Ask <strong>Buy</strong></span><span class="lab-itm-key">In the money</span></div>
+            <div id="lab-ladder-empty" class="lab-empty">Quotes appear here when the chain loads.</div>
+            <div id="lab-ladder" tabindex="0" role="region" aria-label="Scrollable call, strike and put ladder" hidden></div>
+          </section>
+          <section class="lab-panel lab-builder" aria-labelledby="lab-builder-heading">
+            <div class="lab-panel-header">
+              <div><h2 id="lab-builder-heading">Strategy builder</h2><p id="lab-leg-count">0 legs</p></div>
+              <button id="lab-clear" type="button">Clear strategy</button>
+            </div>
+            <div id="lab-presets" class="lab-presets" role="group" aria-label="Strategy presets"></div>
+            <p id="lab-legs-empty" class="lab-empty">Select a preset, or click a bid or ask to add your first leg.</p>
+            <dl id="lab-metrics" class="lab-metrics" aria-label="Strategy metrics"></dl>
+            <div class="lab-chart-section">
+              <div class="lab-chart-heading"><h3>Payoff analysis</h3><p id="lab-valuation"></p></div>
+              <div class="lab-chart-legend" aria-label="Payoff chart legend">
+                <span class="lab-legend-expiry">Expiration P/L</span><span class="lab-legend-theory" id="lab-theory-label">T+0 theoretical</span><span class="lab-legend-band">1 SD move</span>
+              </div>
+              <div class="lab-chart-wrap">
+                <svg id="lab-chart" viewBox="0 0 600 300" tabindex="0" role="img" aria-label="Strategy payoff. Use left and right arrow keys to inspect underlying prices." hidden></svg>
+                <p id="lab-tooltip" class="lab-chart-tooltip" role="status" aria-live="off" hidden></p>
+                <div id="lab-chart-placeholder" class="lab-empty">Add a priced leg to see the payoff.</div>
+              </div>
+              <div class="lab-sliders">
+                <label for="lab-target-date"><span>Target date <output id="lab-target-value" for="lab-target-date">—</output></span><input id="lab-target-date" type="range" min="0" max="100" step="1" value="100"></label>
+                <label for="lab-iv-shift"><span>Implied volatility shift <output id="lab-iv-value" for="lab-iv-shift">0.0 pts</output></span><input id="lab-iv-shift" type="range" min="-50" max="50" step="0.5" value="0"></label>
+              </div>
+              <p id="lab-chart-model" class="lab-model"></p>
+            </div>
+            <div class="lab-tray-heading"><h3>Strategy legs</h3><button id="lab-stock-toggle" type="button">Add shares</button></div>
+            <div id="lab-stock-fields" class="lab-stock" hidden>
+              <label>Shares <input id="lab-stock-shares" type="number" min="1" max="100000" step="1" required></label>
+              <label>Cost / share <input id="lab-stock-basis" type="number" min="0" max="1000000" step="any" required></label>
+            </div>
+            <div id="lab-legs" class="lab-legs"></div>
+            <p id="lab-strategy-status" class="feedback" role="status"></p>
+            <footer class="lab-tray-footer"><button id="lab-stage" class="button-primary" type="button" disabled>Stage to Guardrail Ticket <span aria-hidden="true">↗</span></button></footer>
+          </section>
+        </div>
+      </section>
+      <section id="lab-staged" class="surface lab-staged" aria-labelledby="lab-staged-heading" hidden>
+        <div class="lab-panel-header"><div><p class="eyebrow">Trade Guardrails Ticket</p><h2 id="lab-staged-heading" tabindex="-1">Staged strategy</h2></div><button type="button">Return to strategy</button></div>
+        <p class="lab-ticket-help builder-note"></p>
+        <div class="lab-ticket-body"></div>
+      </section>
+    </div>
     <div id="workspace" class="workspace" hidden>
       <aside class="workspace-sidebar" aria-label="Workspace navigation">
         <p class="eyebrow">Workspace</p>
@@ -134,6 +214,7 @@
             <span class="badge" data-tone="warning">Paper trading</span>
           </header>
           <p class="mode-note" data-tone="warning">Paper confirmations are recorded in Options Lab. No brokerage order is placed.</p>
+          <div id="live-lab-staged"></div>
           <div class="builder-columns">
             <form id="trade-ticket-form" class="surface">
               <fieldset id="trade-ticket-fields" aria-describedby="ticket-account-help" disabled>
@@ -217,10 +298,9 @@
           <div id="scanner-results" class="result-stack"></div>
         </section>
         <section id="panel-strategy" class="view" role="tabpanel" aria-labelledby="tab-strategy" tabindex="0" hidden>
-          <header class="view-header">
-            <div><h1 id="builder-heading">Strategy Builder &amp; Payoff Simulator</h1>
-            <p>Save screening rules and model the profit and loss of an options structure at expiration.</p></div>
-          </header>
+          <div id="live-option-lab"></div>
+          <details class="template-editor lab-legacy">
+          <summary>Manual payoff calculator and screening templates</summary>
           <div class="builder-columns">
             <div class="surface">
               <h2>Expiration payoff</h2>
@@ -299,6 +379,7 @@
             </label>
             <output id="payoff-scenario-result" for="payoff-scenario-price" aria-live="off"></output>
           </div>
+          </details>
         </section>
         <section id="panel-alerts" class="view" role="tabpanel" aria-labelledby="tab-alerts" tabindex="0" hidden>
           <header class="view-header">

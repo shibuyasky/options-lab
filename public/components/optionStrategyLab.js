@@ -1,0 +1,380 @@
+import {dateLabel, feedback, node} from '../ui.js';
+import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
+import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
+import {expiryDays, marketDay} from './optionMath.js';
+import {setupPayoffChart} from './payoffChart.js';
+import {analyzeStrategy} from './strategyAnalytics.js';
+import {presets, selectPreset} from './strategyPresets.js';
+import {renderLegs, renderMetrics} from './strategyTray.js';
+
+const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
+const dayMs = 86_400_000;
+const quoteTtl = 30_000;
+const maxLegs = 20;
+
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot}) {
+  const read = id => root.querySelector('#lab-' + id);
+  const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
+  const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
+  const date = read('target-date'), iv = read('iv-shift'), stockToggle = read('stock-toggle');
+  const drawChart = setupPayoffChart(read('chart'), read('tooltip'), read('chart-placeholder'));
+  const drafts = new Map();
+  let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
+  let chain, table, analytics, context, request = 0, nextId = 0, requestedPreset, requestedExpiry;
+  let draft = newDraft();
+
+  function newDraft() {
+    return {legs: [], stock: {shares: 0, basis: 0}, chains: new Map(), expiration: null, preset: null, pending: new Map()};
+  }
+
+  const presetButtons = presets.map(([key, label]) => {
+    const button = node('button', label);
+    button.type = 'button';
+    button.addEventListener('click', () => applyPreset(key));
+    return {key, button};
+  });
+  presetBar.append(...presetButtons.map(({button}) => button));
+
+  function allDates() {
+    const known = new Map(chain?.expirations.map(item => [item.date, item]) ?? []);
+    for (const [key, snapshot] of draft.chains) {
+      const item = snapshot.expirations.find(expiration => expiration.date === key);
+      if (item && (!known.has(key) || item.iv != null)) known.set(key, {...known.get(key), ...item});
+    }
+    return [...known.values()].sort((a, b) => a.date.localeCompare(b.date));
+  }
+
+  function updateSliders() {
+    const days = analytics?.firstDays ?? 0;
+    const remaining = days * Number(date.value) / 100;
+    const elapsed = days - remaining;
+    const shift = Number(iv.value);
+    const earliest = analytics && draft.chains.get(analytics.firstExpiry);
+    const now = Date.parse(earliest?.retrievedAt ?? chain?.retrievedAt);
+    const target = analytics ? (remaining === 0 ? analytics.firstExpiry : marketDay(now + elapsed * dayMs)) : null;
+    const targetLabel = target ? dateLabel(target) + ' · ' + (remaining < 1 && remaining > 0 ? remaining.toFixed(2) : remaining.toFixed(1)) + ' DTE' : '—';
+    const ivLabel = (shift > 0 ? '+' : '') + shift.toFixed(1) + ' pts';
+    read('target-value').textContent = targetLabel;
+    read('iv-value').textContent = ivLabel;
+    date.setAttribute('aria-valuetext', targetLabel);
+    iv.setAttribute('aria-valuetext', ivLabel);
+    date.disabled = iv.disabled = !analytics?.theoretical;
+    read('theory-label').textContent = elapsed > .0001 ? 'Target date' : 'T+0 theoretical';
+    const first = allDates().find(item => item.date === analytics?.firstExpiry);
+    const move = expectedMove(chain?.spot, first?.iv ?? (chain && chainIv(chain)), days);
+    drawChart(analytics, chain?.spot, move, elapsed, shift);
+  }
+
+  function updateAnalytics() {
+    const first = [...draft.legs].sort((a, b) => a.days - b.days)[0];
+    const firstChain = draft.chains.get(first?.expiration) ?? chain;
+    analytics = chain && analyzeStrategy(draft.legs, draft.stock, chain.spot, firstChain && chainIv(firstChain));
+    renderMetrics(read('metrics'), analytics);
+    read('valuation').textContent = analytics?.mixed ?
+      'First expiry ' + dateLabel(analytics.firstExpiry) + '. Later legs retain theoretical value.' :
+      analytics ? 'Expiration ' + dateLabel(analytics.firstExpiry) : '';
+    read('chart-model').textContent = analytics && !analytics.theoretical ?
+      'Theoretical curve needs implied volatility for every leg.' : 'European pricing · 100 shares per contract · 4% risk-free rate · Excludes fees and dividends';
+    stage.disabled = !analytics || draft.pending.size > 0;
+    updateSliders();
+  }
+
+  function renderTray() {
+    const dates = allDates();
+    for (const {key, button} of presetButtons) {
+      button.disabled = !chain;
+      button.setAttribute('aria-pressed', String(draft.preset === key));
+    }
+    renderLegs(read('legs'), draft.legs, dates, draft.chains, draft.pending, editLeg, removeLeg);
+    read('leg-count').textContent = draft.legs.length + (draft.legs.length === 1 ? ' leg' : ' legs');
+    read('legs-empty').hidden = draft.legs.length > 0;
+    read('clear').disabled = !draft.legs.length && !draft.stock.shares;
+    stockToggle.disabled = !chain;
+    stockToggle.textContent = draft.stock.shares ? 'Remove shares' : 'Add shares';
+    read('stock-fields').hidden = !draft.stock.shares;
+    read('stock-shares').value = draft.stock.shares;
+    read('stock-basis').value = draft.stock.basis;
+    table?.sync(draft.legs);
+    updateAnalytics();
+  }
+
+  function renderExpirations() {
+    expirationPills(expiry, allDates(), chain?.expiration, chain?.spot, chain && chainIv(chain), pickExpiration);
+  }
+
+  function renderMarket() {
+    read('symbol-label').textContent = symbol;
+    read('spot').textContent = chain ? usd(chain.spot) : '—';
+    const active = chain?.expirations.find(item => item.date === chain.expiration);
+    const atmIv = active?.iv ?? (chain && chainIv(chain));
+    const move = expectedMove(chain?.spot, atmIv, chain?.days);
+    read('iv').textContent = atmIv > 0 ? (atmIv * 100).toFixed(1) + '%' : '—';
+    read('move').textContent = move === null ? '—' : '±' + usd(move);
+    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + active.dte + ' DTE' : 'Choose an expiration';
+    read('source').textContent = chain ? chainSource(chain) : 'Option quotes';
+    read('source').dataset.source = chain?.dataSource ?? '';
+    renderExpirations();
+    read('ladder-empty').hidden = Boolean(chain);
+    ladder.hidden = !chain;
+    read('center').disabled = !chain;
+    table = chain ? renderChainTable(ladder, chain, move, toggleQuote) : null;
+    if (!chain) ladder.replaceChildren();
+    table?.center();
+    renderTray();
+  }
+
+  async function getChain(expiration, force = false) {
+    const session = context;
+    const key = expiration ?? '';
+    const cached = draft.chains.get(key);
+    if (!force && cached && Date.now() - Date.parse(cached.retrievedAt) < quoteTtl && expiryDays(cached.expiration, Date.now()) > 0) return cached;
+    if (session.inFlight.has(key)) return session.inFlight.get(key);
+    const current = draft;
+    const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(12_000)]);
+    const pending = loadChain({api, mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
+      if (!session.controller.signal.aborted) current.chains.set(data.expiration, data);
+      return data;
+    }).finally(() => session.inFlight.delete(key));
+    session.inFlight.set(key, pending);
+    return pending;
+  }
+
+  async function pickExpiration(expiration, force = false) {
+    if (!force && chain?.expiration === expiration && chain) {
+      if (root.dataset.loading) {
+        request++;
+        clearLoading();
+        feedback(status);
+        requestedExpiry = expiration;
+      }
+      return;
+    }
+    const call = ++request;
+    requestedExpiry = expiration;
+    root.dataset.loading = 'true';
+    ladder.setAttribute('aria-busy', 'true');
+    feedback(status, 'Loading option quotes…', 'loading');
+    try {
+      const snapshot = await getChain(expiration, force);
+      if (call !== request) return;
+      chain = snapshot;
+      draft.expiration = chain.expiration;
+      // Every leg uses the same valuation timestamp even if its entry quotes came from another snapshot.
+      const now = Date.parse(chain.retrievedAt);
+      draft.legs = draft.legs.map(leg => ({...leg, days: expiryDays(leg.expiration, now)}));
+      renderMarket();
+      feedback(status);
+      const selected = requestedPreset ?? (sampleAvailable && !draft.legs.length ? 'iron-condor' : null);
+      requestedPreset = null;
+      sampleAvailable = false;
+      if (selected) applyPreset(selected);
+    } catch (error) {
+      if (call === request) feedback(status, error.message, 'error');
+    } finally {
+      if (call === request) clearLoading();
+    }
+  }
+
+  function clearLoading() {
+    delete root.dataset.loading;
+    ladder.setAttribute('aria-busy', 'false');
+  }
+
+  function resetContext() {
+    context?.controller.abort();
+    request++;
+    draft.pending.clear();
+    chain = null;
+    requestedExpiry = requestedPreset = null;
+    context = {controller: new AbortController(), inFlight: new Map(), spot: referenceSpot(symbol)};
+    clearLoading();
+    feedback(status);
+    feedback(strategyStatus);
+    date.value = 100;
+    iv.value = 0;
+  }
+
+  function setSymbol(next) {
+    if (next === symbol) return;
+    resetContext();
+    symbol = next;
+    read('symbol').value = symbol;
+    if (!drafts.has(symbol)) drafts.set(symbol, newDraft());
+    draft = drafts.get(symbol);
+    context.spot = referenceSpot(symbol);
+    if (opened) {
+      renderMarket();
+      void pickExpiration(draft.expiration, true);
+    }
+  }
+
+  function setMode(next) {
+    if (next === mode) return;
+    const liveBoundary = mode === 'live' || next === 'live';
+    mode = next;
+    if (liveBoundary) {
+      resetContext();
+      drafts.clear();
+      draft = newDraft();
+      drafts.set(symbol, draft);
+      sampleAvailable = false;
+      opened = false;
+      renderMarket();
+    }
+  }
+
+  function open() {
+    if (!opened) {
+      opened = true;
+      drafts.set(symbol, draft);
+      context ??= {controller: new AbortController(), inFlight: new Map(), spot: referenceSpot(symbol)};
+      void pickExpiration(draft.expiration, true);
+    }
+    table?.center();
+  }
+
+  function applyPreset(key) {
+    if (!chain) {
+      open();
+      requestedPreset = key;
+      return;
+    }
+    const selection = selectPreset(key, chain);
+    if (!selection) {
+      feedback(strategyStatus, 'This expiration has too few quoted strikes for that preset. Try another expiration.', 'error');
+      return;
+    }
+    draft.pending.clear();
+    draft.legs = selection.legs.map(({contract, side}) => makeLeg(contract, side, chain, ++nextId));
+    draft.stock = selection.stock;
+    draft.preset = key;
+    date.value = 100;
+    iv.value = 0;
+    feedback(strategyStatus);
+    renderTray();
+  }
+
+  function removeLeg(id) {
+    draft.pending.delete(id);
+    draft.legs = draft.legs.filter(leg => leg.id !== id);
+    draft.preset = null;
+    feedback(strategyStatus);
+    renderTray();
+  }
+
+  function toggleQuote(contract, side) {
+    const existing = draft.legs.find(leg => contractKey(leg) === contractKey(contract));
+    if (existing?.side === side) return removeLeg(existing.id);
+    if (!existing && draft.legs.length >= maxLegs) return feedback(strategyStatus, 'The tray supports up to ' + maxLegs + ' legs.', 'error');
+    const leg = makeLeg(contract, side, chain, existing?.id ?? ++nextId);
+    if (existing) {
+      draft.pending.delete(existing.id);
+      leg.qty = existing.qty;
+      draft.legs[draft.legs.indexOf(existing)] = leg;
+    } else draft.legs.push(leg);
+    draft.preset = null;
+    feedback(strategyStatus);
+    renderTray();
+  }
+
+  async function editLeg(id, key, value) {
+    const current = draft;
+    let leg = current.legs.find(item => item.id === id);
+    if (!leg || leg[key] === value) return;
+    feedback(strategyStatus);
+    if (key === 'qty' || key === 'limit') {
+      leg[key] = value;
+      draft.preset = null;
+      presetButtons.forEach(({button}) => button.setAttribute('aria-pressed', 'false'));
+      updateAnalytics();
+      return;
+    }
+    if (key === 'side') {
+      leg.side = value;
+      leg.limit = quotedPrice(leg, value);
+      draft.preset = null;
+      renderTray();
+      return;
+    }
+    const expiration = key === 'expiration' ? value : leg.expiration;
+    const kind = key === 'kind' ? value : leg.kind;
+    const strike = key === 'strike' ? Number(value) : leg.strike;
+    const token = Symbol();
+    current.pending.set(id, token);
+    stage.disabled = true;
+    try {
+      const snapshot = current.chains.get(expiration) ?? await getChain(expiration);
+      if (draft !== current || current.pending.get(id) !== token) return;
+      leg = current.legs.find(item => item.id === id);
+      const contracts = kind === 'CALL' ? snapshot.calls : snapshot.puts;
+      const contract = findContract(snapshot, kind, strike) ?? (key === 'expiration' ?
+        contracts.reduce((best, item) => !best || Math.abs(item.strike - strike) < Math.abs(best.strike - strike) ? item : best, null) : null);
+      if (!contract) throw new Error('That contract is unavailable for the selected expiration.');
+      if (current.legs.some(item => item.id !== id && contractKey(item) === contractKey(contract))) {
+        throw new Error('That contract is already in the tray. Adjust its quantity instead.');
+      }
+      const updated = makeLeg(contract, leg.side, snapshot, id);
+      updated.days = expiryDays(updated.expiration, Date.parse(chain.retrievedAt));
+      current.legs[current.legs.indexOf(leg)] = {...updated, qty: leg.qty};
+      draft.preset = null;
+      renderExpirations();
+    } catch (error) {
+      if (draft === current && current.pending.get(id) === token) feedback(strategyStatus, error.message, 'error');
+    } finally {
+      if (draft === current && current.pending.get(id) === token) {
+        current.pending.delete(id);
+        renderTray();
+      }
+    }
+  }
+
+  read('symbol-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const next = read('symbol').value.trim().toUpperCase();
+    if (tickerPattern.test(next)) onSymbol(next);
+    else feedback(status, 'Enter a ticker such as SPY or AAPL.', 'error');
+  });
+  read('prev-expiries').addEventListener('click', () => expiry.scrollBy({left: -expiry.clientWidth * .75}));
+  read('next-expiries').addEventListener('click', () => expiry.scrollBy({left: expiry.clientWidth * .75}));
+  read('center').addEventListener('click', () => table?.center());
+  read('refresh').addEventListener('click', () => {
+    if (!opened) return open();
+    context.spot = referenceSpot(symbol);
+    void pickExpiration(requestedExpiry ?? chain?.expiration, true);
+  });
+  read('clear').addEventListener('click', () => {
+    draft.pending.clear();
+    draft.legs = [];
+    draft.stock = {shares: 0, basis: chain?.spot ?? 0};
+    draft.preset = null;
+    date.value = 100;
+    iv.value = 0;
+    feedback(strategyStatus);
+    renderTray();
+  });
+  stockToggle.addEventListener('click', () => {
+    draft.stock = draft.stock.shares ? {shares: 0, basis: chain.spot} : {shares: 100, basis: chain.spot};
+    draft.preset = null;
+    renderTray();
+  });
+  for (const key of ['shares', 'basis']) {
+    const input = read('stock-' + key);
+    input.addEventListener('input', () => {
+      if (!input.validity.valid) return;
+      draft.stock[key] = input.valueAsNumber;
+      draft.preset = null;
+      presetButtons.forEach(({button}) => button.setAttribute('aria-pressed', 'false'));
+      updateAnalytics();
+    });
+    input.addEventListener('change', () => { if (!input.validity.valid) input.value = draft.stock[key]; });
+  }
+  stage.addEventListener('click', () => {
+    if (!analytics || draft.pending.size) return;
+    onStage({symbol, spot: chain.spot, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
+      strategy: presets.find(([key]) => key === draft.preset)?.[1] ?? 'Custom strategy', analytics});
+  });
+  date.addEventListener('input', updateSliders);
+  iv.addEventListener('input', updateSliders);
+  renderMarket();
+  return {open, setMode, setSymbol, applyPreset};
+}

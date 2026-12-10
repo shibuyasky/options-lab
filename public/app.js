@@ -4,6 +4,9 @@ import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
 import {setupTradeTicket} from './tradeTicket.js';
+import {setupOptionStrategyLab} from './components/optionStrategyLab.js';
+import {presets} from './components/strategyPresets.js';
+import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {setupTerminal} from './terminal.js';
@@ -593,10 +596,61 @@ const tradeTicket = setupTradeTicket(brokerApi);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));
+const optionLabRoot = document.getElementById('option-lab');
+const optionLabHome = document.getElementById('option-lab-home');
+const stagedGuardrailRoot = document.getElementById('lab-staged');
+const strategyTab = document.getElementById('tab-strategy');
+const stagedGuardrail = setupStagedGuardrail(stagedGuardrailRoot, {onClose() {
+  stagedGuardrail.clear();
+  tradeTicket.clearStage();
+  openOptionLab();
+}});
+
+function openOptionLab() {
+  if (!workspace.hidden) strategyTab.click();
+  optionLab.open();
+  const heading = document.getElementById('lab-heading');
+  heading.focus({preventScroll: true});
+  optionLabRoot.scrollIntoView({block: 'start'});
+}
+
+const optionLab = setupOptionStrategyLab(optionLabRoot, {
+  api: brokerApi,
+  onSymbol(symbol) { terminal.selectSymbol(symbol); },
+  referenceSpot(symbol) { return terminal.quotePrice(symbol); },
+  onStage(draft) {
+    const signedIn = !workspace.hidden;
+    const values = signedIn ? ticketValues(draft) : null;
+    if (signedIn) {
+      tradeTicket.stage(values);
+      document.getElementById('tab-ticket').click();
+    }
+    stagedGuardrail.show(draft, Boolean(values), signedIn);
+  },
+});
+
+strategyTab.addEventListener('click', () => optionLab.open());
+document.getElementById('open-option-lab').addEventListener('click', openOptionLab);
+document.getElementById('preview-option-lab').addEventListener('click', openOptionLab);
 const terminal = setupTerminal({
+  presets,
+  onOptionLab: openOptionLab,
+  onMode(mode) {
+    stagedGuardrail.clear();
+    optionLab.setMode(mode);
+    if (mode === 'live') {
+      document.getElementById('live-option-lab').append(optionLabRoot);
+      document.getElementById('live-lab-staged').append(stagedGuardrailRoot);
+    } else {
+      if (optionLabRoot.parentNode !== optionLabHome) optionLabHome.append(optionLabRoot, stagedGuardrailRoot);
+      optionLab.open();
+    }
+  },
   onSymbol(symbol) {
     document.getElementById('watch-symbols').value = symbol;
-    for (const id of ['trade-ticket-form', 'alert-form', 'journal-form']) {
+    optionLab.setSymbol(symbol);
+    tradeTicket.setTicker(symbol);
+    for (const id of ['alert-form', 'journal-form']) {
       const field = document.getElementById(id).elements.ticker;
       field.value = symbol;
     }
@@ -607,12 +661,8 @@ const terminal = setupTerminal({
     tab.focus();
   },
   onPreset(preset) {
-    document.getElementById('tab-strategy').click();
-    const form = document.getElementById('payoff-form');
-    form.elements.strategy.value = preset;
-    form.elements.strategy.dispatchEvent(new Event('change', {bubbles: true}));
-    form.elements.strategy.dispatchEvent(new Event('input', {bubbles: true}));
-    (form.elements.strategy.matches(':disabled') ? document.getElementById('tab-strategy') : form.elements.strategy).focus();
+    openOptionLab();
+    optionLab.applyPreset(preset);
   },
   onPaperPreset() {
     const button = document.getElementById('paper-call');

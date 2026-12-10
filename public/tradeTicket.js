@@ -19,6 +19,7 @@ export function setupTradeTicket(api) {
   let selectedId = '';
   let confirmation = null;
   let activeRequest = null;
+  let unstagedFields = null;
 
   function setAccounts(syncedAccounts) {
     accounts = syncedAccounts;
@@ -187,12 +188,28 @@ export function setupTradeTicket(api) {
     render();
   });
   refresh.addEventListener('click', load);
-  return {load, setAccounts, reset() {
+  function stage(values) {
+    const controls = [...form.elements].filter(control => control.name && control !== accountPicker);
+    unstagedFields ??= new Map(controls.map(control => [control, control.value]));
+    form.hidden = !values;
+    if (values) for (const [name, value] of Object.entries(values)) form.elements.namedItem(name).value = value;
+  }
+
+  function clearStage() {
+    if (unstagedFields) for (const [control, value] of unstagedFields) control.value = value;
+    unstagedFields = null;
+    form.hidden = false;
+  }
+
+  return {load, setAccounts, stage, clearStage, setTicker(symbol) {
+    if (!unstagedFields) form.elements.ticker.value = symbol;
+  }, reset() {
     activeRequest?.abort();
     activeRequest = null;
     proposals = [];
     selectedId = '';
     confirmation = null;
+    clearStage();
     form.reset();
     setAccounts([]);
     busy(review, false);

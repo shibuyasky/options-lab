@@ -1,0 +1,114 @@
+import {calendarDays, clamp, expiryDays, isoDay, marketDay, optionValue} from './optionMath.js';
+
+const profiles = {
+  SPY: [594.36, .19], QQQ: [512.75, .25], NVDA: [158.75, .49], AAPL: [231.18, .27],
+  TSLA: [335.72, .61], COIN: [238.40, .72], AMD: [146.55, .47],
+};
+const dayMs = 86_400_000;
+const hash = value => [...value].reduce((seed, char) => (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0, 0);
+const cents = value => Math.round(value * 100) / 100;
+const hasIv = contract => Number.isFinite(contract.iv) && contract.iv > 0;
+export const sourceLabel = source => ({live: 'Live', delayed: 'Delayed', simulated: 'Simulated'})[source] ?? 'Market data';
+
+export function chainIv(chain) {
+  const closest = side => side.filter(hasIv).reduce((best, contract) =>
+    !best || Math.abs(contract.strike - chain.spot) < Math.abs(best.strike - chain.spot) ? contract : best, null);
+  const values = [closest(chain.calls), closest(chain.puts)].filter(Boolean).map(contract => contract.iv);
+  return values.length ? values.reduce((sum, iv) => sum + iv, 0) / values.length : null;
+}
+
+export function expectedMove(spot, iv, days) {
+  return iv > 0 && days > 0 ? spot * iv * Math.sqrt(days / 365) : null;
+}
+
+function previewChain(symbol, requested, referenceSpot, now) {
+  const seed = hash(symbol);
+  const [base, volatility] = profiles[symbol] ?? [45 + seed % 280, .25 + seed % 31 / 100];
+  const spot = referenceSpot > 0 ? referenceSpot : base;
+  const today = Date.parse(marketDay(now));
+  const weekday = new Date(today).getUTCDay();
+  const friday = today + ((5 - weekday + 7) % 7) * dayMs;
+  const dates = Array.from({length: 27}, (_, index) => previewExpiry(friday + index * 7 * dayMs))
+    .filter(date => expiryDays(date, now) > 0).slice(0, 26);
+  if (requested && !dates.includes(requested)) throw new Error('That simulated expiration is no longer available.');
+  const expirations = dates.map(date => {
+    const days = expiryDays(date, now);
+    return {date, dte: calendarDays(date, now), days, iv: volatility * (.94 + .1 * (1 - Math.exp(-days / 60)))};
+  });
+  const selected = expirations.find(item => item.date === requested) ??
+    expirations.find(item => item.dte >= 14) ?? expirations[0];
+  const {date: expiration, days, iv: atmIv} = selected;
+  const years = days / 365;
+  const tick = spot < 60 ? .5 : spot < 200 ? 1 : spot < 400 ? 2.5 : 5;
+  const step = Math.max(tick, Math.round(spot * atmIv * Math.sqrt(years) / (13 * tick)) * tick);
+  const center = Math.round(spot / step) * step;
+  const strikes = Array.from({length: 49}, (_, index) => center + (index - 24) * step).filter(strike => strike > 0);
+
+  const side = kind => strikes.map(strike => {
+    const moneyness = Math.log(strike / spot);
+    const iv = clamp(atmIv * (1 - .65 * moneyness + 1.65 * moneyness ** 2), .05, 4);
+    const {price, ...greeks} = optionValue(kind, spot, strike, years, iv);
+    const spread = Math.max(.02, price * .038);
+    const bid = Math.max(0, cents(price - spread / 2));
+    const ask = Math.max(cents(bid + .01), cents(price + spread / 2));
+    const key = [symbol, expiration, strike, kind].join(' ');
+    const liquidity = Math.exp(-Math.abs(moneyness) * 12);
+    return {symbol: key, expiration, strike, kind, iv, ...greeks, bid, ask,
+      volume: Math.round(liquidity * (40 + hash(key + 'vol') % 2800)),
+      openInterest: Math.round(liquidity * (100 + hash(key + 'oi') % 11000))};
+  });
+  return {symbol, expiration, expirations, spot, days, dataSource: 'simulated', provider: 'Preview model',
+    asOf: new Date(now).toISOString(), retrievedAt: new Date(now).toISOString(), calls: side('CALL'), puts: side('PUT')};
+}
+
+function previewExpiry(friday) {
+  const year = new Date(friday).getUTCFullYear();
+  const observedFriday = (month, date) => {
+    const day = Date.UTC(year, month, date);
+    return new Date(day).getUTCDay() === 6 ? day - dayMs : day;
+  };
+  // Gregorian computus gives the date of Easter Sunday and the preceding Good Friday.
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
+  const h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = h + l - 7 * m + 114;
+  const goodFriday = Date.UTC(year, Math.floor(easter / 31) - 1, easter % 31 + 1) - 2 * dayMs;
+  const closed = [Date.UTC(year, 0, 1), goodFriday, observedFriday(5, 19), observedFriday(6, 4), observedFriday(11, 25)];
+  return isoDay(closed.includes(friday) ? friday - dayMs : friday);
+}
+
+export async function loadChain({api, mode, symbol, expiration, referenceSpot, signal}) {
+  if (mode !== 'live') return previewChain(symbol, expiration, referenceSpot, Date.now());
+  const params = new URLSearchParams({symbol});
+  if (expiration) params.set('expiration', expiration);
+  const data = await api('market/chain?' + params, 'GET', signal);
+  if (data.symbol !== symbol || (expiration && data.expiration !== expiration) ||
+      !(data.spot > 0) || !Array.isArray(data.calls) || !Array.isArray(data.puts) ||
+      !data.expirations?.some(item => item.date === data.expiration)) {
+    throw new Error('The market feed returned an incomplete option chain.');
+  }
+  const now = Date.parse(data.retrievedAt);
+  const expirations = data.expirations.map(item => ({...item, days: expiryDays(item.date, now)}));
+  const chain = {...data, expirations, days: expirations.find(item => item.date === data.expiration).days};
+  return {...chain, expirations: expirations.map(item => item.date === chain.expiration ? {...item, iv: chainIv(chain)} : item)};
+}
+
+export function quotedPrice(contract, side) {
+  const price = side === 'buy' ? contract?.ask : contract?.bid;
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
+export function findContract(chain, kind, strike) {
+  return (kind === 'CALL' ? chain.calls : chain.puts).find(contract => contract.strike === strike);
+}
+
+export function contractKey({expiration, strike, kind}) {
+  return [expiration, strike, kind].join('/');
+}
+
+export function makeLeg(contract, side, chain, id) {
+  return {...contract, side, id, qty: 1, limit: quotedPrice(contract, side), days: chain.days,
+    source: chain.dataSource, iv: hasIv(contract) ? contract.iv : chainIv(chain)};
+}
