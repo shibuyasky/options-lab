@@ -346,14 +346,14 @@ let liveSyncPaused = false;
 let liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
 let prevNetLiquidity = null;
 let prevDailyTheta = null;
-let lastNetMoveText = 'Net Liq ?: �';
-let lastThetaMoveText = 'Theta ?: �';
+let lastNetMoveText = 'Net Liq Δ: —';
+let lastThetaMoveText = 'Theta Δ: —';
 let lastMoveTone = 'delta-flat';
 
 function formatElapsedAgo(ms) {
   if (!ms || Number.isNaN(ms)) return 'Live';
   const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (sec < 3) return 'Live � just now';
+  if (sec < 3) return 'Live - just now';
   if (sec < 60) return 'Live - ' + sec + 's ago';
   const min = Math.floor(sec / 60);
   return 'Live - ' + min + 'm ' + (sec % 60) + 's ago';
@@ -439,7 +439,7 @@ function annotatePositionMovements(accounts) {
 function renderLiveTicker() {
   if (!portfolioConnected) return;
   brokerSnapshot.textContent = liveSyncPaused
-    ? 'Paused � ' + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
+    ? 'Paused - ' + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
     : formatElapsedAgo(lastSyncedTimestampMs);
 }
 

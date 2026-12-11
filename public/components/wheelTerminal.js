@@ -1,6 +1,7 @@
 import {node} from '../ui.js';
 import {usd} from './optionChainTable.js';
 import {explainBest, explainWorst, GOOD_SCORE, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
+import {CEILING_DTE, ceilingPlan, ivBadge, rollChecks, rollGuardrail, selectCeilings} from './coveredCallPlaybook.js';
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 const fixed = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : '—';
@@ -51,6 +52,66 @@ function scenarioStrip(row, side, chain, below) {
   return wrap;
 }
 
+function badge(info) {
+  return node('span', info.label, 'wheel-score-pill wheel-score-' + info.tone);
+}
+
+function ceilingCard(ceiling, chain, costBasis) {
+  const card = node('section', undefined, 'wheel-ceiling wheel-ceiling-' + ceiling.key);
+  card.setAttribute('aria-label', ceiling.label);
+  const header = node('header', undefined, 'wheel-best-header');
+  header.append(node('h4', ceiling.label + ' · Δ≈' + ceiling.targetDelta.toFixed(2)));
+  card.append(header);
+  const row = ceiling.row;
+  if (!row) {
+    card.append(node('p', 'No out-of-the-money call with ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE and a bid trades near this delta.', 'wheel-note'));
+    return card;
+  }
+  const plan = ceilingPlan(row, {costBasis, spot: chain.spot});
+  if (plan.iv) header.append(badge(plan.iv));
+  const grid = node('div', undefined, 'wheel-best-grid');
+  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE'), stat('Delta', fixed(row.delta, 2)),
+    stat('Credit / share', plan.premium !== null ? usd(plan.premium) : '—'),
+    stat('Effective break-even' + (plan.basisSource === 'spot' ? ' (today’s price)' : ''), plan.breakEven !== null ? usd(plan.breakEven) : '—'),
+    stat('FOMO point', plan.fomo !== null ? usd(plan.fomo) : '—'), stat('Upside to strike', percent(plan.upsidePct)));
+  card.append(grid, node('p', row.expiration + ' · ' + ceiling.hint + (plan.iv ? ' ' + plan.iv.detail : ' IV not reported.'), 'wheel-rationale'));
+  if (row.reasons?.length) card.append(node('p', 'Quote check: ' + row.reasons.join('. ') + '.', 'wheel-note'));
+  return card;
+}
+
+function playbookPanel(rows, chain, costBasis) {
+  const wrap = node('section', undefined, 'wheel-playbook');
+  wrap.setAttribute('aria-label', 'Covered Call Ceiling & Roll Playbook');
+  wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE'));
+  const grid = node('div', undefined, 'wheel-ceiling-grid');
+  for (const ceiling of selectCeilings(rows)) grid.append(ceilingCard(ceiling, chain, costBasis));
+  wrap.append(grid);
+  wrap.append(node('p', 'Effective break-even = cost basis − premium. FOMO point = strike + premium: above it, keeping the shares would have paid more than the call. ' +
+    (Number.isFinite(costBasis) && costBasis > 0 ? 'Using your cost basis of ' + usd(costBasis) + '.' : 'Enter your cost basis above; break-even uses today’s price until you do.'), 'wheel-note'));
+  const checks = rollChecks(rows);
+  const roll = node('div', undefined, 'wheel-roll-checks');
+  roll.append(node('h4', 'ITM roll guardrails'));
+  if (!checks.length) roll.append(node('p', 'No in-the-money call here is near early assignment or too far out to roll.', 'wheel-note'));
+  else {
+    const list = node('ul');
+    for (const {row, guardrail} of checks.slice(0, 6)) {
+      const item = node('li');
+      item.append(badge(guardrail), node('span', ' ' + usd(row.strike) + ' · ' + row.expiration + ' — ' + guardrail.detail));
+      list.append(item);
+    }
+    roll.append(list);
+    if (checks.length > 6) roll.append(node('p', (checks.length - 6) + ' more in-the-money calls flagged; switch to Show all to see them in the table.', 'wheel-note'));
+  }
+  wrap.append(roll);
+  return wrap;
+}
+
+const ivText = r => {
+  if (!Number.isFinite(r.iv)) return '—';
+  const info = ivBadge(r.iv);
+  return (r.iv * 100).toFixed(1) + '%' + (info ? ' · ' + info.label : '');
+};
+
 const guideColumns = [
   ['Expiration', r => r.expiration], ['Strike', r => usd(r.strike)], ['Bid', r => Number.isFinite(r.bid) ? usd(r.bid) : '—'],
   ['Credit', r => Number.isFinite(r.premium) ? usd(r.premium) : '—'], ['Delta', r => fixed(r.delta, 2)],
@@ -60,12 +121,12 @@ const guideColumns = [
 const fullColumns = [
   ['Expiration', r => r.expiration], ['Strike', r => usd(r.strike)], ['Bid', r => Number.isFinite(r.bid) ? usd(r.bid) : '—'],
   ['Ask', r => Number.isFinite(r.ask) ? usd(r.ask) : '—'], ['Delta', r => fixed(r.delta, 2)], ['Gamma', r => fixed(r.gamma, 4)],
-  ['Theta', r => fixed(r.theta, 3)], ['Vega', r => fixed(r.vega, 3)], ['IV', r => Number.isFinite(r.iv) ? (r.iv * 100).toFixed(1) + '%' : '—'],
+  ['Theta', r => fixed(r.theta, 3)], ['Vega', r => fixed(r.vega, 3)], ['IV', ivText],
   ['Spread', r => percent(r.spread)], ['OI', r => count(r.openInterest)], ['Volume', r => count(r.volume)],
   ['Contract return', r => percent(r.actual)], ['30-day return', r => percent(r.monthly)], ['Quote time', r => r.quoteAt ?? '—'],
 ];
 
-function rankedTable(rows, proMode) {
+function rankedTable(rows, proMode, side) {
   const columns = proMode ? fullColumns : guideColumns;
   const table = node('table', undefined, 'wheel-ranked-table');
   const head = table.createTHead().insertRow();
@@ -76,7 +137,8 @@ function rankedTable(rows, proMode) {
     const tr = body.insertRow();
     for (const [, value] of columns) tr.insertCell().textContent = value(row);
     tr.insertCell().append(scorePill(row.score));
-    tr.insertCell().textContent = row.reasons.join('. ') || row.status;
+    const guardrail = side === 'CALL' ? rollGuardrail(row) : null;
+    tr.insertCell().textContent = [guardrail?.label, ...row.reasons].filter(Boolean).join('. ') || row.status;
   }
   return table;
 }
@@ -92,7 +154,16 @@ export function setupWheelTerminal(root) {
   const symbols = node('select'); symbols.setAttribute('aria-label', 'Wheel quote source');
   symbols.add(new Option('Use current chain', ''));
   const message = node('span'); message.setAttribute('role', 'status');
-  controls.append(fileLabel, symbols, message);
+  const basisInput = node('input'); basisInput.type = 'number'; basisInput.min = '0'; basisInput.step = '0.01'; basisInput.inputMode = 'decimal';
+  basisInput.placeholder = 'e.g. 182.50';
+  const basisLabel = node('label', 'Cost basis / share ', 'wheel-file'); basisLabel.append(basisInput);
+  let costBasis = null;
+  basisInput.oninput = () => {
+    const value = Number(basisInput.value);
+    costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
+    render(snapshot);
+  };
+  controls.append(fileLabel, symbols, basisLabel, message);
   let imported = new Map();
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -125,6 +196,7 @@ export function setupWheelTerminal(root) {
       button.classList.toggle('button-primary', on);
     }
     filter.setAttribute('aria-pressed', String(goodOnly));
+    basisLabel.hidden = side !== 'CALL';
   }
 
   function render(chain) {
@@ -145,12 +217,15 @@ export function setupWheelTerminal(root) {
     card.append(duel);
     const preview = best ?? rows.find(r => Number.isFinite(r.premium) && r.bid > 0);
     if (preview) card.append(scenarioStrip(preview, side, chain, !best));
-    if (side === 'CALL') card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
+    if (side === 'CALL') {
+      card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
+      card.append(playbookPanel(rows, chain, costBasis));
+    }
 
     const visible = goodOnly ? rows.filter(r => r.score >= GOOD_SCORE && !r.reasons.length) : rows;
     card.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
       : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
-    if (visible.length) card.append(rankedTable(visible, proMode));
+    if (visible.length) card.append(rankedTable(visible, proMode, side));
     else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
     card.append(node('p', chain.provider + ' · ' + chain.dataSource + ' · Score out of 100: delta band 35 (best at 0.15–0.30), 30-day return 45 ' +
       '(best at 5–10%), liquidity 20 (spread, open interest, volume). Contracts that fail a quote check score at most 44. Delta is a rough guide to assignment risk, not a probability.', 'wheel-note'));

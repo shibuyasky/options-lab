@@ -10,3 +10,7 @@ gemini-review.md
 
 # Local CLI auth configs
 .config/
+
+# Local Claude Code hook config
+.claude/hooks/
+.claude/settings.json
