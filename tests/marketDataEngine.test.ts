@@ -106,6 +106,7 @@ test('configured Tradier wins and only fetches the selected chain, then falls ba
         if (url.pathname.endsWith('/expirations')) return json({expirations: {date: [expiry, nextExpiry]}});
         requested.push(url.searchParams.get('expiration')!);
         return json({options: {option: {symbol: 'SPY261023C00600000', option_type: 'call', strike: 600,
+          root_symbol: 'SPY', contract_size: 100, bid_date: time - 1000, ask_date: time,
           bid: 3, ask: 3.2, last: 3.1, greeks: {mid_iv: .2, delta: .52}}}});
       }
       if (url.pathname.includes('/options/')) {
@@ -120,6 +121,8 @@ test('configured Tradier wins and only fetches the selected chain, then falls ba
   assert.equal(live.dataSource, 'live');
   assert.equal(live.calls[0].delta, .52);
   assert.equal(live.calls[0].last, 3.1);
+  assert.equal(live.calls[0].multiplier, 100);
+  assert.equal(live.calls[0].quoteAt, new Date(time - 1000).toISOString());
   assert.equal(live.calls[0].itm, false);
   assert.equal(live.calls[0].otm, false);
   assert.deepEqual(requested, [expiry]);

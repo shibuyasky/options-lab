@@ -1,3 +1,5 @@
+import {setupCsp} from '../cspWorkspace.js';
+import {cspSymbol,cspTarget} from '../csp.js';
 import {previewCommand, setupAutopilot} from '../autopilot.js';
 
 const mode = document.getElementById('research-session-mode');
@@ -29,7 +31,21 @@ function post(path, body, signal) {
   return api(path, {method: 'POST', signal, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 }
 
+const csp = setupCsp(document.getElementById('research-csp'), async (path,method,signal) => {
+  if (!await session) throw new Error('Sign in for provider quotes or import reviewed screenshot rows below.');
+  return api(path,{method,signal});
+});
+void session.then(async connected => {
+  if (connected) csp.setAccounts((await api('portfolio')).accounts);
+}).catch(() => csp.setAccounts([]));
 setupAutopilot(document.getElementById('research-autopilot'), {
+  openCsp(prompt) {
+    const ticker = cspSymbol(prompt);
+    if (!ticker) return false;
+    document.getElementById('research-csp').scrollIntoView();
+    void csp.run(ticker, cspTarget(prompt));
+    return true;
+  },
   async scan(input, signal) {
     return await session ? (await post('analysis/autopilot', input, signal)).data : previewCommand(input);
   },

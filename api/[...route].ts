@@ -209,10 +209,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     load:async (symbols:string[],signal:AbortSignal)=>
      (await tenant(sessionHash,c=>marketQuotes(c,u.id,symbols.join(','),undefined,signal))).quotes,
    } : undefined;
-   return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage));
+   return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage,url.searchParams.get('includeClosed')==='true'));
   }
   if(path==='market/chain'){
-   return send(200,await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration')));
+   return send(200,await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true'));
   }
   if(path.startsWith('market/options/')&&method==='GET'){
    const symbol=path.slice('market/options/'.length).toUpperCase();

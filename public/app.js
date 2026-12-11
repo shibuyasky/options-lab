@@ -10,6 +10,8 @@ import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.j
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {setupTerminal} from './terminal.js';
+import {setupCsp} from './cspWorkspace.js';
+import {cspSymbol,cspTarget} from './csp.js';
 import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
@@ -179,6 +181,7 @@ function resetWorkspace() {
   wheelTracker.reset();
   tradeTicket.reset();
   workspaceTabs.reset();
+  csp.reset();
 }
 
 function openPaper() {
@@ -366,6 +369,7 @@ async function loadBrokerage() {
     portfolioConnected = portfolio.connected === true;
     updateSyncButton();
     tradeTicket.setAccounts(portfolio.accounts);
+    csp.setAccounts(portfolio.accounts);
     const empty = portfolioConnected
       ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
@@ -609,7 +613,16 @@ const wheelTracker = setupWheelTracker(brokerApi);
 const tradeTicket = setupTradeTicket(brokerApi);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
+const csp = setupCsp(document.getElementById('csp-workspace'),brokerApi);
 const autopilotOptions = {
+  openCsp(prompt) {
+    const symbol = cspSymbol(prompt);
+    if (!symbol) return false;
+    document.getElementById('tab-scanner').click();
+    document.getElementById('csp-heading').scrollIntoView();
+    void csp.run(symbol, cspTarget(prompt));
+    return true;
+  },
   async scan(body, signal) { return (await brokerApi('analysis/autopilot', 'POST', signal, body)).data; },
   async saveDraft(body, signal) { return (await brokerApi('trades/proposals', 'POST', signal, body)).data; },
   reviewDraft(draft) {

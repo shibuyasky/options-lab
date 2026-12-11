@@ -5,6 +5,8 @@
   "engines": {"node": "22.x"},
   "scripts": {
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "audit:site": "node scripts/audit-site.mjs",
+    "audit:agent": "node scripts/audit-site.mjs --agent",
     "typecheck": "tsc --noEmit",
     "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
     "dev:vercel": "vercel dev",

@@ -18,7 +18,7 @@ const account: BrokerPortfolio = {
 function quote(symbol: string, kind: 'CALL' | 'PUT', strike: number, bid: number, ask: number, delta: number) {
   return {symbol: symbol + '270108' + kind[0] + String(strike * 1000).padStart(8, '0'),
     kind, strike, expiration: expiry, iv: .3, bid, ask, mark: (bid + ask) / 2,
-    openInterest: 150, volume: 75, last: bid, delta, gamma: null, theta: null, vega: null, rho: null,
+    openInterest: 150, volume: 75, last: bid, delta, deltaSource:'reported', gamma: null, theta: null, vega: null, rho: null,
     itm: false, otm: true, pop: null};
 }
 

@@ -94,7 +94,7 @@ function previewCommand(input) {
     'Ranked by modeled EV using simulated holdings and quotes.' : 'That request has no match in the sample portfolio.'};
 }
 
-export function setupAutopilot(root, {scan, saveDraft, reviewDraft}) {
+export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
   const form = node('form', undefined, 'copilot-form');
   const prompt = node('input');
   prompt.type = 'search';
@@ -280,7 +280,7 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft}) {
   form.addEventListener('submit', event => {
     event.preventDefault();
     const value = prompt.value.trim();
-    if (value) void run({prompt: value});
+    if (value && !openCsp?.(value)) void run({prompt: value});
   });
   return {run, reset() {
     active?.abort();

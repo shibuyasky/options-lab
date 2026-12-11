@@ -121,6 +121,8 @@ export interface FeedQuote {
 
 type OptionKind = 'CALL' | 'PUT';
 export interface FeedContract {
+  multiplier?: number | null;
+  quoteAt?: string | null;
   symbol: string;
   expiration: string;
   kind: OptionKind;
@@ -142,6 +144,7 @@ type FeedGreeks = Partial<Pick<FeedContract, 'delta' | 'gamma' | 'theta' | 'vega
 type ChainFields = {bid?: number; ask?: number; volume?: number; open_interest?: number};
 type CboeOption = ChainFields & FeedGreeks & {option?: string; iv?: number; last_trade_price?: number};
 type TradierOption = ChainFields & {
+  contract_size?: number; root_symbol?: string; bid_date?: number; ask_date?: number;
   symbol?: string; option_type?: string; strike?: number; last?: number; expiration_date?: string;
   greeks?: FeedGreeks & {mid_iv?: number};
 };
@@ -267,7 +270,10 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
         const strike = positive(option?.strike);
         if (typeof option?.symbol !== 'string' || !kind || strike === null ||
             (option.expiration_date && option.expiration_date !== expiration)) return [];
-        return [{symbol: option.symbol, expiration, kind, strike,
+        const bidTime = positive(option.bid_date), askTime = positive(option.ask_date);
+        const quoteAt = bidTime && askTime ? iso(Math.min(bidTime, askTime)) : null;
+        return [{symbol: option.symbol, expiration, kind, strike, quoteAt,
+          multiplier: option.root_symbol === symbol ? positive(option.contract_size) : null,
           ...prices(option, option.greeks, option.greeks?.mid_iv, option.last)}];
       });
     },
