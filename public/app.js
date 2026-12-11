@@ -600,12 +600,14 @@ async function syncBrokerage(afterConnection = false) {
   try {
     await brokerApi('brokers/sync', 'POST', signal);
     if (signal.aborted) return;
+    liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
     portfolioInsights.reset();
     overviewAutopilot.reset();
     scannerAutopilot.reset();
     await Promise.all([loadBrokerage(), wheelTracker.load()]);
   } catch (error) {
     if (!signal.aborted) {
+      liveBackoffMs = Math.min(liveBackoffMs * 2, 60 * 60 * 1000);
       await loadBrokerage();
       if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message, 'error');
     }
