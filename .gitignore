@@ -14,3 +14,6 @@ gemini-review.md
 # Local Claude Code hook config
 .claude/hooks/
 .claude/settings.json
+
+# Local session report
+session-summary.md

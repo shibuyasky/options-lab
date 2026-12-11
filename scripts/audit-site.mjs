@@ -77,6 +77,12 @@ try{
   await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
   const until=async(expr)=>{for(let i=0;i<80;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
+  // Visible text must never show NaN/undefined, and the page must not scroll sideways.
+  const renderCheck=async(where)=>{
+    const bad=await evaluate(String.raw`(()=>{const m=document.body.innerText.match(/[^\n]{0,40}\b(NaN|undefined)\b[^\n]{0,40}/);return m?m[0]:''})()`);
+    if(bad)addError(where,'Rendered text: '+bad);
+    if(await evaluate('document.documentElement.scrollWidth>document.documentElement.clientWidth+1'))addError(where,'Horizontal page overflow');
+  };
   if(preview){
     for(const path of ['/','/research/']){
       step='Open Preview '+path;
@@ -121,10 +127,24 @@ try{
     report.checks.push(step);
   }else{
   step='Open workspace and scanner';await send('Page.navigate',{url:origin});await until("document.querySelector('#workspace')?.hidden===false");await evaluate("document.querySelector('#tab-scanner').click()");report.checks.push(step);
+  step='Live sync badge, elapsed ticker, Pause/Resume and Moved Only';
+  await evaluate("document.querySelector('#tab-portfolio').click()");
+  await until("document.querySelector('#broker-connection .live-badge .live-dot') && /^Live · /.test(document.querySelector('#broker-snapshot').textContent) && document.querySelector('#toggle-moved-only')");
+  for(const pressed of ['true','false']){
+    await evaluate("document.querySelector('#toggle-moved-only').click()");
+    await until("document.querySelector('#toggle-moved-only').getAttribute('aria-pressed')==="+JSON.stringify(pressed));
+  }
+  await evaluate("document.querySelector('#toggle-live-stream').click()");
+  await until("document.querySelector('#toggle-live-stream').getAttribute('aria-pressed')==='true' && document.querySelector('#broker-snapshot').textContent.startsWith('Paused · ')");
+  await evaluate("document.querySelector('#toggle-live-stream').click()");
+  await until("document.querySelector('#toggle-live-stream').textContent==='Pause live sync' && /^Live · /.test(document.querySelector('#broker-snapshot').textContent)");
+  assert.equal(await evaluate("document.querySelectorAll('#live-sync-telemetry .delta-pill').length"),2);
+  report.checks.push(step);
   for(const tab of await evaluate("Array.from(document.querySelectorAll('.workspace-tabs [role=tab]'), el=>el.id)")){
     step='Open '+tab;
     await evaluate("document.getElementById("+JSON.stringify(tab)+").click()");
     await until("document.getElementById("+JSON.stringify(tab)+").getAttribute('aria-selected')==='true' && !document.getElementById(document.getElementById("+JSON.stringify(tab)+").getAttribute('aria-controls')).hidden");
+    await renderCheck(step);
     report.checks.push(step);
   }
   await evaluate("document.querySelector('#tab-scanner').click();document.querySelector('#csp-workspace form input').value='AAPL'");
@@ -168,7 +188,37 @@ try{
   await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('If called away: receive $6,000.00')");
   assert.match(await evaluate(winnerText),/5.00%/);
   report.checks.push(step);
-  step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");report.checks.push(step);
+  step='Option Chain: Wheel terminal CSP/CC, Plain English/Full Chain and Good Contracts Only';
+  await evaluate("document.querySelector('#open-option-lab').click()");
+  await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
+  for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
+    await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
+    await until("document.querySelector('#wheel-cat-"+id+"').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
+    for(const view of ['full','guide']){
+      await evaluate("document.querySelector('#wheel-view-"+view+"').click()");
+      await until("document.querySelector('#wheel-view-"+view+"').getAttribute('aria-pressed')==='true'");
+    }
+    for(const pressed of ['false','true']){
+      await evaluate("document.querySelector('#wheel-only-good').click()");
+      await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==="+JSON.stringify(pressed));
+    }
+    await renderCheck(step+' · '+id);
+  }
+  report.checks.push(step);
+  step='Covered Call Ceiling switch (Low/Medium/High) and cost basis';
+  // Ceilings use 21-45 DTE calls, so move the chain to the 30-day fixture expiration.
+  await evaluate("document.querySelector('#lab-expirations .lab-expiry[data-expiration="+JSON.stringify(dates[1])+"]').click()");
+  await until("document.querySelector('.wheel-ceiling-medium')?.textContent.includes('FOMO point')");
+  for(const key of ['low','medium','high','medium']){
+    await evaluate("document.querySelector('#wheel-ceiling-pick-"+key+"').click()");
+    await until("document.querySelector('#wheel-ceiling-pick-"+key+"').getAttribute('aria-pressed')==='true' && document.querySelector('.wheel-ceiling-selected')?.dataset.ceiling==="+JSON.stringify(key));
+  }
+  assert.match(await evaluate("document.querySelector('.wheel-ceiling-medium').textContent"),/FOMO point.*\$62\.75/);
+  await evaluate("const basis=document.querySelector('#wheel-terminal-controls input[type=number]');basis.value='50';basis.dispatchEvent(new Event('input'))");
+  await until("document.querySelector('.wheel-playbook').textContent.includes('Using your cost basis of $50.00') && document.querySelector('.wheel-ceiling-medium').textContent.includes('$47.25')");
+  await renderCheck(step);
+  report.checks.push(step);
+  step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';
   await until("document.querySelector('#research-csp select option[value=fixture]')!==null");
   await evaluate("document.querySelector('#research-csp > label select').value='fixture';document.querySelector('#research-autopilot input').value='Find CSP on AAPL for my 9-10% target';document.querySelector('#research-autopilot form').requestSubmit()");
