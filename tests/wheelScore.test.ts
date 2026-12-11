@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-ignore Browser ES module
 import * as client from '../public/components/wheelScore.js';
+// @ts-ignore Browser ES module
+import * as clientPlaybook from '../public/components/coveredCallPlaybook.js';
 import * as server from '../src/services/wheelScore.ts';
 import {autopilotInput, runAutopilot} from '../src/services/autopilot.ts';
 import {marketDataEngine} from '../src/services/marketDataEngine.ts';
@@ -130,4 +132,144 @@ test('Autopilot put scans rank by Wheel quality and carry both return figures', 
   close(proposal.wheel!.return30dPct, server.return30dPct(510, 9500, proposal.dte));
   assert.equal(proposal.checks.find(check => check.code === 'wheel_quality')?.status, 'pass');
   assert.match(result.message, /Wheel quality score/);
+});
+
+// ---------------------------------------------------------------------------------------------
+// Covered Call Ceiling & Roll Playbook
+// ---------------------------------------------------------------------------------------------
+type Call = server.PlaybookCall & {strike: number};
+const cc = (over: Partial<Call> = {}): Call => ({
+  strike: 110, expiration: '2027-01-15', dte: 30, delta: 0.28, bid: 2.4, ask: 2.6, premium: 240,
+  intrinsic: 0, iv: 0.32, score: 80, reasons: [], ...over,
+});
+
+test('playbook formulas: Effective Break-Even = Cost Basis (or Spot) - Premium, FOMO Point = Strike + Premium', () => {
+  assert.equal(server.effectiveBreakEven(100, 2.4), 97.6);
+  assert.equal(server.fomoPoint(110, 2.4), 112.4);
+  assert.equal(server.effectiveBreakEven(0, 2.4), null);
+  assert.equal(server.effectiveBreakEven(100, NaN), null);
+  assert.equal(server.fomoPoint(110, -1), null);
+  assert.equal(server.premiumPerShare({premium: 240}), 2.4);
+  assert.equal(server.premiumPerShare({premium: null}), null);
+  const withCost = server.ceilingPlan(cc(), {costBasis: 95, spot: 104});
+  assert.equal(withCost.basisSource, 'cost');
+  close(withCost.breakEven, 95 - 2.4);
+  close(withCost.fomo, 110 + 2.4);
+  close(withCost.upsidePct, 100 * 6 / 104);
+  const fallback = server.ceilingPlan(cc(), {costBasis: null, spot: 104});
+  assert.equal(fallback.basisSource, 'spot');
+  close(fallback.breakEven, 104 - 2.4);
+  assert.equal(server.ceilingPlan(cc(), {}).breakEven, null);
+});
+
+test('IV quality: <20% Low IV (Skip), 20-65% Healthy IV (Prime), >65% Elevated IV (Caution)', () => {
+  assert.equal(server.ivQuality(0.1999)?.label, 'Low IV (Skip)');
+  assert.equal(server.ivQuality(0.20)?.label, 'Healthy IV (Prime)');
+  assert.equal(server.ivQuality(0.65)?.label, 'Healthy IV (Prime)');
+  assert.equal(server.ivQuality(0.6501)?.label, 'Elevated IV (Caution)');
+  assert.equal(server.ivQuality(null), null);
+  assert.equal(server.ivQuality(-0.1), null);
+});
+
+test('intrinsic = max(0, Spot - Strike) and extrinsic = max(0, Mark - Intrinsic)', () => {
+  assert.equal(server.callIntrinsic(105, 100), 5);
+  assert.equal(server.callIntrinsic(95, 100), 0);
+  assert.equal(server.callIntrinsic(null, 100), null);
+  assert.equal(server.optionMark(5, 5.5), 5.25);
+  assert.equal(server.optionMark(5, null), 5);
+  assert.equal(server.optionMark(0, 5.5), null);
+  // Spot 105, strike 100, mark 5.125: 0.125 of time value (exact in binary).
+  assert.equal(server.extrinsicPerShare({strike: 100, spot: 105, bid: 5, ask: 5.25}), 0.125);
+  assert.equal(server.extrinsicPerShare({strike: 100, spot: 105, bid: 4.5, ask: 4.75}), 0);
+  assert.equal(server.extrinsicPerShare({strike: 100, spot: 105, bid: 0, ask: 5.5}), null);
+});
+
+test('ITM guardrails: HIGH early-assignment risk at DTE <= 2 or extrinsic < $0.15/sh', () => {
+  const itm = (over: Partial<Call>) => cc({strike: 100, intrinsic: 5, bid: 6, ask: 6.5, dte: 20, ...over});
+  assert.equal(server.rollGuardrail(itm({bid: 5, ask: 5.25}))?.key, 'assignment-risk'); // 0.125 extrinsic
+  assert.equal(server.rollGuardrail(itm({dte: 2}))?.key, 'assignment-risk');
+  assert.equal(server.rollGuardrail(itm({dte: 0}))?.key, 'assignment-risk');
+  assert.equal(server.rollGuardrail(itm({bid: 5.25, ask: 5.25}))?.key, 'roll'); // 0.25 extrinsic
+  assert.equal(server.rollGuardrail(itm({bid: 5.125, ask: 5.25}))?.key, 'roll'); // 0.1875 extrinsic
+  // Spot and strike are enough when intrinsic is not precomputed.
+  assert.equal(server.rollGuardrail({strike: 100, spot: 105, bid: 5, ask: 5.25, dte: 20})?.key, 'assignment-risk');
+  // A missing bid is not evidence that time value is gone.
+  assert.equal(server.rollGuardrail(itm({bid: 0, ask: 5.5}))?.key, 'roll');
+});
+
+test('ITM guardrails: WAIT when DTE > 45, otherwise roll up and out for a credit and never down', () => {
+  const itm = (dte: number) => cc({strike: 100, intrinsic: 5, bid: 7, ask: 7.5, dte});
+  assert.equal(server.rollGuardrail(itm(46))?.key, 'wait');
+  assert.match(server.rollGuardrail(itm(46))!.detail, /net debit/);
+  const roll = server.rollGuardrail(itm(45))!;
+  assert.equal(roll.key, 'roll');
+  assert.match(roll.detail, /up and out to 21–45 DTE for a net credit/);
+  assert.match(roll.detail, /Don't roll down in strike for upfront cash/);
+  assert.equal(server.rollGuardrail(itm(3))?.key, 'roll');
+  // Assignment risk outranks the wait rule.
+  assert.equal(server.rollGuardrail(cc({strike: 100, intrinsic: 5, bid: 5, ask: 5.1, dte: 60}))?.key, 'assignment-risk');
+  // Out of the money or unknown moneyness: no guardrail.
+  assert.equal(server.rollGuardrail(cc()), null);
+  assert.equal(server.rollGuardrail(cc({intrinsic: null, spot: null, dte: 1})), null);
+  const order = server.rollChecks([cc(), itm(60), itm(30), cc({strike: 100, intrinsic: 5, bid: 5, ask: 5.1, dte: 10})]);
+  assert.deepEqual(order.map(c => c.guardrail.key), ['assignment-risk', 'roll', 'wait']);
+});
+
+test('standard monthly = third Friday', () => {
+  assert.equal(server.isStandardMonthly('2027-01-15'), true);
+  assert.equal(server.isStandardMonthly('2026-12-18'), true);
+  assert.equal(server.isStandardMonthly('2027-01-08'), false);
+  assert.equal(server.isStandardMonthly('2027-01-22'), false);
+  assert.equal(server.isStandardMonthly('2027-02-30'), false);
+  assert.equal(server.isStandardMonthly(undefined), false);
+});
+
+test('ceiling presets: Low 0.45, Medium 0.28, High 0.16 from OTM 21-45 DTE calls with a bid', () => {
+  assert.deepEqual(server.CEILINGS.map(c => [c.key, c.targetDelta]), [['low', 0.45], ['medium', 0.28], ['high', 0.16]]);
+  const rows = [
+    cc({strike: 102, delta: 0.47}), cc({strike: 101, delta: 0.52}),
+    cc({strike: 110, delta: 0.29}), cc({strike: 108, delta: 0.33}),
+    cc({strike: 118, delta: 0.15}), cc({strike: 125, delta: 0.05}),
+    cc({strike: 103, delta: 0.45, dte: 14}), cc({strike: 104, delta: 0.45, dte: 46}),
+    cc({strike: 99, delta: 0.45, intrinsic: 1}), cc({strike: 111, delta: 0.28, bid: 0, premium: 0}),
+  ];
+  const [low, medium, high] = server.selectCeilings(rows);
+  assert.equal(low.row?.strike, 102);
+  assert.equal(medium.row?.strike, 110);
+  assert.equal(high.row?.strike, 118);
+  assert.ok(server.selectCeilings([]).every(c => c.row === null));
+});
+
+test('ceilings: one call per ceiling, quote-clean calls first, monthly expirations preferred', () => {
+  const [low, medium, high] = server.selectCeilings([cc({strike: 112, delta: 0.20}),
+    cc({strike: 109, delta: 0.28, reasons: ['Quote older than 20 minutes']}), cc({strike: 110, delta: 0.31})]);
+  assert.equal(low.row, null);
+  assert.equal(medium.row?.strike, 110);
+  assert.equal(high.row?.strike, 112);
+  // Weekly with an exact delta loses to a monthly 0.02 away, but not to one 0.05 away.
+  const weekly = cc({strike: 111, delta: 0.28, expiration: '2027-01-22', dte: 37});
+  assert.equal(server.selectCeilings([weekly, cc({strike: 112, delta: 0.26})])[1].row?.strike, 112);
+  assert.equal(server.selectCeilings([weekly, cc({strike: 113, delta: 0.23})])[1].row?.strike, 111);
+  assert.equal(server.ceilingPlan(cc()).monthly, true);
+});
+
+test('browser and server playbooks are identical', () => {
+  for (const name of ['CEILING_DTE', 'CEILING_TOLERANCE', 'MONTHLY_DELTA_ALLOWANCE', 'CEILINGS', 'IV_BANDS', 'ASSIGNMENT_RISK', 'ROLL_WAIT_DTE'] as const)
+    assert.deepEqual(clientPlaybook[name], server[name], name);
+  for (const iv of [null, -1, 0, .1999, .2, .5, .65, .6501, 2]) assert.deepEqual(clientPlaybook.ivQuality(iv), server.ivQuality(iv));
+  const grid: Call[] = [];
+  for (const strike of [95, 100, 105])
+    for (const spot of [null, 100, 102.5])
+      for (const dte of [0, 2, 3, 21, 45, 46])
+        for (const [bid, ask] of [[0, 1], [2.4, 2.6], [2.5, null], [3, 3.1]] as [number, number | null][])
+          for (const delta of [0.12, 0.16, 0.27, 0.31, 0.45, 0.6])
+            for (const expiration of ['2027-01-15', '2027-01-22'])
+              grid.push({strike, spot, dte, bid, ask, delta, expiration, premium: bid * 100, iv: 0.3, score: Math.round(strike * delta)});
+  for (const row of grid) {
+    assert.deepEqual(clientPlaybook.rollGuardrail(row), server.rollGuardrail(row), JSON.stringify(row));
+    assert.equal(clientPlaybook.extrinsicPerShare(row), server.extrinsicPerShare(row));
+    for (const costBasis of [null, 90]) assert.deepEqual(clientPlaybook.ceilingPlan(row, {costBasis, spot: row.spot}), server.ceilingPlan(row, {costBasis, spot: row.spot}));
+  }
+  assert.deepEqual(clientPlaybook.selectCeilings(grid), server.selectCeilings(grid));
+  assert.deepEqual(clientPlaybook.rollChecks(grid), server.rollChecks(grid));
 });

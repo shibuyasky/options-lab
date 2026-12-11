@@ -1,7 +1,7 @@
 import {node} from '../ui.js';
 import {usd} from './optionChainTable.js';
 import {explainBest, explainWorst, GOOD_SCORE, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
-import {CEILING_DTE, ceilingPlan, ivBadge, rollChecks, rollGuardrail, selectCeilings} from './coveredCallPlaybook.js';
+import {CEILING_DTE, ceilingPlan, ivQuality, rollChecks, rollGuardrail, selectCeilings} from './coveredCallPlaybook.js';
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 const fixed = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : '—';
@@ -56,9 +56,10 @@ function badge(info) {
   return node('span', info.label, 'wheel-score-pill wheel-score-' + info.tone);
 }
 
-function ceilingCard(ceiling, chain, costBasis) {
-  const card = node('section', undefined, 'wheel-ceiling wheel-ceiling-' + ceiling.key);
+function ceilingCard(ceiling, chain, costBasis, selected) {
+  const card = node('section', undefined, 'wheel-ceiling wheel-ceiling-' + ceiling.key + (selected ? ' wheel-ceiling-selected' : ''));
   card.setAttribute('aria-label', ceiling.label);
+  card.dataset.ceiling = ceiling.key;
   const header = node('header', undefined, 'wheel-best-header');
   header.append(node('h4', ceiling.label + ' · Δ≈' + ceiling.targetDelta.toFixed(2)));
   card.append(header);
@@ -70,7 +71,7 @@ function ceilingCard(ceiling, chain, costBasis) {
   const plan = ceilingPlan(row, {costBasis, spot: chain.spot});
   if (plan.iv) header.append(badge(plan.iv));
   const grid = node('div', undefined, 'wheel-best-grid');
-  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE'), stat('Delta', fixed(row.delta, 2)),
+  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE' + (plan.monthly ? ' · Monthly' : '')), stat('Delta', fixed(row.delta, 2)),
     stat('Credit / share', plan.premium !== null ? usd(plan.premium) : '—'),
     stat('Effective break-even' + (plan.basisSource === 'spot' ? ' (today’s price)' : ''), plan.breakEven !== null ? usd(plan.breakEven) : '—'),
     stat('FOMO point', plan.fomo !== null ? usd(plan.fomo) : '—'), stat('Upside to strike', percent(plan.upsidePct)));
@@ -79,19 +80,39 @@ function ceilingCard(ceiling, chain, costBasis) {
   return card;
 }
 
-function playbookPanel(rows, chain, costBasis) {
+function playbookPanel(rows, chain, costBasis, selectedKey, onSelect) {
   const wrap = node('section', undefined, 'wheel-playbook');
   wrap.setAttribute('aria-label', 'Covered Call Ceiling & Roll Playbook');
-  wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE'));
+  wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE, monthly expirations preferred'));
+  const ceilings = selectCeilings(rows);
+  const picker = node('div', undefined, 'wheel-ceiling-switch');
+  picker.setAttribute('role', 'group');
+  picker.setAttribute('aria-label', 'Ceiling');
+  for (const ceiling of ceilings) {
+    const button = node('button', ceiling.label.replace(' ceiling', ''));
+    button.type = 'button';
+    button.id = 'wheel-ceiling-pick-' + ceiling.key;
+    button.setAttribute('aria-pressed', String(ceiling.key === selectedKey));
+    button.classList.toggle('button-primary', ceiling.key === selectedKey);
+    button.onclick = () => onSelect(ceiling.key);
+    picker.append(button);
+  }
+  wrap.append(picker);
   const grid = node('div', undefined, 'wheel-ceiling-grid');
-  for (const ceiling of selectCeilings(rows)) grid.append(ceilingCard(ceiling, chain, costBasis));
+  for (const ceiling of ceilings) grid.append(ceilingCard(ceiling, chain, costBasis, ceiling.key === selectedKey));
   wrap.append(grid);
+  const chosen = ceilings.find(ceiling => ceiling.key === selectedKey);
+  if (chosen?.row) {
+    const strip = scenarioStrip(chosen.row, 'CALL', chain, false);
+    strip.querySelector('h3').textContent = chosen.label + ' · one contract at expiration';
+    wrap.append(strip);
+  }
   wrap.append(node('p', 'Effective break-even = cost basis − premium. FOMO point = strike + premium: above it, keeping the shares would have paid more than the call. ' +
     (Number.isFinite(costBasis) && costBasis > 0 ? 'Using your cost basis of ' + usd(costBasis) + '.' : 'Enter your cost basis above; break-even uses today’s price until you do.'), 'wheel-note'));
   const checks = rollChecks(rows);
   const roll = node('div', undefined, 'wheel-roll-checks');
   roll.append(node('h4', 'ITM roll guardrails'));
-  if (!checks.length) roll.append(node('p', 'No in-the-money call here is near early assignment or too far out to roll.', 'wheel-note'));
+  if (!checks.length) roll.append(node('p', 'No call in this chain is in the money, so there is nothing to roll.', 'wheel-note'));
   else {
     const list = node('ul');
     for (const {row, guardrail} of checks.slice(0, 6)) {
@@ -108,7 +129,7 @@ function playbookPanel(rows, chain, costBasis) {
 
 const ivText = r => {
   if (!Number.isFinite(r.iv)) return '—';
-  const info = ivBadge(r.iv);
+  const info = ivQuality(r.iv);
   return (r.iv * 100).toFixed(1) + '%' + (info ? ' · ' + info.label : '');
 };
 
@@ -157,7 +178,7 @@ export function setupWheelTerminal(root) {
   const basisInput = node('input'); basisInput.type = 'number'; basisInput.min = '0'; basisInput.step = '0.01'; basisInput.inputMode = 'decimal';
   basisInput.placeholder = 'e.g. 182.50';
   const basisLabel = node('label', 'Cost basis / share ', 'wheel-file'); basisLabel.append(basisInput);
-  let costBasis = null;
+  let costBasis = null, ceilingKey = 'medium';
   basisInput.oninput = () => {
     const value = Number(basisInput.value);
     costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
@@ -219,7 +240,11 @@ export function setupWheelTerminal(root) {
     if (preview) card.append(scenarioStrip(preview, side, chain, !best));
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
-      card.append(playbookPanel(rows, chain, costBasis));
+      card.append(playbookPanel(rows, chain, costBasis, ceilingKey, key => {
+        ceilingKey = key;
+        render(snapshot);
+        card.querySelector('#wheel-ceiling-pick-' + key)?.focus();
+      }));
     }
 
     const visible = goodOnly ? rows.filter(r => r.score >= GOOD_SCORE && !r.reasons.length) : rows;

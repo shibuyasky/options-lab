@@ -783,6 +783,10 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .wheel-ceiling-low { border-top: 3px solid #f59e0b; }
 .wheel-ceiling-medium { border-top: 3px solid #10b981; }
 .wheel-ceiling-high { border-top: 3px solid #38bdf8; }
+.wheel-ceiling-selected { box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.55); }
+.wheel-ceiling-switch { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.6rem; }
+.wheel-ceiling-switch button[aria-pressed="true"] { font-weight: 600; }
+.wheel-playbook .wheel-scenarios { margin: 0.75rem 0 0; }
 .wheel-roll-checks { margin-top: 0.75rem; }
 .wheel-roll-checks ul { margin: 0.4rem 0 0; padding-left: 0; list-style: none; display: grid; gap: 0.4rem; }
 .wheel-roll-checks li { font-size: 0.85rem; line-height: 1.45; }
