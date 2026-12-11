@@ -128,3 +128,9 @@
   .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .wheel-pipeline li { font-size: .72rem; }
 }
+
+.proposal-hedge { display: grid; gap: .45rem; margin: .5rem 0; padding: .6rem .7rem; border-radius: .5rem; border: 1px solid rgba(16, 185, 129, .35); background: rgba(16, 185, 129, .06); }
+.proposal-hedge p { margin: 0; }
+.proposal-hedge-title { font-weight: 600; }
+.proposal-hedge-why { font-size: .88rem; line-height: 1.45; }
+.proposal-hedge ol { margin: .4rem 0 0; padding-left: 1.2rem; font-size: .84rem; line-height: 1.45; }

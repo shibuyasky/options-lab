@@ -36,14 +36,24 @@ type Chain = Awaited<ReturnType<typeof marketDataEngine.chain>>;
 type Contract = Chain['calls'][number];
 type Check = TradeRiskReview['checks'][number];
 type Leg = {kind: 'CALL' | 'PUT'; strike: number; expiration: string; side: 'buy' | 'sell'; limit: number; iv: number | null};
-type Strategy = TradeTicket['strategy'] | 'spy-put-hedge' | 'bull-put-spread' | 'roll' | 'close';
+export type HedgeMethod = 'protective-put' | 'put-debit-spread' | 'collar' | 'covered-call' | 'call-credit-spread' | 'share-trim';
+type Strategy = TradeTicket['strategy'] | 'spy-put-hedge' | 'bull-put-spread' | 'roll' | 'close' | HedgeMethod;
+export type HedgeOption = {
+  method: HedgeMethod; label: string; score: number; coverage: number; deltaReduction: number; netCost: number;
+  summary: string; lots: number; legs: Leg[]; shareChange: number; capital: number; checks: Check[];
+};
 type Proposal = {
   ticker: string; strategy: Strategy; accountId: string; account: BrokerPortfolio['account'];
   spot: number; dte: number; lots: number; legs: Leg[]; stockShares: number;
   pop: number | null; roc: number | null; ev: number | null; capital: number | null;
-  source: Chain['dataSource']; provider: string; asOf: string | null; checks: Check[];
+  source: Chain['dataSource'] | 'broker'; provider: string; asOf: string | null; checks: Check[];
   ivRank?: number; deltaChange?: number; deltaTarget?: number; ticket?: TradeTicket; stageUntil?: string;
   wheel?: {score: number; contractReturnPct: number | null; return30dPct: number | null; flags: WheelFlag[]};
+  hedge?: {
+    method: HedgeMethod; label: string; score: number; rationale: string; shares: number; coverage: number;
+    deltaReduction: number; netCost: number; shareChange: number;
+    alternatives: {method: HedgeMethod; label: string; score: number; summary: string}[];
+  };
 };
 const qualityIntents: ReadonlySet<Plan['intent']> = new Set(['wheel', 'calls', 'puts']);
 const watchlist = ['SPY', 'QQQ', 'IWM', 'AAPL', 'AMD', 'NVDA'];
@@ -246,6 +256,153 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
   return result;
 }
 
+// ---------------------------------------------------------------------------------------------
+// Position-level, multi-method hedging. Used when beta-weighted SPY delta cannot size a portfolio hedge.
+// Each method is scored 0-100: delta coverage against cutting HEDGE_AIM of the position's share delta,
+// downside protection (a hard floor scores 1, a capped floor 0.6, a proportional trim 0.3, premium-only 0),
+// and net cost (any credit scores 1; a debit of DEBIT_BUDGET of position value or more scores 0).
+// ---------------------------------------------------------------------------------------------
+export const HEDGE_WEIGHTS = {coverage: 40, protection: 35, cost: 25} as const;
+export const HEDGE_AIM = .30;
+export const DEBIT_BUDGET = .02;
+export const HEDGE_POSITIONS = 4;
+const PROTECTION: Record<HedgeMethod, number> = {
+  'protective-put': 1, collar: 1, 'put-debit-spread': .6, 'share-trim': .3, 'covered-call': 0, 'call-credit-spread': 0,
+};
+export const hedgeLabel: Record<HedgeMethod, string> = {
+  'protective-put': 'Protective put', 'put-debit-spread': 'Put debit spread', collar: 'Collar',
+  'covered-call': 'Covered call', 'call-credit-spread': 'Call credit spread', 'share-trim': 'Trim shares',
+};
+
+export function hedgeScore(method: HedgeMethod, deltaReduction: number, shares: number, netCost: number, positionValue: number) {
+  const coverage = shares > 0 && deltaReduction > 0 ? Math.min(1, deltaReduction / (HEDGE_AIM * shares)) : 0;
+  const cost = netCost <= 0 ? 1 : positionValue > 0 ? 1 - Math.min(1, netCost / (DEBIT_BUDGET * positionValue)) : 0;
+  return {coverage, score: Math.round(HEDGE_WEIGHTS.coverage * coverage + HEDGE_WEIGHTS.protection * PROTECTION[method] + HEDGE_WEIGHTS.cost * cost)};
+}
+
+const usd = (value: number) => '$' + Math.abs(value).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const whole = (value: number) => Math.round(value).toLocaleString('en-US');
+const qty = (value: number) => value.toLocaleString('en-US', {maximumFractionDigits: 4});
+const isoOrNull = (value: string | Date | null | undefined) => {
+  const time = value instanceof Date ? value.getTime() : value ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
+};
+const costText = (netCost: number) => netCost > 0 ? 'for a ' + usd(netCost) + ' debit' : netCost < 0 ? 'for a ' + usd(netCost) + ' credit' : 'with no option cost';
+
+/** Rank every hedge method available for one long share position. Pure: takes the chain (or null) and returns scored options. */
+export function rankPositionHedges(symbol: string, shares: number, spot: number, chain: Chain | null, cash: number | null, snapshotCheck: Check): HedgeOption[] {
+  if (!(shares > 0) || !(spot > 0)) return [];
+  const value = shares * spot;
+  const lots = Math.floor(shares / 100);
+  const options: HedgeOption[] = [];
+  const add = (method: HedgeMethod, legs: Leg[], lotCount: number, deltaReduction: number, summary: string, extra: Check[] = [], shareChange = 0, maxLoss?: number) => {
+    const netCost = toCents(legs.reduce((sum, leg) => sum + (leg.side === 'buy' ? 1 : -1) * leg.limit * 100 * lotCount, 0));
+    const capital = maxLoss ?? Math.max(0, netCost);
+    const {score, coverage} = hedgeScore(method, deltaReduction, shares, netCost, value);
+    const checks = [snapshotCheck, ...extra];
+    if (capital > 0) checks.push(check('buying_power', (cash ?? 0) >= capital, 'Cash must cover the hedge debit or maximum loss.'));
+    options.push({method, label: hedgeLabel[method], score, coverage, deltaReduction, netCost, summary, lots: lotCount, legs, shareChange, capital, checks});
+  };
+
+  if (chain) {
+    const ok = (row: Contract) => standard(row, symbol) && usable(row) && row.delta !== null && row.bid !== null && row.bid > 0;
+    const pick = (rows: Contract[], target: number, low: number, high: number) => rows
+      .filter(row => Math.abs(row.delta!) >= low && Math.abs(row.delta!) <= high)
+      .sort((a, b) => Math.abs(Math.abs(a.delta!) - target) - Math.abs(Math.abs(b.delta!) - target) || a.strike - b.strike)[0] ?? null;
+    const puts = chain.puts.filter(row => ok(row) && row.strike < chain.spot);
+    const calls = chain.calls.filter(row => ok(row) && row.strike > chain.spot);
+    const longPut = pick(puts, .30, .20, .40);
+    const shortCall = pick(calls, .30, .20, .40);
+    const collarCall = pick(calls, .25, .15, .35);
+    const spread = {permissions: {code: 'permissions', status: 'warning', message: 'Spreads need broker spread approval; review early assignment on the short leg.'} satisfies Check};
+    const covers = (n: number) => check('shares', true, 'Covered by ' + whole(n) + ' held shares.');
+    if (lots >= 1 && longPut) {
+      const reduction = Math.abs(longPut.delta!) * 100 * lots;
+      const legs = [makeLeg(longPut, 'buy')];
+      add('protective-put', legs, lots, reduction, 'Buy ' + lots + ' × ' + usd(longPut.strike) + ' put ' + costText(legs[0].limit * 100 * lots) +
+        ': a floor at ' + usd(longPut.strike) + ' with all upside kept, cutting about ' + whole(reduction) + ' deltas.');
+      const shortPut = pick(puts.filter(row => row.strike < longPut.strike), .10, .05, .18);
+      if (shortPut && longPut.ask! > shortPut.bid!) {
+        const spreadLegs = [makeLeg(longPut, 'buy'), makeLeg(shortPut, 'sell')];
+        const cut = (Math.abs(longPut.delta!) - Math.abs(shortPut.delta!)) * 100 * lots;
+        add('put-debit-spread', spreadLegs, lots, cut, 'Buy the ' + usd(longPut.strike) + '/' + usd(shortPut.strike) + ' put spread × ' + lots +
+          ': protection between those strikes at a lower cost than a plain put, but none below ' + usd(shortPut.strike) + '.', [spread.permissions]);
+      }
+      if (collarCall) {
+        const collarLegs = [makeLeg(longPut, 'buy'), makeLeg(collarCall, 'sell')];
+        const cut = (Math.abs(longPut.delta!) + Math.abs(collarCall.delta!)) * 100 * lots;
+        const net = (collarLegs[0].limit - collarLegs[1].limit) * 100 * lots;
+        add('collar', collarLegs, lots, cut, 'Buy the ' + usd(longPut.strike) + ' put and sell the ' + usd(collarCall.strike) + ' call × ' + lots + ' ' + costText(net) +
+          ': a floor at ' + usd(longPut.strike) + ', gains capped above ' + usd(collarCall.strike) + ', cutting about ' + whole(cut) + ' deltas.', [covers(lots * 100)]);
+      }
+    }
+    if (lots >= 1 && shortCall) {
+      const cut = Math.abs(shortCall.delta!) * 100 * lots;
+      const legs = [makeLeg(shortCall, 'sell')];
+      add('covered-call', legs, lots, cut, 'Sell ' + lots + ' × ' + usd(shortCall.strike) + ' call ' + costText(-legs[0].limit * 100 * lots) +
+        ': the premium only cushions a drop, and gains are capped above ' + usd(shortCall.strike) + '.', [covers(lots * 100)]);
+    }
+    if (lots === 0 && shortCall) {
+      const longCall = calls.filter(row => row.strike > shortCall.strike).sort((a, b) => a.strike - b.strike)[0];
+      if (longCall && shortCall.bid! > longCall.ask!) {
+        const legs = [makeLeg(shortCall, 'sell'), makeLeg(longCall, 'buy')];
+        const credit = (legs[0].limit - legs[1].limit) * 100;
+        const maxLoss = toCents((longCall.strike - shortCall.strike) * 100 - credit);
+        const cut = (Math.abs(shortCall.delta!) - Math.abs(longCall.delta!)) * 100;
+        // Never sell more call delta than the shares carry, or the "hedge" leaves the account net short.
+        if (credit > 0 && maxLoss > 0 && cut <= shares) add('call-credit-spread', legs, 1, cut, 'Sell the ' + usd(shortCall.strike) + '/' + usd(longCall.strike) + ' call spread ' +
+          costText(-credit) + ': a small offset for a position under 100 shares, risking up to ' + usd(maxLoss) + '.', [spread.permissions], 0, maxLoss);
+      }
+    }
+  }
+  const trim = Math.min(shares, Math.max(1, Math.round(shares * HEDGE_AIM)));
+  add('share-trim', [], 0, trim, 'Sell ' + qty(trim) + ' of ' + qty(shares) + ' shares (about ' + usd(trim * spot) + '): delta drops by ' + qty(trim) +
+    ' with no option cost, but you give up that part of any rebound.', [{code: 'tax', status: 'warning', message: 'Selling shares can realize a taxable gain or loss.'}], -trim);
+  return options.sort((a, b) => b.score - a.score || a.netCost - b.netCost);
+}
+
+async function positionHedgeProposals(accounts: BrokerPortfolio[], held: string[], engine: typeof marketDataEngine, days: number,
+    now: number, note: string | null): Promise<{proposals: Proposal[]; positions: number; total: number}> {
+  const allLongs = held.filter(symbol => accounts.some(account => shareQuantity(account, symbol) > 0));
+  const longs = allLongs.slice(0, HEDGE_POSITIONS);
+  const chains = await Promise.allSettled(longs.map(symbol => nearestChain(engine, symbol, days, days - 8, days + 10)));
+  const proposals: Proposal[] = [];
+  longs.forEach((symbol, index) => {
+    const outcome = chains[index];
+    const chain = outcome.status === 'fulfilled' ? outcome.value : null;
+    for (const account of accounts) {
+      const shares = shareQuantity(account, symbol);
+      if (!(shares > 0)) continue;
+      const value = account.positions.filter(position => position.ticker?.trim().toUpperCase() === symbol && isUsdEquity(position) && position.currency === 'USD')
+        .reduce((sum, position) => sum + (n(position.marketValue) ?? 0), 0);
+      const spot = chain?.spot && chain.spot > 0 ? chain.spot : value > 0 ? value / shares : 0;
+      const snapshot = accountSnapshot(account, now);
+      const extra: Check[] = note ? [{code: 'beta_coverage', status: 'warning', message: note}] : [];
+      const ranked = rankPositionHedges(symbol, shares, spot, chain, verifiedCash(account), snapshot.check);
+      const best = ranked[0];
+      if (!best) continue;
+      const next = ranked[1];
+      const rationale = best.summary + (next ? ' It scores ' + best.score + ' against ' + next.score + ' for ' + next.label.toLowerCase() + '.' : '') +
+        (chain ? '' : ' No liquid option chain was available, so only share sizing was evaluated.');
+      proposals.push({
+        ticker: symbol, strategy: best.method, accountId: account.account_id, account: account.account, spot,
+        dte: chain ? Math.ceil(optionDte(chain.expiration, now)) : 0, lots: best.lots, legs: best.legs,
+        stockShares: best.legs.length ? best.lots * 100 : 0, pop: null, roc: null, ev: null, capital: best.capital,
+        source: chain ? chain.dataSource : 'broker', provider: chain ? chain.provider : 'Synced holdings', asOf: chain ? chain.asOf : isoOrNull(account.synced_at),
+        checks: [...best.checks, ...extra], stageUntil: stageUntil(snapshot.snapshotAt), deltaChange: -best.deltaReduction,
+        hedge: {method: best.method, label: best.label, score: best.score, rationale, shares, coverage: best.coverage,
+          deltaReduction: best.deltaReduction, netCost: best.netCost, shareChange: best.shareChange,
+          alternatives: ranked.slice(1).map(({method, label, score, summary}) => ({method, label, score, summary}))},
+      });
+    }
+  });
+  return {proposals, positions: longs.length, total: allLongs.length};
+}
+
+const hedgeCoverageText = (result: {positions: number; total: number}) =>
+  'Best hedge method per holding, ranked by delta coverage, downside protection and net cost.' +
+  (result.total > result.positions ? ' Showing the largest ' + result.positions + ' of ' + result.total + ' long holdings by market value.' : '');
+
 async function managePosition(input: NonNullable<Input['position']>, accounts: BrokerPortfolio[], now: number,
     engine: typeof marketDataEngine) {
   const account = accounts.find(item => item.account_id === input.accountId);
@@ -313,20 +470,24 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
   if (plan.intent === 'unsupported') return {proposals: [], source, message: 'Try a preset or ask for covered calls, cash-secured puts, a Wheel scan, SPY delta hedging, or high-IV-rank credit spreads.'};
 
   let hedgeTarget = null;
-  const shareReview = held.slice(0, 6).flatMap(ticker => accounts.flatMap(account => {
-    const shares = shareQuantity(account, ticker);
-    const trim = Math.floor(shares * .05);
-    return trim > 0 ? [ticker + ': trimming ' + trim + ' of ' + shares + ' shares would reduce direct share exposure by about 5%.'] : [];
-  }));
+  let hedgeNote: string | null = null;
   if (plan.intent === 'hedge') {
     const {betaWeightedSpyDelta, missingBetaTickers} = computePortfolioTelemetry(accounts, now,
       await engine.portfolioMarketData(telemetryMarketTickers(accounts)));
-    if (betaWeightedSpyDelta === null || betaWeightedSpyDelta <= 0 || missingBetaTickers.length) {
-      const missing = missingBetaTickers.length ? ' Missing beta coverage: ' + missingBetaTickers.join(', ') + '.' : '';
-      return {proposals: [], source, message: 'A portfolio-wide SPY hedge cannot be sized from the available beta data.' + missing +
-        (shareReview.length ? ' Position-level review: ' + shareReview.join(' ') : ' Review position sizes and refresh portfolio holdings before sizing protection.')};
+    if (betaWeightedSpyDelta === null || missingBetaTickers.length) {
+      hedgeNote = 'SPY beta coverage is ' + (betaWeightedSpyDelta === null ? 'missing' : 'partial') +
+        (missingBetaTickers.length ? ' (no beta for ' + missingBetaTickers.slice(0, 8).join(', ') + (missingBetaTickers.length > 8 ? '…' : '') + ')' : '') +
+        ', so each holding is hedged on its own share delta instead of a portfolio SPY hedge.';
+    } else if (betaWeightedSpyDelta <= 0) {
+      hedgeNote = 'Beta-weighted SPY delta is not net long, so a portfolio SPY put hedge is not needed; each long holding is reviewed on its own delta.';
+    } else {
+      hedgeTarget = betaWeightedSpyDelta * .05;
     }
-    hedgeTarget = betaWeightedSpyDelta * .05;
+  }
+  if (plan.intent === 'hedge' && hedgeTarget === null) {
+    const fallback = await positionHedgeProposals(accounts, held, engine, input.days ?? plan.days, now, hedgeNote);
+    return {proposals: fallback.proposals.slice(0, 9), source, message: hedgeNote + ' ' + (fallback.positions ?
+      hedgeCoverageText(fallback) : 'No long share positions were found to hedge.')};
   }
   const covered = held.filter(symbol => accounts.some(account => equityShares(account, symbol)));
   const defaults = plan.intent === 'calls' ? covered : plan.intent === 'puts' ? watchlist : [...covered.slice(0, 3), ...watchlist, ...held];
@@ -353,9 +514,14 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     return true;
   }).slice(0, 9);
   const unavailable = chains.filter(outcome => outcome.status !== 'fulfilled' || !outcome.value).length;
+  if (plan.intent === 'hedge' && !proposals.length) {
+    const note = 'No SPY put could be sized within 20% of the 5% delta target from the available chain.';
+    const fallback = await positionHedgeProposals(accounts, held, engine, days, now, note);
+    if (fallback.proposals.length) return {proposals: fallback.proposals.slice(0, 9), source,
+      message: note + ' ' + hedgeCoverageText(fallback)};
+  }
   const message = !symbols.length ? 'No synced share lots meet the scan criteria.' :
-    !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` +
-      (plan.intent === 'hedge' && shareReview.length ? ' Position-level review: ' + shareReview.join(' ') : '') :
+    !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` :
     !eligible.length ? 'Guardrails blocked staging. Review the checks on each proposal.' :
     plan.intent === 'hedge' ? 'Ranked by modeled expected value for a 5% reduction in beta-weighted SPY delta.' :
     byQuality ? `Ranked by Wheel quality score (delta band, 30-day return, liquidity) across ${symbols.join(', ')}.` :

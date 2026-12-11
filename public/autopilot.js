@@ -13,6 +13,8 @@ const presets = [
 const strategyLabel = {
   'covered-call': 'Covered call', 'cash-secured-put': 'Cash-secured put', 'bull-put-spread': 'Bull put credit spread',
   'spy-put-hedge': 'SPY put hedge', roll: 'Roll option', close: 'Close option',
+  'protective-put': 'Protective put hedge', 'put-debit-spread': 'Put debit spread hedge', collar: 'Collar hedge',
+  'call-credit-spread': 'Call credit spread hedge', 'share-trim': 'Trim shares',
 };
 const percent = value => value == null ? '—' : value.toFixed(1) + '%';
 const isBlocked = proposal => proposal.checks.some(check => check.status === 'blocked');
@@ -28,10 +30,29 @@ const legList = (proposal, showDates = false) => {
     list.append(node('li', [leg.side === 'buy' ? 'Buy' : 'Sell', proposal.lots + ' ×', money(leg.strike),
       leg.kind === 'CALL' ? 'call' : 'put', '@', money(leg.limit), showDates ? '· ' + dateLabel(leg.expiration) : ''].join(' ').trim()));
   }
+  const shareChange = proposal.hedge?.shareChange;
+  if (shareChange) list.append(node('li', (shareChange < 0 ? 'Sell ' : 'Buy ') + number(Math.abs(shareChange)) + ' shares at market · about ' +
+    money(Math.abs(shareChange) * proposal.spot)));
   return list;
 };
 const cashFlow = proposal => proposal.legs.reduce((sum, leg) =>
   sum + 100 * proposal.lots * leg.limit * (leg.side === 'sell' ? 1 : -1), 0);
+
+function hedgeSummary(hedge) {
+  const wrap = node('div', undefined, 'proposal-hedge');
+  wrap.append(node('p', '#1 Best hedge method · ' + hedge.label + ' · score ' + hedge.score + '/100', 'proposal-hedge-title'),
+    node('p', hedge.rationale, 'proposal-hedge-why'),
+    metricGrid([['Net cost', hedge.netCost > 0 ? money(hedge.netCost) + ' debit' : hedge.netCost < 0 ? money(-hedge.netCost) + ' credit' : 'None'],
+      ['Delta cut', number(hedge.deltaReduction) + ' of ' + number(hedge.shares)], ['Coverage of 30% aim', percent(100 * hedge.coverage)]]));
+  if (hedge.alternatives.length) {
+    const details = node('details', undefined, 'proposal-checks');
+    const list = node('ol');
+    for (const alt of hedge.alternatives) list.append(node('li', alt.label + ' · ' + alt.score + '/100 — ' + alt.summary));
+    details.append(node('summary', 'Other methods considered (' + hedge.alternatives.length + ')'), list);
+    wrap.append(details);
+  }
+  return wrap;
+}
 
 function payoffOf(proposal) {
   const first = Date.parse(proposal.legs[0].expiration);
@@ -119,7 +140,7 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     const examples = node('ul');
     for (const text of ['Covered calls use available shares in the selected account.',
       'Wheel scans compare covered calls and cash-secured puts.',
-      'Delta hedging requires complete portfolio market data.',
+      'Delta hedging sizes a SPY put from beta data, or ranks hedge methods per holding when beta is incomplete.',
       'High-IVR spreads require available option quotes and IV rank.',
       'Inspect Payoff opens a chart. Review & Stage Ticket opens a paper review.']) examples.append(node('li', text));
     results.append(examples);
@@ -148,10 +169,10 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     const phase = proposal.source === 'simulated' ? 'Simulated ticket staged for this tab.' :
       draft ? 'Saved to Trade Guardrails for paper review.' : 'Staged for paper review in this workspace tab.';
     const heading = node('h2', proposal.ticker + ' · ' + strategyLabel[proposal.strategy]);
+    const flow = proposal.legs.length ? money(Math.abs(cashFlow(proposal))) + (cashFlow(proposal) >= 0 ? ' limit credit' : ' limit debit') :
+      'Share order only, no option legs';
     dialogBody.replaceChildren(badge('Staged ticket', 'positive'), heading, node('p', phase),
-      node('p', accountLabel(proposal.account) + ' · ' + money(Math.abs(cashFlow(proposal))) +
-        (cashFlow(proposal) >= 0 ? ' limit credit' : ' limit debit')),
-      legList(proposal, true));
+      node('p', accountLabel(proposal.account) + ' · ' + flow), legList(proposal, true));
     if (draft && reviewDraft) {
       dialogBody.append(button('Open Trade Guardrails', () => {
         dialog.close();
@@ -210,16 +231,17 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     };
     describeChecks();
     header.append(identity, guardrail);
-    const source = [accountLabel(proposal.account), proposal.dte + ' DTE',
-      proposal.source === 'simulated' ? 'Simulated' : proposal.provider + ' ' + proposal.source, proposal.asOf && timeLabel(proposal.asOf)]
-      .filter(Boolean).join(' · ');
-    card.append(header, node('p', source, 'proposal-meta'), legList(proposal, true),
-      metricGrid([['Expected value', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
-        ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
+    const source = [accountLabel(proposal.account), proposal.legs.length ? proposal.dte + ' DTE' : '',
+      proposal.source === 'simulated' ? 'Simulated' : proposal.source === 'broker' ? proposal.provider : proposal.provider + ' ' + proposal.source,
+      proposal.asOf && timeLabel(proposal.asOf)].filter(Boolean).join(' · ');
+    card.append(header, node('p', source, 'proposal-meta'), legList(proposal, true));
+    if (proposal.hedge) card.append(hedgeSummary(proposal.hedge));
+    else card.append(metricGrid([['Expected value', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
+      ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
     if (proposal.wheel) card.append(metricGrid([['Wheel score', proposal.wheel.score + '%', proposal.wheel.score >= 65 ? 'positive' : 'warning'],
       ['Contract return', percent(proposal.wheel.contractReturnPct)], ['30-day return', percent(proposal.wheel.return30dPct)]]));
     if (proposal.ivRank !== undefined) card.append(node('p', 'IV rank ' + number(proposal.ivRank), 'proposal-meta'));
-    if (Number.isFinite(proposal.deltaChange)) card.append(node('p',
+    if (Number.isFinite(proposal.deltaChange) && !proposal.hedge) card.append(node('p',
       number(proposal.deltaChange) + ' SPY delta · target ' + number(proposal.deltaTarget), 'proposal-meta'));
     const actions = node('div', undefined, 'proposal-actions');
     const stageStatus = node('p', undefined, 'feedback');
@@ -264,7 +286,8 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
       }
     }, 'button-primary');
     stage.disabled = isBlocked(proposal);
-    actions.append(stage, button('Inspect Payoff', () => inspect(proposal)));
+    actions.append(stage);
+    if (proposal.legs.length) actions.append(button('Inspect Payoff', () => inspect(proposal)));
     card.append(checkDetails, actions, stageStatus);
     return card;
   }

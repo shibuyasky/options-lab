@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {autopilotInput, proposalMetrics, runAutopilot} from '../src/services/autopilot.ts';
+import {autopilotInput, hedgeScore, proposalMetrics, rankPositionHedges, runAutopilot} from '../src/services/autopilot.ts';
 import {marketDataEngine} from '../src/services/marketDataEngine.ts';
 import type {BrokerPortfolio} from '../src/services/portfolioAnalytics.ts';
 
@@ -113,4 +113,98 @@ test('a one-lot long put and short put have complementary POP at the same premiu
   const short = proposalMetrics(100, 29, [{...shared, side: 'sell'}], 0, 1, 9300);
   assert.equal(long.ev! + short.ev!, 0);
   assert.ok(Math.abs(long.pop! + short.pop! - 100) < 1e-8);
+});
+
+test('full beta coverage keeps the portfolio-level SPY put hedge', async () => {
+  const spy = {...account, positions: [{...account.positions[0], ticker: 'SPY'}]};
+  const result = await runAutopilot({preset: 'hedge'}, [spy], market(), now);
+  assert.deepEqual(result.proposals.map(row => row.strategy), ['spy-put-hedge']);
+  assert.equal(result.proposals[0].hedge, undefined);
+  assert.match(result.message, /5% reduction in beta-weighted SPY delta/);
+});
+
+test('missing beta never empties the hedge preset: each holding gets its best of several hedge methods', async () => {
+  const result = await runAutopilot({preset: 'hedge'}, [account], market(), now);
+  assert.equal(result.proposals.length, 1);
+  const [best] = result.proposals;
+  assert.match(result.message, /SPY beta coverage is missing \(no beta for AAPL\)/);
+  assert.equal(best.ticker, 'AAPL');
+  assert.equal(best.strategy, 'collar');
+  assert.deepEqual(best.legs.map(leg => [leg.side, leg.kind, leg.strike, leg.limit]), [['buy', 'PUT', 93, 2.45], ['sell', 'CALL', 107, 1.8]]);
+  assert.equal(best.lots, 2);
+  assert.equal(best.stockShares, 200);
+  assert.equal(best.hedge!.netCost, 130);
+  assert.equal(best.hedge!.deltaReduction, 100);
+  assert.equal(best.hedge!.score, 92);
+  assert.equal(best.deltaChange, -100);
+  assert.match(best.hedge!.rationale, /floor at \$93\.00, gains capped above \$107\.00/);
+  assert.deepEqual(best.hedge!.alternatives.map(row => [row.method, row.score]),
+    [['share-trim', 76], ['protective-put', 68], ['covered-call', 58], ['put-debit-spread', 48]]);
+  const note = best.checks.find(row => row.code === 'beta_coverage');
+  assert.equal(note?.status, 'warning');
+  assert.ok(best.checks.every(row => row.status !== 'blocked'));
+});
+
+test('partial beta and odd lots fall back to position sizing and call credit spreads', async () => {
+  const odd = {...account, positions: [{...account.positions[0], quantity: 50, marketValue: 5000}]};
+  const result = await runAutopilot({preset: 'hedge'}, [odd], market(), now);
+  const [row] = result.proposals;
+  assert.equal(row.strategy, 'share-trim');
+  assert.equal(row.hedge!.shareChange, -15);
+  assert.deepEqual(row.legs, []);
+  assert.deepEqual(row.hedge!.alternatives.map(alt => [alt.method, alt.score]), [['call-credit-spread', 52]]);
+  assert.ok(row.checks.some(check => check.code === 'tax' && check.status === 'warning'));
+  // Mixed book: SPY has beta, AAPL does not.
+  const mixed = {...account, positions: [...account.positions, {...account.positions[0], ticker: 'SPY', marketValue: 10000}]};
+  const partial = await runAutopilot({preset: 'hedge'}, [mixed], market(), now);
+  assert.match(partial.message, /SPY beta coverage is partial/);
+  assert.deepEqual(partial.proposals.map(p => p.ticker), ['AAPL', 'SPY']);
+  assert.ok(partial.proposals.every(p => p.hedge && p.checks.some(c => c.code === 'beta_coverage')));
+});
+
+test('without a usable option chain the fallback still sizes a share trim from the broker mark', async () => {
+  const result = await runAutopilot({preset: 'hedge'}, [account], market('simulated'), now);
+  const [row] = result.proposals;
+  assert.equal(row.strategy, 'share-trim');
+  assert.equal(row.source, 'broker');
+  assert.equal(row.spot, 100);
+  assert.equal(row.hedge!.shareChange, -60);
+  assert.match(row.hedge!.rationale, /No liquid option chain/);
+});
+
+test('a full-beta book whose SPY put cannot be sized falls back to position hedges', async () => {
+  const spy = {...account, positions: [{...account.positions[0], ticker: 'SPY'}]};
+  const base = market();
+  const noPuts: typeof marketDataEngine = {...base, async chain(symbol, expiration, fresh) {
+    return {...await base.chain(symbol, expiration, fresh), puts: []};
+  }};
+  const result = await runAutopilot({preset: 'hedge'}, [spy], noPuts, now);
+  assert.match(result.message, /No SPY put could be sized/);
+  assert.deepEqual(result.proposals.map(row => row.strategy), ['share-trim']);
+  assert.deepEqual(result.proposals[0].hedge!.alternatives.map(row => row.method), ['covered-call']);
+});
+
+test('hedge score weighs coverage, protection and cost', () => {
+  assert.deepEqual(hedgeScore('collar', 100, 200, 130, 20000), {coverage: 1, score: 92});
+  assert.equal(hedgeScore('protective-put', 60, 200, 0, 20000).score, 100);
+  assert.equal(hedgeScore('covered-call', 60, 200, -300, 20000).score, 65);
+  assert.equal(hedgeScore('share-trim', 0, 200, 0, 20000).score, 36);
+  assert.equal(hedgeScore('protective-put', 60, 0, 100, 0).score, 35);
+  assert.ok(rankPositionHedges('AAPL', 0, 100, null, 0, {code: 'x', status: 'pass', message: ''}).length === 0);
+});
+test('position hedges never sell more shares or call delta than the holding carries, and say when holdings are left out', async () => {
+  const tiny = {...account, positions: [{...account.positions[0], quantity: 5, marketValue: 500}]};
+  const [row] = (await runAutopilot({preset: 'hedge'}, [tiny], market(), now)).proposals;
+  assert.equal(row.hedge!.shareChange, -2);
+  // A one-lot call spread cuts 10 deltas, more than 5 shares carry, so it is not offered.
+  assert.equal(row.hedge!.alternatives.some(alt => alt.method === 'call-credit-spread'), false);
+  const fraction = {...account, positions: [{...account.positions[0], quantity: 0.5, marketValue: 50}]};
+  const [part] = (await runAutopilot({preset: 'hedge'}, [fraction], market('simulated'), now)).proposals;
+  assert.equal(part.hedge!.shareChange, -0.5);
+  assert.match(part.hedge!.rationale, /Sell 0\.5 of 0\.5 shares/);
+  const names = ['AAPL', 'MSFT', 'AMD', 'NVDA', 'IWM'];
+  const wide = {...account, positions: names.map((ticker, i) => ({...account.positions[0], ticker, marketValue: 20000 - i * 1000}))};
+  const result = await runAutopilot({preset: 'hedge'}, [wide], market(), now);
+  assert.deepEqual(result.proposals.map(p => p.ticker), names.slice(0, 4));
+  assert.match(result.message, /Showing the largest 4 of 5 long holdings by market value/);
 });
