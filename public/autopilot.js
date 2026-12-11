@@ -216,6 +216,8 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     card.append(header, node('p', source, 'proposal-meta'), legList(proposal, true),
       metricGrid([['Expected value', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
         ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
+    if (proposal.wheel) card.append(metricGrid([['Wheel score', proposal.wheel.score + '%', proposal.wheel.score >= 65 ? 'positive' : 'warning'],
+      ['Contract return', percent(proposal.wheel.contractReturnPct)], ['30-day return', percent(proposal.wheel.return30dPct)]]));
     if (proposal.ivRank !== undefined) card.append(node('p', 'IV rank ' + number(proposal.ivRank), 'proposal-meta'));
     if (Number.isFinite(proposal.deltaChange)) card.append(node('p',
       number(proposal.deltaChange) + ' SPY delta · target ' + number(proposal.deltaTarget), 'proposal-meta'));

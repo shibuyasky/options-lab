@@ -122,18 +122,22 @@
           </form>
         </header>
         <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
-            <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
-              <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-Secured Puts (CSP)</button>
-              <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered Calls (CC)</button>
-            </div>
-            <div class="wheel-filter-pills">
-              <span class="wheel-rule-pill" title="Absolute delta filter">Safety: <strong>|Δ| ≤ 0.30</strong></span>
-              <span class="wheel-rule-pill" title="Target simple 30-day capital efficiency">30d Yield Target: <strong>5%–10%</strong></span>
-              <button type="button" id="wheel-only-good" aria-pressed="true">Good Contracts Only (≥65%)</button>
-            </div>
+          <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
+            <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-Secured Puts (CSP)</button>
+            <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered Calls (CC)</button>
           </div>
-          <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
-          <div class="lab-market">
+          <div class="wheel-mode-switch" role="group" aria-label="Wheel view">
+            <button type="button" id="wheel-view-guide" class="button-primary" aria-pressed="true">Plain English Guide</button>
+            <button type="button" id="wheel-view-full" aria-pressed="false">Full Chain &amp; Greeks</button>
+          </div>
+          <div class="wheel-filter-pills">
+            <span class="wheel-rule-pill" title="Safety delta band">Safety: <strong>|Δ| 0.15–0.30</strong></span>
+            <span class="wheel-rule-pill" title="(Credit / Collateral) × (30 / DTE) × 100">30d Return Target: <strong>5%–10%</strong></span>
+            <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good Contracts Only (≥65%)</button>
+          </div>
+        </div>
+        <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
+        <div class="lab-market">
           <div class="lab-instrument"><strong id="lab-symbol-label">SPY</strong><span id="lab-spot">—</span></div>
           <dl><div><dt>ATM IV</dt><dd id="lab-iv">—</dd></div><div><dt>1 SD expected move</dt><dd id="lab-move">—</dd></div></dl>
           <span id="lab-source" class="lab-source">Option quotes</span>

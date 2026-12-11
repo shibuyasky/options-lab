@@ -7,6 +7,8 @@ import type {BrokerPortfolio} from './portfolioAnalytics.ts';
 import {isUsdEquity} from './strategyScanner.ts';
 import {accountSnapshot, evaluateTrade, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
+import {contractReturnPct, GOOD_SCORE, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
+import type {WheelFlag} from './wheelScore.ts';
 
 const intents = ['idle', 'wheel', 'hedge', 'spread', 'calls', 'puts'] as const;
 const ticker = z.string().regex(/^[A-Z][A-Z0-9.\-]{0,14}$/);
@@ -41,7 +43,9 @@ type Proposal = {
   pop: number | null; roc: number | null; ev: number | null; capital: number | null;
   source: Chain['dataSource']; provider: string; asOf: string | null; checks: Check[];
   ivRank?: number; deltaChange?: number; deltaTarget?: number; ticket?: TradeTicket; stageUntil?: string;
+  wheel?: {score: number; contractReturnPct: number | null; return30dPct: number | null; flags: WheelFlag[]};
 };
+const qualityIntents: ReadonlySet<Plan['intent']> = new Set(['wheel', 'calls', 'puts']);
 const watchlist = ['SPY', 'QQQ', 'IWM', 'AAPL', 'AMD', 'NVDA'];
 const toCents = (n: number) => Math.round(n * 100) / 100;
 const rate = .04;
@@ -225,7 +229,14 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
         const {checks} = evaluateTrade(ticket, account, now);
         const stockShares = covered ? 100 : 0;
         const capital = (covered ? spot : row.strike) * 100 - legs[0].limit * 100;
-        result.push({...base, strategy, legs, lots: 1, capital, stockShares, checks, ticket,
+        const credit = legs[0].limit * 100, collateral = (covered ? spot : row.strike) * 100;
+        const rated = wheelScore({absDelta: Math.abs(row.delta!), return30dPct: return30dPct(credit, collateral, expirationDays),
+          spreadPct: spreadPct(row.bid, row.ask), openInterest: row.openInterest, volume: row.volume});
+        const wheel = {score: rated.score, flags: rated.flags,
+          contractReturnPct: contractReturnPct(credit, collateral), return30dPct: return30dPct(credit, collateral, expirationDays)};
+        checks.push({code: 'wheel_quality', status: rated.score >= GOOD_SCORE ? 'pass' : 'warning',
+          message: `Wheel quality score ${rated.score}% (Good is ${GOOD_SCORE}% or higher).`});
+        result.push({...base, strategy, legs, lots: 1, capital, stockShares, checks, ticket, wheel,
           ...proposalMetrics(spot, dte, legs, stockShares, 1, capital)});
       }
     }
@@ -321,7 +332,9 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     const quote = overview?.quotes.find(row => row.symbol === outcome.value!.symbol && row.analyticsSource !== 'simulated');
     return openProposals(plan, outcome.value, accounts, now, quote?.ivRank ?? null, hedgeTarget);
   });
-  const ranked = candidates.sort((a, b) => (b.ev ?? -Infinity) - (a.ev ?? -Infinity));
+  const byQuality = qualityIntents.has(plan.intent);
+  const ranked = candidates.sort((a, b) => (byQuality ? (b.wheel?.score ?? -1) - (a.wheel?.score ?? -1) : 0) ||
+    (b.ev ?? -Infinity) - (a.ev ?? -Infinity));
   const eligible = ranked.filter(item => item.checks.every(guardrail => guardrail.status !== 'blocked'));
   const seen = new Set<string>();
   const proposals = (eligible.length ? eligible : ranked).filter(item => {
@@ -335,6 +348,7 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` :
     !eligible.length ? 'Guardrails blocked staging. Review the checks on each proposal.' :
     plan.intent === 'hedge' ? 'Ranked by modeled expected value for a 5% reduction in beta-weighted SPY delta.' :
+    byQuality ? `Ranked by Wheel quality score (delta band, 30-day return, liquidity) across ${symbols.join(', ')}.` :
       `Ranked by modeled expected value across ${symbols.join(', ')}.`;
   return {proposals, source, message: message + (unavailable ? ` Market chains or expirations unavailable for ${unavailable} of ${symbols.length} symbols.` : '')};
 }
