@@ -88,7 +88,13 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
   const key=encryptionKey();
   if(create) await lockBrokerSync(c,tenantId);
   const {rows:[saved]}=await c.query('SELECT user_id,secret FROM broker_users WHERE tenant_id=$1',[tenantId]);
-  if(saved) return {userId:String(saved.user_id),userSecret:unseal(saved.secret as CredentialEnvelope,tenantId,'snaptrade',{'1':key})};
+  if(saved) {
+    try {
+      return {userId:String(saved.user_id),userSecret:unseal(saved.secret as CredentialEnvelope,tenantId,'snaptrade',{'1':key})};
+    } catch {
+      throw new BrokerUnavailable('Broker credentials could not be decrypted');
+    }
+  }
   if(!create) return null;
   const userId=brokerUserId(tenantId);
   const {data}=await sdkCall('registerSnapTradeUser',()=>client.authentication.registerSnapTradeUser({userId},requestOptions));

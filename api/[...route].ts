@@ -25,6 +25,7 @@ import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
 import type {ApiRequest} from '../src/api-input.ts';
+import {equityTape} from '../src/services/equityTape.ts';
 import {health} from '../src/health.ts';
 import {bootstrap} from '../src/bootstrap.ts';
 import type {ServerResponse} from 'node:http';
@@ -84,12 +85,18 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    res.setHeader('Allow',Object.keys(methods).join(', '));
    return send(405,{error:'Method not allowed'});
   }
+  if(route==='market/tape'){
+   const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
+   if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
+   return send(200,await equityTape(symbols));
+  }
   if (route === 'health') {
    const diagnostics = await health();
    if(url.searchParams.get('probe')==='market'){
     const chain=await marketDataEngine.chain('INTC',null,true);
+    const calls=chain.dataSource==='simulated'?[]:chain.calls.filter(c=>c.bid!==null && c.bid>0 && c.ask!==null && c.ask>=c.bid && c.deltaSource==='reported' && c.delta!==null);
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
-    return send(200,{...diagnostics,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,
+    return send(200,{...diagnostics,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
      verifiedStandardWithTimestamp:quoted.filter(p=>p.multiplier===100 && p.quoteAt).length}});
    }
    return send(200, diagnostics);

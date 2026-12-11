@@ -11,7 +11,7 @@ const symbols = new Map([
   ['AMD', ['Advanced Micro Devices', 146.55, .94]],
 ]);
 const validTicker = /^[A-Z][A-Z0-9.-]{0,14}$/;
-const refreshMs = 5_000;
+const refreshMs = 15_000;
 const formatPercent = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const formatDelta = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const marketTime = new Intl.DateTimeFormat('en-US', {hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short'});
@@ -26,24 +26,8 @@ const pct = value => Number.isFinite(value) ? formatPercent.format(value) + '%' 
 const signedMoney = value => value > 0 ? '+' + usd(value) : usd(value);
 const cents = value => Math.round(value * 100) / 100;
 
-function simulatedQuote(symbol, now) {
-  const seed = [...symbol].reduce((hash, letter) => (Math.imul(hash, 31) + letter.charCodeAt(0)) >>> 0, 0);
-  const [, base, change] = symbols.get(symbol) ?? [symbol, 45 + seed % 280, (seed % 301 - 150) / 100];
-  const tick = Math.floor(now / refreshMs);
-  const wave = offset => Math.sin((tick + offset) / 9 + seed) * .0014;
-  const price = cents(base * (1 + wave(0)));
-  const previousClose = cents(base / (1 + change / 100));
-  const sparkline = Array.from({length: 45}, (_, index) => {
-    const progress = index / 44;
-    const swing = (Math.sin(index * .6 + seed) * .0011 + Math.cos(index * 1.37 + seed) * .0007) * (1 - progress);
-    return cents(previousClose + (price - previousClose) * progress + base * (swing + (wave(index - 44) - wave(0)) * .45));
-  });
-  return {symbol, price, previousClose, pctChange: (price / previousClose - 1) * 100,
-    dayLow: Math.min(...sparkline), dayHigh: Math.max(...sparkline), sparkline,
-    dataSource: 'simulated', sparklineSource: 'simulated', asOf: new Date(tick * refreshMs).toISOString()};
-}
-
 function chartGeometry(values, width, height, padding) {
+  if(!values.length)return {line:'',low:NaN,high:NaN};
   const low = Math.min(...values), high = Math.max(...values);
   const range = high - low;
   const line = values.map((value, index) => {
@@ -105,6 +89,16 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   commandTrigger.setAttribute('aria-label', 'Open command palette');
   byId('watchlist').append(...[...watch.values()].map(item => item.button));
 
+  let zoom=1,pan=0,drag;
+  const persist=()=>{try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}};
+  function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
+  try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
+  byId('watch-edit').onsubmit=e=>{e.preventDefault();const t=byId('watch-ticker').value.trim().toUpperCase();if(!validTicker.test(t)||(!watch.has(t)&&watch.size>=15)){byId('watch-note').textContent='Enter a ticker; maximum 15 symbols.';return;}add(t);persist();selectSymbol(t);byId('watch-note').textContent='';};
+  byId('watch-remove').onclick=()=>{if(watch.size<=1||!watch.has(symbol))return;watch.get(symbol).button.remove();watch.delete(symbol);persist();selectSymbol([...watch.keys()][0]);};
+  byId('chart-zoom').oninput=e=>{zoom=Number(e.target.value);renderSelection();};
+  chart.onpointerdown=e=>{drag={x:e.clientX,pan};chart.setPointerCapture(e.pointerId);};
+  chart.onpointermove=e=>{if(drag){pan=drag.pan+Math.round((e.clientX-drag.x)*(quotes.get(symbol)?.sparkline?.length??0)/zoom/Math.max(1,chart.clientWidth));renderSelection();}};
+  chart.onlostpointercapture=()=>{drag=null;};
   function setSource(next) {
     if (source === next) return;
     source = next;
@@ -114,7 +108,9 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
 
   function renderSelection() {
     const quote = quotes.get(symbol);
-    const series = quote?.sparkline ?? [];
+    const full=quote?.sparkline??[], count=Math.max(2,Math.ceil(full.length/zoom));
+    pan=Math.max(0,Math.min(full.length-count,pan));
+    const series=full.slice(Math.max(0,full.length-count-pan),full.length-pan);
     const {line, low, high} = chartGeometry(series, 540, 170, 12);
     chart.dataset.trend = direction(quote?.pctChange);
     chart.setAttribute('aria-label', series.length ? symbol + ' price history' : symbol + ' price history unavailable');
@@ -153,7 +149,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
       const current = quote?.price;
       const moved = Number.isFinite(previous) && Number.isFinite(current) && previous !== current;
       button.setAttribute('aria-pressed', String(ticker === symbol));
-      button.title = symbols.get(ticker)[0] + ' · ' + (source === 'unavailable' ? 'Feed unavailable' : sourceLabels[quote?.dataSource ?? source]);
+      button.title = (symbols.get(ticker)?.[0]??ticker) + ' · ' + (source === 'unavailable' ? 'Feed unavailable' : sourceLabels[quote?.dataSource ?? source]);
       price.textContent = fixed(current);
       price.dataset.value = current ?? '';
       change.textContent = pct(quote?.pctChange);
@@ -180,21 +176,14 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
 
   async function poll() {
     if (!running || inFlight || document.hidden) return;
-    if (mode !== 'live') {
-      const now = Date.now();
-      updateQuotes([...new Set([...symbols.keys(), symbol])].map(ticker => simulatedQuote(ticker, now)), 'simulated');
-      schedule();
-      return;
-    }
-
     const request = new AbortController();
     const startedAt = performance.now();
     const timeout = setTimeout(() => request.abort('timeout'), 12_000);
     let delay = refreshMs;
     inFlight = request;
     try {
-      const query = new URLSearchParams({symbols: [...new Set([...symbols.keys(), symbol])].join(',')});
-      const response = await fetch('/api/market/overview?' + query, {cache: 'no-store', signal: request.signal});
+      const query = new URLSearchParams({symbols: [...new Set([...watch.keys(), symbol])].join(',')});
+      const response = await fetch('/api/market/tape?' + query, {cache: 'no-store', signal: request.signal});
       if (!response.ok) {
         const retry = Number(response.headers.get('Retry-After'));
         if (response.status === 429 && retry > 0) delay = Math.max(refreshMs, retry * 1_000);
@@ -205,6 +194,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
       if (!Array.isArray(snapshot.quotes) || !snapshot.quotes.length || !Object.hasOwn(sourceLabels, snapshot.dataSource)) {
         throw new Error('Invalid market quote response');
       }
+      quotes.clear();
       updateQuotes(snapshot.quotes, snapshot.dataSource);
     } catch {
       if (inFlight === request) {
@@ -233,10 +223,10 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     }
     symbol = next;
     chosen = true;
-    if (mode !== 'live' && !quotes.has(symbol)) quotes.set(symbol, simulatedQuote(symbol, Date.now()));
+    zoom=1;pan=0;byId('chart-zoom').value=1;
     onSymbol(symbol);
     renderWatch();
-    if (mode === 'live' && !quotes.has(symbol)) {
+    if (!quotes.has(symbol)) {
       stopPolling();
       void poll();
     }
@@ -245,7 +235,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   refresh.addEventListener('click', () => {
     running = !running;
     refresh.setAttribute('aria-pressed', String(running));
-    refresh.lastElementChild.textContent = running ? 'Live 5s' : 'Paused';
+    refresh.lastElementChild.textContent = running ? 'Refresh 15s' : 'Paused';
     if (running) void poll();
     else stopPolling();
   });
@@ -386,14 +376,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     byId('account-mode').textContent = {preview: 'Paper preview · USD', paper: 'Paper account · USD', live: 'Synced account · USD'}[mode];
     setAccount();
     setSource(mode === 'live' ? running ? 'connecting' : 'unavailable' : 'simulated');
-    if (mode !== 'live') {
-      const now = Date.now();
-      updateQuotes([...new Set([...symbols.keys(), symbol])].map(ticker => simulatedQuote(ticker, now)), 'simulated');
-      schedule();
-    } else {
-      renderWatch();
-      void poll();
-    }
+    renderWatch();void poll();
     onMode(mode);
     if (chosen) onSymbol(symbol);
   }

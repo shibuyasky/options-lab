@@ -113,6 +113,19 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
   stagedTicket.hidden = true;
   const modelNote = node('p', 'EV and POP use a risk-neutral expiration model before fees, dividends, and early assignment. ROC is maximum profit divided by capital at risk for the trade term.', 'builder-note proposal-note');
   modelNote.hidden = true;
+  function showHelp() {
+    results.replaceChildren(emptyState('What would you like to analyze?',
+      'Connect and sync a brokerage in Overview, then choose a preset or enter a command such as “Find covered calls on AAPL” or “Find cash-secured puts for 30 days”. Research uses a labeled sample portfolio when signed out.', 'h3'));
+    const examples = node('ul');
+    for (const text of ['Covered calls use available shares in the selected account.',
+      'Wheel scans compare covered calls and cash-secured puts.',
+      'Delta hedging requires complete portfolio market data.',
+      'High-IVR spreads require available option quotes and IV rank.',
+      'Inspect Payoff opens a chart. Review & Stage Ticket opens a paper review.']) examples.append(node('li', text));
+    results.append(examples);
+    feedback(status, 'Choose a preset above to start, or enter your own scan command.');
+  }
+  shortcuts.append(button('Help', showHelp));
   const controls = presets.map(([preset, label]) => button(label, () => run({preset}, label)));
   shortcuts.append(...controls);
   const command = node('div', undefined, 'copilot-command');
@@ -256,8 +269,9 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
 
   async function run(input, label) {
     active?.abort();
+    if (/^(help|hi|hello|what can you do|how does this work)[?!. ]*$/i.test(input.prompt?.trim() ?? '')) { showHelp(); busy(results, false); return; }
     const controller = new AbortController();
-    const {signal} = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)]);
     active = controller;
     if (label) prompt.value = label;
     busy(results, true);
@@ -265,15 +279,20 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     try {
       const response = await scan(input, signal);
       if (signal.aborted) return;
+      if (!Array.isArray(response?.proposals) || typeof response.message !== 'string') throw new Error('Autopilot returned an incomplete response. Try again.');
       const {proposals, message, source} = response;
       feedback(status, message + (source === 'model' ? ' · AI interpreted' : ''), 'success');
       results.replaceChildren(...(proposals.length ? proposals.map(proposalCard) :
-        [emptyState('No proposals to display', 'Try another command or update the portfolio snapshot.', 'h3')]));
+        [emptyState('No proposals to display', message, 'h3')]));
       modelNote.hidden = !proposals.some(proposal => proposal.ev !== null);
     } catch (error) {
-      if (!signal.aborted) feedback(status, error.message, 'error');
+      if (!controller.signal.aborted) {
+        const message = signal.aborted ? 'The scan timed out. Try one ticker or sync your portfolio and retry.' : error.message;
+        feedback(status, message, 'error');
+        results.replaceChildren(emptyState('Scan unavailable', message, 'h3'));
+      }
     } finally {
-      if (!signal.aborted) busy(results, false);
+      if (active === controller) busy(results, false);
     }
   }
 
@@ -282,16 +301,16 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     const value = prompt.value.trim();
     if (value && !openCsp?.(value)) void run({prompt: value});
   });
+  showHelp();
   return {run, reset() {
     active?.abort();
     lifetime.abort();
     lifetime = new AbortController();
     if (dialog.open) dialog.close();
     prompt.value = '';
-    results.replaceChildren();
+    showHelp();
     stagedTicket.replaceChildren();
     stagedTicket.hidden = true;
-    feedback(status);
     busy(results, false);
     modelNote.hidden = true;
   }};

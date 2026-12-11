@@ -337,13 +337,186 @@ const brokerConnection = document.getElementById('broker-connection');
 const brokerSnapshot = document.getElementById('broker-snapshot');
 const connectBroker = document.getElementById('connect-broker');
 
+const LIVE_SYNC_INTERVAL_MS = 30000;
+let lastSyncedTimestampMs = null;
+let liveSyncTimerId = null;
+let liveTickerTimerId = null;
+let liveSyncPaused = false;
+let liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
+let prevNetLiquidity = null;
+let prevDailyTheta = null;
+let lastNetMoveText = 'Net Liq ?: �';
+let lastThetaMoveText = 'Theta ?: �';
+let lastMoveTone = 'delta-flat';
+
+function formatElapsedAgo(ms) {
+  if (!ms || Number.isNaN(ms)) return 'Live';
+  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (sec < 3) return 'Live � just now';
+  if (sec < 60) return 'Live - ' + sec + 's ago';
+  const min = Math.floor(sec / 60);
+  return 'Live - ' + min + 'm ' + (sec % 60) + 's ago';
+}
+
+const prevPositionValues = new Map();
+const lastPositionDeltas = new Map();
+
+function positionKey(rowText, index) {
+  const tickerMatch = String(rowText || '').trim().match(/\b[A-Z]{1,6}(?:\d{6}[CP]\d+)?\b/);
+  return (tickerMatch ? tickerMatch[0] : 'row') + '#' + index;
+}
+
+function parseMoneyCell(text) {
+  const cleaned = String(text || '').replace(/[^0-9.-]/g, '');
+  if (!cleaned || cleaned === '-' || cleaned === '.') return null;
+  const num = Number(cleaned);
+  return Number.isFinite(num) ? num : null;
+}
+
+function annotatePositionMovements(accounts) {
+  const root = document.getElementById('broker-tables');
+  if (!root || !portfolioConnected) return;
+
+  const currentValues = new Map();
+  const rows = root.querySelectorAll('table tbody tr');
+
+  rows.forEach((tr, idx) => {
+    const cells = Array.from(tr.cells);
+    if (!cells.length) return;
+    const key = positionKey(tr.textContent, idx);
+
+    let targetCell = null;
+    let currentVal = null;
+    for (let i = cells.length - 1; i >= 0; i--) {
+      const parsed = parseMoneyCell(cells[i].textContent);
+      if (parsed !== null) {
+        targetCell = cells[i];
+        currentVal = parsed;
+        break;
+      }
+    }
+    if (!targetCell || currentVal === null) return;
+
+    currentValues.set(key, currentVal);
+
+    if (prevPositionValues.has(key)) {
+      const prevVal = prevPositionValues.get(key);
+      const diff = currentVal - prevVal;
+      if (Math.abs(diff) >= 0.005) {
+        lastPositionDeltas.set(key, diff);
+        tr.classList.remove('pos-tick-up', 'pos-tick-down');
+        void tr.offsetWidth;
+        tr.classList.add(diff > 0 ? 'pos-tick-up' : 'pos-tick-down');
+      }
+    }
+
+    const delta = lastPositionDeltas.get(key);
+    if (typeof delta === 'number' && Math.abs(delta) >= 0.005) {
+      let badgeEl = targetCell.querySelector('.pos-delta-tag');
+      if (!badgeEl) {
+        badgeEl = document.createElement('span');
+        badgeEl.className = 'pos-delta-tag';
+        targetCell.appendChild(badgeEl);
+      }
+      const sign = delta > 0 ? '+' : '';
+      badgeEl.textContent = sign + money(delta);
+      badgeEl.classList.toggle('pos-delta-up', delta > 0);
+      badgeEl.classList.toggle('pos-delta-down', delta < 0);
+    }
+  });
+
+  if (Array.isArray(accounts) && !accounts.length) {
+    prevPositionValues.clear();
+    lastPositionDeltas.clear();
+    return;
+  }
+
+  for (const [k, v] of currentValues.entries()) {
+    prevPositionValues.set(k, v);
+  }
+}
+function renderLiveTicker() {
+  if (!portfolioConnected) return;
+  brokerSnapshot.textContent = liveSyncPaused
+    ? 'Paused � ' + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
+    : formatElapsedAgo(lastSyncedTimestampMs);
+}
+
+function renderPortfolioMovement(netLiq, theta) {
+  const container = document.getElementById('live-sync-telemetry');
+  if (!container) return;
+  container.hidden = !portfolioConnected;
+  if (!portfolioConnected) { container.replaceChildren(); return; }
+  prevNetLiquidity = Number.isFinite(netLiq) ? netLiq : null;
+  prevDailyTheta = Number.isFinite(theta) ? theta : null;
+  const metrics = node('div', undefined, 'live-metrics-group');
+  metrics.append(node('span', 'Net Liq ' + money(prevNetLiquidity)),
+    node('span', 'Daily Theta ' + money(prevDailyTheta) + '/d'));
+  const toggle = node('button', liveSyncPaused ? 'Resume live sync' : 'Pause live sync');
+  toggle.type = 'button';
+  toggle.id = 'toggle-live-stream';
+  toggle.addEventListener('click', () => {
+    liveSyncPaused = !liveSyncPaused;
+    renderLiveTicker();
+    renderPortfolioMovement(prevNetLiquidity, prevDailyTheta);
+    scheduleLiveSyncLoop();
+  });
+  container.replaceChildren(metrics, toggle);
+}
+
+function stopLiveSyncLoop() {
+  if (liveSyncTimerId) { clearTimeout(liveSyncTimerId); liveSyncTimerId = null; }
+  if (liveTickerTimerId) { clearInterval(liveTickerTimerId); liveTickerTimerId = null; }
+}
+
+function scheduleLiveSyncLoop() {
+  stopLiveSyncLoop();
+  if (!portfolioConnected) return;
+  liveTickerTimerId = setInterval(renderLiveTicker, 1000);
+  if (liveSyncPaused || document.hidden) return;
+  liveSyncTimerId = setTimeout(async () => {
+    await syncBrokerage(false, true);
+    scheduleLiveSyncLoop();
+  }, liveBackoffMs);
+}
+
+if (!window.__optionsLabVisibilityBound) {
+  window.__optionsLabVisibilityBound = true;
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && portfolioConnected && !liveSyncPaused) {
+      void syncBrokerage(false, true);
+    }
+    scheduleLiveSyncLoop();
+  });
+}
+
 function updateConnectionStatus(connected, syncedAt) {
-  brokerConnection.textContent = connected ? 'Connected' : 'Disconnected';
+  brokerConnection.innerHTML = connected
+    ? '<span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Live</span>'
+    : 'Disconnected';
   brokerConnection.dataset.tone = connected ? 'positive' : '';
-  brokerSnapshot.textContent = syncedAt ? 'Last synced ' + timeLabel(syncedAt) : connectBroker.hidden
-    ? 'Brokerage connection is unavailable on this deployment.' : 'Read-only access to accounts, balances, and positions.';
+  connectBroker.hidden = Boolean(connected);
+  if (syncedAt) {
+    const parsed = Date.parse(syncedAt);
+    lastSyncedTimestampMs = Number.isNaN(parsed) ? Date.now() : parsed;
+  } else if (connected && !lastSyncedTimestampMs) {
+    lastSyncedTimestampMs = Date.now();
+  }
+  brokerSnapshot.textContent = connected
+    ? formatElapsedAgo(lastSyncedTimestampMs)
+    : connectBroker.hidden
+      ? 'Brokerage connection is unavailable on this deployment.'
+      : 'Read-only access to accounts, balances, and positions.';
   connectBroker.classList.toggle('button-primary', !connected);
   document.getElementById('sync-broker').classList.toggle('button-primary', connected);
+  if (connected) {
+    scheduleLiveSyncLoop();
+    renderPortfolioMovement(prevNetLiquidity, prevDailyTheta);
+  } else {
+    lastSyncedTimestampMs = null;
+    stopLiveSyncLoop();
+    renderPortfolioMovement(null, null);
+  }
 }
 
 function resetBrokerage() {
@@ -375,6 +548,7 @@ async function loadBrokerage() {
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
     overview.render(portfolio.accounts, empty);
+    annotatePositionMovements(portfolio.accounts);
     const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
     updateConnectionStatus(portfolioConnected, latest);
     feedback(brokerStatus);
@@ -385,6 +559,7 @@ async function loadBrokerage() {
         if (signal.aborted) return;
         overview.telemetry(data, Date.parse(latest));
         const usd = data.currencies.find(item => item.currency === 'USD');
+        renderPortfolioMovement(usd?.netLiquidity ?? null, usd?.dailyThetaDecay ?? null);
         terminal.setAccount({
           net: usd?.netLiquidity, power: usd?.optionsBuyingPower,
           delta: usd ? data.betaWeightedSpyDelta : null, theta: usd?.dailyThetaDecay,
@@ -720,6 +895,13 @@ const terminal = setupTerminal({
     (button.disabled ? document.getElementById('paper-ticker') : button).focus();
   },
 });
+function showMarketHome(){
+  terminalHome.hidden=false;
+  terminalHome.scrollIntoView({block:'start'});
+}
+document.querySelector('.brand').addEventListener('click',showMarketHome);
+document.getElementById('watchlist').addEventListener('click',showMarketHome);
+document.getElementById('watch-edit').addEventListener('submit',showMarketHome);
 const liveMode = setupLiveMode({
   async readSession() {
     const response = await api('session');

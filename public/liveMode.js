@@ -36,6 +36,9 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
       checks.append(row);
     }
     status.textContent = 'Sign in and connect your brokerage. Services marked “Setup needed” need deployment configuration before Live can open.';
+    action.disabled=false;
+    action.textContent=session?.authenticated?'Connect brokerage':'Sign in';
+    status.textContent=session?.authenticated?'Session active. Connect a brokerage to load holdings.':'Sign in to access your brokerage. Service health checks do not establish a user session.';
     if (!drawer.open) drawer.showModal();
   }
 
@@ -60,8 +63,8 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
         }
       }
       show(health);
-    } catch {
-      if (current === generation) show(health);
+    } catch (error) {
+      if (current === generation) {show(health);status.textContent=error.message||'Portfolio check failed. Retry Live.';action.disabled=true;}
     } finally {
       if (current === generation) {
         pending = false;

@@ -75,6 +75,7 @@ const backtest = z.strictObject({
 
 type Methods = Partial<Record<string, z.ZodType<Record<string, unknown>> | null>>;
 const routes = new Map<string, Methods>([
+  ['market/tape',{GET:null}],
   ['health', {GET: null, HEAD: null}],
   ['auth/config', {GET: null}],
   ['auth/session', {GET: null, POST: empty}],

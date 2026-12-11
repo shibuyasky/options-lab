@@ -23,7 +23,7 @@ const api=(route,q)=>{
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
     case 'journal':return {data:[]};
-    case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55]}))};
+    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55]}))};
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
@@ -91,10 +91,26 @@ try{
           await until("document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
           await evaluate("document.querySelector('#wheel-only-good').click()");
           await until("document.querySelectorAll('#wheel-best-card tbody tr').length>0");
-          assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card tbody tr')).some(r=>Number(r.cells[2].textContent)*"+sign+">0)"));
+          assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card tbody tr')).some(r=>Number(r.cells[4].textContent)*"+sign+">0)"));
           await evaluate("document.querySelector('#wheel-only-good').click()");
           await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('#wheel-best-card tbody tr')");
           report.checks.push(step);
+        }
+        if(process.env.WHEEL_QUOTE_FILE){
+          const {root:doc}=await send('DOM.getDocument');
+          const {nodeId}=await send('DOM.querySelector',{nodeId:doc.nodeId,selector:'#wheel-terminal-controls input[type=file]'});
+          await send('DOM.setFileInputFiles',{nodeId,files:[process.env.WHEEL_QUOTE_FILE]});
+          await until("document.querySelector('#wheel-terminal-controls [role=status]').textContent.includes('loaded locally')");
+          const selector='#wheel-terminal-controls select';
+          for(const ticker of await evaluate("Array.from(document.querySelector('#wheel-terminal-controls select').options,o=>o.value).filter(Boolean)")){
+            for(const leg of ['csp','cc']){
+              step=ticker+' '+leg+' real snapshot';
+              await evaluate("document.querySelector('"+selector+"').value="+JSON.stringify(ticker)+";document.querySelector('"+selector+"').dispatchEvent(new Event('change'));document.querySelector('#wheel-cat-"+leg+"').click()");
+              const result=await evaluate("document.querySelector('#wheel-best-card').innerText");
+              assert.ok(result.includes(ticker)&&result.includes('Imported Robinhood snapshot'));
+              report.checks.push(step+' · '+result.split('\n').filter(t=>t.includes('contracts inspected')||t.includes('qualifying')||t.startsWith('Best ')).join(' · '));
+            }
+          }
         }
       }
     }
@@ -112,6 +128,13 @@ try{
     report.checks.push(step);
   }
   await evaluate("document.querySelector('#tab-scanner').click();document.querySelector('#csp-workspace form input').value='AAPL'");
+  step='Watchlist editing and home navigation';
+  await evaluate("document.querySelector('#watch-ticker').value='MSFT';document.querySelector('#watch-edit').requestSubmit()");
+  await until("document.querySelector('#market-symbol').textContent==='MSFT' && !document.querySelector('#terminal-home').hidden");
+  await evaluate("document.querySelector('#chart-zoom').value='3';document.querySelector('#chart-zoom').dispatchEvent(new Event('input'));document.querySelector('.brand').click()");
+  assert.equal(await evaluate("document.querySelector('#terminal-home').hidden"),false);
+  report.checks.push(step);
+  await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
   const winnerText = "Array.from(document.querySelector('#csp-workspace tbody tr').cells, cell => cell.querySelector('summary')?.textContent ?? cell.textContent).join('')";
   const winner=await evaluate(winnerText);assert.match(winner,/5.00%5.00%.*Best target match/);

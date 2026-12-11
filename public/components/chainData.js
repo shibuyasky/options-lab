@@ -81,7 +81,7 @@ function previewExpiry(friday) {
 
 export async function loadChain({api, mode, symbol, expiration, referenceSpot, signal}) {
   if (mode !== 'live') return previewChain(symbol, expiration, referenceSpot, Date.now());
-  const params = new URLSearchParams({symbol});
+  const params = new URLSearchParams({symbol,marketOnly:'true',includeClosed:'true'});
   if (expiration) params.set('expiration', expiration);
   const data = await api('market/chain?' + params, 'GET', signal);
   if (data.symbol !== symbol || (expiration && data.expiration !== expiration) ||

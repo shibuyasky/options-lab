@@ -28,7 +28,7 @@
   <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="terminal-header">
     <div class="masthead">
-      <a class="brand" href="/" aria-label="Options Lab home">
+      <a class="brand" href="#terminal-home" aria-label="Options Lab home">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Options<span class="brand-lab">Lab</span></span>
       </a>
       <button type="button" id="command-trigger" class="command-trigger" aria-haspopup="dialog">
@@ -62,6 +62,7 @@
     </div>
     <div class="watch-ribbon">
       <div class="watch-heading"><span class="eyebrow">Watchlist</span><span id="active-symbol" class="active-symbol" hidden></span></div>
+      <form id="watch-edit"><label>Ticker <input id="watch-ticker" maxlength="15" size="8"></label><button>Add / select</button><button type="button" id="watch-remove">Remove selected</button><span id="watch-note" role="status"></span></form>
       <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
     </div>
   </header>
@@ -82,7 +83,7 @@
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span id="market-source">Simulated</span></div>
         <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
         <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
-        <div class="market-chart">
+        <label>Chart zoom <input id="chart-zoom" type="range" min="1" max="10" value="1"></label><small>Drag the zoomed chart to pan.</small><div class="market-chart">
           <svg id="market-chart" viewBox="0 0 540 170" preserveAspectRatio="none" role="img" aria-label="Price history">
             <defs><linearGradient id="market-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
             <path class="market-grid" d="M0 12H540M0 60H540M0 108H540M0 156H540"/>
@@ -234,6 +235,7 @@
             </div>
             <p id="broker-status" class="feedback" role="status"></p>
           </div>
+          <div id="live-sync-telemetry" class="surface live-telemetry-strip" aria-live="polite" hidden></div>
           <div id="broker-tables" class="result-stack"></div>
         </section>
         <section id="panel-ticket" class="view" role="tabpanel" aria-labelledby="tab-ticket" tabindex="0" hidden>

@@ -172,7 +172,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       sampleAvailable = false;
       if (selected) applyPreset(selected);
     } catch (error) {
-      if (call === request) feedback(status, error.message, 'error');
+      if (call === request) {
+        if (mode === 'live') {chain=null;renderMarket();}
+        feedback(status, error.message, 'error');
+      }
     } finally {
       if (call === request) clearLoading();
     }
@@ -340,6 +343,14 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   read('prev-expiries').addEventListener('click', () => expiry.scrollBy({left: -expiry.clientWidth * .75}));
   read('next-expiries').addEventListener('click', () => expiry.scrollBy({left: expiry.clientWidth * .75}));
   read('center').addEventListener('click', () => table?.center());
+  function refreshVisibleChain() {
+    if (!opened || mode !== 'live' || document.hidden || !root.getClientRects().length || root.dataset.loading) return;
+    const selected = requestedExpiry ?? chain?.expiration;
+    void pickExpiration(selected && expiryDays(selected, Date.now()) > 0 ? selected : null, true);
+  }
+  // Match the server's one-minute options-chain cache.
+  window.setInterval(refreshVisibleChain, 60_000);
+  document.addEventListener('visibilitychange', refreshVisibleChain);
   read('refresh').addEventListener('click', () => {
     if (!opened) return open();
     context.spot = referenceSpot(symbol);
