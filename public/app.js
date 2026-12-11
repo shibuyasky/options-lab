@@ -338,7 +338,7 @@ const brokerConnection = document.getElementById('broker-connection');
 const brokerSnapshot = document.getElementById('broker-snapshot');
 const connectBroker = document.getElementById('connect-broker');
 
-const LIVE_SYNC_INTERVAL_MS = 30000;
+const LIVE_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 let lastSyncedTimestampMs = null;
 let liveSyncTimerId = null;
 let liveTickerTimerId = null;

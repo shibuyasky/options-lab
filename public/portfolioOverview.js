@@ -1,6 +1,7 @@
 import {accountLabel} from './formatters.js';
 import {badge, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
 import {expiryDays} from './components/optionMath.js';
+import {startPortfolioMarks} from './portfolioMarks.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const finite = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -179,8 +180,10 @@ function holdingsTable(accounts, onAction) {
 export function setupPortfolioOverview(root, onAction) {
   const history = [];
   let risk;
+  let stopMarks;
   return {
     render(accounts, empty) {
+      stopMarks?.();
       risk = node('div', undefined, 'overview-live-risk');
       if (!accounts.length) {
         root.replaceChildren(empty);
@@ -195,7 +198,9 @@ export function setupPortfolioOverview(root, onAction) {
             money(balance.optionsBuyingPower ?? balance.buyingPower, balance.currency), timeLabel(item.synced_at)]) :
           [[accountLabel(item.account), '—', '—', '—', timeLabel(item.synced_at)]]),
         {level: 'h3', numeric: [2, 3]}));
-      root.replaceChildren(risk, holdingsTable(accounts, onAction), accountsDetails);
+      const marks = node('section', undefined, 'surface');
+      root.replaceChildren(risk, marks, holdingsTable(accounts, onAction), accountsDetails);
+      stopMarks = startPortfolioMarks(marks, accounts);
     },
     telemetry(telemetry, snapshotTime) {
       const usd = telemetry?.currencies.find(row => row.currency === 'USD');
@@ -206,6 +211,6 @@ export function setupPortfolioOverview(root, onAction) {
       }
       risk?.replaceChildren(overviewKpis(usd, history), riskPanels(telemetry, usd));
     },
-    reset() { history.length = 0; risk = null; },
+    reset() { stopMarks?.(); history.length = 0; risk = null; },
   };
 }
