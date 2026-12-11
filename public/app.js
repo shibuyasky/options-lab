@@ -346,17 +346,43 @@ let liveSyncPaused = false;
 let liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
 let prevNetLiquidity = null;
 let prevDailyTheta = null;
-let lastNetMoveText = 'Net Liq Δ: —';
-let lastThetaMoveText = 'Theta Δ: —';
-let lastMoveTone = 'delta-flat';
+// Change since the previous sync; null until two syncs have been seen.
+let lastNetMove = null;
+let lastThetaMove = null;
+let movedOnly = false;
+const DOT = ' · ';
 
 function formatElapsedAgo(ms) {
   if (!ms || Number.isNaN(ms)) return 'Live';
   const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (sec < 3) return 'Live - just now';
-  if (sec < 60) return 'Live - ' + sec + 's ago';
+  if (sec < 3) return 'Live' + DOT + 'just now';
+  if (sec < 60) return 'Live' + DOT + sec + 's ago';
   const min = Math.floor(sec / 60);
-  return 'Live - ' + min + 'm ' + (sec % 60) + 's ago';
+  return 'Live' + DOT + min + 'm ' + (sec % 60) + 's ago';
+}
+
+function movementPill(label, change, suffix = '') {
+  if (change !== null) change = Math.round(change * 100) / 100 || 0;
+  const pill = node('span', undefined, 'delta-pill ' + (change > 0 ? 'delta-up' : change < 0 ? 'delta-down' : 'delta-flat'));
+  pill.textContent = label + ' Δ ' + (change === null ? '—' : (change > 0 ? '+' : change < 0 ? '−' : '') + money(Math.abs(change)) + suffix);
+  pill.title = 'Change since the previous sync';
+  return pill;
+}
+
+function applyMovedOnlyFilter() {
+  const rows = document.querySelectorAll('#broker-tables table tbody tr');
+  // Only rows with a tracked value can be hidden; headers, notes and empty states stay visible.
+  rows.forEach(tr => tr.classList.toggle('pos-unmoved-hidden', movedOnly && tr.dataset.tracked === '1' && tr.dataset.moved !== '1'));
+  return Array.from(rows).filter(tr => tr.dataset.moved === '1').length;
+}
+
+/** Record fresh telemetry from a sync and show how it moved since the last one. */
+function recordPortfolioMovement(netLiq, theta) {
+  const next = Number.isFinite(netLiq) ? netLiq : null;
+  const nextTheta = Number.isFinite(theta) ? theta : null;
+  lastNetMove = next !== null && prevNetLiquidity !== null ? next - prevNetLiquidity : null;
+  lastThetaMove = nextTheta !== null && prevDailyTheta !== null ? nextTheta - prevDailyTheta : null;
+  renderPortfolioMovement(next, nextTheta);
 }
 
 const prevPositionValues = new Map();
@@ -399,12 +425,16 @@ function annotatePositionMovements(accounts) {
     if (!targetCell || currentVal === null) return;
 
     currentValues.set(key, currentVal);
+    // "Moved" means the value changed at this sync, not at some earlier one.
+    tr.dataset.tracked = '1';
+    delete tr.dataset.moved;
 
     if (prevPositionValues.has(key)) {
       const prevVal = prevPositionValues.get(key);
       const diff = currentVal - prevVal;
       if (Math.abs(diff) >= 0.005) {
         lastPositionDeltas.set(key, diff);
+        tr.dataset.moved = '1';
         tr.classList.remove('pos-tick-up', 'pos-tick-down');
         void tr.offsetWidth;
         tr.classList.add(diff > 0 ? 'pos-tick-up' : 'pos-tick-down');
@@ -435,12 +465,17 @@ function annotatePositionMovements(accounts) {
   for (const [k, v] of currentValues.entries()) {
     prevPositionValues.set(k, v);
   }
+  applyMovedOnlyFilter();
 }
+function liveStatusText() {
+  return liveSyncPaused
+    ? 'Paused' + DOT + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
+    : formatElapsedAgo(lastSyncedTimestampMs);
+}
+
 function renderLiveTicker() {
   if (!portfolioConnected) return;
-  brokerSnapshot.textContent = liveSyncPaused
-    ? 'Paused - ' + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
-    : formatElapsedAgo(lastSyncedTimestampMs);
+  brokerSnapshot.textContent = liveStatusText();
 }
 
 function renderPortfolioMovement(netLiq, theta) {
@@ -451,18 +486,31 @@ function renderPortfolioMovement(netLiq, theta) {
   prevNetLiquidity = Number.isFinite(netLiq) ? netLiq : null;
   prevDailyTheta = Number.isFinite(theta) ? theta : null;
   const metrics = node('div', undefined, 'live-metrics-group');
-  metrics.append(node('span', 'Net Liq ' + money(prevNetLiquidity)),
-    node('span', 'Daily Theta ' + money(prevDailyTheta) + '/d'));
+  metrics.append(node('span', 'Net Liq ' + (prevNetLiquidity === null ? '—' : money(prevNetLiquidity))), movementPill('Net Liq', lastNetMove),
+    node('span', 'Daily Theta ' + (prevDailyTheta === null ? '—' : money(prevDailyTheta) + '/d')), movementPill('Theta', lastThetaMove, '/d'));
+  const actions = node('div', undefined, 'live-actions-group');
   const toggle = node('button', liveSyncPaused ? 'Resume live sync' : 'Pause live sync');
   toggle.type = 'button';
   toggle.id = 'toggle-live-stream';
+  toggle.setAttribute('aria-pressed', String(liveSyncPaused));
   toggle.addEventListener('click', () => {
     liveSyncPaused = !liveSyncPaused;
     renderLiveTicker();
     renderPortfolioMovement(prevNetLiquidity, prevDailyTheta);
     scheduleLiveSyncLoop();
   });
-  container.replaceChildren(metrics, toggle);
+  const moved = applyMovedOnlyFilter();
+  const filter = node('button', 'Moved only (' + moved + ')');
+  filter.type = 'button';
+  filter.id = 'toggle-moved-only';
+  filter.setAttribute('aria-pressed', String(movedOnly));
+  filter.title = 'Show only holdings whose value changed at the last sync';
+  filter.addEventListener('click', () => {
+    movedOnly = !movedOnly;
+    renderPortfolioMovement(prevNetLiquidity, prevDailyTheta);
+  });
+  actions.append(toggle, filter);
+  container.replaceChildren(metrics, actions);
 }
 
 function stopLiveSyncLoop() {
@@ -505,7 +553,7 @@ function updateConnectionStatus(connected, syncedAt) {
     lastSyncedTimestampMs = Date.now();
   }
   brokerSnapshot.textContent = connected
-    ? formatElapsedAgo(lastSyncedTimestampMs)
+    ? liveStatusText()
     : portfolioSyncAvailable ? 'Waiting for brokerage accounts; retrying automatically.'
     : connectBroker.hidden
       ? 'Brokerage connection is unavailable on this deployment.'
@@ -526,6 +574,10 @@ function resetBrokerage() {
   portfolioConnected = false;
   portfolioSyncAvailable = false;
   brokerageSyncing = false;
+  // A new session must not compare its values with the previous one's.
+  prevPositionValues.clear();
+  lastPositionDeltas.clear();
+  prevNetLiquidity = prevDailyTheta = lastNetMove = lastThetaMove = null;
   connectBroker.disabled = false;
   updateConnectionStatus(false);
   brokerConnection.textContent = '';
@@ -564,7 +616,7 @@ async function loadBrokerage() {
         if (signal.aborted) return;
         overview.telemetry(data, Date.parse(latest));
         const usd = data.currencies.find(item => item.currency === 'USD');
-        renderPortfolioMovement(usd?.netLiquidity ?? null, usd?.dailyThetaDecay ?? null);
+        recordPortfolioMovement(usd?.netLiquidity ?? null, usd?.dailyThetaDecay ?? null);
         terminal.setAccount({
           net: usd?.netLiquidity, power: usd?.optionsBuyingPower,
           delta: usd ? data.betaWeightedSpyDelta : null, theta: usd?.dailyThetaDecay,

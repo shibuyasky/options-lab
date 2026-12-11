@@ -646,6 +646,7 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .pos-delta-up { color: #16a34a; background: rgba(22, 163, 74, 0.14); }
 .pos-delta-down { color: #dc2626; background: rgba(220, 38, 38, 0.14); }
 .pos-unmoved-hidden { display: none; }
+#toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */
 .wheel-terminal-bar {
   display: flex;

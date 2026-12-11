@@ -243,7 +243,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   refresh.addEventListener('click', () => {
     running = !running;
     refresh.setAttribute('aria-pressed', String(running));
-    refresh.lastElementChild.textContent = running ? 'Refresh 15s' : 'Paused';
+    refresh.lastElementChild.textContent = running ? 'Live ' + refreshMs / 1000 + 's' : 'Paused';
     if (running) void poll();
     else stopPolling();
   });
