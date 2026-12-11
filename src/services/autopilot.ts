@@ -142,11 +142,13 @@ export function proposalMetrics(spot: number, dte: number, legs: Leg[], stockSha
   return {pop: 100 * (longPut ? distribution : 1 - distribution), ev: toCents(ev), roc};
 }
 
-function equityShares(account: BrokerPortfolio, symbol: string) {
+function shareQuantity(account: BrokerPortfolio, symbol: string) {
   return account.positions.filter(position => position.ticker?.trim().toUpperCase() === symbol &&
     isUsdEquity(position) && position.currency === 'USD')
-    .reduce((shares, position) => shares + (n(position.quantity) ?? 0), 0) >= 100;
+    .reduce((shares, position) => shares + (n(position.quantity) ?? 0), 0);
 }
+
+const equityShares = (account: BrokerPortfolio, symbol: string) => shareQuantity(account, symbol) >= 100;
 
 const hasMarket = (chain: Chain, now = Date.parse(chain.retrievedAt)) => {
   const age = Date.parse(chain.asOf ?? '') - now;
@@ -311,11 +313,18 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
   if (plan.intent === 'unsupported') return {proposals: [], source, message: 'Try a preset or ask for covered calls, cash-secured puts, a Wheel scan, SPY delta hedging, or high-IV-rank credit spreads.'};
 
   let hedgeTarget = null;
+  const shareReview = held.slice(0, 6).flatMap(ticker => accounts.flatMap(account => {
+    const shares = shareQuantity(account, ticker);
+    const trim = Math.floor(shares * .05);
+    return trim > 0 ? [ticker + ': trimming ' + trim + ' of ' + shares + ' shares would reduce direct share exposure by about 5%.'] : [];
+  }));
   if (plan.intent === 'hedge') {
     const {betaWeightedSpyDelta, missingBetaTickers} = computePortfolioTelemetry(accounts, now,
       await engine.portfolioMarketData(telemetryMarketTickers(accounts)));
     if (betaWeightedSpyDelta === null || betaWeightedSpyDelta <= 0 || missingBetaTickers.length) {
-      return {proposals: [], source, message: 'The SPY put hedge requires a complete, positive beta-weighted SPY delta estimate.'};
+      const missing = missingBetaTickers.length ? ' Missing beta coverage: ' + missingBetaTickers.join(', ') + '.' : '';
+      return {proposals: [], source, message: 'A portfolio-wide SPY hedge cannot be sized from the available beta data.' + missing +
+        (shareReview.length ? ' Position-level review: ' + shareReview.join(' ') : ' Review position sizes and refresh portfolio holdings before sizing protection.')};
     }
     hedgeTarget = betaWeightedSpyDelta * .05;
   }
@@ -345,7 +354,8 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
   }).slice(0, 9);
   const unavailable = chains.filter(outcome => outcome.status !== 'fulfilled' || !outcome.value).length;
   const message = !symbols.length ? 'No synced share lots meet the scan criteria.' :
-    !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` :
+    !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` +
+      (plan.intent === 'hedge' && shareReview.length ? ' Position-level review: ' + shareReview.join(' ') : '') :
     !eligible.length ? 'Guardrails blocked staging. Review the checks on each proposal.' :
     plan.intent === 'hedge' ? 'Ranked by modeled expected value for a 5% reduction in beta-weighted SPY delta.' :
     byQuality ? `Ranked by Wheel quality score (delta band, 30-day return, liquidity) across ${symbols.join(', ')}.` :
