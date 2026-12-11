@@ -1,3 +1,4 @@
+import {setupWheelTerminal} from './wheelTerminal.js';
 import {confirmAction, dateLabel, feedback, node} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
@@ -21,6 +22,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, requestedPreset, requestedExpiry;
+  const renderWheel = setupWheelTerminal(root);
   let draft = newDraft();
 
   function newDraft() {
@@ -103,6 +105,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
 
   function renderMarket() {
+    renderWheel(chain);
     read('symbol-label').textContent = symbol;
     read('spot').textContent = chain ? usd(chain.spot) : '—';
     const active = chain?.expirations.find(item => item.date === chain.expiration);

@@ -86,6 +86,12 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (route === 'health') {
    const diagnostics = await health();
+   if(url.searchParams.get('probe')==='market'){
+    const chain=await marketDataEngine.chain('INTC',null,true);
+    const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
+    return send(200,{...diagnostics,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,
+     verifiedStandardWithTimestamp:quoted.filter(p=>p.multiplier===100 && p.quoteAt).length}});
+   }
    return send(200, diagnostics);
   }
   if (method !== 'GET') {
@@ -212,7 +218,11 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage,url.searchParams.get('includeClosed')==='true'));
   }
   if(path==='market/chain'){
-   return send(200,await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true'));
+   const chain=await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true');
+   if(url.searchParams.get('marketOnly')==='true' && chain.dataSource==='simulated'){
+    return send(503,{error:'No market option quotes available for this ticker and expiration. Check the Tradier feed or retry the public delayed feed later.',code:'market_feed_unavailable'});
+   }
+   return send(200,chain);
   }
   if(path.startsWith('market/options/')&&method==='GET'){
    const symbol=path.slice('market/options/'.length).toUpperCase();

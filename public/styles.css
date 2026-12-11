@@ -578,3 +578,86 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .drawer-actions { display: grid; gap: .75rem; margin-top: 1.5rem; }
 .drawer-actions button { white-space: normal; min-height: 2.75rem; }
 @keyframes live-drawer-enter { from { transform: translateX(100%); } to { transform: translateX(0); } }
+
+.wheel-terminal-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 0.9rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 0.6rem;
+  background: rgba(15, 23, 42, 0.45);
+}
+.wheel-mode-switch, .wheel-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.wheel-rule-pill {
+  font-size: 0.82rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 0.4rem;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-variant-numeric: tabular-nums;
+}
+.wheel-best-card {
+  margin-bottom: 0.85rem;
+  padding: 0.9rem 1rem;
+  border-radius: 0.6rem;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+  background: rgba(16, 185, 129, 0.07);
+}
+.wheel-best-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.6rem;
+}
+.wheel-best-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-stat-box {
+  padding: 0.45rem 0.6rem;
+  border-radius: 0.45rem;
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+.wheel-stat-box span {
+  display: block;
+  font-size: 0.75rem;
+  opacity: 0.78;
+}
+.wheel-stat-box strong {
+  font-size: 0.98rem;
+}
+.wheel-ranked-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.wheel-ranked-table th, .wheel-ranked-table td {
+  text-align: left;
+  padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+.wheel-score-pill {
+  display: inline-block;
+  padding: 0.15rem 0.45rem;
+  border-radius: 0.35rem;
+  font-weight: 600;
+  font-size: 0.8rem;
+}
+.wheel-score-good { color: #10b981; background: rgba(16, 185, 129, 0.15); }
+.wheel-score-warn { color: #f59e0b; background: rgba(245, 158, 11, 0.15); }
+.wheel-score-bad  { color: #ef4444; background: rgba(239, 68, 68, 0.14); }

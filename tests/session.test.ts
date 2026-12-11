@@ -93,7 +93,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   const health = await call('health');
   assert.equal(health.status, 200);
   assert.deepEqual((await health.json()).checks, {
-    database: 'unconfigured', rls: 'unconfigured', encryption: 'unconfigured', marketFeed: 'theoretical', snaptrade: 'unconfigured',
+    database: 'unconfigured', rls: 'unconfigured', encryption: 'unconfigured', marketFeed: 'public_fallback', snaptrade: 'unconfigured',
   });
   assert.equal(query.mock.callCount(), 0);
   delete process.env.APP_DATABASE_URL;

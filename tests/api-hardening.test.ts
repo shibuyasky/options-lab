@@ -171,7 +171,7 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   assert.equal(health.headers.get('cache-control'), 'no-store');
   assert.deepEqual(await health.json(), {
     status: 'degraded', core: {demo: true, live: false},
-    checks: {database: 'ok', rls: 'failed', encryption: 'failed', marketFeed: 'theoretical', snaptrade: 'unconfigured'},
+    checks: {database: 'ok', rls: 'failed', encryption: 'failed', marketFeed: 'public_fallback', snaptrade: 'unconfigured'},
   });
   const healthHead = await call('health', 'HEAD', undefined, '');
   assert.equal(healthHead.status, 200);

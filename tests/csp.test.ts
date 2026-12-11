@@ -38,3 +38,14 @@ test('efficiency pick prioritizes target distance and skips unaffordable or inel
   assert.equal(efficiencyPick(rows,null).ticker,'FAST');
   assert.equal(efficiencyPick(rows,{balances:[{currency:'USD',cash:4999}],positions:[]}),undefined);
 });
+
+test('calls use share value for yield and both sides reject invalid quotes and label near misses',()=>{
+  const call={kind:'CALL',spot:50,strike:55,bid:2.5,ask:2.55,delta:.25};
+  const [row]=rank(call);
+  assert.deepEqual([row.actual,row.monthly,row.collateral,row.stress],[5,5,5000,-750]);
+  for(const side of [{},call]){
+    assert.equal(rank({...side,bid:null})[0].pick,undefined);
+    assert.equal(rank({...side,bid:2,ask:1})[0].pick,undefined);
+    assert.equal(rank({...side,bid:1,ask:1.05})[0].pick,'Closest match');
+  }
+});

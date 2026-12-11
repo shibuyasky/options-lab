@@ -120,7 +120,19 @@
             <button type="submit">Load ticker</button>
           </form>
         </header>
-        <div class="lab-market">
+        <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
+            <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
+              <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-Secured Puts (CSP)</button>
+              <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered Calls (CC)</button>
+            </div>
+            <div class="wheel-filter-pills">
+              <span class="wheel-rule-pill" title="Absolute delta filter">Safety: <strong>|Δ| ≤ 0.30</strong></span>
+              <span class="wheel-rule-pill" title="Target simple 30-day capital efficiency">30d Yield Target: <strong>5%–10%</strong></span>
+              <button type="button" id="wheel-only-good" aria-pressed="true">Good Contracts Only (≥65%)</button>
+            </div>
+          </div>
+          <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
+          <div class="lab-market">
           <div class="lab-instrument"><strong id="lab-symbol-label">SPY</strong><span id="lab-spot">—</span></div>
           <dl><div><dt>ATM IV</dt><dd id="lab-iv">—</dd></div><div><dt>1 SD expected move</dt><dd id="lab-move">—</dd></div></dl>
           <span id="lab-source" class="lab-source">Option quotes</span>
@@ -306,7 +318,7 @@
             <div><h1 id="scanner-heading">Options Scanner</h1>
             <p>Scan synced positions and option chains for trades ranked by modeled expected value.</p></div>
           </header>
-          <section class="surface" aria-labelledby="csp-heading"><h2 id="csp-heading">Cash-secured put efficiency</h2><p>Compare gross premium on full strike collateral. The 30-day equivalent scales the contract return by time.</p><div id="csp-workspace"></div></section>
+          <section class="surface" aria-labelledby="csp-heading"><h2 id="csp-heading">Cash-secured puts and covered calls</h2><p>Compare gross premium on cash reserved for puts or shares covering calls. The 30-day equivalent scales the contract return by time.</p><div id="csp-workspace"></div></section>
           <div id="scanner-autopilot" class="autopilot"></div>
           <details class="manual-drawer">
           <summary>Advanced / Manual CSV Import</summary>

@@ -32,16 +32,18 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
   const rows = contracts.map(c => {
     const dte = calendarDays(c.expiration, now);
     const standard = c.multiplier === 100;
-    const collateral = standard ? c.strike * 100 : null;
+    const call = c.kind === 'CALL';
+    const basis = call ? c.spot : c.strike;
+    const collateral = standard && basis > 0 ? basis * 100 : null;
     const priced = Number.isFinite(c.bid) && c.bid >= 0 && c.strike > 0;
-    const actual = priced ? 100*c.bid/c.strike : null;
+    const actual = priced && basis>0 ? 100*c.bid/basis : null;
     const monthly = actual !== null && dte > 0 ? actual*30/dte : null;
     const spread = c.ask > 0 && priced ? 200*(c.ask-c.bid)/(c.ask+c.bid) : null;
-    const intrinsic = c.spot > 0 ? Math.max(0,c.strike-c.spot) : null;
+    const intrinsic = c.spot > 0 ? Math.max(0,call ? c.spot-c.strike : c.strike-c.spot) : null;
     const age = now-Date.parse(c.quoteAt);
     const reasons = [];
-    if (!Number.isFinite(c.delta) || c.delta > 0 || Math.abs(c.delta) > Math.min(0.30, limits.maxDelta) || c.deltaSource === 'modeled') {
-      reasons.push('Reported put delta must be between -' + Math.min(0.30,limits.maxDelta) + ' and 0');
+    if (!Number.isFinite(c.delta) || (call ? c.delta < 0 : c.delta > 0) || Math.abs(c.delta) > Math.min(0.30, limits.maxDelta) || c.deltaSource === 'modeled') {
+      reasons.push('Reported delta must have the correct sign and absolute value at most ' + limits.maxDelta);
     }
     if (dte > 45 || dte < 0) reasons.push('Outside the 0–45 DTE strategy');
     if (!standard) reasons.push('Standard 100-share deliverable unverified');
@@ -54,9 +56,13 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
     if (intrinsic === null || intrinsic > 0) reasons.push(intrinsic === null ? 'Spot unknown' : 'ITM premium includes intrinsic value');
     const gap = monthly === null ? Infinity : Math.max(0, limits.low-monthly, monthly-limits.high);
     const status = monthly === null ? 'Insufficient data' : monthly < limits.low ? 'Below target' : monthly > limits.high ? 'Above target' : 'In target';
-    return {...c,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
+    const stressSpot=c.spot*0.8;
+    const stress=priced && standard && c.spot>0 ? 100*(c.bid+(call ? Math.min(stressSpot,c.strike)-c.spot : -Math.max(0,c.strike-stressSpot))) : null;
+    const downside=collateral && stress!==null ? Math.max(0,-stress/collateral) : Infinity;
+    const distance=c.spot>0 ? Math.abs(c.strike/c.spot-1) : 0;
+    return {...c,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
   }).sort((a,b)=> Number(Boolean(a.reasons.length))-Number(Boolean(b.reasons.length)) || a.gap-b.gap ||
-    a.spread-b.spread || b.openInterest-a.openInterest || b.volume-a.volume || b.monthly-a.monthly ||
+    a.spread-b.spread || a.downside-b.downside || b.distance-a.distance || b.openInterest-a.openInterest || b.volume-a.volume || b.monthly-a.monthly ||
     a.ticker.localeCompare(b.ticker) || a.expiration.localeCompare(b.expiration) || a.strike-b.strike || String(a.symbol).localeCompare(String(b.symbol)));
   const winners = new Set();
   for (const row of rows) {

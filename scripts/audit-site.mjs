@@ -27,7 +27,7 @@ const api=(route,q)=>{
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
-      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}]};
+      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
@@ -65,10 +65,16 @@ try{
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
     if(m.method==='Network.responseReceived'&&p.response.status>=400)addError(step,p.response.status+' '+new URL(p.response.url).pathname);
+    if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
+      const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
+      headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
+      void send('Fetch.continueRequest',{requestId:p.requestId,headers}).catch(()=>addError(step,'Protected request failed'));
+      return;
+    }
     if(m.method==='Fetch.requestPaused')void send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/css'}],body:''}).catch(e=>addError(step,e.message));
   };
   for(const domain of ['Page','Runtime','Network'])await send(domain+'.enable');
-  await send('Fetch.enable',{patterns:[{urlPattern:'https://fonts.googleapis.com/*'}]});
+  await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
   const until=async(expr)=>{for(let i=0;i<80;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
   if(preview){
@@ -77,6 +83,20 @@ try{
       await send('Page.navigate',{url:origin+path});
       await until(path==='/'?"!!document.querySelector('#csp-workspace form')":"!!document.querySelector('#research-csp form')");
       report.checks.push(step);
+      if(path==='/'){
+        await evaluate("document.querySelector('#open-option-lab').click()");
+        for(const [id,label,sign] of [['csp','cash-secured put',-1],['cc','covered call',1]]){
+          step='Wheel '+label+' and Good Contracts Only';
+          await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
+          await until("document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
+          await evaluate("document.querySelector('#wheel-only-good').click()");
+          await until("document.querySelectorAll('#wheel-best-card tbody tr').length>0");
+          assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card tbody tr')).some(r=>Number(r.cells[2].textContent)*"+sign+">0)"));
+          await evaluate("document.querySelector('#wheel-only-good').click()");
+          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('#wheel-best-card tbody tr')");
+          report.checks.push(step);
+        }
+      }
     }
     step='Analyze reviewed snapshot on deployed Research page';
     const row='TEST,'+dates[1]+',50,2.5,2.6,100,'+new Date().toISOString()+',55,100,200,-0.25';
@@ -115,15 +135,20 @@ try{
   await until("document.querySelectorAll('#csp-workspace tbody tr').length===1 && document.querySelector('#csp-workspace tbody').textContent.includes('Reviewed manual snapshot')");
   report.checks.push(step);
   step='Scan synced account history and inspect losing cycles';
-  await evaluate("const sel=document.querySelector('#csp-workspace select');sel.value='fixture';sel.dispatchEvent(new Event('change'))");
+  await evaluate("const sel=document.querySelector('#csp-workspace > label select');sel.value='fixture';sel.dispatchEvent(new Event('change'))");
   await until("!document.querySelector('#csp-workspace > button').disabled");
   await evaluate("document.querySelector('#csp-workspace > button').click()");
   await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('1 losses') && document.querySelector('#csp-workspace tbody')?.textContent.includes('History match')");
   report.checks.push(step);
+  step='Search covered calls and inspect premium yield and assignment proceeds';
+  await evaluate("const side=document.querySelector('#csp-workspace form select');side.value='CALL';side.dispatchEvent(new Event('change'))");
+  await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('If called away: receive $6,000.00')");
+  assert.match(await evaluate(winnerText),/5.00%/);
+  report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';
   await until("document.querySelector('#research-csp select option[value=fixture]')!==null");
-  await evaluate("document.querySelector('#research-csp select').value='fixture';document.querySelector('#research-autopilot input').value='Find CSP on AAPL for my 9-10% target';document.querySelector('#research-autopilot form').requestSubmit()");
+  await evaluate("document.querySelector('#research-csp > label select').value='fixture';document.querySelector('#research-autopilot input').value='Find CSP on AAPL for my 9-10% target';document.querySelector('#research-autopilot form').requestSubmit()");
   await until("document.querySelector('#research-csp tbody tr details')?.textContent.includes('2 affordable contracts')");
   assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5.00%10.00%.*Best target match/);
   report.checks.push(step);

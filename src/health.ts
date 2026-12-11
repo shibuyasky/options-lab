@@ -100,7 +100,7 @@ async function rlsReady() {
   return runtime && auth;
 }
 
-type ProbeResult = boolean | 'unconfigured' | 'theoretical' | 'configured';
+type ProbeResult = boolean | 'unconfigured' | 'public_fallback' | 'configured';
 type Probe = () => ProbeResult | Promise<ProbeResult>;
 type Checks = Record<'database' | 'rls' | 'encryption' | 'marketFeed' | 'snaptrade', Probe>;
 
@@ -110,7 +110,7 @@ function databasesConfigured() {
 
 function marketFeedState() {
   createOptionChainProvider(); // Validate the selected provider and environment without consuming a quote.
-  return process.env.OPTION_CHAIN_API_KEY?.trim() ? 'configured' : 'theoretical';
+  return process.env.OPTION_CHAIN_API_KEY?.trim() ? 'configured' : 'public_fallback';
 }
 
 async function runProbe(probe: Probe) {

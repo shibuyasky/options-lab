@@ -1,7 +1,7 @@
 export function liveReady(session, health) {
   return session?.authenticated === true && session.mode === 'live' && session.capabilities?.snaptrade === true &&
     health?.core?.live === true && health.checks?.encryption === 'ok' && health.checks?.snaptrade === 'ok' &&
-    ['ok', 'configured'].includes(health.checks?.marketFeed);
+    ['ok', 'configured', 'public_fallback'].includes(health.checks?.marketFeed);
 }
 
 export function setupLiveMode({readSession, readHealth, readPortfolio, activate, signIn, connect, paper}) {
@@ -30,7 +30,7 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
       const value = document.createElement('dd');
       name.textContent = label;
       const result = health?.checks?.[key];
-      value.textContent = ({ok: 'Ready', configured: 'Ready', unconfigured: 'Setup needed', theoretical: 'Setup needed', failed: 'Unavailable'})[result] ?? 'Could not check';
+      value.textContent = ({ok: 'Ready', configured: 'Provider configured', public_fallback: 'Public delayed feed; availability varies', unconfigured: 'Setup needed', theoretical: 'Setup needed', failed: 'Unavailable'})[result] ?? 'Could not check';
       value.dataset.ready = String(result === 'ok' || result === 'configured');
       row.append(name, value);
       checks.append(row);

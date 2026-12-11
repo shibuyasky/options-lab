@@ -92,7 +92,7 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
   }
 
   const readiness = await request('health', 200, undefined, '');
-  assert.deepEqual(readiness.checks, {database: 'ok', rls: 'ok', encryption: 'ok', marketFeed: 'theoretical', snaptrade: 'ok'});
+  assert.deepEqual(readiness.checks, {database: 'ok', rls: 'ok', encryption: 'ok', marketFeed: 'public_fallback', snaptrade: 'ok'});
   assert.equal((await request('auth/session', 200, undefined, '')).mode, 'demo');
   const signedIn = await request('auth/session', 200);
   assert.equal(signedIn.user.role, 'member');

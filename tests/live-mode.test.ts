@@ -81,3 +81,9 @@ test('Paper selection cancels an in-flight Live switch', async () => {
   assert.deepEqual(calls, ['paper']);
   assert.equal(element('live-drawer').open, false);
 });
+
+test('a configured brokerage can open with the public delayed scanner fallback', async () => {
+  const {controller, calls}=harness(authenticated,{...healthy,checks:{...healthy.checks,marketFeed:'public_fallback'}});
+  await controller.open();
+  assert.ok(calls.includes('portfolio'));
+});
