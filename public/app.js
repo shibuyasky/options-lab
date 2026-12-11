@@ -16,12 +16,13 @@ import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 let portfolioConnected=false;
+let portfolioSyncAvailable=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
   const button = document.getElementById('sync-broker');
-  button.disabled = !portfolioConnected || brokerageSyncing;
-  button.title = portfolioConnected ? 'Sync portfolio' : 'Connect a brokerage first';
-  document.getElementById('sync-help').textContent = portfolioConnected ? '' : 'Connect a brokerage first';
+  button.disabled = !portfolioSyncAvailable || brokerageSyncing;
+  button.title = portfolioSyncAvailable ? 'Sync portfolio' : 'Connect a brokerage first';
+  document.getElementById('sync-help').textContent = portfolioSyncAvailable ? '' : 'Connect a brokerage first';
 }
 const authOrigin = 'https://shibuyasky.us.auth0.com';
 const redirectUri = new URL('/', location.origin).href;
@@ -471,20 +472,21 @@ function stopLiveSyncLoop() {
 
 function scheduleLiveSyncLoop() {
   stopLiveSyncLoop();
-  if (!portfolioConnected) return;
+  if (!portfolioSyncAvailable) return;
   liveTickerTimerId = setInterval(renderLiveTicker, 1000);
   if (liveSyncPaused || document.hidden) return;
   liveSyncTimerId = setTimeout(async () => {
-    await syncBrokerage(false, true);
-    scheduleLiveSyncLoop();
+    liveSyncTimerId = null;
+    await syncBrokerage();
+    if (!liveSyncTimerId) scheduleLiveSyncLoop();
   }, liveBackoffMs);
 }
 
 if (!window.__optionsLabVisibilityBound) {
   window.__optionsLabVisibilityBound = true;
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && portfolioConnected && !liveSyncPaused) {
-      void syncBrokerage(false, true);
+    if (!document.hidden && portfolioSyncAvailable && !liveSyncPaused) {
+      void syncBrokerage();
     }
     scheduleLiveSyncLoop();
   });
@@ -493,7 +495,7 @@ if (!window.__optionsLabVisibilityBound) {
 function updateConnectionStatus(connected, syncedAt) {
   brokerConnection.innerHTML = connected
     ? '<span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Live</span>'
-    : 'Disconnected';
+    : portfolioSyncAvailable ? 'Connection pending' : 'Disconnected';
   brokerConnection.dataset.tone = connected ? 'positive' : '';
   connectBroker.hidden = Boolean(connected);
   if (syncedAt) {
@@ -504,12 +506,13 @@ function updateConnectionStatus(connected, syncedAt) {
   }
   brokerSnapshot.textContent = connected
     ? formatElapsedAgo(lastSyncedTimestampMs)
+    : portfolioSyncAvailable ? 'Waiting for brokerage accounts; retrying automatically.'
     : connectBroker.hidden
       ? 'Brokerage connection is unavailable on this deployment.'
       : 'Read-only access to accounts, balances, and positions.';
   connectBroker.classList.toggle('button-primary', !connected);
   document.getElementById('sync-broker').classList.toggle('button-primary', connected);
-  if (connected) {
+  if (portfolioSyncAvailable) {
     scheduleLiveSyncLoop();
     renderPortfolioMovement(prevNetLiquidity, prevDailyTheta);
   } else {
@@ -521,6 +524,7 @@ function updateConnectionStatus(connected, syncedAt) {
 
 function resetBrokerage() {
   portfolioConnected = false;
+  portfolioSyncAvailable = false;
   brokerageSyncing = false;
   connectBroker.disabled = false;
   updateConnectionStatus(false);
@@ -540,6 +544,7 @@ async function loadBrokerage() {
     const portfolio = await brokerApi('portfolio', 'GET', signal);
     if (signal.aborted) return;
     portfolioConnected = portfolio.connected === true;
+    portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts);
@@ -587,7 +592,7 @@ async function loadBrokerage() {
 }
 
 async function syncBrokerage(afterConnection = false) {
-  if (brokerageSyncing || (!portfolioConnected && !afterConnection)) return;
+  if (brokerageSyncing || (!portfolioSyncAvailable && !afterConnection)) return;
   const {signal} = brokerageSession;
   brokerageSyncing = true;
   updateSyncButton();

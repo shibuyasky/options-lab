@@ -9,8 +9,10 @@ test('sync button stays disabled until connected and during sync',()=>{
  const context=vm.createContext({document:{getElementById:(id:string)=>id==='sync-broker'?button:help}});
  vm.runInContext(prefix+'updateSyncButton();',context);
  assert.equal(button.disabled,true);assert.equal(help.textContent,'Connect a brokerage first');
- vm.runInContext('portfolioConnected=true;updateSyncButton();',context);
+ vm.runInContext('portfolioSyncAvailable=true;updateSyncButton();',context);
  assert.equal(button.disabled,false);assert.equal(help.textContent,'');
+ vm.runInContext('portfolioConnected=false;updateSyncButton();',context);
+ assert.equal(button.disabled,false);
  vm.runInContext('brokerageSyncing=true;updateSyncButton();',context);
  assert.equal(button.disabled,true);
 });

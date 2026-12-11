@@ -47,11 +47,19 @@ test('tenant-bound encrypted secrets and read-only portal never expose credentia
 });
 test('portfolio reads always bind tenant and normalize option economics',async()=>{
  const c={query:async(sql:string,args:unknown[])=>{
-  assert.match(sql,/WHERE tenant_id=\$1/);assert.deepEqual(args,['tenant-b']);return {rows:[]};
+  assert.match(sql,/WHERE tenant_id=\$1/);assert.deepEqual(args,['tenant-b']);
+  return {rows:sql.includes('EXISTS')?[{registered:false}]:[]};
  }} as unknown as PoolClient;
- assert.deepEqual(await readPortfolio(c,'tenant-b'),{connected:false,accounts:[]});
+ assert.deepEqual(await readPortfolio(c,'tenant-b'),{connected:false,syncAvailable:false,accounts:[]});
  const p=normalizePosition({instrument:{kind:'option',symbol:'OCC',underlying:{symbol:'ABC'},strike_price:'100',expiration_date:'2027-01-01',option_type:'PUT',multiplier:'100'},units:'-2',price:'1.5',cost_basis:'2'});
  assert.equal(p.marketValue,'-300');assert.equal(p.putCall,'PUT');assert.equal(p.averageCost,'2');
+});
+test('registered brokerage remains eligible for sync before its first account appears',async()=>{
+ const c={query:async(sql:string,args:unknown[])=>{
+  assert.deepEqual(args,['tenant-a']);
+  return {rows:sql.includes('EXISTS')?[{registered:true}]:[]};
+ }} as unknown as PoolClient;
+ assert.deepEqual(await readPortfolio(c,'tenant-a'),{connected:false,syncAvailable:true,accounts:[]});
 });
 test('read-only routes retain execution gate and schema uses active session RLS',()=>{
  const api=readFileSync(new URL('../api/[...route].ts',import.meta.url),'utf8');

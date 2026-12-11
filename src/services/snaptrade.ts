@@ -147,7 +147,9 @@ export async function listBrokers(c:PoolClient,tenantId:string) {
 }
 export async function readPortfolio(c:PoolClient,tenantId:string) {
   const {rows}=await c.query<ScannerAccount>('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
-  return {connected:rows.length>0,accounts:rows};
+  const registered=rows.length>0 || (await c.query<{registered:boolean}>(
+    'SELECT EXISTS(SELECT 1 FROM broker_users WHERE tenant_id=$1) AS registered',[tenantId])).rows[0]?.registered===true;
+  return {connected:rows.length>0,syncAvailable:registered,accounts:rows};
 }
 export function normalizePosition(position:{instrument:Record<string,unknown>;units?:string|null;price?:string|null;cost_basis?:string|null;currency?:string|null}) {
   const i=position.instrument;
