@@ -11,7 +11,7 @@ const symbols = new Map([
   ['AMD', ['Advanced Micro Devices', 146.55, .94]],
 ]);
 const validTicker = /^[A-Z][A-Z0-9.-]{0,14}$/;
-const refreshMs = 15_000;
+const refreshMs = 5_000;
 const formatPercent = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const formatDelta = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2, signDisplay: 'exceptZero'});
 const marketTime = new Intl.DateTimeFormat('en-US', {hour: '2-digit', minute: '2-digit', timeZone: 'America/New_York', timeZoneName: 'short'});
@@ -128,7 +128,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     const chartSource = quote?.sparklineSource;
     const quoteSource = sourceLabels[quote?.dataSource ?? source];
     byId('market-source').textContent = source === 'unavailable' && quote ? 'Stale' :
-      chartSource && chartSource !== quote.dataSource ? quoteSource + ' quote · ' + sourceLabels[chartSource].toLowerCase() + ' chart' : quoteSource;
+      chartSource && chartSource !== quote.dataSource ? quoteSource + ' quote · ' + (sourceLabels[chartSource] ?? chartSource).toLowerCase() + ' chart' : quoteSource;
     byId('market-axis-high').textContent = fixed(high);
     byId('market-axis-low').textContent = fixed(low);
     byId('market-close').textContent = usd(quote?.previousClose);
@@ -193,6 +193,14 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
       if (inFlight !== request) return;
       if (!Array.isArray(snapshot.quotes) || !snapshot.quotes.length || !Object.hasOwn(sourceLabels, snapshot.dataSource)) {
         throw new Error('Invalid market quote response');
+      }
+      for (const row of snapshot.quotes) {
+        if (row.dataSource === 'live' && !row.sparkline?.length) {
+          const previous = quotes.get(row.symbol);
+          row.sparkline = [...(previous?.dataSource === 'live' ? previous.sparkline ?? [] : [])];
+          if (row.asOf !== previous?.asOf || !row.sparkline.length) row.sparkline.push(row.price);
+          row.sparkline = row.sparkline.slice(-120);
+        }
       }
       quotes.clear();
       updateQuotes(snapshot.quotes, snapshot.dataSource);

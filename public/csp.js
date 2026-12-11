@@ -48,7 +48,8 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
     if (dte > 45 || dte < 0) reasons.push('Outside the 0–45 DTE strategy');
     if (!standard) reasons.push('Standard 100-share deliverable unverified');
     if (!['live','delayed','manual'].includes(c.source)) reasons.push('Modeled quote');
-    if (!(age >= 0 && age <= 20*60000)) reasons.push('Quote older than 20 minutes or time unknown');
+    const freshness = c.source === 'live' ? 120000 : 20*60000;
+    if (!(age >= 0 && age <= freshness)) reasons.push(c.source === 'live' ? 'Live quote older than 2 minutes or time unknown' : 'Quote older than 20 minutes or time unknown');
     if (dte === 0) reasons.push('Expires today: 30-day equivalent undefined');
     else if (!(dte >= limits.minDays)) reasons.push('Below minimum recommendation DTE');
     if (!(c.bid > 0 && spread !== null && spread >= 0 && spread <= limits.spread)) reasons.push('Missing, crossed or wide quote');

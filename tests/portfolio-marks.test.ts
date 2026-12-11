@@ -15,3 +15,11 @@ test('market marks use real timestamped quotes without mutating broker holdings'
   assert.equal(markHoldings(accounts,[{...q,...patch}],now)[0].value,null);
  assert.equal(markHoldings(accounts,[],now)[0].value,null);
 });
+test('option marks use signed quantities, verified multiplier and fresh two-sided quotes',()=>{
+ const now=Date.now(),symbol='ABC261218P00095000';
+ const accounts=[{account:{name:'Broker'},positions:[{kind:'option',symbol,ticker:'ABC',quantity:'-2',multiplier:100,currency:'USD'}]}];
+ const quote={symbol,bid:2,ask:2.2,asOf:new Date(now).toISOString(),dataSource:'live'};
+ assert.equal(markHoldings(accounts,[quote],now)[0].value,-420);
+ assert.equal(markHoldings(accounts,[{...quote,bid:3}],now)[0].value,null);
+ assert.equal(markHoldings(accounts,[quote],now+120001)[0].value,null);
+});

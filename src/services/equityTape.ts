@@ -1,4 +1,5 @@
 import {MarketCache, withinDeadline} from './marketDataFeeds.ts';
+import {alpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
 
 type Chart={chart:{result?:{meta:{regularMarketPrice:number;regularMarketTime:number;chartPreviousClose:number;regularMarketDayHigh:number;regularMarketDayLow:number;symbol:string},timestamp?:number[],indicators:{quote:{close:(number|null)[]}[]}}[]}};
 async function load(symbol:string){
@@ -22,6 +23,7 @@ async function load(symbol:string){
 }
 const cache=new MarketCache<NonNullable<Awaited<ReturnType<typeof load>>>>(200,Date.now);
 export async function equityTape(symbols:string[]){
+  if(usesAlpaca())return {dataSource:'live',quotes:await alpacaMarketData.stocks(symbols)};
   const rows=await Promise.all(symbols.map(s=>cache.get(s,15000,()=>load(s))));
   return {dataSource:'delayed',quotes:rows.filter(r=>r!==null)};
 }

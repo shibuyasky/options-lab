@@ -17,6 +17,7 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
     AUTH_DATABASE_URL: 'postgresql://auth@localhost/example',
     UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
     BROKER_ENCRYPTION_KEY: 'invalid-private-key', SNAPTRADE_CLIENT_ID: '', SNAPTRADE_CONSUMER_KEY: '', OPTION_CHAIN_API_KEY: '',
+    OPTION_CHAIN_PROVIDER:'',MARKET_DATA_ALLOWED_TENANT_IDS:'',ALPACA_MARKET_DATA_KEY:'',ALPACA_MARKET_DATA_SECRET:'',
   };
   const previous = Object.entries(env).map(([key]) => [key, process.env[key]] as const);
   Object.assign(process.env, env);
@@ -89,6 +90,15 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
       },
     });
 
+  process.env.OPTION_CHAIN_PROVIDER='alpaca';
+  process.env.MARKET_DATA_ALLOWED_TENANT_IDS=tenantA;
+  assert.equal((await call('market/tape?symbols=ABC','GET',undefined,'')).status,401);
+  assert.equal((await call('market/tape?symbols=ABC','GET',undefined,sessionB)).status,403);
+  assert.equal((await call('market/option-quotes?symbols=ABC261218P00095000','GET',undefined,sessionB)).status,403);
+  const unconfigured=await call('market/tape?symbols=ABC');
+  assert.equal(unconfigured.status,503);
+  assert.equal((await unconfigured.json()).code,'market_feed_unconfigured');
+  process.env.OPTION_CHAIN_PROVIDER='';
   const failures = [
     ['journal', 'POST', '{bad-json', 400],
     ['journal', 'POST', 'null', 400],

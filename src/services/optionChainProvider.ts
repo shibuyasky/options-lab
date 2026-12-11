@@ -1,5 +1,6 @@
 import {blackScholes} from './blackScholes.ts';
 import {DAY_MS as day, marketDate, optionDte} from '../market-date.ts';
+import {createAlpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
 
 export {optionDte} from '../market-date.ts';
 export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
@@ -177,6 +178,20 @@ class TradierOptionChainProvider implements OptionChainProvider {
 export function createOptionChainProvider(env = process.env, {
   referenceQuote = async () => null, fetcher = fetch,
 }: {referenceQuote?: ReferenceQuote; fetcher?: typeof fetch} = {}): OptionChainProvider {
+  if(usesAlpaca(env)){
+    const feed=createAlpacaMarketData(env,fetcher);
+    return {async getChain(symbol,now){
+      const {quote,contracts}=await feed.chain(symbol,now);
+      return {available:contracts.length>0,symbol,source:'market',sourceLabel:'Alpaca OPRA · real-time quotes',
+        underlying:{price:quote.price,bid:quote.bid,ask:quote.ask,asOf:quote.asOf,source:'Alpaca SIP'},
+        expirations:[...new Set(contracts.map(c=>c.expiration))].sort(),contracts:contracts.map(c=>({
+          symbol:c.symbol,kind:c.kind,strike:c.strike,expiration:c.expiration,contractSize:c.multiplier??null,
+          bid:c.quoteAt&&now-Date.parse(c.quoteAt)>=0&&now-Date.parse(c.quoteAt)<=120000?c.bid:null,
+          ask:c.quoteAt&&now-Date.parse(c.quoteAt)>=0&&now-Date.parse(c.quoteAt)<=120000?c.ask:null,
+          volume:c.volume,openInterest:c.openInterest,estimatedPrice:null,impliedVolatility:c.iv,
+          greeks:{delta:c.delta,gamma:c.gamma,theta:c.theta,vega:c.vega,rho:c.rho}}))};
+    }};
+  }
   const key = env.OPTION_CHAIN_API_KEY?.trim();
   if (!key) return new TheoreticalOptionChainProvider(referenceQuote);
   const provider = env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier';

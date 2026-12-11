@@ -26,6 +26,7 @@ import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
 import type {ApiRequest} from '../src/api-input.ts';
 import {equityTape} from '../src/services/equityTape.ts';
+import {usesAlpaca, alpacaMarketData, AlpacaDataError} from '../src/services/alpacaMarketData.ts';
 import {health} from '../src/health.ts';
 import {bootstrap} from '../src/bootstrap.ts';
 import type {ServerResponse} from 'node:http';
@@ -85,14 +86,14 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    res.setHeader('Allow',Object.keys(methods).join(', '));
    return send(405,{error:'Method not allowed'});
   }
-  if(route==='market/tape'){
+  if(route==='market/tape' && !usesAlpaca()){
    const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
    if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
    return send(200,await equityTape(symbols));
   }
   if (route === 'health') {
    const diagnostics = await health();
-   if(url.searchParams.get('probe')==='market'){
+   if(url.searchParams.get('probe')==='market' && !usesAlpaca()){
     const chain=await marketDataEngine.chain('INTC',null,true);
     const calls=chain.dataSource==='simulated'?[]:chain.calls.filter(c=>c.bid!==null && c.bid>0 && c.ask!==null && c.ask>=c.bid && c.deltaSource==='reported' && c.delta!==null);
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
@@ -154,6 +155,21 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   rateLimitStore = await tenantLimit(u.id);
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
+  if(usesAlpaca() && path.startsWith('market/')){
+   const allowed=(process.env.MARKET_DATA_ALLOWED_TENANT_IDS??'').split(',').map(v=>v.trim()).filter(Boolean);
+   if(!allowed.includes(u.id))return send(403,{error:'Real-time market data is not enabled for this account.',code:'market_data_access_required'});
+  }
+  if(path==='market/tape'){
+   const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
+   if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
+   return send(200,await equityTape(symbols));
+  }
+  if(path==='market/option-quotes'){
+   if(!usesAlpaca())return send(503,{error:'Real-time OPRA access has not been configured.'});
+   const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
+   if(symbols.length>100||symbols.some(s=>!/^[A-Z]{1,6}\d{6}[CP]\d{8}$/.test(s)))return send(400,{error:'Invalid option symbols'});
+   return send(200,{quotes:await alpacaMarketData.optionQuotes(symbols)});
+  }
   if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});
   if(journalPath||alertsPath||path==='backtest'){
    try{
@@ -215,7 +231,15 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const analysis=await portfolioAnalysis(sessionHash);
    return analysis?send(201,analysis):send(409,{error:'Sync a brokerage account before running portfolio analysis.'});
   }
-  if(path==='market/quotes'&&method==='GET')return send(200,await tenant(sessionHash,c=>marketQuotes(c,u.id,url.searchParams.get('symbols')??'')));
+  if(path==='market/quotes'&&method==='GET'){
+   if(usesAlpaca()){
+    const symbols=(url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase());
+    if(symbols.length>10||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
+    const quotes=await alpacaMarketData.stocks(symbols);
+    return send(200,{available:quotes.length>0,quotes:quotes.map(q=>({...q,ticker:q.symbol,last:q.price}))});
+   }
+   return send(200,await tenant(sessionHash,c=>marketQuotes(c,u.id,url.searchParams.get('symbols')??'')));
+  }
   if(path==='market/overview'){
    const brokerage=process.env.SNAPTRADE_CLIENT_ID && process.env.SNAPTRADE_CONSUMER_KEY ? {
     scope:u.id,
@@ -280,6 +304,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const result = service ? await tenant(sessionHash,c=>service(c,u,method,path,b)) : null;
   return result === null ? send(404,{error:'Not found'}) : send(method === 'POST' ? 201 : 200,{data:result});
  } catch (error) {
+  if (error instanceof AlpacaDataError) return send(503,{error:error.message,code:error.code},error.code);
   if (error instanceof InvalidBody) return send(error.status,{error:error.message}, 'invalid_body');
   if (error instanceof BrokerUnavailable) return send(503,{error:error.message}, 'broker_unavailable');
   if (error instanceof Throttled) {

@@ -5,6 +5,7 @@ import {chainDte, expirationKind, marketState, simulatedExpirations, tapeSession
 import type {MarketState} from './marketCalendar.ts';
 import {CHAIN_TTL, createMarketFeeds, marketDataFeeds, MarketCache, nonnegative, positive, withinDeadline} from './marketDataFeeds.ts';
 import type {DataSource, FeedContract, FeedQuote} from './marketDataFeeds.ts';
+import {createAlpacaMarketData, usesAlpaca, AlpacaDataError} from './alpacaMarketData.ts';
 
 const defaults = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'TSLA', 'COIN', 'AMD', 'MSFT', 'META', 'IWM'];
 const ticker = /^[A-Z][A-Z0-9.\-]{0,14}$/;
@@ -184,6 +185,7 @@ function simulatedContracts(symbol: string, expiration: string, state: MarketSta
 
 export function createMarketDataEngine({env = process.env, fetcher = fetch, now = () => Date.now(), timeoutMs = 1800} = {}) {
   const feeds = createMarketFeeds(env, marketDataFeeds(fetcher, now, timeoutMs));
+  const alpaca = createAlpacaMarketData(env,fetcher,now);
   const brokerage = new MarketCache<(FeedQuote & {symbol: string})[]>(128, now);
   const ivSnapshots = new Map<string, Map<string, number>>();
 
@@ -219,6 +221,9 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
 
   async function overview(symbolsParam: string | null = null, context?: Brokerage, includeClosed = false) {
     const symbols = tickerList(symbolsParam);
+    if(usesAlpaca(env))return {dataSource:'live' as const,marketState:marketState(now()),retrievedAt:new Date(now()).toISOString(),
+      quotes:(await alpaca.stocks(symbols)).map(q=>({...q,marketState:marketState(now()),analyticsSource:'unavailable',
+        sparklineSource:'unavailable',ivRank:null,ivPercentile:null,iv30:null,ivHistoryDays:0,expectedMove:null,earnings:{date:null,status:'unavailable'}}))};
     const time = now(), state = marketState(time), date = marketDate(time);
     const fromBrokerage = state === 'closed' ? null : brokerQuotes(context, symbols);
     const quotes = await Promise.all(symbols.map(async symbol => {
@@ -291,6 +296,13 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         spot: quote.price, asOf: quote.asOf, retrievedAt: new Date(time).toISOString(), calls, puts};
     };
 
+    if(usesAlpaca(env)){
+      const {quote,contracts}=await alpaca.chain(symbol,time,requested??undefined);
+      const expirations=available(contracts.map(c=>c.expiration));
+      const expiration=requested??expirations[0];
+      if(!expiration||!expirations.includes(expiration))throw new AlpacaDataError('No listed option contracts were returned for this expiration.');
+      return format(quote,expirations,expiration,contracts.filter(c=>c.expiration===expiration));
+    }
     let listed: string[] = [];
     if (state !== 'closed' || includeClosed) {
       const [tradier, dates] = await Promise.all([feeds.tradierQuote(symbol, time), feeds.tradierDates(symbol)]);
