@@ -1,6 +1,6 @@
-# Robinhood quotes on Preview
+# Robinhood quotes on Preview and production
 
-Options Lab uses a desktop client for [Robinhood Trading MCP](https://robinhood.com/us/en/support/articles/agentic-trading-overview/). Robinhood lists localhost as supported. Registering a custom Vercel redirect did not establish authorization on this project.
+Options Lab uses a desktop client for [Robinhood Trading MCP](https://robinhood.com/us/en/support/articles/agentic-trading-overview/). Robinhood lists localhost as supported. Registering a custom Vercel redirect did not establish authorization on this project. The connector accepts only the registered Preview and production Options Lab origins and returns to whichever one started the connection.
 
 Run `npm run quotes:local` on the Windows machine used to open Preview, with Node 22.18 or newer and the project dependencies installed. The connector listens on IPv4 loopback only. Keep it running while using quotes. Restarting it clears the connection. It installs no background startup task.
 
@@ -15,3 +15,5 @@ If Robinhood ends at its own OAuth error page, no code has reached the local cli
 ## Diagnostics
 
 The connector appends stage events to `%LOCALAPPDATA%\OptionsLab\local-quotes.log`: connection requested, callback received or rejected (with a category), the provider's OAuth error code, token exchange, tool initialization and per-chain counts. It never writes codes, tokens, cookies, state values or URLs. A provider `access_denied` is reported separately from other consent failures. The consent window is ten minutes.
+
+One connection is held at a time. Starting a connection from the other Options Lab site replaces any pending one, and completing it replaces the active one.

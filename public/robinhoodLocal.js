@@ -1,5 +1,6 @@
 const endpoint='http://localhost:49176';
-const preview='https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+// Must match appOrigins in src/services/robinhoodSession.ts.
+const origins=['https://options-lab-phase2-kevinmontoya459-5762.vercel.app','https://options-lab-one.vercel.app'];
 const preference='rh-local-wheel';
 
 export function selected() {
@@ -8,7 +9,7 @@ export function selected() {
 export function forget() { sessionStorage.removeItem(preference); }
 
 async function local(action,body,signal) {
-  if(location.origin!==preview) throw Error('Use the registered Options Lab Preview address for Robinhood quotes.');
+  if(!origins.includes(location.origin)) throw Error('Use a registered Options Lab address for Robinhood quotes.');
   const start=action==='connect';
   const response=await fetch('/api/quotes/robinhood/'+(start?'connect':'status'),{
     method:start?'POST':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',signal,

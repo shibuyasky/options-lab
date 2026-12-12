@@ -277,3 +277,47 @@ test('connector reuses one Robinhood MCP session across scans and reinitializes 
   assert.equal(initializes,2,'the new session is cached');
   assert.equal((await call('/status','POST')).status,200);
 });
+
+test('connector serves only the registered Preview and production sites and returns to the one that connected',async t=>{
+  const {appOrigins,productionOrigin}=await import('../src/services/robinhoodSession.ts');
+  const {readFile}=await import('node:fs/promises');
+  const browser=await readFile(new URL('../public/robinhoodLocal.js',import.meta.url),'utf8');
+  assert.deepEqual(JSON.parse(browser.match(/const origins=(\[[^\]]*\])/)![1].replaceAll("'",'"')),[...appOrigins],'browser and connector allowlists match');
+  assert.deepEqual([...appOrigins],[previewOrigin,productionOrigin]);
+  const upstream:typeof fetch=async (url,init)=>{
+    if(String(url).endsWith('/token/')) return Response.json({access_token:'mem',token_type:'Bearer',expires_in:600});
+    const {id,method}=JSON.parse(String(init?.body));
+    if(method==='notifications/initialized') return new Response(null,{status:202});
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-03-26'}});
+    return Response.json({id,result:{structuredContent:{data:{results:[{quote:{symbol:'NVDA',has_traded:true}}]}}}});
+  };
+  const server=localQuotes('desktop',upstream);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();});
+  const port=(server.address() as {port:number}).port;
+  const binding='e'.repeat(64);
+  function call(path:string,origin:string,method='POST',cookie=''){
+    return new Promise<{status:number;body:string;location:string;cookie:string;allow:string}>((resolve,reject)=>{
+      const req=request({host:'127.0.0.1',port,path,method,headers:{host:'localhost:49176',origin,cookie,
+        'Content-Type':'application/json','X-Options-Session':binding}},res=>{
+        let body='';res.on('data',p=>body+=p);
+        res.on('end',()=>resolve({status:res.statusCode!,body,location:res.headers.location??'',
+          cookie:res.headers['set-cookie']?.[0]?.split(';')[0]??'',allow:String(res.headers['access-control-allow-origin']??'')}));
+      });
+      req.on('error',reject);
+      req.end(method==='POST'?JSON.stringify(path==='/connect'?{symbol:'AAPL'}:{}):undefined);
+    });
+  }
+  for(const origin of ['https://options-lab-one.vercel.app.evil.test','http://options-lab-one.vercel.app','https://evil.test'])
+    assert.equal((await call('/connect',origin)).status,403,origin);
+  const preflight=await call('/status',productionOrigin,'OPTIONS');
+  assert.equal(preflight.status,204);
+  assert.equal(preflight.allow,productionOrigin);
+  const connect=await call('/connect',productionOrigin);
+  assert.equal(connect.allow,productionOrigin);
+  const page=await call('/launch?id='+JSON.parse(connect.body).launch,'','GET');
+  const state=new URL(page.location).searchParams.get('state');
+  const done=await call('/callback?code=example&state='+state,'','GET',page.cookie);
+  assert.equal(done.location,productionOrigin+'/?wheel=robinhood&symbol=AAPL');
+  assert.equal((await call('/status',productionOrigin)).body,'{"connected":true}');
+});

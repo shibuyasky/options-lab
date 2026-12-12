@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {previewOrigin} from '../src/services/robinhoodSession.ts';
+import {appOrigins} from '../src/services/robinhoodSession.ts';
 import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
 import {marketDataEngine} from '../src/services/marketDataEngine.ts';
@@ -157,7 +157,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
   if(path==='quotes/robinhood/connect'||path==='quotes/robinhood/status') {
-    if(process.env.APP_ORIGIN?.trim()!==previewOrigin) return send(409,{error:'Open the registered Options Lab Preview address.'});
+    if(!appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? '')) return send(409,{error:'Open a registered Options Lab address for Robinhood quotes.'});
     // Separate from the session cookie and RLS session hash. Never accepts an OAuth token.
     return send(200,{binding:hash('options-lab:local-quotes:v1:'+sessionHash)});
   }

@@ -4,6 +4,10 @@
 
 Real Robinhood authorization completed on the localhost connector: callback, token exchange, MCP initialization and the NVDA quote check all succeeded. NVDA chains then returned for 11 expirations as `close` (weekend review). Live intraday refresh remains to be verified during a regular session.
 
+## Production plan · approved December 12, 2026
+
+The user approved updating production (https://options-lab-one.vercel.app) with this branch on Monday, December 14, 2026, after automatic quote refresh is confirmed on Preview during regular market hours. The connector, API and browser already accept both the Preview and production origins (`appOrigins` in `src/services/robinhoodSession.ts`, mirrored in `public/robinhoodLocal.js`). Before the production deploy, confirm the production `APP_ORIGIN` is exactly `https://options-lab-one.vercel.app`, Auth0 callbacks include it, and the production database has the current migration. Deploy with `vercel deploy --prod` only after that check and the user's go-ahead in that session. Never merge to main.
+
 ## History rewrite · December 12, 2026
 
 Every branch was rewritten so commits use the GitHub noreply address, then force-pushed, and the repository was made public. Commit IDs from before that date no longer exist on GitHub; the ones cited below are updated. A full pre-rewrite mirror is kept outside the repo at `C:\Users\user\Projects\options-lab-backup-2026-12-12.git`. The default branch is `feat/astra-6-3-revamp`.
@@ -21,7 +25,7 @@ Work on `shibuyasky/options-lab`, branch `feat/astra-6-3-revamp`. Windows checko
 
 ## What changed
 
-The desktop client registers `http://localhost:49176/callback`, handles PKCE, state and a single-use browser cookie, exchanges the code locally and checks an NVDA quote before redirecting to Preview. Only four market-data tools are used. The provider grant can include broader permissions. Trading must stay disabled. This is an on-device connector, not a persistent cloud feed. Session lifetime is bounded by the token expiry and eight hours. There is no refresh-token storage.
+The desktop client registers `http://localhost:49176/callback`, handles PKCE, state and a single-use browser cookie, exchanges the code locally and checks an NVDA quote before redirecting back to the Options Lab site (Preview or production) that started the connection. Only four market-data tools are used. The provider grant can include broader permissions. Trading must stay disabled. This is an on-device connector, not a persistent cloud feed. Session lifetime is bounded by the token expiry and eight hours. There is no refresh-token storage.
 
 - `scripts/robinhood-local.mjs`, `src/services/robinhoodLocal.ts`, `robinhoodSession.ts`, `robinhoodTools.ts`, `robinhoodChain.ts` implement the listener, OAuth, MCP and data normalization.
 - `api/[...route].ts` and `src/api-input.ts` gate connect and status behind session auth and rate limiting. They issue a session binding. A 200 alone does not mean connected. Vercel no longer receives the OAuth callback. Do not log the binding.

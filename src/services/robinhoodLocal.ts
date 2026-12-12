@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {z} from 'zod';
 import {token} from '../security.ts';
-import {authorization,localOrigin,previewOrigin,QuoteConnectionError,redeem,resource} from './robinhoodSession.ts';
+import {appOrigins,authorization,localOrigin,QuoteConnectionError,redeem,resource} from './robinhoodSession.ts';
 import {quoteTools,type QuoteTool} from './robinhoodTools.ts';
 import {robinhoodChain} from './robinhoodChain.ts';
 
@@ -12,7 +12,7 @@ const callback=z.object({state:z.string().regex(/^[\w-]{43}$/),code:z.string().m
 const providerError=z.string().regex(/^[a-z_]{1,64}$/);
 const pendingTtl=600000;
 type Pending=ReturnType<typeof authorization> & {
-  binding:string; launch:string; browser:string; expires:number; symbol:string;
+  binding:string; launch:string; browser:string; expires:number; symbol:string; origin:string;
 };
 // tools caches the initialized MCP session; it is dropped on any failure and ends with the session.
 type Session={binding:string;expires:number;access:string;tools?:Promise<QuoteTool>};
@@ -44,7 +44,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       if(req.headers.host!==new URL(localOrigin).host || !req.url?.startsWith('/') || req.url.startsWith('//')) return send(403,{error:'Wrong host'});
       const url=new URL(req.url,localOrigin);
       if(req.method==='GET' && url.pathname==='/launch') {
-        if(!pending || pending.browser || url.searchParams.get('id')!==pending.launch) return send(400,{error:'Restart the quote connection in Preview.'});
+        if(!pending || pending.browser || url.searchParams.get('id')!==pending.launch) return send(400,{error:'Restart the quote connection in Options Lab.'});
         pending.browser=token();
         res.setHeader('Set-Cookie','ol_rh='+pending.browser+'; HttpOnly; SameSite=Lax; Path=/callback; Max-Age=600');
         log('Opening Robinhood consent');
@@ -57,7 +57,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
           url.searchParams.get('state')!==tx.state || url.searchParams.getAll('state').length!==1) {
           log('Callback rejected: '+(!tx?'no pending connection':!tx.browser?'launch not opened':
             !req.headers.cookie?.includes('ol_rh=')?'browser cookie missing':'state or cookie mismatch'));
-          return send(400,{error:'Connection expired or wrong browser. Restart the quote connection in Preview.'});
+          return send(400,{error:'Connection expired or wrong browser. Restart the quote connection in Options Lab.'});
         }
         pending=undefined;
         res.setHeader('Set-Cookie','ol_rh=; HttpOnly; SameSite=Lax; Path=/callback; Max-Age=0');
@@ -67,13 +67,13 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
           const code=providerError.safeParse(denied);
           log('Robinhood returned OAuth error: '+(code.success?code.data:'unrecognized'));
           return send(400,{error:code.success&&code.data==='access_denied'
-            ?'Robinhood authorization was declined. Return to Preview to try again.'
-            :'Robinhood did not complete consent. Return to Preview.'});
+            ?'Robinhood authorization was declined. Return to Options Lab to try again.'
+            :'Robinhood did not complete consent. Return to Options Lab.'});
         }
         const result=callback.safeParse(Object.fromEntries(url.searchParams));
         if(!result.success || url.searchParams.getAll('code').length!==1 || url.searchParams.getAll('iss').length>1) {
           log('Callback rejected: malformed code, state or issuer');
-          return send(400,{error:'Robinhood did not complete consent. Return to Preview.'});
+          return send(400,{error:'Robinhood did not complete consent. Return to Options Lab.'});
         }
         const grant=await redeem(client,tx.verifier,result.data.code,request);
         log('Token exchange succeeded');
@@ -84,11 +84,13 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
           throw new QuoteConnectionError('Robinhood did not return a verified NVDA quote.');
         session={binding:tx.binding,...grant,tools:Promise.resolve(read)};
         log('Authorization and NVDA quote verified');
-        return redirect(previewOrigin+'/?wheel=robinhood&symbol='+tx.symbol);
+        // Return to the Options Lab site that started this connection.
+        return redirect(tx.origin+'/?wheel=robinhood&symbol='+tx.symbol);
       }
 
-      if(req.headers.origin!==previewOrigin) return send(403,{error:'Wrong origin'});
-      res.setHeader('Access-Control-Allow-Origin',previewOrigin);
+      const origin=req.headers.origin;
+      if(typeof origin!=='string' || !appOrigins.includes(origin)) return send(403,{error:'Wrong origin'});
+      res.setHeader('Access-Control-Allow-Origin',origin);
       res.setHeader('Vary','Origin');
       if(req.method==='OPTIONS'){
         res.writeHead(204,{'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'Content-Type, X-Options-Session',
@@ -108,8 +110,8 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       const input=JSON.parse(body);
       if(url.pathname==='/connect') {
         const {symbol}=z.strictObject({symbol:ticker}).parse(input);
-        pending={...authorization(client),binding,symbol,browser:'',launch:token(),expires:Date.now()+pendingTtl};
-        log('Connection requested from Preview');
+        pending={...authorization(client),binding,symbol,origin,browser:'',launch:token(),expires:Date.now()+pendingTtl};
+        log('Connection requested from '+new URL(origin).host);
         return send(200,{launch:pending.launch});
       }
       if(url.pathname==='/status') {
@@ -153,7 +155,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       } finally {active--;}
     } catch(error) {
       if(error instanceof SyntaxError || error instanceof z.ZodError) return send(400,{error:'Invalid quote request'});
-      const message=error instanceof QuoteConnectionError ? error.message : 'Robinhood quote connection failed. Retry from Preview.';
+      const message=error instanceof QuoteConnectionError ? error.message : 'Robinhood quote connection failed. Retry from Options Lab.';
       log(message);
       send(502,{error:message});
     }
