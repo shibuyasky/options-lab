@@ -33,6 +33,7 @@ function post(path, body, signal) {
 
 const csp = setupCsp(document.getElementById('research-csp'), async (path,method,signal) => {
   if (!await session) throw new Error('Sign in for provider quotes or import reviewed screenshot rows below.');
+  if (path.startsWith('market/chain?') && sessionStorage.getItem('rh-wheel') === '1') path += '&feed=robinhood';
   return api(path,{method,signal});
 });
 void session.then(async connected => {

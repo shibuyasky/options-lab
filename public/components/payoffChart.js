@@ -152,7 +152,13 @@ export function setupPayoffChart(svg, tooltip, placeholder) {
       const area = curve + 'L' + right + ' ' + zeroY + 'L' + left + ' ' + zeroY + 'Z';
       for (const [name, css] of [['profit', 'gain'], ['loss', 'loss']]) {
         const clip = 'url(#' + clipId + '-' + name + ')';
-        svg.append(svgNode('path', {d: area, class: 'lab-chart-fill-' + css, 'clip-path': clip}),
+        const id = clipId + '-shade-' + css;
+        const gradient = svgNode('linearGradient', {id, gradientUnits:'userSpaceOnUse', x1:0, x2:0, y1:zeroY, y2:name === 'profit' ? top : bottom});
+        const color = name === 'profit' ? '#41e7bb' : '#ff7189';
+        gradient.append(svgNode('stop', {offset:0, 'stop-color':color, 'stop-opacity':.025}),
+          svgNode('stop', {offset:1, 'stop-color':color, 'stop-opacity':.42}));
+        defs.append(gradient);
+        svg.append(svgNode('path', {d:area, fill:'url(#' + id + ')', 'clip-path':clip}),
           svgNode('path', {d: curve, class: 'lab-chart-expiry lab-chart-' + css, 'clip-path': clip}));
       }
     }

@@ -55,6 +55,7 @@ export function liveNetLiquidity(brokerNet, accounts, rows, currency = 'USD') {
 
 export function startPortfolioMarks(root, accounts, onRows) {
   let stopped = false, timer, request;
+  let previous = [];
   const symbols = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'equity' && p.currency === 'USD')
     .map(p => p.ticker).filter(s => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(s))))];
   const status = node('p', 'Fetching market prices…');
@@ -93,7 +94,20 @@ export function startPortfolioMarks(root, accounts, onRows) {
       if (stopped) return;
       const rows = markHoldings(accounts, quotes);
       table.replaceChildren(dataTable('Price estimates', ['Account', 'Holding', 'Estimated value', 'Quote time', 'Feed'],
-        rows.map(r => [r.account, r.ticker, money(r.value), r.asOf ? new Date(r.asOf).toLocaleString() : '—', r.source])));
+        rows.map((r, index) => {
+          const cell = node('span', money(r.value));
+          const prior = previous[index]?.value;
+          if (Number.isFinite(prior) && Number.isFinite(r.value) && Math.abs(r.value - prior) >= .005) {
+            const up = r.value > prior;
+            const tick = node('small', (up ? '▲ ' : '▼ ') + money(Math.abs(r.value - prior)),
+              'pos-delta-tag ' + (up ? 'pos-delta-up' : 'pos-delta-down'));
+            tick.title = 'Estimated change since the preceding quote';
+            cell.append(tick);
+            cell.dataset.tick = up ? 'up' : 'down';
+          }
+          return [r.account, r.ticker, cell, r.asOf ? new Date(r.asOf).toLocaleString() : '—', r.source];
+        }), {numeric: [2]}));
+      previous = rows;
       status.textContent = 'Checked ' + new Date().toLocaleTimeString() + ' · refresh every 5 seconds' + optionError;
       onRows?.(rows);
     } catch (error) {

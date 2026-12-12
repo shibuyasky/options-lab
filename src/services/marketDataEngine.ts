@@ -141,7 +141,7 @@ function probabilityOfProfit(kind: FeedContract['kind'], spot: number, strike: n
   return cents(100 * normalCdf(kind === 'CALL' ? z : -z));
 }
 
-function contractDetails(contract: FeedContract, spot: number, years: number) {
+export function contractDetails(contract: FeedContract, spot: number, years: number) {
   const {kind, strike, bid, ask, iv} = contract;
   const mark = bid !== null && ask !== null && bid <= ask ? Math.round((bid + ask) * 5000) / 10000 : null;
   const model = iv === null ? null : blackScholes(kind, {spot, strike, years, volatility: iv, riskFreeRate});

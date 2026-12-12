@@ -53,7 +53,7 @@ function previewChain(symbol, requested, referenceSpot, now) {
     const ask = Math.max(cents(bid + .01), cents(price + spread / 2));
     const key = [symbol, expiration, strike, kind].join(' ');
     const liquidity = Math.exp(-Math.abs(moneyness) * 12);
-    return {symbol: key, expiration, strike, kind, iv, ...greeks, bid, ask,
+    return {symbol: key, expiration, strike, kind, iv, ...greeks, bid, ask, multiplier: 100, deltaSource: 'modeled',
       volume: Math.round(liquidity * (40 + hash(key + 'vol') % 2800)),
       openInterest: Math.round(liquidity * (100 + hash(key + 'oi') % 11000))};
   });

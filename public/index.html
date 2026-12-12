@@ -42,7 +42,7 @@
           <button type="button" id="mode-paper" aria-pressed="true">Paper</button>
           <button type="button" id="mode-live" aria-pressed="false">Live</button>
         </div>
-        <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Live 5s</span></button>
+        <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Auto 5s</span></button>
         <div id="session-controls" class="session-controls" hidden>
           <span class="session-role sr-only" aria-label="Session role" id="role"></span>
           <button type="button" id="switch-paper" class="button-quiet">Paper</button>
@@ -62,7 +62,15 @@
     </div>
     <div class="watch-ribbon">
       <div class="watch-heading"><span class="eyebrow">Watchlist</span><span id="active-symbol" class="active-symbol" hidden></span></div>
-      <form id="watch-edit"><label>Ticker <input id="watch-ticker" maxlength="15" size="8"></label><button>Add / select</button><button type="button" id="watch-remove">Remove selected</button><span id="watch-note" role="status"></span></form>
+      <button id="manage-watch" type="button" aria-haspopup="dialog" aria-label="Edit watchlist">＋ <span>Edit</span></button>
+      <dialog id="watch-manager" class="proposal-dialog" aria-labelledby="watch-title">
+        <div class="drawer-heading"><h2 id="watch-title">Edit watchlist</h2><button type="button" id="watch-done">Done</button></div>
+        <form id="watch-edit">
+          <label>Stock or ETF <input id="watch-ticker" placeholder="Ticker or company" maxlength="15" required></label>
+          <div class="builder-actions"><button class="button-primary">Add or select</button><button type="button" id="watch-remove">Remove selected</button></div>
+          <span id="watch-note" role="status"></span>
+        </form>
+      </dialog>
       <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
     </div>
   </header>
@@ -84,7 +92,8 @@
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span id="market-source">Simulated</span></div>
         <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
         <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
-        <label>Chart zoom <input id="chart-zoom" type="range" min="1" max="10" value="1"></label><small>Drag the zoomed chart to pan.</small><div class="market-chart">
+        <div class="chart-controls"><label>Zoom <input id="chart-zoom" type="range" min="1" max="10" value="1"></label><small>Drag to pan when zoomed</small></div>
+        <div class="market-chart">
           <svg id="market-chart" viewBox="0 0 540 170" preserveAspectRatio="none" role="img" aria-label="Price history">
             <defs><linearGradient id="market-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
             <path class="market-grid" d="M0 12H540M0 60H540M0 108H540M0 156H540"/>
@@ -119,31 +128,31 @@
           <form id="lab-symbol-form" class="lab-symbol-form">
             <label for="lab-symbol" class="sr-only">Underlying ticker</label>
             <input id="lab-symbol" type="search" value="SPY" maxlength="15" autocomplete="off" spellcheck="false" required>
-            <button type="submit">Find contracts</button>
+            <button type="submit" class="button-primary">Find contracts</button>
           </form>
         </header>
         <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
           <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
-            <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-Secured Puts (CSP)</button>
-            <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered Calls (CC)</button>
+            <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-secured puts</button>
+            <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered calls</button>
           </div>
           <div class="wheel-mode-switch" role="group" aria-label="Wheel view">
-            <button type="button" id="wheel-view-guide" class="button-primary" aria-pressed="true">Plain English Guide</button>
-            <button type="button" id="wheel-view-full" aria-pressed="false">Full Chain &amp; Greeks</button>
+            <button type="button" id="wheel-view-guide" class="button-primary" aria-pressed="true">Guide</button>
+            <button type="button" id="wheel-view-full" aria-pressed="false">Chain &amp; Greeks</button>
           </div>
           <div class="wheel-filter-pills">
-            <span class="wheel-rule-pill" title="Safety delta band">Safety: <strong>|Δ| 0.15–0.30</strong></span>
-            <span class="wheel-rule-pill" title="(Credit / Collateral) × (30 / DTE) × 100">30d Return Target: <strong>5%–10%</strong></span>
-            <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good Contracts Only (≥65%)</button>
+            <span class="wheel-rule-pill" title="Safety delta band">Target <strong>|Δ| 0.15–0.30</strong></span>
+            <span class="wheel-rule-pill" title="(Credit / Collateral) × (30 / DTE) × 100">30 days <strong>5%–10%</strong></span>
+            <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good contracts only ≥65%</button>
           </div>
         </div>
-        <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
         <div class="lab-market">
           <div class="lab-instrument"><strong id="lab-symbol-label">SPY</strong><span id="lab-spot">—</span></div>
           <dl><div><dt>ATM IV</dt><dd id="lab-iv">—</dd></div><div><dt>1 SD expected move</dt><dd id="lab-move">—</dd></div></dl>
           <span id="lab-source" class="lab-source">Option quotes</span>
           <button id="lab-refresh" type="button" aria-label="Refresh option chain" title="Refresh option chain">↻</button>
         </div>
+        <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
         <div class="lab-expiry-bar">
           <h2 id="lab-expiry-heading">Expiration</h2>
           <button id="lab-prev-expiries" type="button" aria-label="Scroll to earlier expirations">‹</button>
@@ -221,12 +230,10 @@
       <div class="workspace-content">
         <p id="session-feedback" class="feedback" role="status"></p>
         <section id="panel-portfolio" class="view" role="tabpanel" aria-labelledby="tab-portfolio" tabindex="0">
-          <header class="view-header">
-            <div><h1 id="broker-heading">Portfolio Overview</h1>
-            <p>Monitor account risk and find trades using your synced holdings and buying power.</p></div>
+          <header class="view-header overview-header">
+            <div><p class="eyebrow">Portfolio</p><h1 id="broker-heading">Overview</h1></div>
+            <form class="wheel-search-entry"><label><span class="sr-only">Find a Wheel contract</span><input name="ticker" placeholder="Ticker or company" type="search" maxlength="15" required></label><button class="button-primary">Compare expirations</button></form>
           </header>
-          <form class="wheel-search-entry"><label>Find a Wheel contract <input name="ticker" placeholder="Stock ticker, e.g. NVDA" type="search" maxlength="15" required></label><button class="button-primary">Compare expirations</button></form>
-          <div id="overview-autopilot" class="autopilot"></div>
           <div class="surface connection-panel">
             <div class="section-heading">
               <div>
@@ -242,6 +249,13 @@
             <p id="broker-status" class="feedback" role="status"></p>
           </div>
           <div id="live-sync-telemetry" class="surface live-telemetry-strip" aria-live="polite" hidden></div>
+          <div id="overview-risk"></div>
+          <div id="overview-autopilot" class="autopilot"></div>
+          <details class="quote-settings"><summary>Robinhood Wheel quotes <span id="rh-status" role="status"></span></summary>
+            <p>Robinhood’s authorization includes account and trading permissions. Options Lab uses four market-data tools only. Access ends with your session.</p>
+            <button type="button" id="rh-connect">Connect Robinhood quotes</button>
+            <button type="button" id="rh-disconnect" hidden>Disconnect quotes</button>
+          </details>
           <div id="broker-tables" class="result-stack"></div>
         </section>
         <section id="panel-ticket" class="view" role="tabpanel" aria-labelledby="tab-ticket" tabindex="0" hidden>

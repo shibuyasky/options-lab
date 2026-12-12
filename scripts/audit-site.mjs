@@ -19,7 +19,14 @@ let chainRequests=0;
 const api=(route,q)=>{
   switch(route){
     case 'auth/session':return {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}};
-    case 'portfolio':return {connected:true,accounts:[{account_id:'fixture',account:{id:'fixture',name:'Test USD'},positions:[],balances:[{currency:'USD',cash:10000,buyingPower:10000}]}]};
+    case 'portfolio':return {connected:true,accounts:[{account_id:'fixture',account:{id:'fixture',name:'Test USD'},
+      positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],
+      balances:[{currency:'USD',cash:10000,buyingPower:10000}]}]};
+    case 'market/symbols': {
+      const symbol=q.get('q').toUpperCase();
+      const best={symbol,name:symbol+' fixture',type:'stock'};
+      return {query:symbol,available:true,best,suggestions:[best]};
+    }
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
     case 'journal':return {data:[]};
@@ -27,7 +34,7 @@ const api=(route,q)=>{
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
-      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}]};
+      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date().toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
@@ -149,6 +156,8 @@ try{
   }
   await evaluate("document.querySelector('#tab-scanner').click();document.querySelector('#csp-workspace form input').value='AAPL'");
   step='Watchlist editing and home navigation';
+  await evaluate("document.querySelector('#manage-watch').click()");
+  await until("document.querySelector('#watch-manager').open");
   await evaluate("document.querySelector('#watch-ticker').value='MSFT';document.querySelector('#watch-edit').requestSubmit()");
   await until("document.querySelector('#market-symbol').textContent==='MSFT' && !document.querySelector('#terminal-home').hidden");
   await evaluate("document.querySelector('#chart-zoom').value='3';document.querySelector('#chart-zoom').dispatchEvent(new Event('input'));document.querySelector('.brand').click()");
@@ -219,6 +228,22 @@ try{
   await evaluate("const basis=document.querySelector('#wheel-terminal-controls input[type=number]');basis.value='50';basis.dispatchEvent(new Event('input'))");
   await until("document.querySelector('.wheel-playbook').textContent.includes('Using your cost basis of $50.00') && document.querySelector('.wheel-ceiling-medium').textContent.includes('$47.25')");
   await renderCheck(step);
+  report.checks.push(step);
+  step='Wheel stress test and payoff chart';
+  await evaluate("const stress=document.querySelector('.wheel-scenarios input');stress.value='35';stress.dispatchEvent(new Event('input'))");
+  await until("document.querySelector('.wheel-scenarios').innerText.includes('Stock falls 35%')");
+  await evaluate("document.querySelector('#lab-ladder .lab-quote[data-side=sell]').click()");
+  await until("document.querySelector('#lab-chart .lab-chart-theory') && document.querySelectorAll('#lab-chart linearGradient').length===2");
+  await evaluate("for(const id of ['lab-target-date','lab-iv-shift']){const el=document.getElementById(id);el.value=10;el.dispatchEvent(new Event('input'))} document.querySelector('#lab-chart').focus()");
+  await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight'});
+  await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight'});
+  await until("!document.querySelector('#lab-tooltip').hidden && document.querySelector('#lab-iv-value').textContent.includes('10.0')");
+  report.checks.push(step);
+  step='Portfolio position drawer and covered call handoff';
+  await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Sell CC NVDA\"]').click()");
+  await until("document.querySelector('.position-drawer').open");
+  await evaluate("document.querySelector('.position-drawer .button-primary').click()");
+  await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-terminal-controls input[type=number]').value==='48'");
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';

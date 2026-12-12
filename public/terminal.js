@@ -63,7 +63,7 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, presets}) {
+export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets}) {
   byId('terminal-fonts').media = 'all';
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
@@ -95,9 +95,37 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
   try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
   // Company names and typos resolve to the listed ticker before it joins the watchlist.
-  tickerForm(byId('watch-edit'),byId('watch-ticker'),t=>{if(!validTicker.test(t)||(!watch.has(t)&&watch.size>=15)){byId('watch-note').textContent='Enter a ticker; maximum 15 symbols.';return;}add(t);persist();selectSymbol(t);},
-    {note:text=>{byId('watch-note').textContent=text;}});
-  byId('watch-remove').onclick=()=>{if(watch.size<=1||!watch.has(symbol))return;watch.get(symbol).button.remove();watch.delete(symbol);persist();selectSymbol([...watch.keys()][0]);};
+  const manager = byId('watch-manager');
+  byId('manage-watch').onclick = () => {
+    byId('watch-remove').disabled = watch.size <= 1 || !watch.has(symbol);
+    byId('watch-remove').textContent = 'Remove ' + symbol;
+    byId('watch-note').textContent = watch.size + ' of 15 symbols';
+    manager.showModal();
+    byId('watch-ticker').focus();
+  };
+  byId('watch-done').onclick = () => manager.close();
+  manager.onclose = () => {
+    byId('watch-edit').reset();
+    byId('watch-ticker').dispatchEvent(new Event('input'));
+  };
+  tickerForm(byId('watch-edit'), byId('watch-ticker'), ticker => {
+    if (!validTicker.test(ticker) || (!watch.has(ticker) && watch.size >= 15)) {
+      byId('watch-note').textContent = 'Enter a ticker. The watchlist holds up to 15 symbols.';
+      return;
+    }
+    add(ticker);
+    persist();
+    selectSymbol(ticker);
+    manager.close();
+  }, {note: text => { byId('watch-note').textContent = text; }});
+  byId('watch-remove').onclick = () => {
+    if (watch.size <= 1 || !watch.has(symbol)) return;
+    watch.get(symbol).button.remove();
+    watch.delete(symbol);
+    persist();
+    selectSymbol([...watch.keys()][0]);
+    manager.close();
+  };
   byId('chart-zoom').oninput=e=>{zoom=Number(e.target.value);renderSelection();};
   chart.onpointerdown=e=>{drag={x:e.clientX,pan};chart.setPointerCapture(e.pointerId);};
   chart.onpointermove=e=>{if(drag){pan=drag.pan+Math.round((e.clientX-drag.x)*(quotes.get(symbol)?.sparkline?.length??0)/zoom/Math.max(1,chart.clientWidth));renderSelection();}};
@@ -170,6 +198,8 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     const kinds = new Set(rows.map(row => row.dataSource));
     setSource(kinds.size > 1 ? 'mixed' : fallbackSource);
     renderWatch(true);
+    const selected = quotes.get(symbol);
+    if (mode !== 'live' && selected?.price > 0) onReferencePrice?.(symbol, selected.price);
   }
 
   function schedule(delay = refreshMs) {
@@ -246,7 +276,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   refresh.addEventListener('click', () => {
     running = !running;
     refresh.setAttribute('aria-pressed', String(running));
-    refresh.lastElementChild.textContent = running ? 'Live ' + refreshMs / 1000 + 's' : 'Paused';
+    refresh.lastElementChild.textContent = running ? 'Auto ' + refreshMs / 1000 + 's' : 'Paused';
     if (running) void poll();
     else stopPolling();
   });

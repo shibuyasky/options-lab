@@ -30,7 +30,12 @@ function verdictPanel(kind, title, row, side, chain) {
       : 'No priced contract stands out as a trap.'));
     return panel;
   }
-  header.append(scorePill(row.score));
+  const ring = node('span', undefined, 'quality-ring wheel-score-' + scoreTone(row.score));
+  ring.style.setProperty('--quality', row.score + '%');
+  ring.append(node('strong', row.score + '%'));
+  ring.setAttribute('aria-label', 'Wheel quality ' + row.score + '% · ' + scoreTier(row.score));
+  ring.title = ring.getAttribute('aria-label');
+  header.append(ring);
   const grid = node('div', undefined, 'wheel-best-grid');
   grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
     stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
@@ -44,17 +49,41 @@ function verdictPanel(kind, title, row, side, chain) {
 }
 
 function scenarioStrip(row, side, chain, below) {
-  const scenarios = outcomeScenarios(row, side, chain.spot);
   const wrap = node('section', undefined, 'wheel-scenarios');
   wrap.setAttribute('aria-label', 'Outcome preview');
-  wrap.append(node('h3', 'One contract at expiration' + (below ? ' · top-ranked contract, below ' + GOOD_SCORE + '%' : '')));
+  const title = node('h3', 'One contract at expiration' + (below ? ' · closest eligible' : ''));
+  const label = node('label', 'Stress test');
+  const slider = node('input');
+  slider.type = 'range';
+  slider.min = '5';
+  slider.max = '50';
+  slider.step = '5';
+  slider.value = '20';
+  const output = node('output');
+  label.append(slider, output);
+  const header = node('header', undefined, 'wheel-best-header');
+  header.append(title, label);
   const grid = node('div', undefined, 'wheel-scenario-grid');
-  for (const scenario of scenarios) {
-    const tile = node('div', undefined, 'wheel-scenario wheel-scenario-' + (scenario.pnl >= 0 ? 'gain' : 'loss'));
-    tile.append(node('span', scenario.title), node('strong', (scenario.pnl >= 0 ? '+' : '') + usd(scenario.pnl)), node('p', scenario.detail));
-    grid.append(tile);
+  function draw() {
+    output.textContent = '−' + slider.value + '%';
+    const shock = Number(slider.value) / 100;
+    const scenarios = outcomeScenarios(row, side, row.spot ?? chain.spot, shock);
+    const maximum = Math.max(1, ...scenarios.map(item => Math.abs(item.pnl)));
+    grid.replaceChildren(...scenarios.map(scenario => {
+      const tile = node('div', undefined, 'wheel-scenario wheel-scenario-' + (scenario.pnl >= 0 ? 'gain' : 'loss'));
+      const track = node('div', undefined, 'outcome-track');
+      const fill = node('i');
+      fill.style.width = 50 * Math.abs(scenario.pnl) / maximum + '%';
+      track.append(fill);
+      const detail = side === 'PUT' && scenario.key === 'adverse' && row.spot * (1 - shock) > row.strike
+        ? 'The stock stays above the strike. You retain the full credit.' : scenario.detail;
+      tile.append(node('span', scenario.title), node('strong', (scenario.pnl >= 0 ? '+' : '') + usd(scenario.pnl)), track, node('p', detail));
+      return tile;
+    }));
   }
-  wrap.append(grid);
+  slider.oninput = draw;
+  draw();
+  wrap.append(header, grid);
   return wrap;
 }
 
@@ -76,6 +105,19 @@ function ceilingCard(ceiling, chain, costBasis, selected) {
   }
   const plan = ceilingPlan(row, {costBasis, spot: chain.spot});
   if (plan.iv) header.append(badge(plan.iv));
+  if (Number.isFinite(plan.breakEven) && Number.isFinite(plan.fomo)) {
+    const scale = node('div', undefined, 'ceiling-scale');
+    const levels = [['Break-even', plan.breakEven], ['Strike', row.strike], ['FOMO', plan.fomo]];
+    const floor = Math.min(...levels.map(([,price]) => price));
+    const span = Math.max(...levels.map(([,price]) => price)) - floor || 1;
+    for (const [name, price] of levels) {
+      const marker = node('i');
+      marker.style.left = (price - floor) * 100 / span + '%';
+      marker.title = name + ' ' + usd(price);
+      scale.append(marker);
+    }
+    card.append(scale);
+  }
   const grid = node('div', undefined, 'wheel-best-grid');
   grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE' + (plan.monthly ? ' · Monthly' : '')), stat('Delta', fixed(row.delta, 2)),
     stat('Credit / share', plan.premium !== null ? usd(plan.premium) : '—'),
@@ -170,7 +212,7 @@ function rankedTable(rows, proMode, side) {
   return table;
 }
 
-export function setupWheelTerminal(root) {
+export function setupWheelTerminal(root, inspect) {
   const find = id => root.querySelector('#wheel-' + id);
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
   const guideView = find('view-guide'), fullView = find('view-full');
@@ -190,7 +232,9 @@ export function setupWheelTerminal(root) {
     costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
     render(snapshot);
   };
-  controls.append(fileLabel, symbols, basisLabel, message);
+  const imports = node('details', undefined, 'wheel-imports');
+  imports.append(node('summary', 'Quote snapshot'), fileLabel, symbols, message);
+  controls.append(basisLabel, imports);
   let imported = new Map();
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -228,7 +272,7 @@ export function setupWheelTerminal(root) {
 
   let search;
   function render(chain, searchResult = search) {
-    if(snapshot && chain && snapshot.symbol !== chain.symbol) symbols.value='';
+    if (!chain && snapshot) symbols.value = '';
     search = searchResult;
     snapshot = chain;
     const manual = imported.get(symbols.value);
@@ -241,19 +285,27 @@ export function setupWheelTerminal(root) {
     const rated = wheelDecision(manual || !search ? [chain] : search.chains, side, Date.now(), costBasis);
     const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
     const best = rated.match;
-    const worst = rows.findLast(r=>r!==best && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
+    const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
     if(chain.dataSource==='simulated')card.append(node('p','Practice chain · sign in to scan brokerage-market quotes. Simulated bids cannot qualify for a Wheel recommendation.','wheel-note'));
     card.append(node('strong', best ? 'Best ' + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
     if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
-    if(!best && rated.closest)card.append(verdictPanel('best','Closest eligible contract · outside target or below quality threshold',rated.closest,side,chain));
+
     if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
       rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
     const duel = node('div', undefined, 'wheel-duel');
-    duel.append(verdictPanel('best', '#1 Best contract & why', best, side, chain), verdictPanel('worst', '#1 Contract to avoid & why', worst, side, chain));
-    card.append(duel);
+    duel.append(verdictPanel('best', !best && rated.closest ? 'Closest eligible · misses target or quality' : '#1 Best contract',
+      best ?? rated.closest, side, chain), verdictPanel('worst', '#1 Trap to avoid', worst, side, chain));
     const preview = best ?? rated.closest;
+    if (preview && !manual) {
+      const button = node('button', 'Inspect payoff ↗', 'inspect-wheel');
+      button.type = 'button';
+      button.onclick = () => inspect(preview, side, costBasis);
+      duel.firstElementChild.append(button);
+    }
+    if (!worst) duel.classList.add('no-trap');
+    card.append(duel);
     if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best));
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
@@ -273,13 +325,20 @@ export function setupWheelTerminal(root) {
       card.append(more);
     } else if (visible.length) card.append(rankedTable(visible, proMode, side));
     else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
-    card.append(node('p', chain.provider + ' · ' + chain.dataSource + ' · Score out of 100: delta band 35 (best at 0.15–0.30), 30-day return 45 ' +
-      '(best at 5–10%), liquidity 20 (spread, open interest, volume). Contracts that fail a quote check score at most 44. Delta is a rough guide to assignment risk, not a probability.', 'wheel-note'));
+    const scoring = node('details', undefined, 'wheel-method');
+    scoring.append(node('summary', chain.provider + ' · ' + chain.dataSource + ' · How scoring works'),
+      node('p', 'Delta contributes 35 points, 30-day premium yield 45, and liquidity 20. Failed quote checks cap the score at 44. Delta is a rough guide to assignment risk.'));
+    card.append(scoring);
   }
   puts.onclick = () => { side = 'PUT'; render(snapshot); };
   calls.onclick = () => { side = 'CALL'; render(snapshot); };
   filter.onclick = () => { goodOnly = !goodOnly; render(snapshot); };
   if (guideView) guideView.onclick = () => { proMode = false; render(snapshot); };
   if (fullView) fullView.onclick = () => { proMode = true; render(snapshot); };
+  render.resetBasis = () => {
+    basisInput.value = '';
+    costBasis = null;
+    symbols.value = '';
+  };
   return render;
 }

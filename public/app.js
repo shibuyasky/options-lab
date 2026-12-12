@@ -271,6 +271,8 @@ logout.addEventListener('click', async () => {
   try {
     const response = await post('logout');
     if (response.status !== 401) await requireAuthSuccess(response, 'Could not confirm sign-out. Try again.');
+    try { sessionStorage.removeItem('rh-wheel'); } catch { /* Storage may be disabled. */ }
+    showQuoteSource();
     await renderSession('Signed out.');
   } catch (error) {
     await renderSession(error instanceof AuthRequestError ? error.message : 'Could not confirm sign-out. Try again.');
@@ -317,6 +319,7 @@ async function initialize() {
 
 
 async function brokerApi(path, method = 'GET', signal, body = {}) {
+  if (path.startsWith('market/chain?') && robinhoodSelected()) path += '&feed=robinhood';
   const response = await fetch('/api/' + path, {
     method, signal, credentials: 'same-origin', cache: 'no-store',
     ...(method !== 'GET' ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
@@ -334,6 +337,30 @@ async function brokerApi(path, method = 'GET', signal, body = {}) {
 }
 
 const brokerStatus = document.getElementById('broker-status');
+const rhConnect=document.getElementById('rh-connect'), rhDisconnect=document.getElementById('rh-disconnect');
+const rhStatus=document.getElementById('rh-status');
+function robinhoodSelected() {
+  try { return sessionStorage.getItem('rh-wheel') === '1'; } catch { return false; }
+}
+function showQuoteSource() {
+  rhDisconnect.hidden = !robinhoodSelected();
+  rhStatus.textContent=rhDisconnect.hidden?'':' · Selected for this tab';
+}
+showQuoteSource();
+rhConnect.onclick=async()=>{
+  rhConnect.disabled=true;
+  try {
+    const {url}=await brokerApi('quotes/robinhood/connect','POST');
+    if(new URL(url).origin!=='https://robinhood.com') throw Error('Invalid Robinhood sign-in link.');
+    location.assign(url);
+  } catch(e) {rhStatus.textContent=e.message;} finally {rhConnect.disabled=false;}
+};
+rhDisconnect.onclick=async()=>{
+  try {
+    await brokerApi('quotes/robinhood/disconnect','POST');
+    sessionStorage.removeItem('rh-wheel'); location.reload();
+  } catch(e) {rhStatus.textContent=e.message;}
+};
 const brokerTables = document.getElementById('broker-tables');
 const brokerConnection = document.getElementById('broker-connection');
 const brokerSnapshot = document.getElementById('broker-snapshot');
@@ -367,8 +394,8 @@ function formatElapsedAgo(ms) {
 function netLiqParts() {
   const value = liveNet ? liveNet.value : prevNetLiquidity;
   const pill = movementPill('Net Liq', liveNet ? liveNet.change : lastNetMove);
-  if (liveNet) pill.title = 'Live change since the last broker sync (' + liveNet.marked + ' of ' + liveNet.total + ' holdings repriced)';
-  const label = node('span', 'Net Liq ' + (value === null ? '—' : money(value)) + (liveNet ? ' live' : ''));
+  if (liveNet) pill.title = 'Estimated change since the last broker sync (' + liveNet.marked + ' of ' + liveNet.total + ' holdings repriced)';
+  const label = node('span', 'Net Liq ' + (value === null ? '—' : money(value)) + (liveNet ? ' est.' : ''));
   return [label, pill];
 }
 
@@ -376,6 +403,11 @@ function updateLiveNetLiquidity(live) {
   liveNet = live && Number.isFinite(live.value) ? live : null;
   // Only the Net Liq parts are replaced so the pause and filter buttons keep focus between ticks.
   document.getElementById('live-net-liq')?.replaceChildren(...netLiqParts());
+  if (!workspace.hidden) {
+    const net = document.getElementById('account-net');
+    net.textContent = money(liveNet?.value ?? prevNetLiquidity);
+    net.title = liveNet ? 'Estimated from market quotes · ' + timeLabel(liveNet.asOf) : 'Broker snapshot';
+  }
 }
 
 function movementPill(label, change, suffix = '') {
@@ -402,88 +434,6 @@ function recordPortfolioMovement(netLiq, theta) {
   renderPortfolioMovement(next, nextTheta);
 }
 
-const prevPositionValues = new Map();
-const lastPositionDeltas = new Map();
-
-function positionKey(rowText, index) {
-  const tickerMatch = String(rowText || '').trim().match(/\b[A-Z]{1,6}(?:\d{6}[CP]\d+)?\b/);
-  return (tickerMatch ? tickerMatch[0] : 'row') + '#' + index;
-}
-
-function parseMoneyCell(text) {
-  const cleaned = String(text || '').replace(/[^0-9.-]/g, '');
-  if (!cleaned || cleaned === '-' || cleaned === '.') return null;
-  const num = Number(cleaned);
-  return Number.isFinite(num) ? num : null;
-}
-
-function annotatePositionMovements(accounts) {
-  const root = document.getElementById('broker-tables');
-  if (!root || !portfolioConnected) return;
-
-  const currentValues = new Map();
-  const rows = root.querySelectorAll('table tbody tr');
-
-  rows.forEach((tr, idx) => {
-    const cells = Array.from(tr.cells);
-    if (!cells.length) return;
-    const key = positionKey(tr.textContent, idx);
-
-    let targetCell = null;
-    let currentVal = null;
-    for (let i = cells.length - 1; i >= 0; i--) {
-      const parsed = parseMoneyCell(cells[i].textContent);
-      if (parsed !== null) {
-        targetCell = cells[i];
-        currentVal = parsed;
-        break;
-      }
-    }
-    if (!targetCell || currentVal === null) return;
-
-    currentValues.set(key, currentVal);
-    // "Moved" means the value changed at this sync, not at some earlier one.
-    tr.dataset.tracked = '1';
-    delete tr.dataset.moved;
-
-    if (prevPositionValues.has(key)) {
-      const prevVal = prevPositionValues.get(key);
-      const diff = currentVal - prevVal;
-      if (Math.abs(diff) >= 0.005) {
-        lastPositionDeltas.set(key, diff);
-        tr.dataset.moved = '1';
-        tr.classList.remove('pos-tick-up', 'pos-tick-down');
-        void tr.offsetWidth;
-        tr.classList.add(diff > 0 ? 'pos-tick-up' : 'pos-tick-down');
-      }
-    }
-
-    const delta = lastPositionDeltas.get(key);
-    if (typeof delta === 'number' && Math.abs(delta) >= 0.005) {
-      let badgeEl = targetCell.querySelector('.pos-delta-tag');
-      if (!badgeEl) {
-        badgeEl = document.createElement('span');
-        badgeEl.className = 'pos-delta-tag';
-        targetCell.appendChild(badgeEl);
-      }
-      const sign = delta > 0 ? '+' : '';
-      badgeEl.textContent = sign + money(delta);
-      badgeEl.classList.toggle('pos-delta-up', delta > 0);
-      badgeEl.classList.toggle('pos-delta-down', delta < 0);
-    }
-  });
-
-  if (Array.isArray(accounts) && !accounts.length) {
-    prevPositionValues.clear();
-    lastPositionDeltas.clear();
-    return;
-  }
-
-  for (const [k, v] of currentValues.entries()) {
-    prevPositionValues.set(k, v);
-  }
-  applyMovedOnlyFilter();
-}
 function liveStatusText() {
   return liveSyncPaused
     ? 'Paused' + DOT + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
@@ -595,8 +545,7 @@ function resetBrokerage() {
   portfolioSyncAvailable = false;
   brokerageSyncing = false;
   // A new session must not compare its values with the previous one's.
-  prevPositionValues.clear();
-  lastPositionDeltas.clear();
+  positionDrawer.close();
   prevNetLiquidity = prevDailyTheta = lastNetMove = lastThetaMove = liveNet = null;
   connectBroker.disabled = false;
   updateConnectionStatus(false);
@@ -625,7 +574,7 @@ async function loadBrokerage() {
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
     overview.render(portfolio.accounts, empty);
-    annotatePositionMovements(portfolio.accounts);
+    applyMovedOnlyFilter();
     const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
     updateConnectionStatus(portfolioConnected, latest);
     feedback(brokerStatus);
@@ -642,6 +591,7 @@ async function loadBrokerage() {
           delta: usd ? data.betaWeightedSpyDelta : null, theta: usd?.dailyThetaDecay,
           missingBeta: data.missingBetaTickers, missingTheta: usd?.unestimatedOptionPositions,
         });
+        updateLiveNetLiquidity(liveNet);
       } catch {
         if (!signal.aborted) terminal.setAccount();
       }
@@ -865,6 +815,30 @@ const portfolioInsights = setupPortfolioInsights(brokerApi, dataTable);
 const strategyBuilder = setupStrategyBuilder(brokerApi);
 const wheelTracker = setupWheelTracker(brokerApi);
 const tradeTicket = setupTradeTicket(brokerApi);
+const tabIcons = {
+  portfolio: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  scanner: 'M3 9V4h5 M16 4h5v5 M21 15v5h-5 M8 20H3v-5 M3 12h18',
+  insights: 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z',
+  strategy: 'M3 19h18 M4 15l5-6 5 4 6-9 M15 4h5v5',
+  wheel: 'M3 12a9 9 0 1 0 3-6.7L3 8 M3 3v5h5 M12 8v4l3 2',
+  ticket: 'M4 4h16v5a3 3 0 0 0 0 6v5H4v-5a3 3 0 0 0 0-6z M13 7v3m0 4v3',
+  alerts: 'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5z M10 20q2 2 4 0',
+  journal: 'M5 3h14v18H5z M9 3v18 M12 8h4 M12 12h4',
+  backtest: 'M3 3v17h18 M7 15v-5 M12 15V6 M17 15v-3',
+};
+for (const [name, d] of Object.entries(tabIcons)) {
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 24 24');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('fill', 'none');
+  path.setAttribute('stroke', 'currentColor');
+  path.setAttribute('stroke-width', '1.7');
+  path.setAttribute('stroke-linejoin', 'round');
+  path.setAttribute('d', d);
+  icon.append(path);
+  document.getElementById('tab-' + name).prepend(icon);
+}
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
 const csp = setupCsp(document.getElementById('csp-workspace'),brokerApi);
@@ -894,7 +868,40 @@ function openAutopilotScan(input, label) {
   tab.focus();
   void scannerAutopilot.run(input, label);
 }
-const overview = setupPortfolioOverview(brokerTables, openAutopilotScan, updateLiveNetLiquidity);
+const positionDrawer = node('dialog', undefined, 'live-drawer position-drawer');
+positionDrawer.setAttribute('aria-labelledby', 'position-title');
+document.body.append(positionDrawer);
+function inspectPosition(action, position) {
+  const {ticker, account, accountId, strike, expiry, optionKind, units, basis, currency, value} = position;
+  const title = node('h2', action + ' · ' + ticker);
+  title.id = 'position-title';
+  const cancel = node('button', 'Back');
+  cancel.onclick = () => positionDrawer.close();
+  const heading = node('div', undefined, 'drawer-heading');
+  heading.append(title, cancel);
+  const run = node('button', action === 'Sell CC' ? 'Compare covered calls' : 'Analyze ' + action.toLowerCase(), 'button-primary');
+  run.onclick = () => {
+    positionDrawer.close();
+    if (action === 'Sell CC') {
+      terminal.selectSymbol(ticker);
+      openOptionLab();
+      optionLab.coveredCall(basis);
+    } else if (action === 'Hedge') openAutopilotScan({preset:'hedge'}, 'Hedge Portfolio Delta -5%');
+    else openAutopilotScan({position:{action:action.toLowerCase(),ticker,accountId,kind:optionKind,strike,expiration:expiry}}, action + ' ' + ticker);
+  };
+  const description = {
+    Roll: 'Compare closing this option and opening a replacement. Check the net credit and assignment exposure.',
+    Close: 'Inspect the closing cash flow and spread before reviewing a paper ticket.',
+    Hedge: 'Estimate a 5% reduction in portfolio delta across your holdings.',
+    'Sell CC': 'Compare 21–45 day ceilings against your share cost. Each standard call covers 100 shares.',
+  };
+  positionDrawer.replaceChildren(heading, node('p', account), node('strong', position.isOption ?
+    units + ' × ' + money(strike, currency) + ' ' + optionKind + ' · ' + expiry : number(units) + ' shares'),
+    node('p', 'Average cost ' + money(basis, currency) + ' · Market value ' + money(value, currency)),
+    node('p', description[action]), node('p', 'Analysis only · Paper review', 'eyebrow'), run);
+  positionDrawer.showModal();
+}
+const overview = setupPortfolioOverview(brokerTables, inspectPosition, updateLiveNetLiquidity, () => movedOnly);
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));
@@ -937,6 +944,7 @@ document.getElementById('preview-option-lab').addEventListener('click', openOpti
 const terminal = setupTerminal({
   presets,
   onOptionLab: openOptionLab,
+  onReferencePrice: optionLab.updateReference,
   onMode(mode) {
     stagedGuardrail.clear();
     optionLab.setMode(mode);

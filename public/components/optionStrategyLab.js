@@ -24,7 +24,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, requestedPreset, requestedExpiry;
-  const renderWheel = setupWheelTerminal(root);
+  const renderWheel = setupWheelTerminal(root, inspectWheel);
   let draft = newDraft();
 
   function newDraft() {
@@ -135,7 +135,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (!force && cached && Date.now() - Date.parse(cached.retrievedAt) < quoteTtl && expiryDays(cached.expiration, Date.now()) > 0) return cached;
     if (session.inFlight.has(key)) return session.inFlight.get(key);
     const current = draft;
-    const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(12_000)]);
+    const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(30_000)]);
     const pending = loadChain({api, mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
       if (!session.controller.signal.aborted) current.chains.set(data.expiration, data);
       return data;
@@ -220,6 +220,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   function setSymbol(next) {
     if (next === symbol) return;
     resetContext();
+    renderWheel.resetBasis();
     symbol = next;
     read('symbol').value = symbol;
     if (!drafts.has(symbol)) drafts.set(symbol, newDraft());
@@ -236,6 +237,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const liveBoundary = mode === 'live' || next === 'live';
     mode = next;
     if (liveBoundary) {
+      renderWheel.resetBasis();
       resetContext();
       drafts.clear();
       draft = newDraft();
@@ -254,6 +256,32 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       void pickExpiration(draft.expiration, true);
     }
     table?.center();
+  }
+
+  async function inspectWheel(row, side, basis) {
+    const session = context;
+    if ((draft.legs.length || draft.stock.shares) && !await confirmAction({
+      title: 'Replace the current strategy?',
+      description: 'Inspecting this contract loads its quoted bid into the payoff builder.',
+      label: 'Load contract',
+    })) return;
+    if (session !== context) return;
+    await pickExpiration(row.expiration);
+    if (session !== context || chain?.expiration !== row.expiration) return;
+    const contract = findContract(chain, side, row.strike);
+    if (!contract || quotedPrice(contract, 'sell') === null) {
+      feedback(status, 'The bid is no longer available. Refresh the chain.', 'error');
+      return;
+    }
+    draft.pending.clear();
+    draft.legs = [makeLeg(contract, 'sell', chain, ++nextId)];
+    draft.stock = {shares: side === 'CALL' ? 100 : 0, basis: basis ?? chain.spot};
+    draft.preset = side === 'CALL' ? 'covered-call' : 'cash-secured-put';
+    date.value = 100;
+    iv.value = 0;
+    renderTray();
+    read('chart').scrollIntoView({block:'center'});
+    read('chart').focus({preventScroll:true});
   }
 
   function applyPreset(key) {
@@ -371,6 +399,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   read('refresh').addEventListener('click', () => {
     if (!opened) return open();
     context.spot = referenceSpot(symbol);
+    if (!context.discovery?.pending) {
+      context.discovery = null;
+      for (const expiry of draft.chains.keys()) {
+        if (!draft.legs.some(leg => leg.expiration === expiry)) draft.chains.delete(expiry);
+      }
+    }
     void pickExpiration(requestedExpiry ?? chain?.expiration, true);
   });
   read('clear').addEventListener('click', () => {
@@ -412,5 +446,22 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   date.addEventListener('input', updateSliders);
   iv.addEventListener('input', updateSliders);
   renderMarket();
-  return {open, setMode, setSymbol, applyPreset};
+  function coveredCall(basis) {
+    root.querySelector('#wheel-cat-cc').click();
+    const field = root.querySelector('#wheel-terminal-controls input[type=number]');
+    field.value = Number.isFinite(basis) && basis > 0 ? basis : '';
+    field.dispatchEvent(new Event('input'));
+  }
+  function updateReference(ticker, price) {
+    // Rebase the initial practice model once the first trade arrives. Preserve edited legs.
+    if (!opened || mode === 'live' || symbol !== ticker || context.spot > 0 || !(price > 0)) return;
+    if (draft.legs.length && draft.preset !== 'iron-condor') return;
+    const preset = draft.preset;
+    resetContext();
+    context.spot = price;
+    draft.chains.clear();
+    requestedPreset = preset;
+    void pickExpiration(draft.expiration, true);
+  }
+  return {open, setMode, setSymbol, applyPreset, coveredCall, updateReference};
 }

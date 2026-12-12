@@ -19,7 +19,19 @@
 .research-section .good { color: var(--positive); }
 .research-section .warn { color: var(--warning); }
 .research-section img { max-width: min(100%, 16rem); max-height: 12rem; margin: .4rem; }
-.research-section canvas { max-width: 60rem; }
+.research-section canvas { width: 100%; height: auto; min-width: 34rem; }
+#riskout { display: grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap: .75rem; }
+#riskout > div { display: grid; gap: .25rem; padding: .75rem; background: var(--inset); border-radius: .5rem; }
+.research-section td { white-space: nowrap; }
+.research-section > p { color: var(--muted); max-width: 80ch; }
+.research-section .big { font-family: var(--mono); }
+.manual-research .research-nav { padding-inline: .5rem; }
+.manual-research .research-nav a { color: var(--mint); text-underline-offset: .3rem; }
+@media (max-width: 520px) {
+  .manual-research .manual-drawer { padding: .6rem; }
+  .research-section { padding: .85rem; }
+  .research-section .cards > div { flex-basis: 7rem; }
+}
 .research-section #rq button { margin: .25rem; }
 .research-section textarea { min-height: 6rem; }
 .manual-research small { color: var(--muted); }

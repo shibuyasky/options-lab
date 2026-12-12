@@ -51,10 +51,10 @@ function overviewKpis(usd, snapshots, live = null, brokerAsOf = null) {
       // Broker balances are only as fresh as the last sync; live marks move the figure between syncs.
       const broker = 'Broker ' + money(value) + (brokerAsOf ? ' as of ' + dateLabel(brokerAsOf) + ' ' + timeLabel(brokerAsOf) : '');
       tile.append(node('h3', label), node('strong', display(live ? live.value : value)), node('small', live
-        ? 'Live estimate · ' + live.marked + ' of ' + live.total + ' holdings repriced · ' + broker : trend + ' · ' + broker));
+        ? 'Market estimate · ' + live.marked + ' of ' + live.total + ' holdings repriced · ' + broker : trend + ' · ' + broker));
       tile.dataset.source = live ? 'live' : 'broker';
     } else tile.append(node('h3', label), node('strong', display(value)), node('small', trend));
-    if (value != null && data.length) {
+    if (value != null && data.length > 1) {
       tile.append(trendLine(data, label + ' · ' + data.map(point => display(point.value)).join(', ')));
     }
     grid.append(tile);
@@ -93,7 +93,7 @@ function riskPanels(telemetry, usd) {
   return grid;
 }
 
-function holdingsTable(accounts, onAction) {
+function holdingsTable(accounts, onAction, previous, movedOnly) {
   const panel = node('section', undefined, 'surface holdings-panel');
   const search = node('input');
   search.type = 'search';
@@ -130,6 +130,14 @@ function holdingsTable(accounts, onAction) {
     return {ticker, account: accountLabel(account), accountId: account_id, kind, isOption, units, value, basis,
       size, strike: finite(strike), optionKind: String(putCall ?? '').toUpperCase(), expiry: expiration, dte, pnl, book, currency};
   }));
+  for (const p of positions) {
+    const key = JSON.stringify([p.accountId, p.ticker, p.kind, p.optionKind, p.strike, p.expiry, p.currency]);
+    const prior = previous.get(key);
+    p.change = Number.isFinite(prior) && Number.isFinite(p.value) ? p.value - prior : null;
+    p.key = key;
+  }
+  previous.clear();
+  for (const p of positions) previous.set(p.key, p.value);
   function render() {
     const filter = search.value.trim().toUpperCase();
     const matches = positions.filter(item => (item.ticker.includes(filter) || item.account.toUpperCase().includes(filter)) &&
@@ -161,20 +169,37 @@ function holdingsTable(accounts, onAction) {
       const actions = node('div', undefined, 'holding-actions');
       const valid = p.currency === 'USD' && p.size === 100 && Number.isInteger(p.units) && p.units !== 0 && p.dte > 0 && p.strike > 0 &&
         ['CALL', 'PUT'].includes(p.optionKind) && /^[A-Z][A-Z0-9.\-]{0,14}$/.test(p.ticker);
-      for (const action of valid ? ['Roll', 'Close', 'Hedge'] : ['Hedge']) {
+      const reserved = positions.filter(other => other.accountId === p.accountId && other.ticker === p.ticker &&
+        other.optionKind === 'CALL' && other.units < 0).reduce((total, call) => total - call.units * (call.size || Infinity), 0);
+      const canCover = p.kind === 'equity' && p.currency === 'USD' && p.units - reserved >= 100;
+      const choices = valid ? ['Roll', 'Close', 'Hedge'] : canCover ? ['Sell CC', 'Hedge'] : ['Hedge'];
+      for (const action of choices) {
         const button = node('button', action);
         button.type = 'button';
-        button.setAttribute('aria-label', action + ' ' + p.ticker + (action === 'Hedge' ? ' portfolio exposure' : ' option'));
-        button.addEventListener('click', () => onAction(action === 'Hedge' ? {preset: 'hedge'} :
-          {position: {action: action.toLowerCase(), ticker: p.ticker, accountId: p.accountId,
-            kind: p.optionKind, strike: p.strike, expiration: p.expiry}}, action === 'Hedge' ? 'Hedge Portfolio Delta -5%' : action + ' ' + p.ticker));
+        button.setAttribute('aria-label', action + ' ' + p.ticker);
+        button.onclick = () => onAction(action, p);
         actions.append(button);
       }
-      return [identity, contract, number(p.units), money(p.basis, p.currency), money(p.value, p.currency), profit, dte, actions];
+      const value = node('span', money(p.value, p.currency));
+      if (Math.abs(p.change) >= .005) {
+        const tick = node('small', (p.change > 0 ? '▲ ' : '▼ ') + money(Math.abs(p.change), p.currency),
+          'pos-delta-tag ' + (p.change > 0 ? 'pos-delta-up' : 'pos-delta-down'));
+        tick.title = 'Change in market value since last broker sync';
+        value.append(tick);
+      }
+      return [identity, contract, number(p.units), money(p.basis, p.currency), value, profit, dte, actions];
     });
     table.replaceChildren(rows.length ? dataTable('Synced holdings',
       ['Ticker', 'Position', 'Quantity', 'Avg. cost', 'Market value', 'Unrealized P&L', 'Expiry', 'Actions'], rows,
       {level: 'h3', numeric: [2, 3, 4, 5]}) : emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3'));
+    table.querySelectorAll('tbody tr').forEach((row, index) => {
+      const change = matches[index].change;
+      row.dataset.tracked = '1';
+      if (Math.abs(change) >= .005) {
+        row.dataset.moved = '1';
+        row.classList.add(change > 0 ? 'pos-tick-up' : 'pos-tick-down');
+      } else if (movedOnly()) row.classList.add('pos-unmoved-hidden');
+    });
   }
   search.addEventListener('input', render);
   types.addEventListener('change', render);
@@ -183,7 +208,9 @@ function holdingsTable(accounts, onAction) {
   return panel;
 }
 
-export function setupPortfolioOverview(root, onAction, onLiveNet) {
+export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = () => false) {
+  const riskRoot = document.getElementById('overview-risk');
+  const previous = new Map();
   const history = [];
   let risk;
   let stopMarks;
@@ -208,7 +235,9 @@ export function setupPortfolioOverview(root, onAction, onLiveNet) {
       stopMarks?.();
       risk = node('div', undefined, 'overview-live-risk');
       current = {accounts, telemetry: null, usd: null, rows: null};
+      riskRoot.replaceChildren();
       if (!accounts.length) {
+        previous.clear();
         root.replaceChildren(empty);
         return;
       }
@@ -222,7 +251,8 @@ export function setupPortfolioOverview(root, onAction, onLiveNet) {
           [[accountLabel(item.account), '—', '—', '—', timeLabel(item.synced_at)]]),
         {level: 'h3', numeric: [2, 3]}));
       const marks = node('section', undefined, 'surface');
-      root.replaceChildren(risk, marks, holdingsTable(accounts, onAction), accountsDetails);
+      riskRoot.append(risk);
+      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly), marks, accountsDetails);
       stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); });
     },
     telemetry(telemetry, snapshotTime) {
@@ -237,6 +267,8 @@ export function setupPortfolioOverview(root, onAction, onLiveNet) {
       paint();
     },
     reset() {
+      riskRoot.replaceChildren();
+      previous.clear();
       stopMarks?.(); history.length = 0; risk = null; current = {accounts: [], telemetry: null, usd: null, rows: null};
       onLiveNet?.(null);
     },

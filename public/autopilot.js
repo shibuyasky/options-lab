@@ -132,7 +132,7 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
   const results = node('div', undefined, 'proposal-grid');
   const stagedTicket = node('div', undefined, 'autopilot-ticket');
   stagedTicket.hidden = true;
-  const modelNote = node('p', 'EV and POP use a risk-neutral expiration model before fees, dividends, and early assignment. ROC is maximum profit divided by capital at risk for the trade term.', 'builder-note proposal-note');
+  const modelNote = node('p', 'Expected value (EV) and probability of profit (POP) use a risk-neutral model before fees, dividends and early assignment. ROC divides maximum profit by capital at risk.', 'builder-note proposal-note');
   modelNote.hidden = true;
   function showHelp() {
     results.replaceChildren(emptyState('What would you like to analyze?',
@@ -146,7 +146,13 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     results.append(examples);
     feedback(status, 'Choose a preset above to start, or enter your own scan command.');
   }
-  shortcuts.append(button('Help', showHelp));
+  const help = button('Help', () => {
+    if (results.querySelector('.empty-state') && results.querySelector('ul')) {
+      results.replaceChildren();
+      feedback(status);
+    } else showHelp();
+  });
+  shortcuts.append(help);
   const controls = presets.map(([preset, label]) => button(label, () => run({preset}, label)));
   shortcuts.append(...controls);
   const command = node('div', undefined, 'copilot-command');
@@ -236,7 +242,7 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
       proposal.asOf && timeLabel(proposal.asOf)].filter(Boolean).join(' · ');
     card.append(header, node('p', source, 'proposal-meta'), legList(proposal, true));
     if (proposal.hedge) card.append(hedgeSummary(proposal.hedge));
-    else card.append(metricGrid([['Expected value', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
+    else card.append(metricGrid([['EV', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
       ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
     if (proposal.wheel) card.append(metricGrid([['Wheel score', proposal.wheel.score + '%', proposal.wheel.score >= 65 ? 'positive' : 'warning'],
       ['Contract return', percent(proposal.wheel.contractReturnPct)], ['30-day return', percent(proposal.wheel.return30dPct)]]));
@@ -326,14 +332,14 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     const value = prompt.value.trim();
     if (value && !openCsp?.(value)) void run({prompt: value});
   });
-  showHelp();
   return {run, reset() {
     active?.abort();
     lifetime.abort();
     lifetime = new AbortController();
     if (dialog.open) dialog.close();
     prompt.value = '';
-    showHelp();
+    results.replaceChildren();
+    feedback(status);
     stagedTicket.replaceChildren();
     stagedTicket.hidden = true;
     busy(results, false);

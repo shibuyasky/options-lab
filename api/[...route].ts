@@ -1,4 +1,7 @@
 import {randomUUID} from 'node:crypto';
+import {access,begin,exchange,disconnect,QuoteConnectionError} from '../src/services/robinhoodSession.ts';
+import {quoteTools} from '../src/services/robinhoodTools.ts';
+import {robinhoodChain} from '../src/services/robinhoodChain.ts';
 import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
 import {marketDataEngine} from '../src/services/marketDataEngine.ts';
@@ -155,6 +158,16 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   rateLimitStore = await tenantLimit(u.id);
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
+  if(path==='quotes/robinhood/connect') return send(200,await begin(sessionHash));
+  if(path==='quotes/robinhood/callback') {
+    await exchange(sessionHash,String(b.state),String(b.code));
+    return send(200,{connected:true});
+  }
+  if(path==='quotes/robinhood/disconnect') { await disconnect(sessionHash); return send(200,{connected:false}); }
+  if(path==='market/chain'&&url.searchParams.get('feed')==='robinhood') {
+    const call=await quoteTools(await access(sessionHash));
+    return send(200,await robinhoodChain(call,url.searchParams.get('symbol'),url.searchParams.get('expiration')));
+  }
   if(usesAlpaca() && path.startsWith('market/')){
    const allowed=(process.env.MARKET_DATA_ALLOWED_TENANT_IDS??'').split(',').map(v=>v.trim()).filter(Boolean);
    if(!allowed.includes(u.id))return send(403,{error:'Real-time market data is not enabled for this account.',code:'market_data_access_required'});
@@ -308,6 +321,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   return result === null ? send(404,{error:'Not found'}) : send(method === 'POST' ? 201 : 200,{data:result});
  } catch (error) {
   if (error instanceof AlpacaDataError) return send(503,{error:error.message,code:error.code},error.code);
+  if (error instanceof QuoteConnectionError) return send(503,{error:error.message,code:'robinhood_quotes_unavailable'});
   if (error instanceof InvalidBody) return send(error.status,{error:error.message}, 'invalid_body');
   if (error instanceof BrokerUnavailable) return send(503,{error:error.message}, 'broker_unavailable');
   if (error instanceof Throttled) {
