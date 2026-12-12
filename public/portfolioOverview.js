@@ -1,7 +1,7 @@
 import {accountLabel} from './formatters.js';
 import {badge, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
 import {expiryDays} from './components/optionMath.js';
-import {startPortfolioMarks} from './portfolioMarks.js';
+import {liveNetLiquidity, startPortfolioMarks} from './portfolioMarks.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const finite = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -36,7 +36,7 @@ export function trendLine(data, label, {width = 240, height = 54, timeScale = fa
   return svg;
 }
 
-function overviewKpis(usd, snapshots) {
+function overviewKpis(usd, snapshots, live = null, brokerAsOf = null) {
   const grid = node('div', undefined, 'overview-kpis');
   for (const [key, label, value, display] of [
     ['netLiquidity', 'Net liquidity', usd?.netLiquidity, money],
@@ -47,7 +47,13 @@ function overviewKpis(usd, snapshots) {
     const tile = node('article', undefined, 'overview-kpi');
     const data = snapshots.filter(point => Number.isFinite(point[key])).map(point => ({value: point[key], time: point.time}));
     const trend = value == null ? 'Snapshot unavailable' : data.length < 2 ? 'Latest sync' : data.length + ' snapshots this session';
-    tile.append(node('h3', label), node('strong', display(value)), node('small', trend));
+    if (key === 'netLiquidity' && value != null) {
+      // Broker balances are only as fresh as the last sync; live marks move the figure between syncs.
+      const broker = 'Broker ' + money(value) + (brokerAsOf ? ' as of ' + dateLabel(brokerAsOf) + ' ' + timeLabel(brokerAsOf) : '');
+      tile.append(node('h3', label), node('strong', display(live ? live.value : value)), node('small', live
+        ? 'Live estimate · ' + live.marked + ' of ' + live.total + ' holdings repriced · ' + broker : trend + ' · ' + broker));
+      tile.dataset.source = live ? 'live' : 'broker';
+    } else tile.append(node('h3', label), node('strong', display(value)), node('small', trend));
     if (value != null && data.length) {
       tile.append(trendLine(data, label + ' · ' + data.map(point => display(point.value)).join(', ')));
     }
@@ -177,14 +183,31 @@ function holdingsTable(accounts, onAction) {
   return panel;
 }
 
-export function setupPortfolioOverview(root, onAction) {
+export function setupPortfolioOverview(root, onAction, onLiveNet) {
   const history = [];
   let risk;
   let stopMarks;
+  let current = {accounts: [], telemetry: null, usd: null, rows: null};
+  // Oldest broker balance or position time across USD accounts: the broker figure is no fresher than this.
+  const brokerAsOf = accounts => accounts.filter(item => item.balances?.some(balance => balance.currency === 'USD'))
+    .flatMap(item => {
+      const freshness = item.account?.dataFreshness;
+      return freshness ? [freshness.balancesAsOf, freshness.positionsAsOf] : [item.synced_at];
+    }).filter(Boolean)
+    .map(value => new Date(value)).filter(date => Number.isFinite(date.getTime())).sort((a, b) => a - b)[0] ?? null;
+  function paint() {
+    const live = liveNetLiquidity(current.usd?.netLiquidity ?? NaN, current.accounts, current.rows);
+    onLiveNet?.(live);
+    // Quotes can arrive before telemetry; keep the panel empty until there is a broker figure to show.
+    if (!risk || !current.telemetry) return;
+    risk.replaceChildren(overviewKpis(current.usd, history, live, brokerAsOf(current.accounts)),
+      riskPanels(current.telemetry, current.usd));
+  }
   return {
     render(accounts, empty) {
       stopMarks?.();
       risk = node('div', undefined, 'overview-live-risk');
+      current = {accounts, telemetry: null, usd: null, rows: null};
       if (!accounts.length) {
         root.replaceChildren(empty);
         return;
@@ -200,7 +223,7 @@ export function setupPortfolioOverview(root, onAction) {
         {level: 'h3', numeric: [2, 3]}));
       const marks = node('section', undefined, 'surface');
       root.replaceChildren(risk, marks, holdingsTable(accounts, onAction), accountsDetails);
-      stopMarks = startPortfolioMarks(marks, accounts);
+      stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); });
     },
     telemetry(telemetry, snapshotTime) {
       const usd = telemetry?.currencies.find(row => row.currency === 'USD');
@@ -209,8 +232,13 @@ export function setupPortfolioOverview(root, onAction) {
         history.push({...usd, time: snapshotTime});
         if (history.length > 30) history.shift();
       }
-      risk?.replaceChildren(overviewKpis(usd, history), riskPanels(telemetry, usd));
+      current.telemetry = telemetry;
+      current.usd = usd;
+      paint();
     },
-    reset() { stopMarks?.(); history.length = 0; risk = null; },
+    reset() {
+      stopMarks?.(); history.length = 0; risk = null; current = {accounts: [], telemetry: null, usd: null, rows: null};
+      onLiveNet?.(null);
+    },
   };
 }

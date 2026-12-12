@@ -349,6 +349,8 @@ let prevDailyTheta = null;
 // Change since the previous sync; null until two syncs have been seen.
 let lastNetMove = null;
 let lastThetaMove = null;
+// Live estimate from the overview's market marks: broker net liquidity moved by repriced holdings.
+let liveNet = null;
 let movedOnly = false;
 const DOT = ' · ';
 
@@ -359,6 +361,20 @@ function formatElapsedAgo(ms) {
   if (sec < 60) return 'Live' + DOT + sec + 's ago';
   const min = Math.floor(sec / 60);
   return 'Live' + DOT + min + 'm ' + (sec % 60) + 's ago';
+}
+
+function netLiqParts() {
+  const value = liveNet ? liveNet.value : prevNetLiquidity;
+  const pill = movementPill('Net Liq', liveNet ? liveNet.change : lastNetMove);
+  if (liveNet) pill.title = 'Live change since the last broker sync (' + liveNet.marked + ' of ' + liveNet.total + ' holdings repriced)';
+  const label = node('span', 'Net Liq ' + (value === null ? '—' : money(value)) + (liveNet ? ' live' : ''));
+  return [label, pill];
+}
+
+function updateLiveNetLiquidity(live) {
+  liveNet = live && Number.isFinite(live.value) ? live : null;
+  // Only the Net Liq parts are replaced so the pause and filter buttons keep focus between ticks.
+  document.getElementById('live-net-liq')?.replaceChildren(...netLiqParts());
 }
 
 function movementPill(label, change, suffix = '') {
@@ -486,7 +502,10 @@ function renderPortfolioMovement(netLiq, theta) {
   prevNetLiquidity = Number.isFinite(netLiq) ? netLiq : null;
   prevDailyTheta = Number.isFinite(theta) ? theta : null;
   const metrics = node('div', undefined, 'live-metrics-group');
-  metrics.append(node('span', 'Net Liq ' + (prevNetLiquidity === null ? '—' : money(prevNetLiquidity))), movementPill('Net Liq', lastNetMove),
+  const net = node('span', undefined, 'live-net-liq');
+  net.id = 'live-net-liq';
+  net.append(...netLiqParts());
+  metrics.append(net,
     node('span', 'Daily Theta ' + (prevDailyTheta === null ? '—' : money(prevDailyTheta) + '/d')), movementPill('Theta', lastThetaMove, '/d'));
   const actions = node('div', undefined, 'live-actions-group');
   const toggle = node('button', liveSyncPaused ? 'Resume live sync' : 'Pause live sync');
@@ -577,7 +596,7 @@ function resetBrokerage() {
   // A new session must not compare its values with the previous one's.
   prevPositionValues.clear();
   lastPositionDeltas.clear();
-  prevNetLiquidity = prevDailyTheta = lastNetMove = lastThetaMove = null;
+  prevNetLiquidity = prevDailyTheta = lastNetMove = lastThetaMove = liveNet = null;
   connectBroker.disabled = false;
   updateConnectionStatus(false);
   brokerConnection.textContent = '';
@@ -874,7 +893,7 @@ function openAutopilotScan(input, label) {
   tab.focus();
   void scannerAutopilot.run(input, label);
 }
-const overview = setupPortfolioOverview(brokerTables, openAutopilotScan);
+const overview = setupPortfolioOverview(brokerTables, openAutopilotScan, updateLiveNetLiquidity);
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));

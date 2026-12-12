@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-ignore Browser module exercised directly by Node.
-import {markHoldings} from '../public/portfolioMarks.js';
+import {liveNetLiquidity,markHoldings} from '../public/portfolioMarks.js';
 test('market marks use real timestamped quotes without mutating broker holdings',()=>{
  const now=Date.now();
  const accounts=[{account:{name:'Broker'},positions:[
@@ -22,4 +22,30 @@ test('option marks use signed quantities, verified multiplier and fresh two-side
  assert.equal(markHoldings(accounts,[quote],now)[0].value,-420);
  assert.equal(markHoldings(accounts,[{...quote,bid:3}],now)[0].value,null);
  assert.equal(markHoldings(accounts,[quote],now+120001)[0].value,null);
+});
+test('live net liquidity moves the broker value by each repriced holding and keeps unmarked ones at sync value',()=>{
+ const accounts=[{positions:[
+  {kind:'equity',ticker:'ABC',currency:'USD',marketValue:'1000'},
+  {kind:'option',ticker:'ABC',currency:'USD',marketValue:'-200'},
+  {kind:'equity',ticker:'XYZ',currency:'USD',marketValue:'500'},
+  {kind:'equity',ticker:'CAD',currency:'CAD',marketValue:'50'}]}];
+ const rows=[{value:1300,asOf:'2026-12-11T15:00:00Z'},{value:-150,asOf:'2026-12-11T15:00:05Z'},{value:null},{value:80}];
+ const live=liveNetLiquidity(6082,accounts,rows);
+ assert.equal(live.value,6082+300+50);
+ assert.deepEqual([live.marked,live.total,live.asOf],[2,3,'2026-12-11T15:00:05Z']);
+ assert.equal(liveNetLiquidity(6082,accounts,[{value:null},{value:null},{value:null},{value:80}]),null);
+ assert.equal(liveNetLiquidity(NaN,accounts,rows),null);
+ assert.equal(liveNetLiquidity(6082,accounts,null),null);
+ assert.equal(liveNetLiquidity(6082,[{positions:[{currency:'USD',marketValue:null}]}],[{value:10}]),null);
+});
+test('live net liquidity keeps an underlying at its synced value until every leg has a fresh mark',()=>{
+ const accounts=[{positions:[
+  {kind:'equity',ticker:'ABC',currency:'USD',marketValue:'10000'},
+  {kind:'option',ticker:'ABC',currency:'USD',marketValue:'-300'},
+  {kind:'equity',ticker:'XYZ',currency:'USD',marketValue:'500'}]}];
+ // Option quotes failed: ABC shares rose but the short call is unmarked, so ABC is not repriced.
+ const partial=liveNetLiquidity(6082,accounts,[{value:11000},{value:null},{value:550}]);
+ assert.deepEqual([partial.value,partial.marked,partial.total],[6082+50,1,3]);
+ const full=liveNetLiquidity(6082,accounts,[{value:11000},{value:-900},{value:550}]);
+ assert.deepEqual([full.value,full.marked],[6082+1000-600+50,3]);
 });

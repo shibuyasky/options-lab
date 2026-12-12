@@ -20,7 +20,40 @@ export function markHoldings(accounts, quotes, now = Date.now()) {
   }));
 }
 
-export function startPortfolioMarks(root, accounts) {
+// Moves the broker-reported net liquidity by how far live-marked holdings have moved since the sync.
+// An underlying is repriced only when every one of its legs (shares and options) has a fresh mark:
+// repricing stock while its covered call or hedge keeps a stale value would skew the total.
+// Underlyings that are not fully marked keep their synced value.
+export function liveNetLiquidity(brokerNet, accounts, rows, currency = 'USD') {
+  if (!Number.isFinite(brokerNet) || !Array.isArray(rows)) return null;
+  const groups = new Map();
+  let index = 0, total = 0;
+  for (const account of accounts) {
+    for (const position of account.positions) {
+      const row = rows[index++];
+      if (position.currency !== currency) continue;
+      total++;
+      const key = String(position.ticker ?? '').trim().toUpperCase() || 'position#' + index;
+      const group = groups.get(key) ?? {change: 0, legs: 0, complete: true, latest: null};
+      groups.set(key, group);
+      group.legs++;
+      const synced = position.marketValue == null || String(position.marketValue).trim() === '' ? NaN : Number(position.marketValue);
+      if (row?.value == null || !Number.isFinite(row.value) || !Number.isFinite(synced)) { group.complete = false; continue; }
+      group.change += row.value - synced;
+      if (row.asOf && (!group.latest || Date.parse(row.asOf) > Date.parse(group.latest))) group.latest = row.asOf;
+    }
+  }
+  let change = 0, marked = 0, latest = null;
+  for (const group of groups.values()) {
+    if (!group.complete) continue;
+    change += group.change;
+    marked += group.legs;
+    if (group.latest && (!latest || Date.parse(group.latest) > Date.parse(latest))) latest = group.latest;
+  }
+  return marked ? {value: brokerNet + change, change, marked, total, asOf: latest} : null;
+}
+
+export function startPortfolioMarks(root, accounts, onRows) {
   let stopped = false, timer, request;
   const symbols = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'equity' && p.currency === 'USD')
     .map(p => p.ticker).filter(s => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(s))))];
@@ -62,8 +95,9 @@ export function startPortfolioMarks(root, accounts) {
       table.replaceChildren(dataTable('Price estimates', ['Account', 'Holding', 'Estimated value', 'Quote time', 'Feed'],
         rows.map(r => [r.account, r.ticker, money(r.value), r.asOf ? new Date(r.asOf).toLocaleString() : '—', r.source])));
       status.textContent = 'Checked ' + new Date().toLocaleTimeString() + ' · refresh every 5 seconds' + optionError;
+      onRows?.(rows);
     } catch (error) {
-      if (!stopped) { table.replaceChildren(); status.textContent = 'Market prices unavailable: ' + error.message + ' Retrying automatically; broker snapshots remain below.'; }
+      if (!stopped) { table.replaceChildren(); onRows?.(null); status.textContent = 'Market prices unavailable: ' + error.message + ' Retrying automatically; broker snapshots remain below.'; }
     } finally {
       clearTimeout(timeout);
       if (!stopped) timer = setTimeout(poll, 5000);
