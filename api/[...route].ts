@@ -184,7 +184,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    try{
     if(path==='backtest')return send(200,{data:simulateBacktest(b)});
     const data=await tenant(sessionHash,async c=>{
-     if(journalPath)return tradeJournal(c,u.id,method,journalPath.id,b);
+     // Listing reads limit, cursor and source from the query string.
+     if(journalPath)return tradeJournal(c,u.id,method,journalPath.id,method==='GET'?Object.fromEntries(url.searchParams):b);
      if(alertsPath?.action==='rule')return updateAlert(c,u.id,alertsPath.id,method,b);
      if(alertsPath?.action==='check')return checkAlerts(c,u.id,tickers=>alertMarketQuotes(c,u.id,tickers));
      return method==='GET'?listAlerts(c,u.id):createAlert(c,u.id,b);

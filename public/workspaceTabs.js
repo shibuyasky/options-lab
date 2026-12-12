@@ -276,40 +276,26 @@ function setupJournal(api) {
     form.elements.note.focus();
   }
 
-  async function refresh(signal) {
-    const {data} = await api('journal', 'GET', signal);
-    if (signal.aborted) return;
-    const closed = data.map(journalResult).filter(pnl => pnl !== null);
-    const net = closed.reduce((total, pnl) => total + pnl, 0);
-    const rate = closed.length ? percent.format(closed.filter(pnl => pnl > 0).length / closed.length) : '—';
-    metrics.replaceChildren(metricGrid([['Closed trades', number(closed.length)], ['Win rate', rate],
-      ['Expectancy / trade', closed.length ? money(net / closed.length / 100) : '—'],
-      ['Net realized P&L', closed.length ? money(net / 100) : '—', net > 0 ? 'positive' : net < 0 ? 'negative' : '']]),
-    node('p', 'Based on realized P&L in the latest 100 journal entries. Breakeven trades count toward the total.', 'builder-note'));
-    entriesData = data;
-    const restoreFocus = list.contains(document.activeElement);
-    const heading = node('h2', 'Recent notes');
-    heading.tabIndex = -1;
-    list.replaceChildren(heading, filterBar, entries);
-    renderEntries();
-    if (restoreFocus) heading.focus({preventScroll: true});
-  }
-
-  // Filter bar: All / Auto-tracked / Manual plus a ticker search. Filtering is local to the latest 100 entries.
-  let entriesData = [], view = 'all';
+  // Source filters and paging run on the server; the ticker search filters the entries loaded so far.
+  let entriesData = [], view = 'all', nextCursor = null;
+  const viewLabels = {all: 'All', auto: 'Auto-tracked', manual: 'Manual'};
+  const heading = node('h2', 'Recent notes');
+  heading.tabIndex = -1;
   const entries = node('div', undefined, 'entry-list');
   const filterBar = node('div', undefined, 'journal-filters');
   filterBar.setAttribute('role', 'group');
   filterBar.setAttribute('aria-label', 'Filter journal entries');
-  const viewButtons = [['all', 'All'], ['auto', 'Auto-tracked'], ['manual', 'Manual']].map(([key, label]) => {
+  const viewButtons = Object.entries(viewLabels).map(([key, label]) => {
     const button = node('button', label);
     button.type = 'button';
     button.dataset.view = key;
     button.setAttribute('aria-pressed', String(key === view));
     button.addEventListener('click', () => {
-      view = key;
-      for (const other of viewButtons) other.setAttribute('aria-pressed', String(other === button));
-      renderEntries(true);
+      if (fields.disabled || key === view) return;
+      void request.run('Loading entries…', async signal => {
+        await refresh(signal, key);
+        return `Showing ${entriesData.length}${nextCursor ? '+' : ''} ${view === 'all' ? '' : viewLabels[view].toLowerCase() + ' '}entries.`;
+      });
     });
     return button;
   });
@@ -317,21 +303,61 @@ function setupJournal(api) {
   search.type = 'search';
   search.placeholder = 'Ticker';
   search.maxLength = 15;
-  search.setAttribute('aria-label', 'Filter by ticker');
+  search.setAttribute('aria-label', 'Filter loaded entries by ticker');
   search.addEventListener('input', renderEntries);
   filterBar.append(...viewButtons, search);
+  const loadMore = action('Load more', () => void request.run('Loading more entries…', async signal => {
+    const page = await journalPage(signal, nextCursor);
+    if (signal.aborted) return;
+    entriesData.push(...page.entries);
+    nextCursor = page.nextCursor;
+    renderEntries();
+    if (!nextCursor && document.activeElement === loadMore) heading.focus({preventScroll: true});
+    loadMore.hidden = !nextCursor;
+    return `Loaded ${page.entries.length} more ${page.entries.length === 1 ? 'entry' : 'entries'}${nextCursor ? '' : '; that is all of them'}.`;
+  }), 'journal-load-more');
+
+  async function journalPage(signal, cursor, source = view) {
+    const query = new URLSearchParams({source});
+    if (cursor) query.set('cursor', cursor);
+    return (await api('journal?' + query, 'GET', signal)).data;
+  }
+
+  // Switches to `source` only once its first page has loaded, so a failed request keeps the current filter.
+  async function refresh(signal, source = view) {
+    const page = await journalPage(signal, undefined, source);
+    if (signal.aborted) return;
+    const restoreFocus = list.contains(document.activeElement);
+    view = source;
+    for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
+    // Summary metrics come from the server and cover every journal row, not just the loaded page.
+    const {total, auto, manual, closed, wins, netCents} = page.summary;
+    metrics.replaceChildren(metricGrid([['Closed trades', number(closed)], ['Win rate', closed ? percent.format(wins / closed) : '—'],
+      ['Expectancy / trade', closed ? money(netCents / closed / 100) : '—'],
+      ['Net realized P&L', closed ? money(netCents / 100) : '—', netCents > 0 ? 'positive' : netCents < 0 ? 'negative' : '']]),
+    node('p', `Based on realized P&L across all ${number(total)} journal ${total === 1 ? 'entry' : 'entries'}. Breakeven trades count toward the total.`, 'builder-note'));
+    const counts = {all: total, auto, manual};
+    for (const button of viewButtons) button.textContent = `${viewLabels[button.dataset.view]} (${number(counts[button.dataset.view])})`;
+    entriesData = page.entries;
+    nextCursor = page.nextCursor;
+    loadMore.hidden = !nextCursor;
+    // Keep the filter bar attached so a pressed filter button keeps focus.
+    if (list.firstChild !== heading) list.replaceChildren(heading, filterBar, entries, loadMore);
+    renderEntries();
+    if (restoreFocus && !list.contains(document.activeElement)) heading.focus({preventScroll: true});
+  }
 
   function renderEntries(event) {
-    // Announce counts only for filter changes, not for every refresh.
-    const filtered = Boolean(event);
+    // Announce counts only for ticker searches, not for every refresh.
     const ticker = search.value.trim().toUpperCase();
-    const shown = entriesData.filter(entry => (view === 'all' || (view === 'manual') === (entry.source === 'manual' || !entry.source)) &&
-      (!ticker || (entry.ticker ?? '').startsWith(ticker)));
+    const shown = entriesData.filter(entry => !ticker || (entry.ticker ?? '').startsWith(ticker));
     entries.replaceChildren(...shown.map(journalCard));
-    if (filtered) feedback(status, `Showing ${shown.length} of ${entriesData.length} entries.`);
-    if (!entriesData.length) entries.append(emptyState('No trade notes yet',
-      'Paper submissions and synced brokerage trades appear here automatically. You can also save a note by hand.', 'h3'));
-    else if (!shown.length) entries.append(emptyState('No matching entries', 'Change the filter or ticker search.', 'h3'));
+    if (event) feedback(status, `Showing ${shown.length} of ${entriesData.length} loaded entries.`);
+    if (!entriesData.length) entries.append(view === 'all' ? emptyState('No trade notes yet',
+      'Paper submissions and synced brokerage trades appear here automatically. You can also save a note by hand.', 'h3') :
+      emptyState(`No ${viewLabels[view].toLowerCase()} entries`, 'Choose All to see every entry.', 'h3'));
+    else if (!shown.length) entries.append(emptyState('No matching entries',
+      nextCursor ? 'Change the ticker search or load more entries.' : 'Change the ticker search.', 'h3'));
   }
 
   function journalCard(entry) {
@@ -458,7 +484,14 @@ function setupJournal(api) {
         }
       }
     }),
-    reset() { request.reset(); clearForm(); list.replaceChildren(); metrics.replaceChildren(); busy(list, false); },
+    reset() {
+      request.reset(); clearForm(); list.replaceChildren(); metrics.replaceChildren(); busy(list, false);
+      entriesData = []; nextCursor = null; view = 'all'; search.value = '';
+      for (const button of viewButtons) {
+        button.textContent = viewLabels[button.dataset.view];
+        button.setAttribute('aria-pressed', String(button.dataset.view === view));
+      }
+    },
   };
 }
 

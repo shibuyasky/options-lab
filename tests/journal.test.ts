@@ -32,6 +32,8 @@ function fixture() {
       return {rows: [{...entry}]};
     }
     assert.match(sql, /WHERE user_id=\$1/);
+    if (sql.includes('count(*)')) return {rows: [{total: saved ? 1 : 0, netCents: '0'}]};
+    if (sql.includes('ORDER BY created_at')) return row();
     if (args.length && args[0] !== id) return {rows: []};
     if (sql.startsWith('SELECT') || !saved) return row();
     if (sql.startsWith('DELETE')) {
@@ -53,7 +55,8 @@ test('structured journal notes support CRUD, partial updates, ownership, and aud
   const entry = {accountId, ticker: 'ABC', strategy: 'Covered call', tradedOn: '2026-07-09',
     tags: ['Income', 'rolled'], note: 'Collect premium.'};
   assert.deepEqual(await request('POST', {...entry, ticker: ' abc ', tags: ['Income', 'income', ' rolled ']}), {id, ...entry});
-  assert.deepEqual(await request('GET'), [{id, ...entry}]);
+  assert.deepEqual(await request('GET'), {entries: [{id, ...entry}], hasMore: false, nextCursor: null,
+    summary: {total: 1, netCents: 0}});
   assert.deepEqual(await request('GET', {}, id), {id, ...entry});
   assert.equal(await request('GET', {}, id, 'tenant-b'), null);
   assert.equal(await request('PATCH', {note: 'Changed'}, id, 'tenant-b'), null);
@@ -62,7 +65,7 @@ test('structured journal notes support CRUD, partial updates, ownership, and aud
   assert.deepEqual(await request('PATCH', {note: updated.note, tags: [], tradedOn: null}, id), {id, ...updated});
   assert.deepEqual(await request('DELETE', {}, id), {id});
   assert.equal(await request('GET', {}, id), null);
-  assert.deepEqual(await request('GET'), []);
+  assert.deepEqual((await request('GET')).entries, []);
   assert.deepEqual(events, ['journal_created', 'journal_updated', 'journal_deleted'].map(event =>
     ({tenant: 'tenant-a', event, detail: {id}})));
 });
@@ -177,5 +180,125 @@ test('brokerage sync journals new fills going forward, idempotently, without tou
     assert.match(String(journal.get('broker:acct:tx:closed')!.advice), /Position closed/);
   } finally {
     if (previous === undefined) delete process.env.BROKER_ENCRYPTION_KEY; else process.env.BROKER_ENCRYPTION_KEY = previous;
+  }
+});
+
+test('journal listing pages with a keyset cursor, filters by source, and keeps the summary unpaged', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  // Three old manual notes, then a 127-fill broker sync. Ten rows share each timestamp, so the id tie-break matters.
+  const rows = Array.from({length: 130}, (_, i) => ({id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    source: i < 3 ? 'manual' : 'broker', cursorAt: `2026-12-${String(1 + Math.floor(i / 10)).padStart(2, '0')}T00:00:00.123456Z`}));
+  const summaries: {sql: string; values: unknown[]}[] = [];
+  const c = {async query(sql: string, values: unknown[]) {
+    assert.equal(values[0], tenant);
+    if (sql.includes('count(*)')) {
+      summaries.push({sql, values});
+      return {rows: [{total: 130, auto: 127, manual: 3, closed: 40, wins: 30, netCents: '-123456'}]};
+    }
+    const [, limit, at, after] = values as [string, number, string?, string?];
+    if (at !== undefined) assert.match(sql, /AND \(created_at < \$3::timestamptz OR \(created_at = \$3::timestamptz AND id > \$4::uuid\)\)\s+ORDER BY created_at DESC, id LIMIT \$2/);
+    const source = /user_id=\$1 AND source <> 'manual'/.test(sql) ? 'auto' : /user_id=\$1 AND source = 'manual'/.test(sql) ? 'manual' : 'all';
+    return {rows: rows.filter(row => source === 'all' || (source === 'manual') === (row.source === 'manual'))
+      .filter(row => at === undefined || row.cursorAt < at || (row.cursorAt === at && row.id > after!))
+      .sort((a, b) => b.cursorAt.localeCompare(a.cursorAt) || a.id.localeCompare(b.id))
+      .slice(0, limit).map(row => ({...row}))};
+  }} as unknown as PoolClient;
+  const list = (query: Record<string, string>) => tradeJournal(c, tenant, 'GET', undefined, query);
+  async function walk(query: Record<string, string>) {
+    const sizes: number[] = [], ids: string[] = [];
+    for (let cursor: string | null = null; ;) {
+      const page = await list(cursor ? {...query, cursor} : query);
+      sizes.push(page.entries.length);
+      ids.push(...page.entries.map((entry: {id: string; cursorAt?: string}) => {
+        assert.equal(entry.cursorAt, undefined, 'the cursor column never reaches the client');
+        return entry.id;
+      }));
+      assert.equal(page.nextCursor === null, !page.hasMore);
+      if (!page.hasMore) return {sizes, ids};
+      cursor = page.nextCursor;
+    }
+  }
+  const all = await walk({});
+  assert.deepEqual(all.sizes, [50, 50, 30], 'default page is 50 rows');
+  assert.equal(new Set(all.ids).size, 130, 'every row exactly once across pages');
+  assert.deepEqual(all.ids.slice(-10), rows.slice(0, 10).map(row => row.id), 'the oldest rows, manual notes included, end the list in id order');
+  const manual = await list({source: 'manual'});
+  assert.deepEqual(manual.entries.map((entry: {id: string}) => entry.id).sort(), rows.slice(0, 3).map(row => row.id));
+  assert.equal(manual.hasMore, false, 'manual notes are on the first page even after a large broker sync');
+  assert.deepEqual((await walk({source: 'auto', limit: '100'})).sizes, [100, 27]);
+  assert.deepEqual(manual.summary, {total: 130, auto: 127, manual: 3, closed: 40, wins: 30, netCents: -123456});
+  for (const {sql, values} of summaries) {
+    assert.deepEqual(values, [tenant], 'the summary ignores page, cursor and filter');
+    assert.match(sql, /FROM journal WHERE user_id=\$1\) mine/);
+    assert.doesNotMatch(sql, /LIMIT \$/);
+  }
+  for (const query of [{limit: '0'}, {limit: '101'}, {limit: '5.5'}, {limit: '050'}, {source: 'robot'}, {source: '__proto__'},
+    {cursor: 'garbage'}, {cursor: `2026-12-01T00:00:00.123Z_${rows[0].id}`}, {cursor: `2026-13-01T00:00:00.000000Z_${rows[0].id}`},
+    {cursor: `2026-02-30T00:00:00.000000Z_${rows[0].id}`}, {page: '2'}] as Record<string, string>[]) {
+    await assert.rejects(list(query), ValidationError, JSON.stringify(query));
+  }
+});
+
+// Runs the real SQL. Opt in with TEST_DATABASE_URL: everything happens in a temp table inside a rolled-back transaction.
+test('journal SQL on Postgres: full-history P&L over >100 rows, keyset pages and source filters',
+  {skip: process.env.TEST_DATABASE_URL ? false : 'set TEST_DATABASE_URL to run against Postgres'}, async () => {
+  const {default: pg} = await import('pg');
+  const client = new pg.Client({connectionString: process.env.TEST_DATABASE_URL});
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL search_path = pg_temp');
+    await client.query(`CREATE TEMP TABLE journal (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL,
+      account_id uuid, note text NOT NULL DEFAULT '', created_at timestamptz DEFAULT now(), ticker text, strategy text,
+      traded_on date, tags varchar(32)[] NOT NULL DEFAULT '{}', updated_at timestamptz, source text NOT NULL DEFAULT 'manual',
+      source_ref text, trade_snapshot jsonb, advice jsonb) ON COMMIT DROP`);
+    const tenant = '11111111-1111-4111-8111-111111111111', other = '22222222-2222-4222-8222-222222222222';
+    const tag = 'options-lab:pnl:v1:';
+    const manual = [[tag + '2500', 'income'], ['x', tag + '-700', tag + '999'], ['no-pnl']].map(tags =>
+      ({user_id: tenant, source: 'manual', source_ref: null, note: 'Old thesis', tags, trade_snapshot: null,
+        created_at: '2026-01-01T00:00:00.000001Z'}));
+    const pnl = (i: number) => i === 7 ? '7' : i === 11 ? null : i === 15 ? 0 : i === 19 ? 1.005 : i === 23 ? -0.005 :
+      i % 4 === 3 ? (i % 8 === 3 ? 12.34 : -5.5) : undefined;
+    // Five fills share each microsecond timestamp; a millisecond cursor would skip or repeat rows.
+    const broker = Array.from({length: 127}, (_, i) => ({user_id: tenant, source: 'broker', source_ref: 'broker:acct:' + i,
+      note: '', tags: [], trade_snapshot: pnl(i) === undefined ? {} : {realizedPnl: pnl(i)},
+      created_at: `2026-06-01T00:${String(Math.floor(i / 5 / 60)).padStart(2, '0')}:${String(Math.floor(i / 5) % 60).padStart(2, '0')}.123456Z`}));
+    const foreign = {...manual[0], user_id: other, tags: [tag + '100000']};
+    const huge = {...broker[0], user_id: '33333333-3333-4333-8333-333333333333', trade_snapshot: {realizedPnl: 1e20}};
+    await client.query(`INSERT INTO journal (user_id, source, source_ref, note, tags, trade_snapshot, created_at)
+      SELECT user_id, source, source_ref, note, tags, trade_snapshot, created_at FROM jsonb_to_recordset($1::jsonb)
+      AS r(user_id uuid, source text, source_ref text, note text, tags varchar(32)[], trade_snapshot jsonb, created_at timestamptz)`,
+    [JSON.stringify([...manual, ...broker, foreign, huge])]);
+    // The workspace's own rule: first P&L tag, else a numeric realizedPnl on the auto-tracked fill.
+    const closed = [...manual, ...broker].map(row => {
+      const stored = row.tags.map(value => /^options-lab:pnl:v1:(-?\d{1,12})$/.exec(value)).find(Boolean);
+      const realized = (row.trade_snapshot as {realizedPnl?: unknown} | null)?.realizedPnl;
+      return stored ? Number(stored[1]) : typeof realized === 'number' ? Math.round(realized * 100) : null;
+    }).filter((value): value is number => value !== null);
+    const c = client as unknown as PoolClient;
+    const list = (query: Record<string, string>) => tradeJournal(c, tenant, 'GET', undefined, query);
+    const first = await list({});
+    assert.deepEqual(first.summary, {total: 130, auto: 127, manual: 3, closed: closed.length,
+      wins: closed.filter(value => value > 0).length, netCents: closed.reduce((sum, value) => sum + value, 0)});
+    assert.ok(closed.length > 30 && first.summary.netCents !== 0);
+    assert.equal((await tradeJournal(c, huge.user_id, 'GET', undefined, {})).summary.netCents, 1e22, 'no bigint overflow');
+    const expected = (await client.query('SELECT id FROM journal WHERE user_id=$1 ORDER BY created_at DESC, id', [tenant])).rows.map(row => row.id);
+    const ids: string[] = [];
+    for (let page = first; ; page = await list({cursor: page.nextCursor})) {
+      ids.push(...page.entries.map((entry: {id: string}) => entry.id));
+      if (!page.hasMore) break;
+    }
+    assert.deepEqual(ids, expected, 'pages visit every row once, in order');
+    const notes = await list({source: 'manual'});
+    assert.equal(notes.entries.length, 3);
+    assert.equal(notes.hasMore, false);
+    assert.ok(notes.entries.every((entry: {source: string}) => entry.source === 'manual'));
+    const auto = await list({source: 'auto', limit: '100'});
+    assert.equal(auto.entries.length, 100);
+    assert.equal(auto.hasMore, true);
+    assert.equal((await list({source: 'auto', limit: '100', cursor: auto.nextCursor})).entries.length, 27);
+  } finally {
+    await client.query('ROLLBACK').catch(() => {});
+    await client.end();
   }
 });

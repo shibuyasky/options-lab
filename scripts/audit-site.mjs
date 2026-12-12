@@ -42,7 +42,14 @@ const api=(route,q)=>{
     }
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
-    case 'journal':return {data:journalFixture};
+    case 'journal':{
+      // Server-side source filter and one entry per page, so the audit exercises Load more.
+      const source=q.get('source')??'all',start=Number(q.get('cursor')??0);
+      const rows=journalFixture.filter(e=>source==='all'||(source==='manual')===(e.source==='manual'));
+      const hasMore=start+1<rows.length;
+      return {data:{entries:rows.slice(start,start+1),hasMore,nextCursor:hasMore?String(start+1):null,
+        summary:{total:2,auto:1,manual:1,closed:1,wins:1,netCents:12500}}};
+    }
     case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'}}))};
     case 'market/chain':{
       chainRequests++;
@@ -370,7 +377,11 @@ try{
   report.checks.push(step);
   step='Trade journal: advice next to an inline note, filters and note save';
   await evaluate("document.getElementById('tab-journal').click()");
-  await until("document.querySelectorAll('#journal-entries .journal-card').length===2");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===1 && !document.querySelector('.journal-load-more').hidden");
+  assert.match(await evaluate("document.getElementById('journal-metrics').textContent"),/\$125\.00[\s\S]*across all 2 journal entries/,'summary uses full-history totals');
+  assert.equal(await evaluate("document.querySelector('.journal-filters [data-view=\"manual\"]').textContent"),'Manual (1)');
+  await evaluate("document.querySelector('.journal-load-more').click()");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===2 && document.querySelector('.journal-load-more').hidden");
   assert.match(await evaluate("document.querySelector('#journal-entries .journal-advice').textContent"),/Options Lab Advice[\s\S]*Next: Take profit/);
   await evaluate("document.querySelector('.journal-filters [data-view=\"auto\"]').click()");
   await until("document.querySelectorAll('#journal-entries .journal-card').length===1");

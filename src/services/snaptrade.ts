@@ -6,7 +6,7 @@ import type {PoolClient} from 'pg';
 import {hash,seal,token,unseal,ValidationError} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
 
-export class BrokerUnavailable extends Error { status?: number; }
+export class BrokerUnavailable extends Error { status?: number; code?: string; detail?: string; }
 const requestOptions = {timeout: 8_000, maxRedirects: 0};
 
 function safeMessage(value:unknown,secrets:readonly string[]=[]):string|undefined {
@@ -34,9 +34,12 @@ async function sdkCall<T>(operation:string,call:()=>Promise<T>,secrets:readonly 
   try {return await call();}
   catch(error){
     logBrokerError(operation,error,secrets);
-    const e=error as {status?:unknown;response?:{status?:unknown}};
+    const e=error as {status?:unknown;response?:{status?:unknown;data?:{code?:unknown;detail?:unknown}}};
     const status=Number(e?.response?.status ?? e?.status);
-    throw Object.assign(new BrokerUnavailable('SnapTrade request failed'),Number.isInteger(status)?{status}:{});
+    const {code,detail}=e?.response?.data ?? {};
+    // SnapTrade's own error code and detail (never logged or returned) let callers tell user errors from platform errors.
+    throw Object.assign(new BrokerUnavailable('SnapTrade request failed'),Number.isInteger(status)?{status}:{},
+      typeof code==='string'?{code}:Number.isInteger(code)?{code:String(code).padStart(4,'0')}:{},typeof detail==='string'?{detail}:{});
   }
 }
 function configurationFailure(message:string,diagnostic:string):never {
@@ -127,6 +130,13 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
   }
   return {userId,userSecret:data.userSecret};
 }
+// SnapTrade 401s that mean this SnapTrade user or its userSecret is unknown: 0000 "User not found",
+// 1083 "Invalid userID or userSecret provided". Partner-level 401s (1076 bad signature, wrong consumer key) never match.
+const staleUserCodes=new Set(['0000','1083']);
+function staleSnapTradeUser(error:unknown) {
+  return error instanceof BrokerUnavailable && error.status===401 &&
+    (staleUserCodes.has(error.code ?? '') || /user not found|invalid user ?id or user ?secret/i.test(error.detail ?? ''));
+}
 export async function connectBroker(loadCredentials:(client:ReturnType<typeof snaptradeClient>,reset?:boolean) =>
   ReturnType<typeof credentials>,client=snaptradeClient()) {
   const origin=URL.parse(process.env.APP_ORIGIN ?? '');
@@ -143,8 +153,10 @@ export async function connectBroker(loadCredentials:(client:ReturnType<typeof sn
   let data;
   try {data=await login(false);}
   catch(error) {
-    // 401 = SnapTrade no longer recognizes the saved user or secret. Replace it once.
     if(!(error instanceof BrokerUnavailable) || error.status!==401) throw error;
+    // Any other 401 is SnapTrade rejecting the partner keys or a passing auth outage: keep the saved user.
+    if(!staleSnapTradeUser(error)) throw new BrokerUnavailable('SnapTrade could not verify this request. Try again in a few minutes.');
+    // SnapTrade no longer recognizes the saved user or secret. Replace it once.
     data=await login(true);
   }
   const uri=data && 'redirectURI' in data && typeof data.redirectURI==='string' ? URL.parse(data.redirectURI) : null;

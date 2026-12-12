@@ -923,6 +923,7 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
 .journal-filters { display: flex; flex-wrap: wrap; gap: .45rem; align-items: center; }
 .journal-filters button[aria-pressed="true"] { color: var(--mint); border-color: var(--accent); background: var(--positive-bg); }
 .journal-filters input { width: min(10rem, 100%); margin-left: auto; }
+.journal-load-more { display: block; margin: .75rem auto 0; }
 .journal-card { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 1rem 1.4rem; align-items: start; }
 .journal-trade, .journal-mine { display: grid; gap: .65rem; min-width: 0; }
 .journal-card .entry-heading { flex-wrap: wrap; }

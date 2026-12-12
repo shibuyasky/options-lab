@@ -49,12 +49,52 @@ const entryFields = {
   }},
 };
 
+const sourceFilters = {all: '', auto: ` AND source <> 'manual'`, manual: ` AND source = 'manual'`};
+// Cursor = the last row's created_at (UTC, microseconds) and id, matching ORDER BY created_at DESC, id.
+const cursorFormat = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+// Realized P&L in cents, as the workspace reads it: the first `options-lab:pnl:v1:<cents>` tag, else an auto-tracked fill's
+// realizedPnl rounded like JavaScript's Math.round(x * 100). Kept numeric so no stored value can overflow the sum.
+const realizedCents = `COALESCE(
+  (SELECT substring(tag FROM '^options-lab:pnl:v1:(-?[0-9]{1,12})$')::numeric FROM unnest(tags) WITH ORDINALITY AS t(tag, n)
+    WHERE tag ~ '^options-lab:pnl:v1:-?[0-9]{1,12}$' ORDER BY n LIMIT 1),
+  CASE WHEN jsonb_typeof(trade_snapshot->'realizedPnl') = 'number'
+    THEN floor((trade_snapshot->>'realizedPnl')::float8 * 100 + 0.5)::numeric END)`;
+
+/** One page of the journal plus summary metrics over every row the tenant owns, whatever the page or filter. */
+async function journalPage(c: PoolClient, userId: string, query: Record<string, unknown>) {
+  const {limit = '50', source = 'all', cursor, ...unknown} = query;
+  if (Object.keys(unknown).length) throw new ValidationError('Use only limit, cursor and source.');
+  if (typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100) throw new ValidationError('Enter a limit from 1 to 100.');
+  if (typeof source !== 'string' || !Object.hasOwn(sourceFilters, source)) throw new ValidationError('Filter by all, auto or manual.');
+  const after = cursor === undefined ? null : cursorFormat.exec(String(cursor));
+  // A well-formed but impossible date (month 13, Feb 30) is a bad request, not a database error.
+  const at = after ? new Date(after[1]) : null;
+  if (cursor !== undefined && (!after || Number.isNaN(at!.getTime()) || at!.toISOString().slice(0, 23) !== after[1].slice(0, 23))) {
+    throw new ValidationError('Reload the journal and try again.');
+  }
+  const size = Number(limit);
+  const {rows} = await c.query(`SELECT ${fields},
+      to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
+    FROM journal WHERE user_id=$1${sourceFilters[source as keyof typeof sourceFilters]}
+    ${after ? 'AND (created_at < $3::timestamptz OR (created_at = $3::timestamptz AND id > $4::uuid))' : ''}
+    ORDER BY created_at DESC, id LIMIT $2`, [userId, size + 1, ...(after ? [after[1], after[2]] : [])]);
+  const hasMore = rows.length > size;
+  const entries = rows.slice(0, size);
+  const nextCursor = hasMore ? `${entries[size - 1].cursorAt}_${entries[size - 1].id}` : null;
+  for (const entry of entries) delete entry.cursorAt;
+  const {rows: [totals]} = await c.query(`SELECT count(*)::int AS total,
+      count(*) FILTER (WHERE source <> 'manual')::int AS auto, count(*) FILTER (WHERE source = 'manual')::int AS manual,
+      count(pnl)::int AS closed, count(*) FILTER (WHERE pnl > 0)::int AS wins, COALESCE(sum(pnl), 0)::text AS "netCents"
+    FROM (SELECT source, ${realizedCents} AS pnl FROM journal WHERE user_id=$1) mine`, [userId]);
+  return {entries, hasMore, nextCursor, summary: {...totals, netCents: Number(totals.netCents)}};
+}
+
 export async function tradeJournal(c: PoolClient, userId: string, method: string, id: string | undefined,
   body: Record<string, unknown>) {
   if (id !== undefined) uuid(id);
   if (method === 'GET') {
     if (id) return (await c.query(`SELECT ${fields} FROM journal WHERE user_id=$1 AND id=$2`, [userId, id])).rows[0] ?? null;
-    return (await c.query(`SELECT ${fields} FROM journal WHERE user_id=$1 ORDER BY created_at DESC, id LIMIT 100`, [userId])).rows;
+    return journalPage(c, userId, body);
   }
   if (method === 'DELETE') {
     const {rows: [entry]} = await c.query('DELETE FROM journal WHERE user_id=$1 AND id=$2 RETURNING id', [userId, id]);

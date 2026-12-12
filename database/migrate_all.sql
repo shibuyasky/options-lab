@@ -541,6 +541,10 @@ ALTER TABLE public.journal
 ALTER TABLE public.journal DROP CONSTRAINT IF EXISTS journal_source_shape;
 ALTER TABLE public.journal ADD CONSTRAINT journal_source_shape CHECK (
   (source = 'manual') = (source_ref IS NULL) AND (source <> 'manual' OR length(btrim(note)) > 0)) NOT VALID;
+-- Rows from before 009 took the column defaults (manual, no source_ref), so only a blank manual note can break the
+-- shape: give it a visible placeholder rather than deleting it. Any other violation fails the migration and rolls back.
+UPDATE public.journal SET note = '(empty note)' WHERE source = 'manual' AND length(btrim(note)) = 0;
+ALTER TABLE public.journal VALIDATE CONSTRAINT journal_source_shape;
 -- One journal row per tracked trade per tenant, so re-syncs and repeated submits never duplicate.
 CREATE UNIQUE INDEX IF NOT EXISTS journal_source_ref_key
   ON public.journal (user_id, source_ref) WHERE source_ref IS NOT NULL;
