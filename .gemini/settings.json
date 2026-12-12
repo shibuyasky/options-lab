@@ -1,0 +1,12 @@
+{
+  "context": {
+    "fileName": "GEMINI.md"
+  },
+  "mcpServers": {
+    "neon": {
+      "httpUrl": "https://mcp.neon.tech/mcp?readonly=true",
+      "trust": false,
+      "timeout": 60000
+    }
+  }
+}

@@ -13,8 +13,12 @@ import {snaptradeClient} from '../../src/services/snaptrade.ts';
 test('synced SnapTrade data reaches the authenticated backend under PostgreSQL RLS', async t => {
   for (const [key, role] of [['APP', 'options_lab_runtime'], ['AUTH', 'options_lab_auth']]) {
     const url = URL.parse(process.env[`AUDIT_${key}_DATABASE_URL`] ?? '');
-    assert.ok(url && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && url.username === role,
-      `Provide AUDIT_${key}_DATABASE_URL for the expected role on a disposable local migrated database.`);
+    // A disposable Neon branch is allowed only by its exact endpoint ID (scripts/gemini-test.ps1).
+    const branch = process.env.NEON_TEST_ENDPOINT?.trim();
+    const disposable = !!branch && /^ep-[a-z0-9-]+$/.test(branch) && !!url &&
+      [branch, branch + '-pooler'].includes(url.hostname.split('.')[0]) && url.hostname.endsWith('.neon.tech');
+    assert.ok(url && (['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) || disposable) && url.username === role,
+      `Provide AUDIT_${key}_DATABASE_URL for the expected role on a disposable local migrated database or test branch.`);
     process.env[`${key}_DATABASE_URL`] = url.href;
   }
   const origin = 'https://options.example';
