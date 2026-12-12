@@ -35,10 +35,11 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
       row.append(name, value);
       checks.append(row);
     }
-    status.textContent = 'Sign in and connect your brokerage. Services marked “Setup needed” need deployment configuration before Live can open.';
     action.disabled=false;
-    action.textContent=session?.authenticated?'Connect brokerage':'Sign in';
-    status.textContent=session?.authenticated?'Session active. Connect a brokerage to load holdings.':'Sign in to access your brokerage. Service health checks do not establish a user session.';
+    const aliasOnly = !session?.authenticated && byId('login')?.dataset?.aliasOnly === 'true';
+    action.textContent=session?.authenticated?'Connect brokerage':aliasOnly?'Open Preview Alias':'Sign in';
+    status.textContent=session?.authenticated?'Session active. Connect a brokerage to load holdings.':
+      aliasOnly?'Sign-in is available at the fixed Preview address.':'Sign in to access your brokerage. Service health checks do not establish a user session.';
     if (!drawer.open) drawer.showModal();
   }
 

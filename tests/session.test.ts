@@ -217,6 +217,21 @@ test('browser authorization preserves exact audience and callback and rejects co
     assert.match(status.textContent, message);
     config[key] = previous;
   }
+  config.appOrigin = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+  Object.assign(context.location,{origin:'https://options-giry57xyz-kevinmontoya459-5762.vercel.app',
+    search:'?wheel=robinhood&symbol=NVDA&state=discard&code=discard&next=https://other.example'});
+  saved = '';
+  await vm.runInContext('startLogin()', context);
+  assert.equal(assigned, config.appOrigin+'/?wheel=robinhood&symbol=NVDA');
+  assert.equal(saved,'');
+  await assert.rejects(vm.runInContext('readConfig()', context),/APP_ORIGIN/);
+  for (const spoof of ['https://unrelated.vercel.app',context.location.origin+'.evil.example']) {
+    assigned='';
+    context.location.origin=spoof;
+    await vm.runInContext('startLogin()',context);
+    assert.equal(assigned,'');
+    assert.equal(saved,'');
+  }
 });
 
 test('startup and callback returns never replay stored login intent', async () => {
@@ -275,7 +290,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
   const source = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const elements = new Map<string, {hidden: boolean; textContent?: string; state?: string}>();
   const getElementById = (id: string) => {
-    if (!elements.has(id)) elements.set(id, Object.assign({hidden: false}, {focus() {}}));
+    if (!elements.has(id)) elements.set(id, Object.assign({hidden: false, dataset:{}}, {focus() {}}));
     return elements.get(id)!;
   };
   const responses: Response[] = [];

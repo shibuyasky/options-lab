@@ -1,0 +1,37 @@
+---
+title: 02-Auth-and-Preview
+updated: 2026-12-12
+owner: shared
+tags: [options-lab, auth, deploy, snaptrade]
+---
+
+# Auth, Preview and broker connections
+[[00-Home]] · [[01-Architecture]] · deploy details in `docs/DEPLOYMENT.md`
+
+## Origin and Auth0
+- **Fixed Preview alias:** `https://options-lab-phase2-kevinmontoya459-5762.vercel.app`. It is the exact `APP_ORIGIN` on Preview.
+- **Auth0 PKCE:** callbacks return to the canonical origin only. `src/auth.ts` rejects any origin that is not exact HTTPS.
+- **Session cookie:** Secure, HttpOnly, host-only, SameSite=Strict.
+- **Never** accept a raw deployment URL as a trusted callback or CSRF origin.
+
+`app.js` reads GET `/api/auth/session` and GET `/api/auth/config`. On a matching deployment host, Open Preview Alias navigates to the pinned root. Only a validated Wheel ticker and Robinhood mode can follow. Drop codes, state and return URLs. Start fresh PKCE there. `liveMode.js` offers the same action.
+
+## Deploy
+1. Push the feature branch.
+2. Deploy to Preview with `vercel --yes`. The global CLI and the project devDependency (`npx vercel`, `npm run dev:vercel`) are both 69.1.0. Vercel refuses CLIs older than 47.2.2.
+3. Point the alias at the ready deployment: `vercel alias set <deployment-url> options-lab-phase2-kevinmontoya459-5762.vercel.app`.
+
+This sprint authorizes Preview only. Never merge `main`. Market-hours quote refresh, production origins, callbacks and migration status need independent verification.
+
+## SnapTrade (read-only brokerage)
+- **Auto-reset:** replace `broker_users` only when the stored secret can't be decrypted, or on a 401 with code `1083` or `0000` (`0000` is unconfirmed). A partner 401 (`1076`) keeps the user and returns a retryable error.
+- **Cached data:** the Daily plan refreshes balances and holdings once a day, so a sync re-reads that cache. Show the broker as-of time on every balance. A manual refresh needs `refreshBrokerageAuthorization`, which may be charged. See [[research/02-astra-shadow-audit]] A1.
+
+## Robinhood (quotes)
+- OAuth grants stay on localhost (`npm run quotes:local`).
+- GET `/api/quotes/robinhood/status` and POST `/api/quotes/robinhood/connect` provide session bindings. Auth0, brokerage sync and quote consent are separate.
+- Allowed app origins are listed in `src/services/robinhoodSession.ts` and mirrored in `public/robinhoodLocal.js`.
+
+## Database access
+- Migrate with the `neondb_owner` **direct** URL on endpoint `ep-hidden-boat` (the app DB). `ep-rapid-block` in `.env.gemini` is a separate endpoint.
+- Never print the password.

@@ -1,4 +1,5 @@
 import {analyzePortfolio} from './strategyScanner.ts';
+import {syncedUsd} from './portfolioAnalytics.ts';
 import type {ScannerAccount} from './strategyScanner.ts';
 import {Snaptrade, SnaptradeAuth} from 'snaptrade-typescript-sdk';
 import type {AccountBalancesV2Response,Activity} from 'snaptrade-typescript-sdk';
@@ -184,7 +185,8 @@ export async function readPortfolio(c:PoolClient,tenantId:string) {
   const {rows}=await c.query<ScannerAccount>('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
   const registered=rows.length>0 || (await c.query<{registered:boolean}>(
     'SELECT EXISTS(SELECT 1 FROM broker_users WHERE tenant_id=$1) AS registered',[tenantId])).rows[0]?.registered===true;
-  return {connected:rows.length>0,syncAvailable:registered,accounts:rows};
+  return {connected:rows.length>0,syncAvailable:registered,accounts:rows,
+    ...(rows.length ? {usd:syncedUsd(rows)} : {})};
 }
 export function normalizePosition(position:{instrument:Record<string,unknown>;units?:string|null;price?:string|null;cost_basis?:string|null;currency?:string|null}) {
   const i=position.instrument;

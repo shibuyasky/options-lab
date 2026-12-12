@@ -11,7 +11,19 @@ const percent=new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigi
 const pipeline = ['CSP open', 'Assigned shares', 'CC open', 'Called away / rolled'];
 const stageIndex = {put_open: 0, shares_held: 1, call_open: 2, called_away: 3, put_expired: 0, put_closed: 0};
 
-export function setupWheelTracker(api) {
+export function ledgerKpis(data, now = Date.now()) {
+  const tracked = data?.cycles?.filter(c => c.tracked && c.currency === 'USD');
+  if (!data?.connected || !tracked?.length || tracked.some(c=>!c.closedAt && c.positionsMatch !== true)) {
+    return {active:null, realized:null};
+  }
+  const closed = tracked.filter(c => c.closedAt &&
+    Date.parse(c.closedAt) > now - 30 * 86400000 && Date.parse(c.closedAt) <= now);
+  return {active:tracked.filter(c=>!c.closedAt).length,
+    realized:closed.every(c=>Number.isFinite(c.netPremium))
+      ? closed.reduce((total,c)=>total+c.netPremium,0) : null};
+}
+
+export function setupWheelTracker(api, onLedger = ()=>{}) {
   const refresh=document.getElementById('refresh-wheel');
   const status=document.getElementById('wheel-status');
   const results=document.getElementById('wheel-results');
@@ -191,10 +203,12 @@ export function setupWheelTracker(api) {
       quotes = new Map();
       requested = new Set(data.cycles.filter(c => priced(c) && c.rawCostBasis != null).map(c => c.ticker));
       render(data, method);
+      onLedger(ledgerKpis(data));
       void loadQuotes(data.cycles);
       feedback(status, method === 'POST' ? 'Wheel ledger updated.' : method === 'PATCH' ? 'Cycle tracking updated.' : '', 'success');
     } catch (error) {
       if (request !== controller) return;
+      onLedger(ledgerKpis(null));
       results.querySelector('.skeleton')?.remove();
       feedback(status, error.message, 'error');
     } finally {
@@ -209,6 +223,7 @@ export function setupWheelTracker(api) {
   }
   refresh.addEventListener('click',()=>run('POST', undefined, refresh));
   return {load:()=>run(),reset:()=>{
+    onLedger(ledgerKpis(null));
     request?.abort();
     quoteRequest?.abort();
     quotes = new Map();

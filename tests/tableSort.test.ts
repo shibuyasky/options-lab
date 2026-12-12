@@ -82,4 +82,6 @@ test('quotesFresh: kept only while fresh until the next refresh, using the older
   assert.equal(quotesFresh({retrievedAt: at(120_000)}, now), true);
   assert.equal(quotesFresh({retrievedAt: at(120_001)}, now), false);
   for (const chain of [null, {}, {retrievedAt: 'bad', asOf: null}]) assert.equal(quotesFresh(chain, now), false);
+  assert.equal(quotesFresh({retrievedAt: at(-5_000)}, now), true, 'a browser clock 5 s behind the server still counts fresh');
+  assert.equal(quotesFresh({retrievedAt: at(-5_001)}, now), false, 'a quote stamped further in the future is rejected');
 });

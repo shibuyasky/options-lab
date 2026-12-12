@@ -1,5 +1,4 @@
 import {rateContracts, GOOD_SCORE, TARGET_30D} from './wheelScore.js';
-import {quotesFresh} from './optionMath.js';
 
 /** True when `chain` can sit in a scan built from `ref` (same symbol, feed and review time). */
 export const sameFeed = (chain, ref) => chain.symbol === ref.symbol && chain.dataSource === ref.dataSource &&
@@ -7,8 +6,8 @@ export const sameFeed = (chain, ref) => chain.symbol === ref.symbol && chain.dat
 
 /** The scan with `fresh` in place of its expiration, or null when `fresh` comes from another feed (rescan). */
 export function withFreshChain(scan, fresh) {
+  if (scan?.chains?.length && !sameFeed(fresh, scan.chains[0])) return null;
   if (!scan?.chains?.some(item => item.expiration === fresh.expiration)) return scan;
-  if (!sameFeed(fresh, scan.chains[0])) return null;
   return {...scan, chains: scan.chains.map(item => item.expiration === fresh.expiration ? fresh : item)};
 }
 
@@ -32,14 +31,7 @@ export async function scanWheelDates(first, load, signal) {
 }
 
 export function wheelDecision(chains, side, now = Date.now(), costBasis = null) {
-  const rows = chains.flatMap(chain => rateContracts(chain, side, now).map(row => {
-    // A kept scan holds chains from earlier fetches: a live one past the 2-minute gate is flagged, never ranked as fresh.
-    if (chain.dataSource === 'live' && !quotesFresh(chain, now)) {
-      row.reasons.push('Quotes older than two minutes');
-      row.score = Math.min(row.score, 44);
-    }
-    return {...row, provider:chain.provider};
-  }));
+  const rows = chains.flatMap(chain => rateContracts(chain, side, now));
   for(const row of rows){
     if(side==='CALL' && Number.isFinite(costBasis) && row.strike<costBasis){
       row.reasons.push('Call strike below your entered share cost basis');

@@ -155,17 +155,28 @@ for(const pending of [true,false]){
   const c={query:async(sql:string,args:unknown[])=>{
    if(sql.startsWith('SELECT user_id'))return {rows:[{user_id:'derived',secret:envelope}]};
    if(sql.startsWith('INSERT INTO broker_portfolios'))persisted=args;
+   if(sql.startsWith('SELECT account_id,account,balances,positions,synced_at')) {
+    assert.equal(args[0],persisted[0]);
+    const [account,balances,positions]=persisted.slice(2).map(value=>JSON.parse(String(value)));
+    return {rows:[{account_id:persisted[1],account,balances,positions,synced_at:new Date('2026-01-01T00:00:05Z')}]};
+   }
    return {rows:[]};
   }} as unknown as PoolClient;
   const sdk={accountInformation:{
    listAllUserAccounts:async()=>({data:{results:[{id:'account',kind:'investment',display_name:null,masked_account_number:null}]}}),
    getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null,
+    net_value:{currency:'USD',amount:'7315.50'},
     data_freshness:{as_of:'2026-01-01T00:00:00Z'}}}),
    getAllAccountPositions:async()=>({data:pending?null:{results:[{instrument:{kind:'stock',symbol:'ABC'},units:'2',price:'10',cost_basis:null}],
     data_freshness:{as_of:'2026-01-01T00:00:01Z'}}})
   }} as unknown as ReturnType<typeof snaptradeClient>;
   try{
-   await syncBroker(c,'tenant-a',sdk);
+   const snapshot=await syncBroker(c,'tenant-a',sdk);
+   assert.ok('usd' in snapshot);
+   assert.equal(snapshot.usd?.netLiquidity,pending?null:7315.50);
+   assert.equal(snapshot.usd?.syncedAt,'2026-01-01T00:00:05.000Z');
+   assert.equal(snapshot.usd?.balancesAsOf,pending?null:'2026-01-01T00:00:00.000Z');
+   assert.equal(snapshot.usd?.positionsAsOf,pending?null:'2026-01-01T00:00:01.000Z');
    assert.equal(persisted[0],'tenant-a');
    assert.deepEqual(JSON.parse(String(persisted[2])),{id:'account',name:'',number:'',
     dataFreshness:{balancesAsOf:pending?null:'2026-01-01T00:00:00Z',positionsAsOf:pending?null:'2026-01-01T00:00:01Z'}});

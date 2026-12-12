@@ -1,0 +1,38 @@
+---
+title: 04-Known-Issues-and-Changelog
+updated: 2026-12-12
+owner: shared
+tags: [options-lab, changelog]
+---
+
+# Known issues and changelog
+[[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
+
+Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+
+## Open issues
+- **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
+- **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
+- **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
+- **Low-severity fixes** A2 (server feeds) and A5–A8 are queued in [[05-Handoff-Queue]].
+- **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
+
+## 2026-12-12 · Opus · Astra handover and stabilization
+- **Changed:** committed Astra's account header, synced USD net liquidity (`syncedUsd`) and Wheel/CSP freshness work. Added a 5 s clock-skew tolerance (`CLOCK_SKEW_MS`) shared by `quotesFresh` and `csp.js`; the header always shows the broker as-of time; `syncedUsd` is null-safe on positions; `vercel` devDependency bumped to 69.1.0; Tier-1 rule restored in `CLAUDE.md`/`AGENTS.md`.
+- **Evidence:** typecheck and build pass; tests 246 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors.
+- **Open:** SnapTrade broker refresh (A1b) waits on the plan tier; the Preview origin is hard-coded in `public/app.js:30` (check before production).
+
+## 2026-12-12 · Opus · vault and handoff system
+- **Changed:** tiered `CLAUDE.md`/`AGENTS.md` (identical); vault notes 00–05; `templates/`; research notes 01–02.
+- **Evidence:** every note is under 120 lines; both agent files are 47 lines and byte-identical.
+- The shared review queue is in [[05-Handoff-Queue]].
+
+## 2026-12-12 · Opus · review fixes `c8971ad`, `45e8aee`
+- **Changed:** narrow SnapTrade auto-reset; journal keyset paging, `source` filter and full-history SQL summary; `journal_source_shape` validated in Neon; the audit waits for journal requests to settle.
+- **Evidence:** typecheck, test (242 pass, 1 skip needing `TEST_DATABASE_URL`) and build pass; audit:site and audit:mobile at 0 errors; Preview `options-giry57xyz` is aliased.
+- **Open:** the Postgres journal test is unexercised; Vercel CLI pin is 44.2.10 but 47.2.2 or later is required.
+
+## 2026-12-12 · Astra · Wheel and journal `a710ea2` … `ccdd06d`
+- **Changed:** trade journal auto-tracking; Wheel polish; sortable ranked columns; the 2-minute gate holds after a failed refresh; SnapTrade stale-credential recovery.
+- **Evidence:** desktop and mobile audits extended to every workspace tab.
+- **Open:** Preview sign-in failure under investigation, and the $6,082 balance above.

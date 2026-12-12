@@ -4,7 +4,21 @@ import test from 'node:test';
 import {capacity,cspSymbol,defaults,rankPuts,efficiencyPick,putHistory} from '../public/csp.js';
 const now=Date.parse('2026-12-10T16:00:00Z');
 const quote={ticker:'ABC',expiration:'2027-01-09',delta:-0.25,strike:50,bid:2.5,ask:2.6,multiplier:100,quoteAt:new Date(now).toISOString(),spot:55,volume:40,openInterest:60,source:'live'};
-const rank=(...changes:Record<string,unknown>[])=>rankPuts(changes.map(change=>({...quote,...change})),defaults,now);
+const rank=(...changes:Record<string,unknown>[])=>rankPuts(changes.map(change=>({...quote,asOf:quote.quoteAt,retrievedAt:quote.quoteAt,...change})),defaults,now);
+test('both scanner sides require all three live timestamps within the inclusive two-minute window',()=>{
+  for(const side of [{},{kind:'CALL',delta:.25,strike:60}]){
+    for(const key of ['quoteAt','asOf','retrievedAt']){
+      const edge=rank({...side,[key]:new Date(now-120000).toISOString()})[0];
+      assert.equal(edge.freshUntil,now);
+      assert.ok(edge.pick);
+      for(const bad of [null,'invalid',new Date(now-120001).toISOString(),new Date(now+5001).toISOString()]){
+        const row=rank({...side,[key]:bad})[0];
+        assert.equal(row.pick,undefined);
+        assert.equal(row.freshUntil,null);
+      }
+    }
+  }
+});
 test('CSP calendar normalization, inclusive targets and raw boundaries',()=>{
   const [r]=rank({});assert.deepEqual([r.dte,r.premium,r.collateral,r.actual,r.monthly,r.premium/r.dte,r.strike-r.bid],[30,250,5000,5,5,250/30,47.5]);
   const [short]=rank({expiration:'2026-12-25'});assert.equal(short.monthly,10);assert.equal(short.status,'In target');assert.equal(short.premium,250);

@@ -4,11 +4,17 @@ const nyHour = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', h
 const density = z => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
 
 export const contractSize = 100;
+export const QUOTE_MAX_AGE_MS = 120_000;
+/** Server-stamped quote times meet the browser clock: allow this much skew, never more. */
+export const CLOCK_SKEW_MS = 5_000;
 /** True while a chain will still be inside the 2-minute freshness limit `ahead` ms from now. For live quotes it uses the
  * older of retrievedAt and asOf (last trade), because retrievedAt is stamped when served and can hide feed-cache age. */
 export function quotesFresh(chain, now, ahead = 0) {
-  const times = [chain?.retrievedAt, chain?.dataSource === 'live' ? chain.asOf : null].map(value => Date.parse(value ?? '')).filter(Number.isFinite);
-  return times.length > 0 && now + ahead - Math.min(...times) <= 120_000;
+  const stamps = chain?.dataSource === 'live' ? [chain.retrievedAt, chain.asOf] : [chain?.retrievedAt];
+  return stamps.every(value => {
+    const age = now - Date.parse(value ?? '');
+    return age >= -CLOCK_SKEW_MS && age + ahead <= QUOTE_MAX_AGE_MS;
+  });
 }
 export const rate = .04;
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));

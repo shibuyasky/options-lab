@@ -62,6 +62,46 @@ const numeric = (value: unknown) =>
   (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) &&
   Number.isFinite(Number(value)) ? Number(value) : null;
 const currencyOf = (value?: string | null) => value?.trim().toUpperCase() || 'Unknown';
+
+// Account balances are independent of mark-to-market analytics. Never present
+// cash plus a partial list of positions as the broker's reported net equity.
+export function syncedUsd(accounts: BrokerPortfolio[]) {
+  const rows = accounts.filter(a => !a.balances?.length ||
+    a.balances.some(b => !b.currency || currencyOf(b.currency) === 'USD') ||
+    (a.positions ?? []).some(p => currencyOf(p.currency) === 'USD'));
+  const sum = (values: (number | null)[]) => {
+    if (!values.length || values.includes(null)) return null;
+    const total = values.reduce<number>((s, v) => s + (v ?? 0), 0);
+    return Number.isFinite(total) ? total : null;
+  };
+  const accountTotals = rows.map(a => {
+    const balances = a.balances?.filter(b => currencyOf(b.currency) === 'USD');
+    const balance = balances?.length === 1 ? balances[0] : null;
+    let reserved = 0;
+    let complete = Array.isArray(a.positions) && (!a.account?.dataFreshness || !!a.account.dataFreshness.positionsAsOf);
+    for (const p of a.positions ?? []) {
+      if (p.kind !== 'option' || p.putCall?.toUpperCase() === 'CALL') continue;
+      const quantity = numeric(p.quantity), strike = numeric(p.strike), size = numeric(p.multiplier);
+      if (quantity !== null && quantity >= 0) continue;
+      if (p.currency && currencyOf(p.currency) !== 'USD') continue;
+      if (!p.currency || p.putCall?.toUpperCase() !== 'PUT' || quantity === null ||
+          !strike || strike < 0 || !size || size < 0) { complete = false; break; }
+      reserved += -quantity * strike * size;
+    }
+    const cash = numeric(balance?.cash);
+    return {net:numeric(balance?.netValue), power:numeric(balance?.optionsBuyingPower ?? balance?.buyingPower),
+      collateral:complete ? reserved : null, free:complete && cash !== null ? Math.max(0, cash - reserved) : null};
+  });
+  const oldest = (times: number[]) => times.length && times.every(Number.isFinite)
+    ? new Date(Math.min(...times)).toISOString() : null;
+  return {
+    netLiquidity:sum(accountTotals.map(a=>a.net)), buyingPower:sum(accountTotals.map(a=>a.power)),
+    putCollateral:sum(accountTotals.map(a=>a.collateral)), unreservedCash:sum(accountTotals.map(a=>a.free)),
+    syncedAt:oldest(rows.map(a=>new Date(a.synced_at ?? '').getTime())),
+    balancesAsOf:oldest(rows.map(a=>Date.parse(a.account?.dataFreshness?.balancesAsOf ?? ''))),
+    positionsAsOf:oldest(rows.map(a=>Date.parse(a.account?.dataFreshness?.positionsAsOf ?? ''))),
+  };
+}
 const tickerOf = (position: BrokerPosition) => position.ticker?.trim().toUpperCase();
 const holdingKey = (currency: string, ticker: string) => `${currency}:${ticker}`;
 function underlyingSpot(currency: string, ticker: string, spots: ReturnType<typeof syncedSpots>,
@@ -454,18 +494,20 @@ export function computePortfolioTelemetry(accounts: BrokerPortfolio[], now: numb
     a.sector.localeCompare(b.sector));
 
   const usdHoldings = tickerConcentration.filter(row => row.currency === 'USD');
+  const synced = syncedUsd(accounts);
   return {
     asOf: metrics.asOf, accountCount: metrics.accountCount,
     currencies: metrics.currencies.map(({currency, capital, greeks}) => {
       const buyingPower = power.get(currency);
       const completePower = buyingPower?.count === capital.accountCount;
       const holdings = tickerConcentration.filter(row => row.currency === currency);
+      const netLiquidity = currency === 'USD' ? synced.netLiquidity : capital.netValue;
       return {
-        currency, netLiquidity: capital.netValue,
+        currency, netLiquidity,
         optionsBuyingPower: completePower ? buyingPower.total : null,
         buyingPowerSource: completePower ? buyingPower.generic ? 'includes-broker-buying-power' : 'broker-options-buying-power' : null,
-        cashReservePct: capital.cashAccounts === capital.accountCount && capital.cash !== null && capital.netValue !== null
-          ? percent(capital.cash, capital.netValue) : null,
+        cashReservePct: capital.cashAccounts === capital.accountCount && capital.cash !== null && netLiquidity !== null
+          ? percent(capital.cash, netLiquidity) : null,
         dailyThetaDecay: greeks.theta, vegaPerIvPoint: greeks.vega, greeks,
         unestimatedOptionPositions: holdings.reduce((sum, row) => sum + row.unestimatedOptionPositions, 0),
       };

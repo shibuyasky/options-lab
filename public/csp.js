@@ -1,4 +1,9 @@
-import {calendarDays,marketDay} from './components/optionMath.js';
+import {calendarDays,marketDay,quotesFresh,QUOTE_MAX_AGE_MS,CLOCK_SKEW_MS} from './components/optionMath.js';
+
+export function chainContract(chain, contract, kind) {
+  return {...contract, kind, ticker:chain.symbol, spot:chain.spot, source:chain.dataSource,
+    provider:chain.provider, asOf:chain.asOf, retrievedAt:chain.retrievedAt};
+}
 
 export const defaults = {low:5, high:10, from:0, to:45, minDays:1, maxDelta:0.30, spread:20, oi:10, volume:1};
 export const cspSymbol = prompt => {
@@ -48,9 +53,17 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
     if (dte > 45 || dte < 0) reasons.push('Outside the 0–45 DTE strategy');
     if (!standard) reasons.push('Standard 100-share deliverable unverified');
     if (!['live','delayed','manual'].includes(c.source)) reasons.push('Modeled quote');
-    const freshness = c.source === 'live' ? 120000 : 20*60000;
-    if (!(age >= 0 && age <= freshness)) reasons.push(c.source === 'live' ? 'Live quote older than 2 minutes or time unknown' : 'Quote older than 20 minutes or time unknown');
-    if (dte === 0) reasons.push('Expires today: 30-day equivalent undefined');
+    const freshness = c.source === 'live' ? QUOTE_MAX_AGE_MS : 20*60000;
+    let freshUntil = null;
+    if (c.source === 'live') {
+      if (!quotesFresh({dataSource:'live',asOf:c.asOf,retrievedAt:c.retrievedAt},now)) {
+        reasons.push('Quotes older than two minutes or invalid timestamp');
+      } else if (age >= -CLOCK_SKEW_MS && age <= freshness) {
+        freshUntil = Math.min(Date.parse(c.asOf),Date.parse(c.retrievedAt),Date.parse(c.quoteAt)) + freshness;
+      }
+    }
+    if (!(age >= -CLOCK_SKEW_MS && age <= freshness)) reasons.push(c.source === 'live' ? 'Live quote older than 2 minutes or time unknown' : 'Quote older than 20 minutes or time unknown');
+    if (dte === 0) reasons.push('Expires today. No 30-day equivalent.');
     else if (!(dte >= limits.minDays)) reasons.push('Below minimum recommendation DTE');
     if (!(c.bid > 0 && spread !== null && spread >= 0 && spread <= limits.spread)) reasons.push('Missing, crossed or wide quote');
     if (!(c.openInterest >= limits.oi && c.volume >= limits.volume) || c.openInterest == null || c.volume == null) reasons.push('Liquidity below threshold or unknown');
@@ -61,7 +74,7 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
     const stress=priced && standard && c.spot>0 ? 100*(c.bid+(call ? Math.min(stressSpot,c.strike)-c.spot : -Math.max(0,c.strike-stressSpot))) : null;
     const downside=collateral && stress!==null ? Math.max(0,-stress/collateral) : Infinity;
     const distance=c.spot>0 ? Math.abs(c.strike/c.spot-1) : 0;
-    return {...c,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
+    return {...c,freshUntil,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
   }).sort((a,b)=> Number(Boolean(a.reasons.length))-Number(Boolean(b.reasons.length)) || a.gap-b.gap ||
     a.spread-b.spread || a.downside-b.downside || b.distance-a.distance || b.openInterest-a.openInterest || b.volume-a.volume || b.monthly-a.monthly ||
     a.ticker.localeCompare(b.ticker) || a.expiration.localeCompare(b.expiration) || a.strike-b.strike || String(a.symbol).localeCompare(String(b.symbol)));

@@ -213,7 +213,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
             // A refresh that landed while this scan ran is newer than the chain the scan captured.
-            session.wheelScan = withFreshChain(result, chain) ?? result;
+            session.wheelScan = withFreshChain(result, chain) ?? {error:true};
+            if (session.wheelScan.error) session.discovery = null;
             renderWheel(chain, session.wheelScan);
           }
         })();

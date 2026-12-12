@@ -1,11 +1,31 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {blackScholes} from '../src/services/blackScholes.ts';
-import {computePortfolioAnalytics, computePortfolioTelemetry, missingUsdUnderlyingTickers,
+import {computePortfolioAnalytics, computePortfolioTelemetry, missingUsdUnderlyingTickers, syncedUsd,
   telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
 import type {BrokerPosition} from '../src/services/portfolioAnalytics.ts';
 
 const now = Date.parse('2026-01-08T21:00:00Z');
+
+test('USD snapshot uses only broker equity and reserves short puts per account',()=>{
+  const account={account_id:'a',synced_at:new Date(now),balances:[{currency:'USD',cash:'100',netValue:'6082',buyingPower:'45'}],
+    positions:[option('AAA',-1,-100,{strike:25,multiplier:100,putCall:'PUT'})]};
+  const second={account_id:'b',synced_at:new Date(now-10000),positions:[],
+    balances:[{currency:'USD',cash:'900',netValue:'1100',buyingPower:'150'}]};
+  assert.deepEqual(syncedUsd([account,second,{...second,balances:[{currency:'CAD',cash:'50'}]}]),{
+    netLiquidity:7182,buyingPower:195,putCollateral:2500,unreservedCash:900,
+    syncedAt:new Date(now-10000).toISOString(),balancesAsOf:null,positionsAsOf:null});
+  const current=new Date(now).toISOString(), old=new Date(now-86400000).toISOString();
+  const timed=syncedUsd([{...account,account:{dataFreshness:{balancesAsOf:current,positionsAsOf:old}}},
+    {...second,account:{dataFreshness:{balancesAsOf:current,positionsAsOf:current}}}]);
+  assert.equal(timed.balancesAsOf,current);
+  assert.equal(timed.positionsAsOf,old);
+  const pending={...account,balances:[{currency:'USD',cash:'900'}]};
+  assert.equal(syncedUsd([pending,second]).netLiquidity,null);
+  assert.equal(computePortfolioTelemetry([pending],now).currencies[0].netLiquidity,null);
+  assert.equal(syncedUsd([{...account,positions:[option('AAA',-1,-100,{putCall:'PUT'})]}]).unreservedCash,null);
+  assert.equal(syncedUsd([]).putCollateral,null);
+});
 const expiration = '2027-01-08';
 const equity = (ticker: string, quantity: number, marketValue: number, currency = 'USD'): BrokerPosition =>
   ({kind: 'stock', ticker, quantity, marketValue, currency});

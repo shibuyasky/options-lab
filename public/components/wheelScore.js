@@ -1,7 +1,7 @@
 // Wheel quality scoring for cash-secured puts and covered calls.
 // Pure functions shared by the Wheel terminal and its tests. The server copy in
 // src/services/wheelScore.ts must stay numerically identical (tests/wheelScore.test.ts checks parity).
-import {rankPuts} from '../csp.js';
+import {chainContract, rankPuts} from '../csp.js';
 
 export const GOOD_SCORE = 65;
 export const TARGET_30D = {low: 5, high: 10};
@@ -172,7 +172,7 @@ export function pickBestWorst(rows) {
 /** Rank one side of a chain with the CSP quote checks, then attach Wheel scores. Failed checks cap a score at 44 (Avoid). */
 export function rateContracts(chain, side, now = Date.now()) {
   const contracts = (side === 'PUT' ? chain.puts : chain.calls) ?? [];
-  const rows = rankPuts(contracts.map(c => ({...c, kind: side, ticker: chain.symbol, spot: chain.spot, source: chain.dataSource})), undefined, now);
+  const rows = rankPuts(contracts.map(c => chainContract(chain,c,side)), undefined, now);
   for (const row of rows) {
     const rated = wheelScore({absDelta: finite(row.delta) ? Math.abs(row.delta) : NaN, return30dPct: row.monthly,
       spreadPct: row.spread, openInterest: row.openInterest, volume: row.volume});

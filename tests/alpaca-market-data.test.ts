@@ -48,7 +48,7 @@ test('SIP and OPRA requests map paginated real quotes, metadata, volume and Gree
  assert.equal(chain.calls[0].delta,.25);assert.equal(chain.puts[0].delta,-.25);
  assert.equal(chain.puts[0].volume,30);assert.equal(chain.calls[0].multiplier,100);
  assert.equal(chain.puts[0].quoteAt,stamp);
- const ranked=rankPuts([...chain.puts,...chain.calls].map(c=>({...c,ticker:'ABC',spot:chain.spot,source:chain.dataSource})),undefined,now);
+ const ranked=rankPuts([...chain.puts,...chain.calls].map(c=>({...c,ticker:'ABC',spot:chain.spot,source:chain.dataSource,asOf:chain.asOf,retrievedAt:chain.retrievedAt})),undefined,now);
  assert.equal(ranked.length,2);
  for(const c of ranked){assert.deepEqual(c.reasons,[]);assert.equal(c.status,'In target');}
  const legacy=await createOptionChainProvider(env,{fetcher}).getChain('ABC',now);

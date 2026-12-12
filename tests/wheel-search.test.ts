@@ -6,7 +6,7 @@ import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshC
 const now=Date.parse('2026-12-01T16:00:00Z');
 function chain(date:string, bid:number, delta:number) {
   const contract={strike:125,bid,ask:bid+.05,delta,expiration:date,multiplier:100,volume:40,openInterest:250,quoteAt:new Date(now).toISOString()};
-  return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',retrievedAt:new Date(now).toISOString(),expiration:date,puts:[contract],calls:[],
+  return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',asOf:new Date(now).toISOString(),retrievedAt:new Date(now).toISOString(),expiration:date,puts:[contract],calls:[],
     expirations:[{date:'2026-12-31',dte:30},{date:'2026-12-15',dte:14},{date:'2026-12-08',dte:7},{date:'2027-02-01',dte:62}]};
 }
 test('shorter eligible put wins over a below-target month and a higher-credit unsafe contract',async()=>{
@@ -48,10 +48,14 @@ test('a refreshed chain replaces its expiration only when it comes from the same
   const scan={chains:[a,b],missing:[],total:2};
   assert.equal(withFreshChain(scan,{...a,v:2})?.chains[0].v,2);
   assert.equal(withFreshChain(scan,{...a,provider:'Delayed feed'}),null,'never mix feeds in one ranking');
+  assert.equal(withFreshChain(scan,{...a,expiration:'2027-02-19',provider:'Delayed feed'}),null);
   assert.equal(withFreshChain(scan,{...a,expiration:'2027-02-19'}),scan,'other expirations leave the scan alone');
 });
 
 test('kept live chains past the two-minute gate are flagged, not ranked as fresh', () => {
+  for(const asOf of [null, 'invalid',new Date(now+5001).toISOString()]) {
+    assert.equal(wheelDecision([{...chain('2026-12-15',3.125,-.25),asOf}],'PUT',now).match,undefined);
+  }
   const old=chain('2026-12-18',1.2,-.25);
   Object.assign(old,{dataSource:'live',retrievedAt:new Date(now-121000).toISOString(),asOf:new Date(now).toISOString()});
   assert.match(JSON.stringify(wheelDecision([old],'PUT',now)),/Quotes older than two minutes/);

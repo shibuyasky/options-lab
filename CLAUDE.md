@@ -1,12 +1,48 @@
-# Options Lab (`options-lab`)
+# Options Lab (`options-lab`) · agent routing
+`CLAUDE.md` (Claude Code) and `AGENTS.md` (Codex) are identical: edit both together.
 
-## Stack & Architecture
-- Frontend: Vanilla JS/HTML/CSS in `public/` (`app.js`, `index.html`, `styles.css`, `autopilot.js`, `components/wheelTerminal.js`)
-- Backend: TypeScript services in `src/services/` (`autopilot.ts`, `tradeProposals.ts`, `snaptrade.ts`)
-- Deployment: Vercel (`vercel --prod`), Neon Postgres (RLS via `app.session_hash`), SnapTrade brokerage sync
+## Context tiers (load the least that answers the question)
+| Tier | Read | When |
+|---|---|---|
+| 1 · always first | `docs/obsidian/00-Home.md` + `docs/obsidian/05-Handoff-Queue.md` | Every session, before any source search |
+| 2 · targeted | ONE linked note for the subsystem you touch | Never bulk-read the vault |
+| 3 · symbols | `graphify-out/` (`GRAPH_REPORT.md`, `graph.json`) | Exact symbol/file dependency lookups |
+| 4 · source | Only the files tiers 1–3 point to | Last |
 
-## Working Rules
-- Delegate file searches to the `Explore` (haiku) agent, test/build runs to `test-runner` (haiku), and diff reviews to `code-reviewer` (sonnet).
-- Always run `npm run typecheck`, `npm test`, and `npm run build` before finishing a task.
-- Never remove SnapTrade stale-credential auto-recovery in `src/services/snaptrade.ts` or live brokerage sync UI indicators.
-- After `npm run typecheck`, `npm test`, and `npm run build` all pass, automatically stage changes (`git add -A`), commit with a concise message, and push to the current GitHub branch (`git push`). Never push if any check fails.
+| Touching | Tier-2 note |
+|---|---|
+| Routes, services, DB, RLS | `docs/obsidian/01-Architecture.md` |
+| Auth0, APP_ORIGIN, Preview, SnapTrade/Robinhood OAuth, deploy | `docs/obsidian/02-Auth-and-Preview.md` |
+| Wheel scoring, quotes, chain/ladder UI, tickets | `docs/obsidian/03-Wheel-Invariants.md` |
+| Bugs, history, open items | `docs/obsidian/04-Known-Issues-and-Changelog.md` |
+
+Graphify = what calls what (AST facts). Obsidian = intent, invariants, handoffs. Never copy one into the other.
+
+## Operating rules
+1. **Tier 1 first.** Read `docs/obsidian/00-Home.md` and `docs/obsidian/05-Handoff-Queue.md` before searching any source files. Update the vault when architecture or routes change.
+2. **Tier 2 only.** Open the single note for the subsystem you touch.
+3. **Graphify vs Obsidian.** Use `graphify-out/` for symbol lookups and `docs/obsidian/` for architecture intent, invariants and handoffs.
+4. **Compound at sprint end.** Before finishing a sprint or PR, run `docs/obsidian/templates/compound-checklist.md`:
+   - update the affected note;
+   - append a 3-line entry to `04-Known-Issues-and-Changelog.md`;
+   - update `05-Handoff-Queue.md`.
+5. **Parallel safety.** One agent owns code edits at a time, named under "Code owner" in `05-Handoff-Queue.md`. The other agent writes only to `docs/obsidian/research/` and `05-Handoff-Queue.md`.
+
+## Hard rules
+- Paper trading only. Never enable live order execution.
+- Never remove SnapTrade stale-credential auto-recovery (`src/services/snaptrade.ts`) or the live brokerage sync indicators.
+- Deploy only to Vercel **Preview** and assign the fixed alias. Never merge `main` or promote production.
+- Invoke `qa_hunter` via /subagents or ask "Run qa_hunter against the current diff". Use fresh command results.
+- Never print or commit secrets (`.env*`, connection strings, tokens).
+- Delegate file searches to `Explore` (haiku), test/build runs to `test-runner` (haiku), and diff reviews to `code-reviewer` (sonnet). Codex uses `.codex/agents/qa_hunter.toml` for audits.
+
+## Verify, then ship
+```sh
+npm run typecheck && npm test && npm run build
+npm run audit:site     # 1440px
+npm run audit:mobile   # 390px
+```
+After every check passes:
+- Stage only the files you changed: `git add <paths>`, never `git add -A`, because the other agent may have work in the tree.
+- Commit with a concise message and push the current feature branch.
+- Never push if any check fails.

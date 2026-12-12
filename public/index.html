@@ -51,13 +51,16 @@
       </div>
     </div>
     <div class="account-ribbon">
-      <div class="account-mode"><span class="eyebrow">Account overview</span><span id="account-mode">Paper preview · USD</span></div>
+      <div class="account-mode"><span class="eyebrow" id="account-mode">Demo / Practice Balance</span><span id="account-age">Simulated · USD</span></div>
       <dl class="account-summary" aria-label="USD account summary" tabindex="0">
-        <div><dt>Net Liq</dt><dd id="account-net">—</dd></div>
-        <div><dt>Buying Power</dt><dd id="account-power">—</dd></div>
-        <div><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
-        <div><dt title="Portfolio beta-weighted delta in equivalent SPY shares">β-Weighted Δ</dt><dd id="account-delta">—</dd></div>
-        <div><dt>Daily Theta $</dt><dd id="account-theta">—</dd></div>
+        <div><dt>Net liquidity</dt><dd id="account-net">—</dd></div>
+        <div data-account-live hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
+        <div><dt id="power-label">Buying power</dt><dd><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
+          <div data-account-live hidden><dt title="Tracked USD cycles from the last Wheel Ledger import">Active cycles · Ledger</dt><dd id="account-cycles">—</dd></div>
+        <div data-account-live hidden><dt title="Net option premiums on tracked USD cycles closed in the past 30 days">Realized premium · 30d</dt><dd id="account-premium">—</dd></div>
+        <div data-account-demo><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
+        <div data-account-demo><dt title="Portfolio beta-weighted delta in equivalent SPY shares">β-Weighted Δ</dt><dd id="account-delta">—</dd></div>
+        <div data-account-demo><dt>Daily Theta $</dt><dd id="account-theta">—</dd></div>
       </dl>
     </div>
     <div class="watch-ribbon">
@@ -247,7 +250,7 @@
               </div>
               <div class="builder-actions">
                 <button type="button" id="connect-broker" class="button-primary">Connect brokerage</button>
-                <button type="button" id="sync-broker" disabled title="Connect a brokerage first" aria-describedby="sync-help">Sync Broker</button>
+                <button type="button" id="sync-broker" disabled title="Connect a brokerage first" aria-describedby="sync-help">Sync now</button>
                 <span id="sync-help" class="sr-only">Connect a brokerage first</span>
               </div>
             </div>

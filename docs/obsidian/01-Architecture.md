@@ -1,0 +1,52 @@
+---
+title: 01-Architecture
+updated: 2026-12-12
+owner: shared
+tags: [options-lab, architecture]
+---
+
+# Architecture
+[[00-Home]] · [[02-Auth-and-Preview]] · [[03-Wheel-Invariants]] · details in `docs/ARCHITECTURE.md`
+
+## Request flow
+`public/` (Vanilla ES modules, no bundler) → `fetch('/api/…')` → `api/[...route].ts` → `src/api-input.ts` (validation) + `src/rate-limit.ts` → `src/services/*` → Neon Postgres
+
+## Frontend (`public/`)
+| Area | Files |
+|---|---|
+| Shell, live sync, header | `index.html`, `app.js`, `liveMode.js`, `terminal.js` |
+| Portfolio | `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js` |
+| Chain + Wheel | `components/optionStrategyLab.js`, `optionChainTable.js`, `wheelTerminal.js`, `wheelSearch.js`, `wheelScore.js`, `optionMath.js` |
+| CSP ranking | `csp.js`, `cspWorkspace.js` |
+| Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
+| Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` |
+| Tickets (paper) | `tradeTicket.js`, `ticketPreview.js`, `components/stagedGuardrail.js` |
+| Builder and analysis | `strategyBuilder.js`, `autopilot.js`, `backtestChart.js` |
+| Shell, portfolio and ladder styles | `styles.css`, `autopilot.css`, `components/optionStrategyLab.css` |
+
+## UI routes under `/api/`
+- Sync now uses POST `brokers/sync` and applies its response immediately. GET `portfolio` reads the tenant snapshot. Both use `portfolioAnalytics.ts → syncedUsd`. GET `portfolio/telemetry` adds risk analytics. Keep market estimates separate from synced net equity.
+- Use the oldest USD sync, balance and position timestamps. Flag provider lag after ten minutes or if unknown. Reserve short puts at strike × size × quantity within each account. Sum nonnegative unreserved cash.
+- GET `wheel` reads imported transactions, POST imports and PATCH changes tracking. Header metrics count tracked USD cycles and net premiums on cycles closed within 30 days. Hide them if open cycles disagree with positions.
+- Scanner and Research use GET `market/chain`, `market/overview` and `market/symbols`. Insights use POST `analysis/portfolio` and `analysis/autopilot`.
+- Trade Guardrails uses GET/POST `trades/proposals`. See GET `risk/status`. Other tools use `strategies`, `journal`, `alerts` and POST `backtest`.
+
+## API and services
+- **One router:** `api/[...route].ts`.
+  - Writes need an exact `Origin === APP_ORIGIN` plus a JSON content type.
+  - Tenant work runs inside `tenant(sessionHash, fn)`.
+  - `GET /api/journal` takes `limit`, `cursor` and `source=all|auto|manual`, and returns `hasMore`, `nextCursor` and a full-history `summary`.
+- **Services:**
+  - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
+  - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `optionChainProvider.ts`, `robinhoodChain.ts`.
+  - Wheel and trades: `wheelLedger.ts`, `journal.ts`, `alerts.ts`, `tradeProposals.ts`, `tradeGuardrails.ts`.
+
+## Database (Neon Postgres)
+- **Schema:** `database/migrate_all.sql`. It is idempotent and applied with `npm run db:migrate` using the owner role and the direct (non-pooler) URL.
+- **RLS:** a transaction-local `app.session_hash` scopes every tenant row. The runtime role is `options_lab_runtime` (`database/runtime-role.sql`).
+- **Constraints:** `journal_source_shape` has been validated (2026-12-12).
+
+## Integrations
+- **SnapTrade:** brokerage data, read-only. Notes in [[02-Auth-and-Preview]].
+- **Robinhood:** quotes through a localhost OAuth connector. See `docs/ROBINHOOD-QUOTES.md`.
+- **Never enable live execution.**

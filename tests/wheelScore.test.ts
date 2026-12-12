@@ -75,6 +75,7 @@ const quote = (strike: number, bid: number, ask: number, delta: number, extra: R
   quoteAt: new Date(now).toISOString(), openInterest: 400, volume: 60, ...extra,
 });
 const chain = {symbol: 'ABC', spot: 100, dataSource: 'live', provider: 'Test', expiration: '2027-01-09',
+  asOf:new Date(now).toISOString(), retrievedAt:new Date(now).toISOString(),
   puts: [quote(95, 5.10, 5.20, -.24), quote(90, .90, 1.50, -.12, {openInterest: 4, volume: 0}), quote(97, 3.5, 3.6, -.33)],
   calls: [quote(105, 2.60, 2.70, .22), quote(110, .40, .80, .08)]};
 

@@ -1,10 +1,18 @@
-import {node,money} from './ui.js';
+import {node,money,timeLabel} from './ui.js';
 import {accountLabel} from './formatters.js';
 import {calendarDays} from './components/optionMath.js';
-import {capacity,defaults,rankPuts,putHistory,efficiencyPick} from './csp.js';
+import {capacity,chainContract,defaults,rankPuts,putHistory,efficiencyPick} from './csp.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
 const dollars = n => Number.isFinite(n) ? money(n) : 'Unknown';
+function capacitySource(account) {
+  const stamps=account?.account?.dataFreshness;
+  const oldest=Math.min(Date.parse(stamps?.balancesAsOf),Date.parse(stamps?.positionsAsOf));
+  const now=Date.now();
+  if(!Number.isFinite(oldest) || oldest>now) return 'Broker snapshot time unknown. Sync before relying on capacity.';
+  return 'Broker snapshot as of '+timeLabel(oldest)+
+    (now-oldest>600000 ? ' · Stale. Sync before relying on capacity.' : '.');
+}
 const columns = ['ticker','expiration','strike','bid','ask','multiplier','quoteAt','spot','volume','openInterest','delta'];
 const tickerRE = /^[A-Z][A-Z0-9.-]{0,14}$/;
 function parseRows(text) {
@@ -42,7 +50,7 @@ export function setupCsp(root,api) {
     inputs[key]=input;
   }
   const scan=node('button','Scan contracts');form.append(settings,scan);
-  let accounts=[],rows=[],selected=[],active, generation=0;
+  let accounts=[],rows=[],selected=[],active,expiryTimer,generation=0;
   const account=field(root,'Cash account',node('select'));const sort=field(root,'Sort by',node('select'));
   const scanHistory=node('button','Scan my traded tickers'), historyNote=node('p'), decision=node('p');
   scanHistory.type='button';
@@ -83,6 +91,7 @@ export function setupCsp(root,api) {
     if(sort.value==='30-day return')data.sort((a,b)=>(b.monthly??-Infinity)-(a.monthly??-Infinity));
     if(sort.value==='Expiration')data.sort((a,b)=>a.expiration.localeCompare(b.expiration));
     const cashAccount=accounts.find(a=>a.account_id===account.value);
+    const source=cashAccount && side.value==='PUT' ? capacitySource(cashAccount) : '';
     const efficient=efficiencyPick(rows,side.value==='CALL'?null:cashAccount);
     const durationGap=r=>{
       const median=history.get(r.ticker)?.medianDays;
@@ -93,6 +102,7 @@ export function setupCsp(root,api) {
     decision.textContent=efficient?'Efficiency pick: '+efficient.ticker+' '+dollars(efficient.strike)+' '+(efficient.kind==='CALL'?'call':'put')+' expiring '+efficient.expiration+' earns '+dollars(efficient.premium)+' gross on '+dollars(efficient.collateral)+' reserved for '+efficient.dte+' days ('+pct(efficient.actual)+' for the term, '+pct(efficient.monthly)+' per 30 days). Compared at the nearest target distance, then by 30-day return and lower collateral.':'';
     if(familiar)decision.textContent+=' History match: '+familiar.ticker+' '+dollars(familiar.strike)+' put expiring '+familiar.expiration+'; '+history.get(familiar.ticker).closed+' closed put cycles in this account. Ranked by target fit, number of closed cycles, then proximity to typical holding time. Open its details for gains and losses.';
     if(familiar && efficient && efficient!==familiar)decision.textContent+=' Compared with the history match, the efficiency pick changes reserved cash by '+dollars(efficient.collateral-familiar.collateral)+', duration by '+(efficient.dte-familiar.dte)+' days, and 30-day return by '+(efficient.monthly-familiar.monthly).toFixed(2)+' percentage points.';
+    if(source)decision.textContent+=' '+source;
     for(const r of data){
       const tr=body.insertRow(), box=node('input');box.type='checkbox';box.checked=selected.includes(r);box.disabled=!box.checked&&selected.length===2;
       box.setAttribute('aria-label','Compare '+r.ticker+' '+r.expiration+' '+r.strike);
@@ -101,6 +111,7 @@ export function setupCsp(root,api) {
       const details=node('details');details.append(node('summary',[r.pick==='Closest match'?r.pick+' ('+r.gap.toFixed(2)+' pp away)':r.pick,r.status,r===familiar?'History match':'',r===efficient?'Efficiency pick':'',r.dte>0&&r.dte<7?'Short term: normalization magnified':'',r.intrinsic>0?'ITM':''].filter(Boolean).join(' · ')));
       const lots=capacity(accounts.find(a=>a.account_id===account.value),r.collateral);
       const metrics=['Source '+r.provider+' ('+r.source+')','Quote '+(r.quoteAt??'unknown'),'Ask '+dollars(r.ask),'Spread '+pct(r.spread),'OI '+(r.openInterest??'unknown'),'Volume '+(r.volume??'unknown'),'Gross premium '+dollars(r.premium),'Loss at expiration if shares fall to zero '+dollars(r.collateral!=null&&r.premium!=null?r.collateral-r.premium:null),'Premium/day '+dollars(r.premium!=null&&r.dte>0?r.premium/r.dte:null),'Breakeven '+dollars(r.bid!=null?(r.kind==='CALL'?r.spot:r.strike)-r.bid:null),'Strike vs spot '+pct(r.spot>0?100*(r.strike/r.spot-1):null),'Intrinsic/share '+dollars(r.intrinsic),'Extrinsic/share '+dollars(r.intrinsic!=null&&r.bid!=null?r.bid-r.intrinsic:null),'Delta '+(r.delta??'unknown')+(r.deltaSource==='modeled'?' (modeled)':''),'IV '+pct(r.iv!=null?100*r.iv:null),'Earnings '+(r.earnings??'unknown'),r.kind==='CALL'?'Coverage requires 100 available shares':lots===null?'Buying power unknown':lots+' affordable contracts'];
+      if(source)metrics.push(source);
       metrics.push('If the stock falls 20% by expiration, estimated position P&L '+dollars(r.stress));
       if(r.kind==='CALL')metrics.push('If called away: receive '+dollars(r.strike*100)+' for the shares plus the premium. Stock gain/loss versus current value '+dollars((r.strike-r.spot)*100)+'.');
       else metrics.push('Effective purchase price per assigned share '+dollars(r.bid!=null?r.strike-r.bid:null));
@@ -119,16 +130,23 @@ export function setupCsp(root,api) {
     output.className='table-scroll';output.replaceChildren(table);
   }
   function finish(raw,v){
+    clearTimeout(expiryTimer);
     const now=Date.now();
     rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}),v,now);selected=[];
     const picks=rows.filter(r=>r.pick);summary.textContent=picks.map(r=>r.ticker+' '+dollars(r.strike)+' '+(r.kind==='CALL'?'call':'put')+', '+r.expiration+' · '+r.pick+' · '+pct(r.actual)+' contract / '+pct(r.monthly)+' per 30 days').join(' | ') ||
       (rows.length?'No eligible recommendation. '+[...new Set(rows.flatMap(r=>r.reasons))].join('. '):'No contracts in this expiration range.');
     if(picks.length && picks.every(r=>r.gap>0))summary.textContent='No eligible contracts meet the target. '+summary.textContent;
     render();
+    const next=rows.reduce((min,row)=>Math.min(min,row.freshUntil ?? Infinity),Infinity);
+    if(Number.isFinite(next)){
+      const id=generation;
+      expiryTimer=setTimeout(()=>{if(id===generation)finish(raw,v);},Math.max(1,next+1-Date.now()));
+    }
   }
   async function run(symbol,target){
     if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
     if(symbol)tickers.value=symbol;
+    clearTimeout(expiryTimer);
     const id=++generation;active?.abort();active=new AbortController();const signal=active.signal;
     rows=[];selected=[];decision.textContent=summary.textContent=compare.textContent='';output.replaceChildren();
     try{
@@ -145,7 +163,7 @@ export function setupCsp(root,api) {
             status.textContent='Scanning '+ticker+' · '+e.date;
             try{const chain=e.date===first.expiration?first:await get(e.date);
               if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
-              raw.push(...(side.value==='CALL'?chain.calls:chain.puts).map(c=>({...c,kind:side.value,ticker,spot:chain.spot,source:chain.dataSource,provider:chain.provider,earnings:earnings?.date && earnings.date<=e.date?earnings.date+' ('+earnings.status+')':null})));
+              raw.push(...(side.value==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,side.value),earnings:earnings?.date && earnings.date<=e.date?earnings.date+' ('+earnings.status+')':null})));
             }catch(err){errors.push(ticker+' '+e.date+' '+err.message);}
           }
         }catch(err){errors.push(ticker+' '+err.message);}
@@ -160,5 +178,5 @@ export function setupCsp(root,api) {
   account.onchange=()=>{void loadHistory();};sort.onchange=render;
   function setAccounts(list){accounts=list;const previous=account.value;account.replaceChildren(new Option('Unselected',''));for(const a of list)account.add(new Option(accountLabel(a.account),a.account_id));if(list.some(a=>a.account_id===previous))account.value=previous;void loadHistory();}
   setAccounts([]);
-  return {run:(symbol,target)=>{side.value='PUT';manual.hidden=false;return run(symbol,target);},setAccounts,reset(){generation++;active?.abort();rows=[];selected=[];setAccounts([]);output.replaceChildren();decision.textContent=summary.textContent=status.textContent=compare.textContent=csv.value='';reviewed.checked=false;}};
+  return {run:(symbol,target)=>{side.value='PUT';manual.hidden=false;return run(symbol,target);},setAccounts,reset(){generation++;clearTimeout(expiryTimer);active?.abort();rows=[];selected=[];setAccounts([]);output.replaceChildren();decision.textContent=summary.textContent=status.textContent=compare.textContent=csv.value='';reviewed.checked=false;}};
 }

@@ -23,10 +23,22 @@ let brokerageSyncing=false;
 function updateSyncButton() {
   const button = document.getElementById('sync-broker');
   button.disabled = !portfolioSyncAvailable || brokerageSyncing;
+  button.textContent = brokerageSyncing ? 'Syncing…' : 'Sync now';
   button.title = portfolioSyncAvailable ? 'Sync portfolio' : 'Connect a brokerage first';
   document.getElementById('sync-help').textContent = portfolioSyncAvailable ? '' : 'Connect a brokerage first';
 }
 const authOrigin = 'https://shibuyasky.us.auth0.com';
+const previewOrigin = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+function previewEntry() {
+  const target = new URL('/', previewOrigin);
+  const query = new URLSearchParams(location.search);
+  const symbol = query.get('symbol');
+  if (query.get('wheel') === 'robinhood' && /^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol ?? '')) {
+    target.searchParams.set('wheel', 'robinhood');
+    target.searchParams.set('symbol', symbol);
+  }
+  return target.href;
+}
 const redirectUri = new URL('/', location.origin).href;
 const transactionKey = 'options-lab.pkce';
 const status = document.getElementById('status');
@@ -70,7 +82,7 @@ async function requireAuthSuccess(response, fallback) {
   throw new AuthRequestError(typeof failure?.error === 'string' && failure.error ? failure.error : fallback);
 }
 
-async function readConfig(signal) {
+async function readConfig(signal, allowPreviewEntry = false) {
   const response = await api('config', {signal});
   await requireAuthSuccess(response, 'Browser sign-in is temporarily unavailable.');
   const config = await response.json();
@@ -90,9 +102,14 @@ async function readConfig(signal) {
     throw new AuthRequestError('Set OIDC_CLIENT_ID to the Auth0 SPA client ID.');
   }
   if (config.appOrigin !== location.origin) {
+    // Permit navigation only. A callback must always complete on its original host.
+    if (allowPreviewEntry && config.appOrigin === previewOrigin &&
+        /^https:\/\/options(?:-lab)?-[a-z0-9-]+-kevinmontoya459-5762\.vercel\.app$/.test(location.origin)) {
+      return {aliasOnly:true};
+    }
     throw new AuthRequestError('Set APP_ORIGIN to this deployment’s exact HTTPS origin without a trailing slash. Register ' + redirectUri + ' in the Auth0 SPA Allowed Callback URLs.');
   }
-  return config;
+  return {...config, aliasOnly:false};
 }
 
 async function startLogin(reportError = false) {
@@ -100,7 +117,12 @@ async function startLogin(reportError = false) {
   login.disabled = true;
   feedback(status, 'Opening sign-in…', 'loading');
   try {
-    const config = await readConfig(signal);
+    const config = await readConfig(signal, true);
+    if (signal.aborted) return;
+    if (config?.aliasOnly) {
+      location.assign(previewEntry());
+      return;
+    }
     if (!config) throw new AuthRequestError('Browser sign-in is unavailable on this deployment.');
     const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
     const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -224,13 +246,15 @@ async function renderSession(message) {
     if (typeof session?.capabilities?.snaptrade !== 'boolean') throw new Error();
     if (session.mode === 'demo') {
       const degraded = session.workspace.state === 'unavailable';
-      const config = !session.authenticated && session.capabilities.signIn && await readConfig(signal);
+      const config = !session.authenticated && session.capabilities.signIn && await readConfig(signal, true);
       if (signal.aborted) return;
+      login.dataset.aliasOnly = String(Boolean(config?.aliasOnly));
+      login.textContent = config?.aliasOnly ? 'Open Preview Alias' : 'Sign in to live workspace';
       login.hidden = !config;
       retry.hidden = !degraded;
       sessionControls.hidden = !session.authenticated;
       document.getElementById('role').textContent = session.user?.role ?? '';
-      feedback(status, message || (degraded ? 'Live workspace temporarily unavailable. You can launch the paper workspace now.' :
+      feedback(status, config?.aliasOnly ? 'Open the fixed Preview address to sign in securely.' : message || (degraded ? 'Live workspace temporarily unavailable. You can launch the paper workspace now.' :
         config ? 'Launch the paper workspace or sign in to connect a brokerage.' : 'Paper workspace ready.'));
       return;
     }
@@ -410,6 +434,9 @@ const connectBroker = document.getElementById('connect-broker');
 
 const LIVE_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 let lastSyncedTimestampMs = null;
+let balanceTimestampMs = null;
+let positionTimestampMs = null;
+let portfolioRequest = 0;
 let liveSyncTimerId = null;
 let liveTickerTimerId = null;
 let liveSyncPaused = false;
@@ -425,31 +452,29 @@ let movedOnly = false;
 const DOT = ' · ';
 
 function formatElapsedAgo(ms) {
-  if (!ms || Number.isNaN(ms)) return 'Live';
-  const sec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
-  if (sec < 3) return 'Live' + DOT + 'just now';
-  if (sec < 60) return 'Live' + DOT + sec + 's ago';
-  const min = Math.floor(sec / 60);
-  return 'Live' + DOT + min + 'm ' + (sec % 60) + 's ago';
+  if (!Number.isFinite(ms) || ms > Date.now()+5000) return 'time unknown';
+  const sec = Math.floor((Date.now() - ms) / 1000);
+  if (sec < 3) return 'just now';
+  if (sec < 60) return sec+'s ago';
+  if (sec < 3600) return Math.floor(sec/60)+'m ago';
+  if (sec < 86400) return Math.floor(sec/3600)+'h ago';
+  return Math.floor(sec/86400)+'d ago';
 }
 
 function netLiqParts() {
-  const value = liveNet ? liveNet.value : prevNetLiquidity;
-  const pill = movementPill('Net Liq', liveNet ? liveNet.change : lastNetMove);
-  if (liveNet) pill.title = 'Estimated change since the last broker sync (' + liveNet.marked + ' of ' + liveNet.total + ' holdings repriced)';
-  const label = node('span', 'Net Liq ' + (value === null ? '—' : money(value)) + (liveNet ? ' est.' : ''));
-  return [label, pill];
+  const parts = [movementPill('Net liq', lastNetMove)];
+  if (liveNet) {
+    const estimate = node('span', 'Market estimate '+money(liveNet.value));
+    estimate.title = liveNet.marked+' of '+liveNet.total+' holdings repriced · '+timeLabel(liveNet.asOf);
+    parts.push(estimate);
+  }
+  return parts;
 }
 
 function updateLiveNetLiquidity(live) {
   liveNet = live && Number.isFinite(live.value) ? live : null;
   // Only the Net Liq parts are replaced so the pause and filter buttons keep focus between ticks.
   document.getElementById('live-net-liq')?.replaceChildren(...netLiqParts());
-  if (!workspace.hidden) {
-    const net = document.getElementById('account-net');
-    net.textContent = money(liveNet?.value ?? prevNetLiquidity);
-    net.title = liveNet ? 'Estimated from market quotes · ' + timeLabel(liveNet.asOf) : 'Broker snapshot';
-  }
 }
 
 function movementPill(label, change, suffix = '') {
@@ -477,13 +502,21 @@ function recordPortfolioMovement(netLiq, theta) {
 }
 
 function liveStatusText() {
-  return liveSyncPaused
-    ? 'Paused' + DOT + (lastSyncedTimestampMs ? timeLabel(new Date(lastSyncedTimestampMs).toISOString()) : 'Live sync paused')
-    : formatElapsedAgo(lastSyncedTimestampMs);
+  return (liveSyncPaused ? 'Paused' + DOT : '') + 'Synced ' + formatElapsedAgo(lastSyncedTimestampMs) +
+    DOT + 'Broker balances ' + formatElapsedAgo(balanceTimestampMs) +
+    DOT + 'Positions ' + formatElapsedAgo(positionTimestampMs);
 }
 
 function renderLiveTicker() {
-  if (!portfolioConnected) return;
+  const age = document.getElementById('account-age');
+  if (!portfolioConnected || workspace.hidden) return;
+  const oldest = Math.min(balanceTimestampMs, positionTimestampMs);
+  const stale = [lastSyncedTimestampMs, oldest].some(ms =>
+    !Number.isFinite(ms) || ms > Date.now()+5000 || Date.now()-ms > LIVE_SYNC_INTERVAL_MS);
+  age.textContent = 'Synced '+formatElapsedAgo(lastSyncedTimestampMs) +
+    DOT+'Broker '+formatElapsedAgo(oldest);
+  age.title = liveStatusText();
+  age.dataset.stale = String(stale);
   brokerSnapshot.textContent = liveStatusText();
 }
 
@@ -552,17 +585,21 @@ if (!window.__optionsLabVisibilityBound) {
   });
 }
 
-function updateConnectionStatus(connected, syncedAt) {
+function updateConnectionStatus(connected, syncedAt, balancesAsOf, positionsAsOf) {
   brokerConnection.innerHTML = connected
-    ? '<span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Live</span>'
+    ? '<span class="live-badge"><span class="live-dot" aria-hidden="true"></span>Connected</span>'
     : portfolioSyncAvailable ? 'Connection pending' : 'Disconnected';
   brokerConnection.dataset.tone = connected ? 'positive' : '';
-  connectBroker.hidden = Boolean(connected);
-  if (syncedAt) {
-    const parsed = Date.parse(syncedAt);
-    lastSyncedTimestampMs = Number.isNaN(parsed) ? Date.now() : parsed;
-  } else if (connected && !lastSyncedTimestampMs) {
-    lastSyncedTimestampMs = Date.now();
+  connectBroker.hidden = Boolean(connected) || document.getElementById('sync-broker').hidden;
+  lastSyncedTimestampMs = Date.parse(syncedAt ?? '');
+  balanceTimestampMs = Date.parse(balancesAsOf ?? '');
+  positionTimestampMs = Date.parse(positionsAsOf ?? '');
+  if (connected) renderLiveTicker();
+  else if (!workspace.hidden) {
+    const age = document.getElementById('account-age');
+    age.textContent = 'Awaiting sync';
+    age.title = '';
+    age.removeAttribute('data-stale');
   }
   brokerSnapshot.textContent = connected
     ? liveStatusText()
@@ -583,6 +620,9 @@ function updateConnectionStatus(connected, syncedAt) {
 }
 
 function resetBrokerage() {
+  portfolioRequest++;
+  liveSyncPaused = movedOnly = false;
+  liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
   wheelHoldings.hidden=true;
   wheelHoldings.replaceChildren();
   portfolioConnected = false;
@@ -600,14 +640,16 @@ function resetBrokerage() {
   updateSyncButton();
 }
 
-async function loadBrokerage() {
+async function loadBrokerage(snapshot) {
+  const request = ++portfolioRequest;
   const {signal} = brokerageSession;
-  feedback(brokerStatus, 'Loading your portfolio…', 'loading');
+  const outdated = () => signal.aborted || request !== portfolioRequest;
+  if (!snapshot) feedback(brokerStatus, 'Loading your portfolio…', 'loading');
   busy(brokerTables, true);
   if (!brokerTables.childElementCount) brokerTables.append(skeleton());
   try {
-    const portfolio = await brokerApi('portfolio', 'GET', signal);
-    if (signal.aborted) return;
+    const portfolio = snapshot ?? await brokerApi('portfolio', 'GET', signal);
+    if (outdated()) return;
     portfolioConnected = portfolio.connected === true;
     portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
@@ -626,43 +668,42 @@ async function loadBrokerage() {
       ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
-    overview.render(portfolio.accounts, empty);
+    const usd = portfolio.usd;
+    const header = {net:usd?.netLiquidity, power:usd?.buyingPower, collateral:usd?.putCollateral, free:usd?.unreservedCash};
+    terminal.setAccount(header);
+    liveNet = null;
+    const previousTheta = prevDailyTheta;
+    recordPortfolioMovement(usd?.netLiquidity, null);
+    overview.render(portfolio.accounts, empty, usd);
     applyMovedOnlyFilter();
-    const latest = portfolio.accounts.map(account => account.synced_at).filter(Boolean).sort().at(-1);
-    updateConnectionStatus(portfolioConnected, latest);
-    feedback(brokerStatus);
-    if (!portfolio.accounts.length) terminal.setAccount();
-    else {
+    updateConnectionStatus(portfolioConnected, usd?.syncedAt, usd?.balancesAsOf, usd?.positionsAsOf);
+    feedback(brokerStatus, snapshot && portfolioConnected ? 'SnapTrade pull complete. Broker timestamps may lag.' : '');
+    if (portfolio.accounts.length) {
       try {
         const {data} = await brokerApi('portfolio/telemetry', 'GET', signal);
-        if (signal.aborted) return;
-        overview.telemetry(data, Date.parse(latest));
-        const usd = data.currencies.find(item => item.currency === 'USD');
-        recordPortfolioMovement(usd?.netLiquidity ?? null, usd?.dailyThetaDecay ?? null);
-        terminal.setAccount({
-          net: usd?.netLiquidity, power: usd?.optionsBuyingPower,
-          delta: usd ? data.betaWeightedSpyDelta : null, theta: usd?.dailyThetaDecay,
-          missingBeta: data.missingBetaTickers, missingTheta: usd?.unestimatedOptionPositions,
-        });
-        updateLiveNetLiquidity(liveNet);
+        if (outdated()) return;
+        overview.telemetry(data, lastSyncedTimestampMs);
+        const theta = data.currencies.find(item => item.currency === 'USD')?.dailyThetaDecay;
+        lastThetaMove = Number.isFinite(theta) && previousTheta !== null ? theta - previousTheta : null;
+        renderPortfolioMovement(prevNetLiquidity, theta);
       } catch {
-        if (!signal.aborted) terminal.setAccount();
+        if (!outdated()) feedback(brokerStatus,'Broker balances loaded. Risk analytics unavailable.');
       }
     }
   } catch (error) {
-    if (signal.aborted) return;
+    if (outdated()) return;
     const initialLoad = !brokerConnection.textContent;
     if (initialLoad) {
       const retry = node('button', 'Reload portfolio');
       retry.type = 'button';
-      retry.addEventListener('click', loadBrokerage);
+      retry.addEventListener('click', () => loadBrokerage());
       const state = emptyState('Portfolio unavailable', 'Reload to check your brokerage connection and synced positions.');
       state.append(retry);
       brokerTables.replaceChildren(state);
     }
     feedback(brokerStatus, error.message, 'error');
   } finally {
-    if (!signal.aborted) busy(brokerTables, false);
+    if (!outdated()) busy(brokerTables, false);
   }
 }
 
@@ -673,17 +714,18 @@ async function syncBrokerage(afterConnection = false) {
   updateSyncButton();
   feedback(brokerStatus, 'Syncing brokerage accounts…', 'loading');
   try {
-    await brokerApi('brokers/sync', 'POST', signal);
+    const snapshot = await brokerApi('brokers/sync', 'POST', signal);
     if (signal.aborted) return;
     liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
     portfolioInsights.reset();
     overviewAutopilot.reset();
     scannerAutopilot.reset();
-    await Promise.all([loadBrokerage(), wheelTracker.load()]);
+    await Promise.all([loadBrokerage(snapshot), wheelTracker.load()]);
   } catch (error) {
     if (!signal.aborted) {
       liveBackoffMs = Math.min(liveBackoffMs * 2, 60 * 60 * 1000);
-      await loadBrokerage();
+      if (afterConnection) await loadBrokerage();
+      else scheduleLiveSyncLoop();
       if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message, 'error');
     }
   } finally {
@@ -866,7 +908,10 @@ function setupScanner(api) {
 
 const portfolioInsights = setupPortfolioInsights(brokerApi, dataTable);
 const strategyBuilder = setupStrategyBuilder(brokerApi);
-const wheelTracker = setupWheelTracker(brokerApi);
+const wheelTracker = setupWheelTracker(brokerApi, ({active, realized}) => {
+  document.getElementById('account-cycles').textContent = number(active);
+  document.getElementById('account-premium').textContent = money(realized);
+});
 const tradeTicket = setupTradeTicket(brokerApi);
 const tabIcons = {
   portfolio: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',

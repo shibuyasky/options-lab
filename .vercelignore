@@ -1,0 +1,17 @@
+# Keep local credentials, tooling and generated evidence out of Preview uploads.
+.env*
+**/.env*
+.config/
+.claude/
+.codex/
+.gemini/
+.github/
+graphify-out/
+dist/
+node_modules/
+docs/
+verification/
+/*.md
+/*.ps1
+/*.png
+.gitattributes

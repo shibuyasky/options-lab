@@ -386,7 +386,9 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     }
   });
 
-  function setAccount({net, power, pnl, delta, theta, missingBeta = [], missingTheta = 0} = {}) {
+  function setAccount({net, power, free, collateral, pnl, delta, theta, missingBeta = [], missingTheta = 0} = {}) {
+    byId('account-free').textContent = usd(free);
+    byId('account-collateral').textContent = usd(collateral);
     for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {
       const field = byId('account-' + key);
       const signed = ['pnl', 'theta', 'delta'].includes(key);
@@ -414,7 +416,15 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     stopPolling();
     mode = next;
     quotes.clear();
-    byId('account-mode').textContent = {preview: 'Paper preview · USD', paper: 'Paper account · USD', live: 'Synced account · USD'}[mode];
+    const live = mode === 'live';
+    byId('account-mode').textContent = live ? 'Broker account · USD' : 'Demo / Practice Balance';
+    byId('account-age').textContent = live ? 'Awaiting sync' : 'Simulated · USD';
+    byId('account-age').removeAttribute('data-stale');
+    byId('account-age').title = '';
+    byId('power-label').textContent = live ? 'Cash after CSPs / Buying power' : 'Buying power';
+    byId('account-free').hidden = !live;
+    document.querySelectorAll('[data-account-live]').forEach(cell=>cell.hidden = !live);
+    document.querySelectorAll('[data-account-demo]').forEach(cell=>cell.hidden = live);
     setAccount();
     setSource(mode === 'live' ? running ? 'connecting' : 'unavailable' : 'simulated');
     renderWatch();void poll();

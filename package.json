@@ -2,7 +2,9 @@
   "name": "options-lab",
   "private": true,
   "type": "module",
-  "engines": {"node": "22.x"},
+  "engines": {
+    "node": "22.x"
+  },
   "scripts": {
     "quotes:local": "node --experimental-strip-types scripts/robinhood-local.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
@@ -25,6 +27,6 @@
     "@types/node": "22.15.30",
     "@types/pg": "8.15.4",
     "typescript": "5.8.3",
-    "vercel": "44.2.10"
+    "vercel": "69.1.0"
   }
 }

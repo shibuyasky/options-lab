@@ -423,8 +423,9 @@ export function setupWheelTerminal(root, inspect) {
     basisLabel.hidden = side !== 'CALL';
   }
 
-  let search;
+  let search, expiryTimer;
   function render(chain, searchResult = search) {
+    clearTimeout(expiryTimer);
     if (!chain && snapshot) symbols.value = '';
     search = searchResult;
     snapshot = chain;
@@ -437,15 +438,30 @@ export function setupWheelTerminal(root, inspect) {
     const tableKey = [chain?.symbol, side, proMode].join('|');
     if (sortFor !== [chain?.symbol, side].join('|')) { sort = null; sortFor = [chain?.symbol, side].join('|'); }
     const tableScroll = tableKey === lastTable ? card.querySelector('.wheel-full-scroll') : null;
+    const shock = tableKey === lastTable ? card.querySelector('.wheel-scenarios input')?.value : null;
     lastTable = tableKey;
     const tableLeft = tableScroll?.scrollLeft ?? 0, tableTop = tableScroll?.scrollTop ?? 0;
-    const focused = card.contains(document.activeElement) ? document.activeElement.dataset?.sort : undefined;
+    const focused = card.contains(document.activeElement) ? document.activeElement : null;
+    const panelKey = focused?.closest('details')?.dataset.panel;
+    const selector = focused?.id ? '#' + CSS.escape(focused.id)
+      : focused?.dataset.sort ? '[data-sort="' + CSS.escape(focused.dataset.sort) + '"]'
+      : panelKey && focused.matches('summary') ? '[data-panel="' + CSS.escape(panelKey) + '"] > summary'
+      : ['.wheel-roll-compare > summary','.copy-plan','.inspect-wheel','.wheel-scenarios input','.wheel-full-scroll']
+        .find(key => focused?.matches(key));
     card.replaceChildren();
     queueMicrotask(() => {
       if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
       const next = card.querySelector('.wheel-full-scroll');
       if (next) { next.scrollLeft = tableLeft; next.scrollTop = tableTop; }
-      if (focused) (card.querySelector('[data-sort="' + focused + '"]') ?? card.querySelector('[data-sort]'))?.focus({preventScroll: true});
+      const slider = card.querySelector('.wheel-scenarios input');
+      if (slider && shock && slider.value !== shock) {
+        slider.value = shock;
+        slider.dispatchEvent(new Event('input'));
+      }
+      if (focused && document.activeElement === document.body) {
+        const control = selector && card.querySelector(selector);
+        (control || filter).focus({preventScroll: true});
+      }
     });
     if (!chain) {
       card.textContent = search?.loading ? 'Loading option quotes…' : search?.failure
@@ -456,7 +472,16 @@ export function setupWheelTerminal(root, inspect) {
     if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
     const history = chain.dataSource === 'close';
     const chains = manual || !search ? [chain] : search.chains;
-    const rated = history ? closingComparison(chains,side,costBasis) : wheelDecision(chains, side, Date.now(), costBasis);
+    const now = Date.now();
+    const rated = history ? closingComparison(chains,side,costBasis) : wheelDecision(chains, side, now, costBasis);
+    // Expire a recommendation even when a background request stalls or fails.
+    if (chain.dataSource === 'live') {
+      let nextExpiry = Infinity;
+      for (const row of rated.rows) {
+        if (Number.isFinite(row.freshUntil)) nextExpiry = Math.min(nextExpiry, row.freshUntil + 1);
+      }
+      if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(()=>render(snapshot),Math.max(1,nextExpiry-now));
+    }
     const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
     // Simulated earnings dates are only meaningful next to a simulated chain; never flag a real quote with one.
     const earnings = !manual && /^\d{4}-\d\d-\d\d$/.test(search?.earnings?.date ?? '') && (['estimated', 'confirmed'].includes(search.earnings.status) ||
@@ -511,7 +536,8 @@ export function setupWheelTerminal(root, inspect) {
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
         (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded from target matches.' : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
-      card.append(playbookPanel(rows, chain, costBasis, ceilingKey, key => {
+      const playbookRows = chain.dataSource === 'live' ? rows.filter(row => row.freshUntil >= now) : rows;
+      card.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
         ceilingKey = key;
         render(snapshot);
         card.querySelector('#wheel-ceiling-pick-' + key)?.focus();
