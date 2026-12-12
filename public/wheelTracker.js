@@ -1,6 +1,7 @@
 import {accountLabel} from './formatters.js';
 import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton} from './ui.js';
 import {trendLine} from './portfolioOverview.js';
+import {breakevenLadder} from './components/wheelLadder.js';
 
 const stages={
   put_open:'Short put open', shares_held:'Assigned shares', call_open:'Covered call open',
@@ -14,7 +15,71 @@ export function setupWheelTracker(api) {
   const refresh=document.getElementById('refresh-wheel');
   const status=document.getElementById('wheel-status');
   const results=document.getElementById('wheel-results');
-  let request;
+  let request, quotes = new Map(), quoteRequest, requested = new Set();
+  const priced = cycle => cycle.tracked && !cycle.closedAt && cycle.currency === 'USD' && /^[A-Z][A-Z0-9.-]{0,14}$/.test(cycle.ticker);
+
+  function ladderSection(cycle) {
+    // Market quotes are USD; a cycle in another currency never gets one.
+    const quote = cycle.currency === 'USD' ? quotes.get(cycle.ticker) : null;
+    const ladder = breakevenLadder(cycle, quote);
+    if (!ladder) return null;
+    const units = cycle.currency;
+    const section = node('section', undefined, 'wheel-ladder');
+    section.dataset.ticker = cycle.ticker;
+    section.append(node('h4', 'Breakeven ladder'));
+    const prices = ladder.steps.filter(step => !step.delta && step.value !== null).map(step => step.value);
+    const low = Math.min(...prices), span = Math.max(...prices) - low || 1;
+    const list = node('ol', undefined, 'wheel-ladder-steps');
+    for (const step of ladder.steps) {
+      const item = node('li');
+      item.dataset.step = step.key;
+      const value = step.value === null
+        ? (cycle.currency !== 'USD' ? 'No ' + cycle.currency + ' quote' : quote === undefined && requested.has(cycle.ticker) ? 'Loading…'
+          : quote?.dataSource === 'simulated' ? 'Simulated · not shown' : 'Unavailable')
+        : step.delta ? (step.value >= 0 ? '−' : '+') + money(Math.abs(step.value), units) : money(step.value, units);
+      item.append(node('span', step.label), node('strong', value));
+      if (!step.delta && step.value !== null) {
+        const bar = node('i');
+        bar.setAttribute('aria-hidden', 'true');
+        bar.style.width = Math.max(4, Math.round(100 * (step.value - low) / span)) + '%';
+        item.append(bar);
+      }
+      list.append(item);
+    }
+    section.append(list);
+    if (ladder.spot !== null && quote) section.append(node('p', quote.provider + ' · ' + quote.dataSource +
+      (quote.asOf ? ' · ' + new Date(quote.asOf).toLocaleString('en-US', {timeZone: 'America/New_York'}) + ' ET' : ' · quote time unavailable'), 'wheel-ladder-source'));
+    if (ladder.position) section.append(node('p', ladder.position.text, 'wheel-ladder-note wheel-ladder-' + ladder.position.tone));
+    else section.append(node('p', 'Sell calls at or above ' + money(ladder.protect, units) + ' to protect your share cost.', 'wheel-ladder-note'));
+    return section;
+  }
+
+  async function loadQuotes(cycles) {
+    const tickers = [...new Set(cycles.filter(c => priced(c) && c.rawCostBasis != null).map(c => c.ticker))];
+    quoteRequest?.abort();
+    requested = new Set(tickers);
+    if (!tickers.length) return;
+    const controller = new AbortController();
+    quoteRequest = controller;
+    const next = new Map();
+    for (let i = 0; i < tickers.length; i += 10) {
+      const batch = tickers.slice(i, i + 10);
+      try {
+        const {quotes: rows = []} = await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(batch.join(',')), 'GET', controller.signal);
+        for (const ticker of batch) next.set(ticker, rows.find(row => row?.symbol === ticker) ?? null);
+      } catch {
+        if (controller.signal.aborted) return;
+        for (const ticker of batch) next.set(ticker, null);
+      }
+    }
+    if (quoteRequest !== controller) return;
+    quotes = next;
+    for (const old of results.querySelectorAll('.wheel-ladder')) {
+      const cycle = cycles.find(c => c.accountId + '|' + c.id === old.dataset.cycle);
+      const fresh = cycle && ladderSection(cycle);
+      if (fresh) { fresh.dataset.cycle = old.dataset.cycle; old.replaceWith(fresh); }
+    }
+  }
 
   function cycleCard(cycle) {
     const account = accountLabel({...cycle.account, id: cycle.accountId});
@@ -56,6 +121,8 @@ export function setupWheelTracker(api) {
         [change >= 0 ? 'Basis reduction' : 'Basis increase', money(Math.abs(change), units), change >= 0 ? 'positive' : 'negative'],
       ]));
       item.append(basis);
+      const ladder = ladderSection(cycle);
+      if (ladder && cycle.tracked && !cycle.closedAt) { ladder.dataset.cycle = cycle.accountId + '|' + cycle.id; item.append(ladder); }
     }
     const stats = metricGrid([
       ['Net premium', money(cycle.netPremium, cycle.currency)], ['Shares', number(cycle.shares)],
@@ -121,7 +188,10 @@ export function setupWheelTracker(api) {
     try {
       const {data} = await api('wheel', method, controller.signal, body);
       if (request !== controller) return;
+      quotes = new Map();
+      requested = new Set(data.cycles.filter(c => priced(c) && c.rawCostBasis != null).map(c => c.ticker));
       render(data, method);
+      void loadQuotes(data.cycles);
       feedback(status, method === 'POST' ? 'Wheel ledger updated.' : method === 'PATCH' ? 'Cycle tracking updated.' : '', 'success');
     } catch (error) {
       if (request !== controller) return;
@@ -140,6 +210,8 @@ export function setupWheelTracker(api) {
   refresh.addEventListener('click',()=>run('POST', undefined, refresh));
   return {load:()=>run(),reset:()=>{
     request?.abort();
+    quoteRequest?.abort();
+    quotes = new Map();
     request=null;
     refresh.disabled=false;
     feedback(status);

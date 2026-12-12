@@ -2,6 +2,7 @@ import {accountLabel} from './formatters.js';
 import {badge, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
 import {expiryDays} from './components/optionMath.js';
 import {liveNetLiquidity, startPortfolioMarks} from './portfolioMarks.js';
+import {SHOCKS, stressShortPuts} from './components/stressTest.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const finite = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -208,12 +209,94 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
   return panel;
 }
 
+/** Market-shock estimate: how many short puts go in the money, cash to take assignment, and the net liquidity hit. */
+function stressPanel(accounts) {
+  const now = Date.now();
+  const positions = accounts.flatMap(({account_id, positions}) => positions.map(p => ({
+    accountId: account_id, ticker: String(p.ticker ?? '').trim().toUpperCase(), isOption: p.kind === 'option', optionKind: String(p.putCall ?? '').toUpperCase(),
+    units: finite(p.quantity), size: p.kind === 'option' ? finite(p.multiplier) : 1, strike: finite(p.strike),
+    dte: p.kind === 'option' && p.expiration ? expiryDays(p.expiration, now) : NaN, value: finite(p.marketValue), currency: p.currency})));
+  const shortPuts = positions.filter(p => p.isOption && p.optionKind === 'PUT' && p.units < 0 && p.currency === 'USD');
+  const cash = new Map(accounts.map(item => [item.account_id, (item.balances ?? []).filter(b => b.currency === 'USD').map(b => finite(b.cash))
+    .reduce((total, value, index) => value == null || (index && total == null) ? null : (total ?? 0) + value, null)]));
+  const names = new Map(accounts.map(item => [item.account_id, accountLabel(item.account)]));
+  const panel = node('section', undefined, 'surface stress-panel');
+  panel.setAttribute('aria-label', 'Market shock stress test');
+  panel.append(node('h2', 'Stress test · market shock'));
+  if (!shortPuts.length) {
+    panel.append(node('p', 'No open USD short puts. The shock check covers cash-secured puts that could be assigned.', 'builder-note'));
+    return {panel, stop() {}};
+  }
+  const switcher = node('div', undefined, 'stress-switch');
+  switcher.setAttribute('role', 'group');
+  switcher.setAttribute('aria-label', 'Market shock size');
+  const output = node('div');
+  const announce = node('p', '', 'sr-only');
+  announce.setAttribute('aria-live', 'polite');
+  panel.append(switcher, announce, output);
+  let shock = SHOCKS[1], prices = null;
+  const controller = new AbortController();
+  for (const value of SHOCKS) {
+    const button = node('button', '−' + Math.round(value * 100) + '%');
+    button.type = 'button';
+    button.dataset.shock = String(value);
+    button.onclick = () => { shock = value; draw(); };
+    switcher.append(button);
+  }
+  function draw() {
+    for (const button of switcher.querySelectorAll('button')) {
+      const on = Number(button.dataset.shock) === shock;
+      button.setAttribute('aria-pressed', String(on));
+      button.classList.toggle('button-primary', on);
+    }
+    if (!prices) { output.replaceChildren(node('p', 'Fetching prices for ' + new Set(shortPuts.map(p => p.ticker)).size + ' put underlyings…', 'builder-note')); return; }
+    const result = stressShortPuts(positions, prices, shock, cash);
+    const short = result.shortfalls.filter(row => row.short > 0);
+    const total = result.puts.length + result.skipped.length + result.unpricedPuts;
+    output.replaceChildren(metricGrid([
+      ['Short puts in the money', number(result.itmCount) + ' of ' + number(total)],
+      ['Cash to take assignment', money(result.cashRequired), short.length ? 'negative' : ''],
+      ['Projected net liquidity impact', money(result.netImpact), result.netImpact < 0 ? 'negative' : ''],
+    ]));
+    announce.textContent = 'At a ' + Math.round(shock * 100) + '% drop, ' + result.itmCount + ' of ' + total + ' short puts are in the money; assignment needs ' + money(result.cashRequired) + '.';
+    for (const row of short) output.append(node('p', (names.get(row.accountId) ?? 'An account') + ' would need ' + money(row.short) +
+      ' more than its synced USD cash (' + money(row.cash) + ') to take assignment.', 'builder-note stress-warning'));
+    for (const row of result.shortfalls.filter(row => row.short === null)) output.append(node('p', (names.get(row.accountId) ?? 'An account') +
+      ' has no synced USD cash figure, so its ' + money(row.required) + ' assignment need cannot be checked.', 'builder-note'));
+    const hit = result.puts.filter(put => put.itm);
+    if (hit.length) output.append(dataTable('Puts in the money after a ' + Math.round(shock * 100) + '% drop',
+      ['Ticker', 'Strike', 'Contracts', 'Price used', 'After shock', 'Cash if assigned'],
+      hit.map(put => [put.ticker + (put.alreadyItm ? ' · already ITM' : ''), money(put.strike), number(put.contracts),
+        money(put.price) + ' · ' + (put.source ?? 'source unknown') + (put.asOf ? ' ' + timeLabel(put.asOf) : ''), money(put.shocked), money(put.cash)]),
+      {level: 'h3', numeric: [1, 2, 4, 5]}));
+    if (result.skipped.length) output.append(node('p', 'Not modelled: ' + result.skipped.map(row => row.ticker + ' (' + row.reason + ')').join(', ') + '.', 'builder-note'));
+    if (result.unpriced.length) output.append(node('p', 'Not priced, left out: ' + result.unpriced.join(', ') + '. Only real quotes are used.', 'builder-note'));
+    output.append(node('p', 'Estimate: all USD stocks fall ' + Math.round(shock * 100) + '%; short puts are valued at intrinsic value. Time value, long options and short-call gains are ignored, so the loss is overstated.', 'builder-note'));
+  }
+  (async () => {
+    const tickers = [...new Set(shortPuts.map(p => p.ticker))].filter(t => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(t));
+    const next = new Map();
+    for (let i = 0; i < tickers.length; i += 10) {
+      try {
+        const response = await fetch('/api/market/overview?' + new URLSearchParams({includeClosed: 'true', symbols: tickers.slice(i, i + 10).join(',')}),
+          {cache: 'no-store', signal: controller.signal});
+        const data = await response.json();
+        if (response.ok && Array.isArray(data.quotes)) for (const quote of data.quotes) if (quote?.symbol) next.set(quote.symbol, quote);
+      } catch { if (controller.signal.aborted) return; }
+    }
+    prices = next;
+    draw();
+  })();
+  draw();
+  return {panel, stop: () => controller.abort()};
+}
+
 export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = () => false) {
   const riskRoot = document.getElementById('overview-risk');
   const previous = new Map();
   const history = [];
   let risk;
-  let stopMarks;
+  let stopMarks, stopStress;
   let current = {accounts: [], telemetry: null, usd: null, rows: null};
   // Oldest broker balance or position time across USD accounts: the broker figure is no fresher than this.
   const brokerAsOf = accounts => accounts.filter(item => item.balances?.some(balance => balance.currency === 'USD'))
@@ -233,6 +316,8 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
   return {
     render(accounts, empty) {
       stopMarks?.();
+      stopStress?.();
+      stopStress = null;
       risk = node('div', undefined, 'overview-live-risk');
       current = {accounts, telemetry: null, usd: null, rows: null};
       riskRoot.replaceChildren();
@@ -252,7 +337,9 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
         {level: 'h3', numeric: [2, 3]}));
       const marks = node('section', undefined, 'surface');
       riskRoot.append(risk);
-      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly), marks, accountsDetails);
+      const stress = stressPanel(accounts);
+      stopStress = stress.stop;
+      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly), stress.panel, marks, accountsDetails);
       stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); });
     },
     telemetry(telemetry, snapshotTime) {
@@ -269,7 +356,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
     reset() {
       riskRoot.replaceChildren();
       previous.clear();
-      stopMarks?.(); history.length = 0; risk = null; current = {accounts: [], telemetry: null, usd: null, rows: null};
+      stopMarks?.(); stopStress?.(); stopStress = null; history.length = 0; risk = null; current = {accounts: [], telemetry: null, usd: null, rows: null};
       onLiveNet?.(null);
     },
   };
