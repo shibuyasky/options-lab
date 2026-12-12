@@ -132,11 +132,13 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
   assert.deepEqual(payoff.data.breakEvens, [93]);
   const {data: proposal} = await request('trades/proposals', 201, {
     accountId, ticker: 'ABC', strategy: 'covered-call', expiration: date(30), strike: 105,
-    contracts: 1, limitPrice: 1, bid: 0.95, ask: 1.05, earningsDate: date(45),
+    contracts: 1, limitPrice: 1, bid: 0.95, ask: 1.05, quoteAt: new Date().toISOString(), earningsDate: date(45),
   });
+  assert.ok(proposal.ticket.quoteAt, 'the quote time is stored with the proposal');
   const trade = `trades/proposals/${proposal.id}`;
   await request(trade, 404, undefined, b);
   const approval = await request(`${trade}/review`, 200, {});
+  assert.equal(approval.data.risk_checks.checks.find((check: {code: string}) => check.code === 'quote_freshness')?.status, 'pass');
   const approve = {confirmationToken: approval.data.confirmationToken};
   await request(`${trade}/approve`, 409, approve, await session('a'));
   await request(`${trade}/approve`, 200, approve);

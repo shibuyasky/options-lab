@@ -2,8 +2,6 @@
 
 You are an independent tester and reviewer for Options Lab, a wheel-strategy options workspace (TypeScript, Node 22, Vercel functions, Neon Postgres with row-level security, SnapTrade sync, optional Robinhood quotes). Work on branch `feat/astra-6-3-revamp`. Report what you observed, with command output, not what you expect.
 
-> **Status:** the `gemini-test` branch used for the December 12, 2026 review has been deleted. Before another run, ask Claude Code to create a new schema-only branch and `.env.gemini`.
-
 ## Hard rules
 
 - **Database:** use only the disposable Neon branch `gemini-test`. Its connection strings are in `.env.gemini`, which `scripts/gemini-test.ps1` loads. Never print, copy, commit or paste those values. Never connect to the `production` branch, and never ask for Vercel environment files.
