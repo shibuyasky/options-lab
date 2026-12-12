@@ -230,7 +230,8 @@ function quoteFreshness(quoteAt: string | null, now: number): Check {
   if (age < -TRADE_LIMITS.quoteClockSkewMs) return {code: 'quote_freshness', status: 'warning',
     message: 'The quote time is in the future. Refresh the quote before approval.'};
   if (age > TRADE_LIMITS.quoteMaxAgeMs) return {code: 'quote_freshness', status: 'warning',
-    message: `The bid and ask were quoted ${Math.round(age / 60_000) || 1} min ago, older than the ${seconds}-second limit. They are not current; refresh before approval.`};
+    // No age in the text: approval compares this review word for word, and a ticking minute count would fail it.
+    message: `The bid and ask are older than the ${seconds}-second limit. They are not current; refresh before approval.`};
   return {code: 'quote_freshness', status: 'pass', message: `The bid and ask were quoted within ${seconds} seconds of this review.`};
 }
 

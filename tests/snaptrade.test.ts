@@ -176,3 +176,55 @@ for(const pending of [true,false]){
   }finally{if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;}
  });
 }
+
+test('stale SnapTrade credentials are replaced once on connect, never on reads or transient errors',async t=>{
+ t.mock.method(console,'error',()=>{});
+ const previous=process.env.BROKER_ENCRYPTION_KEY, origin=process.env.APP_ORIGIN;
+ process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);process.env.APP_ORIGIN='https://workspace.example';
+ const rows=new Map<string,{user_id:string;secret:unknown}>();
+ const deletes:string[]=[];
+ const c={query:async(sql:string,args:unknown[])=>{
+  if(sql.startsWith('SELECT user_id'))return {rows:rows.has(String(args[0]))?[rows.get(String(args[0]))]:[]};
+  if(sql.startsWith('INSERT INTO broker_users'))rows.set(String(args[0]),{user_id:String(args[1]),secret:JSON.parse(String(args[2]))});
+  if(sql.startsWith('DELETE FROM broker_users')){deletes.push('users');rows.delete(String(args[0]));}
+  if(sql.startsWith('DELETE FROM broker_authorizations'))deletes.push('authorizations');
+  if(sql.includes('broker_portfolios')&&sql.startsWith('DELETE'))deletes.push('portfolios');
+  return {rows:[]};
+ }} as unknown as PoolClient;
+ const registered:string[]=[], deleted:string[]=[];
+ let loginStatus:number|null=null;
+ const sdk={authentication:{
+  registerSnapTradeUser:async({userId}:{userId:string})=>{registered.push(userId);return {data:{userId,userSecret:'secret-'+registered.length}};},
+  deleteSnapTradeUser:async({userId}:{userId:string})=>{deleted.push(userId);return {data:{}};},
+  loginSnapTradeUser:async(input:{userSecret:string})=>{
+   if(loginStatus!==null&&input.userSecret==='secret-1'){const status=loginStatus;throw Object.assign(new Error('rejected'),{response:{status}});}
+   return {data:{redirectURI:'https://connect.snaptrade.com/test'}};
+  },
+ }} as unknown as ReturnType<typeof snaptradeClient>;
+ const load=(client:typeof sdk,reset?:boolean)=>credentials(c,'tenant-a',true,client,reset);
+ try{
+  await connectBroker(load,sdk);
+  assert.deepEqual(registered,[brokerUserId('tenant-a')]);
+  // A transient SnapTrade error never resets the user.
+  loginStatus=500;
+  await assert.rejects(connectBroker(load,sdk),/SnapTrade request failed/);
+  assert.equal(registered.length,1);assert.deepEqual(deletes,[]);
+  // 401: SnapTrade no longer knows this user. Replace it once with a new id; synced holdings are kept.
+  loginStatus=401;
+  assert.equal((await connectBroker(load,sdk)).status,'pending_connection');
+  assert.equal(registered.length,2);
+  assert.notEqual(registered[1],registered[0]);assert.ok(registered[1].startsWith(brokerUserId('tenant-a')+'_'));
+  assert.deepEqual(deleted,[registered[0]]);
+  assert.deepEqual(deletes,['authorizations','users']);
+  assert.equal(rows.get('tenant-a')?.user_id,registered[1]);
+  // An undecryptable secret: reads still fail closed, connecting replaces it.
+  rows.set('tenant-a',{user_id:registered[1],secret:{...(rows.get('tenant-a')!.secret as object),ciphertext:'AAAA'}});
+  await assert.rejects(credentials(c,'tenant-a',false,sdk),/could not be decrypted/);
+  loginStatus=null;
+  await connectBroker(load,sdk);
+  assert.equal(registered.length,3);assert.equal(rows.get('tenant-a')?.user_id,registered[2]);
+ }finally{
+  if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;
+  if(origin===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=origin;
+ }
+});

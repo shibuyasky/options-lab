@@ -6,7 +6,7 @@ import type {PoolClient} from 'pg';
 import {hash,seal,token,unseal,ValidationError} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
 
-export class BrokerUnavailable extends Error {}
+export class BrokerUnavailable extends Error { status?: number; }
 const requestOptions = {timeout: 8_000, maxRedirects: 0};
 
 function safeMessage(value:unknown,secrets:readonly string[]=[]):string|undefined {
@@ -34,7 +34,9 @@ async function sdkCall<T>(operation:string,call:()=>Promise<T>,secrets:readonly 
   try {return await call();}
   catch(error){
     logBrokerError(operation,error,secrets);
-    throw new BrokerUnavailable('SnapTrade request failed');
+    const e=error as {status?:unknown;response?:{status?:unknown}};
+    const status=Number(e?.response?.status ?? e?.status);
+    throw Object.assign(new BrokerUnavailable('SnapTrade request failed'),Number.isInteger(status)?{status}:{});
   }
 }
 function configurationFailure(message:string,diagnostic:string):never {
@@ -84,19 +86,31 @@ export function brokerUserId(tenantId:string) {return 'ol_'+hash(tenantId);}
 export async function lockBrokerSync(c:PoolClient,tenantId:string) {
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['snaptrade:'+tenantId]);
 }
-export async function credentials(c:PoolClient,tenantId:string,create:boolean,client= snaptradeClient()) {
+// Stale-credential recovery: `reset` (or an undecryptable saved secret while connecting) replaces the SnapTrade user.
+export async function credentials(c:PoolClient,tenantId:string,create:boolean,client= snaptradeClient(),reset=false) {
   const key=encryptionKey();
   if(create) await lockBrokerSync(c,tenantId);
   const {rows:[saved]}=await c.query('SELECT user_id,secret FROM broker_users WHERE tenant_id=$1',[tenantId]);
-  if(saved) {
+  if(saved && !reset) {
     try {
       return {userId:String(saved.user_id),userSecret:unseal(saved.secret as CredentialEnvelope,tenantId,'snaptrade',{'1':key})};
     } catch {
-      throw new BrokerUnavailable('Broker credentials could not be decrypted');
+      if(!create) throw new BrokerUnavailable('Broker credentials could not be decrypted');
     }
   }
   if(!create) return null;
-  const userId=brokerUserId(tenantId);
+  if(saved) {
+    // Synced holdings stay until the next sync; only the unusable SnapTrade identity is replaced.
+    await c.query('DELETE FROM broker_authorizations WHERE tenant_id=$1',[tenantId]);
+    await c.query('DELETE FROM broker_users WHERE tenant_id=$1',[tenantId]);
+    try {
+      await sdkCall('deleteSnapTradeUser.stale',()=>client.authentication.deleteSnapTradeUser({userId:String(saved.user_id)},requestOptions));
+    } catch {
+      // Best effort: the old SnapTrade user may already be gone.
+    }
+  }
+  // A replacement gets a new id, so it never collides with a SnapTrade user still being deleted.
+  const userId=saved ? brokerUserId(tenantId)+'_'+token().slice(0,12) : brokerUserId(tenantId);
   const {data}=await sdkCall('registerSnapTradeUser',()=>client.authentication.registerSnapTradeUser({userId},requestOptions));
   if(!data.userSecret) throw new BrokerUnavailable('Broker registration failed');
   const secret=seal(data.userSecret,tenantId,'snaptrade','1',key);
@@ -113,17 +127,26 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
   }
   return {userId,userSecret:data.userSecret};
 }
-export async function connectBroker(loadCredentials:(client:ReturnType<typeof snaptradeClient>) =>
+export async function connectBroker(loadCredentials:(client:ReturnType<typeof snaptradeClient>,reset?:boolean) =>
   ReturnType<typeof credentials>,client=snaptradeClient()) {
   const origin=URL.parse(process.env.APP_ORIGIN ?? '');
   if(origin?.protocol!=='https:' || origin.href!==origin.origin+'/') {
     configurationFailure('Broker integration not configured','APP_ORIGIN must be a valid HTTPS origin');
   }
-  const auth=await loadCredentials(client);
-  if(!auth) throw new BrokerUnavailable('Broker registration failed');
-  const {data}=await sdkCall('loginSnapTradeUser',()=>client.authentication.loginSnapTradeUser({
-    ...auth,connectionType:'read',customRedirect:new URL('/?broker=connected',origin).href,
-  },requestOptions),[auth.userSecret]);
+  const login=async(reset:boolean)=>{
+    const auth=await loadCredentials(client,reset);
+    if(!auth) throw new BrokerUnavailable('Broker registration failed');
+    return (await sdkCall('loginSnapTradeUser',()=>client.authentication.loginSnapTradeUser({
+      ...auth,connectionType:'read',customRedirect:new URL('/?broker=connected',origin).href,
+    },requestOptions),[auth.userSecret])).data;
+  };
+  let data;
+  try {data=await login(false);}
+  catch(error) {
+    // 401 = SnapTrade no longer recognizes the saved user or secret. Replace it once.
+    if(!(error instanceof BrokerUnavailable) || error.status!==401) throw error;
+    data=await login(true);
+  }
   const uri=data && 'redirectURI' in data && typeof data.redirectURI==='string' ? URL.parse(data.redirectURI) : null;
   if(uri?.protocol!=='https:' || uri.username || uri.password) throw new BrokerUnavailable('Broker portal unavailable');
   return {redirectUri:uri.href,status:'pending_connection'};

@@ -301,8 +301,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
   }
   if(path==='orders/submit')return send(409,{error:'Live order submission is unavailable.'});
-  if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker(client=>
-   tenant(sessionHash,c=>credentials(c,u.id,true,client))));
+  if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker((client,reset)=>
+   tenant(sessionHash,c=>credentials(c,u.id,true,client,reset))));
   if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(sessionHash,c=>syncBroker(c,u.id)));
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
   if(path==='portfolio'&&method==='GET')return send(200,await tenant(sessionHash,c=>readPortfolio(c,u.id)));
