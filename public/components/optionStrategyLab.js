@@ -1,4 +1,5 @@
 import {setupWheelTerminal} from './wheelTerminal.js';
+import {scanWheelDates} from './wheelSearch.js';
 import {confirmAction, dateLabel, feedback, node} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
@@ -105,7 +106,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
 
   function renderMarket() {
-    renderWheel(chain);
+    renderWheel(chain, context?.wheelScan);
     read('symbol-label').textContent = symbol;
     read('spot').textContent = chain ? usd(chain.spot) : '—';
     const active = chain?.expirations.find(item => item.date === chain.expiration);
@@ -161,6 +162,21 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       const snapshot = await getChain(expiration, force);
       if (call !== request) return;
       chain = snapshot;
+      const session = context;
+      if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
+        const discovery = {started:Date.now(),pending:true};
+        session.discovery = discovery;
+        session.wheelScan = {loading:true};
+        // A request for one expiration can return a shortened calendar. Discover all dates first.
+        void (async () => {
+          try {
+            const first = expiration ? await getChain(null, true) : snapshot;
+            session.wheelScan = await scanWheelDates(first, date => getChain(date), session.controller.signal);
+          } catch { session.wheelScan = {error:true}; }
+          finally { discovery.pending = false; }
+          if (context === session && !session.controller.signal.aborted) renderWheel(chain, session.wheelScan);
+        })();
+      }
       draft.expiration = chain.expiration;
       // Every leg uses the same valuation timestamp even if its entry quotes came from another snapshot.
       const now = Date.parse(chain.retrievedAt);

@@ -189,7 +189,9 @@ try{
   assert.match(await evaluate(winnerText),/5.00%/);
   report.checks.push(step);
   step='Option Chain: Wheel terminal CSP/CC, Plain English/Full Chain and Good Contracts Only';
-  await evaluate("document.querySelector('#open-option-lab').click()");
+  await evaluate("document.querySelector('#tab-portfolio').click(); const f=document.querySelector('#panel-portfolio .wheel-search-entry'); f.elements.ticker.value='NVDA';f.requestSubmit()");
+  await until("document.querySelector('#wheel-best-card').textContent.includes('NVDA') && document.querySelector('#wheel-best-card').textContent.includes('2 of 2 listed expirations checked')");
+  assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/Your 5–10% monthly target scales/);
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
     await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");

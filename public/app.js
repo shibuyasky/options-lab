@@ -958,6 +958,17 @@ function showMarketHome(){
   terminalHome.hidden=false;
   terminalHome.scrollIntoView({block:'start'});
 }
+document.querySelectorAll('.wheel-search-entry').forEach(form => {
+  const field=form.elements.namedItem('ticker');
+  field.oninput=()=>field.setCustomValidity('');
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const ticker=field.value.trim().toUpperCase();
+    if(!/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker)){field.setCustomValidity('Enter a stock ticker, such as NVDA.');field.reportValidity();return;}
+    terminal.selectSymbol(ticker);
+    openOptionLab();
+  };
+});
 document.querySelector('.brand').addEventListener('click',showMarketHome);
 document.getElementById('watchlist').addEventListener('click',showMarketHome);
 document.getElementById('watch-edit').addEventListener('submit',showMarketHome);

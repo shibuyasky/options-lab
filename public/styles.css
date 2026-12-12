@@ -794,3 +794,6 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .wheel-file input[type="number"] { width: 7.5rem; }
 .wheel-best-card:has(.wheel-ranked-table) { overflow-x: auto; }
 .wheel-mode-switch button[aria-pressed="true"], #wheel-only-good[aria-pressed="true"] { font-weight: 600; }
+.wheel-search-entry {display:flex;align-items:end;flex-wrap:wrap;gap:.75rem;margin:1rem 0;}
+.wheel-search-entry label {display:grid;gap:.35rem;font-weight:600;}
+.wheel-search-entry input {text-transform:uppercase;max-width:100%;}

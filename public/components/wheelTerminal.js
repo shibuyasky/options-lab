@@ -1,4 +1,5 @@
 import {node} from '../ui.js';
+import {wheelDecision, termTarget} from './wheelSearch.js';
 import {usd} from './optionChainTable.js';
 import {explainBest, explainWorst, GOOD_SCORE, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {CEILING_DTE, ceilingPlan, ivQuality, rollChecks, rollGuardrail, selectCeilings} from './coveredCallPlaybook.js';
@@ -25,15 +26,20 @@ function verdictPanel(kind, title, row, side, chain) {
   panel.append(header);
   if (!row) {
     panel.append(node('p', kind === 'best'
-      ? 'No contract scores ' + GOOD_SCORE + '% or higher and passes every quote check for ' + chain.symbol + '.'
+      ? 'No target match clears the quality and quote checks for ' + chain.symbol + '.'
       : 'No priced contract stands out as a trap.'));
     return panel;
   }
   header.append(scorePill(row.score));
   const grid = node('div', undefined, 'wheel-best-grid');
-  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.expiration), stat('Credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
-    stat('Contract return', percent(row.actual)), stat('30-day return', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
+  grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
+    stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
   panel.append(grid, node('p', kind === 'best' ? explainBest(row, side) : explainWorst(row, side), 'wheel-rationale'));
+  if(kind === 'best' && row.collateral > 0 && row.dte > 0){
+    const [low,high]=termTarget(row);
+    panel.append(node('p', 'Your 5–10% monthly target scales to '+usd(low)+'–'+usd(high)+' in gross credit over '+row.dte+' days on '+usd(row.collateral)+(side==='PUT'?' cash reserved.':' of covering shares.')+' The 30-day equivalent assumes the same pace and is not a forecast.'));
+    panel.append(node('p', (row.provider??chain.provider)+' · '+row.source+' · quoted '+(row.quoteAt??'time unavailable')+' · bid '+usd(row.bid)+' / ask '+usd(row.ask)+'.'));
+  }
   return panel;
 }
 
@@ -220,24 +226,35 @@ export function setupWheelTerminal(root) {
     basisLabel.hidden = side !== 'CALL';
   }
 
-  function render(chain) {
+  let search;
+  function render(chain, searchResult = search) {
+    if(snapshot && chain && snapshot.symbol !== chain.symbol) symbols.value='';
+    search = searchResult;
     snapshot = chain;
-    chain = imported.get(symbols.value) ?? chain;
+    const manual = imported.get(symbols.value);
+    chain = manual ?? chain;
     syncControls();
     card.replaceChildren();
     if (!chain) { card.textContent = 'Search a ticker to rank its contracts.'; return; }
-    const rows = rateContracts(chain, side);
-    const {best, worst} = pickBestWorst(rows);
+    if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through 45 days…'));return;}
+    if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
+    const rated = wheelDecision(manual || !search ? [chain] : search.chains, side, Date.now(), costBasis);
+    const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
+    const best = rated.match;
+    const worst = rows.findLast(r=>r!==best && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
+    if(chain.dataSource==='simulated')card.append(node('p','Practice chain · sign in to scan brokerage-market quotes. Simulated bids cannot qualify for a Wheel recommendation.','wheel-note'));
     card.append(node('strong', best ? 'Best ' + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
-      : 'No qualifying ' + label + ' for ' + chain.symbol + ' on ' + chain.expiration, 'wheel-headline'));
+      : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
+    if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
+    if(!best && rated.closest)card.append(verdictPanel('best','Closest eligible contract · outside target or below quality threshold',rated.closest,side,chain));
     if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
       rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
     const duel = node('div', undefined, 'wheel-duel');
     duel.append(verdictPanel('best', '#1 Best contract & why', best, side, chain), verdictPanel('worst', '#1 Contract to avoid & why', worst, side, chain));
     card.append(duel);
-    const preview = best ?? rows.find(r => Number.isFinite(r.premium) && r.bid > 0);
-    if (preview) card.append(scenarioStrip(preview, side, chain, !best));
+    const preview = best ?? rated.closest;
+    if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best));
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
       card.append(playbookPanel(rows, chain, costBasis, ceilingKey, key => {
@@ -250,7 +267,11 @@ export function setupWheelTerminal(root) {
     const visible = goodOnly ? rows.filter(r => r.score >= GOOD_SCORE && !r.reasons.length) : rows;
     card.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
       : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
-    if (visible.length) card.append(rankedTable(visible, proMode, side));
+    if (visible.length && !proMode && goodOnly) {
+      const more=node('details');more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
+      more.addEventListener('toggle',()=>{if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,false,side));});
+      card.append(more);
+    } else if (visible.length) card.append(rankedTable(visible, proMode, side));
     else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
     card.append(node('p', chain.provider + ' · ' + chain.dataSource + ' · Score out of 100: delta band 35 (best at 0.15–0.30), 30-day return 45 ' +
       '(best at 5–10%), liquidity 20 (spread, open interest, volume). Contracts that fail a quote check score at most 44. Delta is a rough guide to assignment risk, not a probability.', 'wheel-note'));

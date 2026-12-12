@@ -70,8 +70,9 @@
     <div id="terminal-home" class="terminal-home">
       <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">
         <p class="eyebrow">Options workspace</p>
-        <h1 id="auth-heading">Research, plan, and review your trades<span>.</span></h1>
-        <p>Analyze synced positions, compare options strategies, and review paper trade proposals.</p>
+        <h1 id="auth-heading">Find a Wheel contract<span>.</span></h1>
+        <form class="wheel-search-entry"><label>Stock ticker <input name="ticker" placeholder="NVDA" type="search" maxlength="15" required></label><button class="button-primary">Find Wheel contracts</button></form>
+        <p>Compare cash-secured puts and covered calls across the next 45 days. Sign in for market quotes.</p>
         <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch paper workspace <span aria-hidden="true">↗</span></button>
         <button type="button" id="preview-option-lab">Explore the option chain</button>
         <button type="button" id="login" hidden>Sign in to live workspace</button>
@@ -113,12 +114,12 @@
         <header class="lab-header">
           <div>
             <p class="eyebrow">Options terminal</p>
-            <h1 id="lab-heading" tabindex="-1">Option Chain <span>&amp; Strategy Builder</span></h1>
+            <h1 id="lab-heading" tabindex="-1">Wheel contract finder</h1>
           </div>
           <form id="lab-symbol-form" class="lab-symbol-form">
             <label for="lab-symbol" class="sr-only">Underlying ticker</label>
             <input id="lab-symbol" type="search" value="SPY" maxlength="15" autocomplete="off" spellcheck="false" required>
-            <button type="submit">Load ticker</button>
+            <button type="submit">Find contracts</button>
           </form>
         </header>
         <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
@@ -224,6 +225,7 @@
             <div><h1 id="broker-heading">Portfolio Overview</h1>
             <p>Monitor account risk and find trades using your synced holdings and buying power.</p></div>
           </header>
+          <form class="wheel-search-entry"><label>Find a Wheel contract <input name="ticker" placeholder="Stock ticker, e.g. NVDA" type="search" maxlength="15" required></label><button class="button-primary">Compare expirations</button></form>
           <div id="overview-autopilot" class="autopilot"></div>
           <div class="surface connection-panel">
             <div class="section-heading">
