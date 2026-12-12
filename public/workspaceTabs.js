@@ -242,7 +242,9 @@ const journalPnlPrefix = 'options-lab:pnl:v1:';
 
 function journalResult(entry) {
   const stored = entry.tags.map(tag => journalPnlTag.exec(tag)).find(Boolean);
-  return stored ? Number(stored[1]) : null;
+  if (stored) return Number(stored[1]);
+  // Auto-tracked rows carry realized P&L only on the fill that closed the cycle.
+  return Number.isFinite(entry.trade?.realizedPnl) ? Math.round(entry.trade.realizedPnl * 100) : null;
 }
 
 function setupJournal(api) {
@@ -284,50 +286,140 @@ function setupJournal(api) {
       ['Expectancy / trade', closed.length ? money(net / closed.length / 100) : '—'],
       ['Net realized P&L', closed.length ? money(net / 100) : '—', net > 0 ? 'positive' : net < 0 ? 'negative' : '']]),
     node('p', 'Based on realized P&L in the latest 100 journal entries. Breakeven trades count toward the total.', 'builder-note'));
+    entriesData = data;
     const restoreFocus = list.contains(document.activeElement);
     const heading = node('h2', 'Recent notes');
     heading.tabIndex = -1;
-    list.replaceChildren(heading);
-    if (!data.length) list.append(emptyState('No trade notes yet', 'Save a note to start building your journal.', 'h3'));
-    const entries = node('div', undefined, 'entry-list');
-    for (const entry of data) {
-      const heading = [entry.ticker, entry.tradedOn && dateLabel(entry.tradedOn)].filter(Boolean).join(' · ');
-      const pnl = journalResult(entry);
-      const article = node('article');
-      article.className = 'phase-entry';
-      const note = node('p', entry.note);
-      note.className = 'journal-note';
-      const header = node('div', undefined, 'entry-heading');
-      header.append(node('h3', heading || timeLabel(entry.createdAt)));
-      if (pnl !== null) header.append(badge('Realized ' + money(pnl / 100), pnl > 0 ? 'positive' : pnl < 0 ? 'negative' : ''));
-      article.append(header, note);
-      const userTags = entry.tags.filter(tag => !journalPnlTag.test(tag));
-      if (entry.strategy || userTags.length) {
-        const tags = node('ul');
-        tags.className = 'journal-tags';
-        tags.setAttribute('aria-label', 'Strategy and tags');
-        if (entry.strategy) tags.append(node('li', entry.strategy, 'badge journal-strategy'));
-        tags.append(...userTags.map(tag => node('li', tag, 'badge')));
-        article.append(tags);
-      }
-      const controls = node('div');
-      controls.className = 'builder-actions';
-      controls.append(action('Edit', () => edit(entry)), action('Delete', async () => {
-        if (fields.disabled || !await confirmAction({title: 'Delete trade note?',
-          description: 'This note and its tags will be removed from the journal.', label: 'Delete note'})) return;
-        void request.run('Deleting note…', async signal => {
-          await api(`journal/${entry.id}`, 'DELETE', signal);
-          if (signal.aborted) return;
-          if (editing === entry.id) clearForm();
-          await refresh(signal);
-          return 'Note deleted.';
-        });
-      }, 'button-danger'));
-      article.append(controls);
-      entries.append(article);
-    }
-    if (entries.childElementCount) list.append(entries);
+    list.replaceChildren(heading, filterBar, entries);
+    renderEntries();
     if (restoreFocus) heading.focus({preventScroll: true});
+  }
+
+  // Filter bar: All / Auto-tracked / Manual plus a ticker search. Filtering is local to the latest 100 entries.
+  let entriesData = [], view = 'all';
+  const entries = node('div', undefined, 'entry-list');
+  const filterBar = node('div', undefined, 'journal-filters');
+  filterBar.setAttribute('role', 'group');
+  filterBar.setAttribute('aria-label', 'Filter journal entries');
+  const viewButtons = [['all', 'All'], ['auto', 'Auto-tracked'], ['manual', 'Manual']].map(([key, label]) => {
+    const button = node('button', label);
+    button.type = 'button';
+    button.dataset.view = key;
+    button.setAttribute('aria-pressed', String(key === view));
+    button.addEventListener('click', () => {
+      view = key;
+      for (const other of viewButtons) other.setAttribute('aria-pressed', String(other === button));
+      renderEntries(true);
+    });
+    return button;
+  });
+  const search = node('input');
+  search.type = 'search';
+  search.placeholder = 'Ticker';
+  search.maxLength = 15;
+  search.setAttribute('aria-label', 'Filter by ticker');
+  search.addEventListener('input', renderEntries);
+  filterBar.append(...viewButtons, search);
+
+  function renderEntries(event) {
+    // Announce counts only for filter changes, not for every refresh.
+    const filtered = Boolean(event);
+    const ticker = search.value.trim().toUpperCase();
+    const shown = entriesData.filter(entry => (view === 'all' || (view === 'manual') === (entry.source === 'manual' || !entry.source)) &&
+      (!ticker || (entry.ticker ?? '').startsWith(ticker)));
+    entries.replaceChildren(...shown.map(journalCard));
+    if (filtered) feedback(status, `Showing ${shown.length} of ${entriesData.length} entries.`);
+    if (!entriesData.length) entries.append(emptyState('No trade notes yet',
+      'Paper submissions and synced brokerage trades appear here automatically. You can also save a note by hand.', 'h3'));
+    else if (!shown.length) entries.append(emptyState('No matching entries', 'Change the filter or ticker search.', 'h3'));
+  }
+
+  function journalCard(entry) {
+    const auto = entry.source === 'proposal' || entry.source === 'broker';
+    const trade = entry.trade, advice = entry.advice;
+    const pnl = journalResult(entry);
+    const article = node('article', undefined, 'phase-entry journal-card');
+    const left = node('div', undefined, 'journal-trade');
+    const header = node('div', undefined, 'entry-heading');
+    header.append(node('h3', [entry.ticker, entry.tradedOn && dateLabel(entry.tradedOn)].filter(Boolean).join(' · ') || timeLabel(entry.createdAt)));
+    const badges = node('div', undefined, 'journal-badges');
+    badges.append(badge({proposal: 'Paper', broker: 'Broker'}[entry.source] ?? 'Manual', auto ? 'positive' : ''));
+    if (entry.strategy) badges.append(node('span', entry.strategy, 'badge journal-strategy'));
+    if (pnl !== null) badges.append(badge('Realized ' + money(pnl / 100), pnl > 0 ? 'positive' : pnl < 0 ? 'negative' : ''));
+    header.append(badges);
+    left.append(header);
+    if (trade) {
+      const facts = [trade.action, trade.contracts && `${trade.contracts} × ${trade.side === 'PUT' ? 'put' : 'call'}`,
+        Number.isFinite(trade.strike) && 'strike ' + money(trade.strike), trade.expiration && 'exp ' + dateLabel(trade.expiration),
+        Number.isFinite(trade.credit) && 'credit ' + money(trade.credit),
+        Number.isFinite(trade.monthlyYieldPct) && trade.monthlyYieldPct.toFixed(2) + '% / 30d',
+        Number.isFinite(trade.delta) && 'Δ ' + trade.delta.toFixed(2)].filter(Boolean);
+      left.append(node('p', facts.join(' · '), 'journal-facts'));
+    }
+    if (advice) {
+      const box = node('section', undefined, 'journal-advice');
+      box.dataset.tone = advice.tone ?? 'info';
+      box.setAttribute('aria-label', 'Options Lab advice');
+      box.append(node('h4', 'Options Lab Advice'), node('p', advice.verdict, 'journal-verdict'));
+      const items = [...(advice.takeaways ?? []), ...(advice.warnings ?? []).map(text => '⚠ ' + text)];
+      if (items.length) {
+        const ul = node('ul');
+        ul.append(...items.map(text => node('li', text)));
+        box.append(ul);
+      }
+      if (advice.nextStep) box.append(node('p', 'Next: ' + advice.nextStep, 'journal-next'));
+      left.append(box);
+    }
+    const userTags = (entry.tags ?? []).filter(tag => !journalPnlTag.test(tag));
+    if (userTags.length) {
+      const tags = node('ul', undefined, 'journal-tags');
+      tags.setAttribute('aria-label', 'Tags');
+      tags.append(...userTags.map(tag => node('li', tag, 'badge')));
+      left.append(tags);
+    }
+    // Right column: the user's own note, editable in place.
+    const right = node('div', undefined, 'journal-mine');
+    const label = node('label', 'My note');
+    const area = node('textarea');
+    area.setAttribute('aria-label', 'My note for ' + ([entry.ticker, entry.tradedOn && dateLabel(entry.tradedOn)].filter(Boolean).join(' ') || 'this entry'));
+    area.name = 'inlineNote';
+    area.rows = 5;
+    area.maxLength = 4000;
+    area.value = entry.draft ?? entry.note ?? '';
+    // Keep unsaved text when filters or a refresh rebuild the cards.
+    area.addEventListener('input', () => { entry.draft = area.value; });
+    area.placeholder = auto ? 'Your thesis, emotions or lessons for this trade.' : '';
+    label.append(area);
+    const controls = node('div', undefined, 'builder-actions');
+    const save = action('Save note', () => {
+      const note = area.value;
+      if (!auto && !note.trim()) { feedback(status, 'A manual note cannot be empty.', 'error'); area.focus(); return; }
+      void request.run('Saving note…', async signal => {
+        const {data: saved} = await api(`journal/${entry.id}`, 'PATCH', signal, {note});
+        if (signal.aborted) return;
+        Object.assign(entry, saved);
+        delete entry.draft;
+        area.value = entry.note ?? '';
+        return 'Note saved.';
+      });
+    }, 'button-primary');
+    controls.append(save);
+    if (!auto) controls.append(action('Edit', () => edit(entry)));
+    controls.append(action('Delete', async () => {
+      if (fields.disabled || !await confirmAction({title: auto ? 'Delete tracked trade?' : 'Delete trade note?',
+        description: auto ? 'This entry, its advice and your note will be removed. It is not recreated on the next sync.' :
+          'This note and its tags will be removed from the journal.', label: 'Delete'})) return;
+      void request.run('Deleting note…', async signal => {
+        await api(`journal/${entry.id}`, 'DELETE', signal);
+        if (signal.aborted) return;
+        if (editing === entry.id) clearForm();
+        await refresh(signal);
+        return 'Note deleted.';
+      });
+    }, 'button-danger'));
+    right.append(label, controls);
+    article.append(left, right);
+    return article;
   }
 
   cancel.addEventListener('click', () => {

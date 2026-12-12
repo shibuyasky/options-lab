@@ -1,6 +1,7 @@
 import type {PoolClient} from 'pg';
 import {audit} from '../db.ts';
 import {calendarDay, underlyingTicker, uuid, text, ValidationError} from '../security.ts';
+import {marketDate, optionDte} from '../market-date.ts';
 export async function journal(c: PoolClient, u: {id: string}, method: string, path: string, b: Record<string, unknown>) {
   if (method === 'GET' && path === 'journal/list') {
     return (await c.query(`SELECT id, account_id, note, created_at FROM journal
@@ -15,7 +16,7 @@ export async function journal(c: PoolClient, u: {id: string}, method: string, pa
 }
 
 const fields = `id, account_id AS "accountId", ticker, strategy, traded_on::text AS "tradedOn", tags,
-  note, created_at AS "createdAt", COALESCE(updated_at, created_at) AS "updatedAt"`;
+  note, source, trade_snapshot AS "trade", advice, created_at AS "createdAt", COALESCE(updated_at, created_at) AS "updatedAt"`;
 
 export function journalEntryRoute(path: string) {
   if (path === 'journal') return {id: undefined, allow: ['GET', 'POST']};
@@ -41,7 +42,11 @@ const entryFields = {
   strategy: {column: 'strategy', parse: (value: unknown) => value === null ? null : text(value, 80)},
   tradedOn: {column: 'traded_on', parse: (value: unknown) => value === null ? null : calendarDay(value, 'trade date')},
   tags: {column: 'tags', parse: readTags},
-  note: {column: 'note', parse: (value: unknown) => text(value, 4000)},
+  // An empty note is allowed on edits so auto-tracked trades can be cleared; manual rows stay non-empty in the database.
+  note: {column: 'note', parse: (value: unknown) => {
+    if (typeof value !== 'string' || value.length > 4000 || value.includes('\0')) throw new ValidationError('Invalid text');
+    return value.trim();
+  }},
 };
 
 export async function tradeJournal(c: PoolClient, userId: string, method: string, id: string | undefined,
@@ -65,7 +70,7 @@ export async function tradeJournal(c: PoolClient, userId: string, method: string
 
   const values = changes.map(change => change.value);
   if (method === 'POST') {
-    if (!Object.hasOwn(body, 'note')) throw new ValidationError('Enter a trade note.');
+    if (typeof body.note !== 'string' || !body.note.trim()) throw new ValidationError('Enter a trade note.');
     const columns = changes.map(change => change.column);
     const parameters = changes.map((_, index) => `$${index + 2}`);
     const {rows: [entry]} = await c.query(`INSERT INTO journal (user_id, ${columns.join(', ')})
@@ -74,10 +79,154 @@ export async function tradeJournal(c: PoolClient, userId: string, method: string
     return entry;
   }
 
+  if (changes.some(change => change.column !== 'note')) {
+    const {rows: [row]} = await c.query('SELECT source FROM journal WHERE user_id=$1 AND id=$2', [userId, id]);
+    if (row?.source && row.source !== 'manual') throw new ValidationError('Only your note can be edited on an auto-tracked trade.');
+  }
   const assignments = changes.map((change, index) => `${change.column}=$${index + 3}`);
   const {rows: [entry]} = await c.query(`UPDATE journal SET ${assignments.join(', ')}, updated_at=statement_timestamp()
     WHERE user_id=$1 AND id=$2 RETURNING ${fields}`, [userId, id, ...values]);
   if (!entry) return null;
   await audit(c, userId, 'journal_updated', {id: entry.id});
   return entry;
+}
+
+// ---- Auto-tracked trades: a snapshot of the trade plus deterministic Options Lab advice. ----
+
+export interface TradeSnapshot {
+  ticker: string; strategy: string; side: 'PUT' | 'CALL'; action: string; strike: number; expiration: string;
+  contracts: number; price: number | null; credit: number | null; delta: number | null; monthlyYieldPct: number | null;
+  realizedPnl: number | null; quoteAt: string | null; currency: string;
+}
+export interface Advice {
+  verdict: string; tone: 'good' | 'warn' | 'bad' | 'info'; takeaways: string[]; warnings: string[]; nextStep: string;
+}
+export interface AutoJournalEntry {
+  source: 'proposal' | 'broker'; sourceRef: string; tradedOn: string; trade: TradeSnapshot; advice: Advice;
+}
+
+const WHEEL = {maxDelta: 0.30, minMonthlyPct: 5, maxMonthlyPct: 10, maxDte: 45, rollDte: 21} as const;
+const cents = (value: number) => Math.round(value * 100) / 100;
+const usd = (value: number) => '$' + cents(value).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const strategyName = (side: 'PUT' | 'CALL') => side === 'PUT' ? 'Cash-secured put' : 'Covered call';
+
+/** 30-day yield on the strike. Under one day to expiration it is not scaled (0-DTE is never annualized). */
+export function monthlyYield(price: number, strike: number, dte: number) {
+  if (!(price > 0) || !(strike > 0) || !Number.isFinite(dte) || dte < 1) return null;
+  return cents(price / strike * 100 * 30 / dte);
+}
+
+interface ProposalForJournal {
+  id: string;
+  ticket: {ticker: string; strategy: 'covered-call' | 'cash-secured-put'; expiration: string; strike: number; contracts: number;
+    limitPrice: number; quoteAt?: string | null};
+  risk_checks: {checks: {code: string; status: string; message: string}[]};
+}
+
+export function proposalJournalEntry(proposal: ProposalForJournal, now: number): AutoJournalEntry {
+  const {ticket} = proposal;
+  const side = ticket.strategy === 'cash-secured-put' ? 'PUT' : 'CALL';
+  const dte = optionDte(ticket.expiration, now);
+  const yieldPct = monthlyYield(ticket.limitPrice, ticket.strike, dte);
+  const credit = cents(ticket.limitPrice * 100 * ticket.contracts);
+  const warnings = proposal.risk_checks.checks.filter(check => check.status !== 'pass').map(check => check.message);
+  const inWindow = dte >= 0 && dte <= WHEEL.maxDte;
+  const inBand = yieldPct !== null && yieldPct >= WHEEL.minMonthlyPct && yieldPct <= WHEEL.maxMonthlyPct;
+  const takeaways = [
+    yieldPct === null ? 'Under one day to expiration: the 30-day yield is not scaled up.' :
+      `${yieldPct.toFixed(2)}% per 30 days on the strike (${inBand ? 'inside' : yieldPct < WHEEL.minMonthlyPct ? 'below' : 'above'} the 5–10% target).`,
+    inWindow ? `${Math.floor(dte)} days to expiration, inside the 0–45 day window.` : 'Expiration is outside the 0–45 day Wheel window.',
+    'Delta was not recorded on the ticket, so the |Δ| ≤ 0.30 rule could not be checked here.',
+  ];
+  const buyBack = usd(ticket.limitPrice / 2);
+  const nextStep = side === 'PUT'
+    ? `Take profit near 50% of the credit (buy back around ${buyBack}), or roll out at ${WHEEL.rollDte} DTE. If assigned, sell a covered call at or above ${usd(ticket.strike - ticket.limitPrice)}.`
+    : `Take profit near 50% of the credit (buy back around ${buyBack}). If the stock nears ${usd(ticket.strike)}, roll up and out for a net credit; if called away, the shares sell at ${usd(ticket.strike)}.`;
+  const verdict = warnings.length ? `Paper trade submitted with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` :
+    inBand && inWindow ? 'Meets the yield and DTE targets (delta not checked)' : 'Paper trade is outside the Wheel targets';
+  return {
+    source: 'proposal', sourceRef: 'proposal:' + proposal.id, tradedOn: marketDate(now),
+    trade: {ticker: ticket.ticker, strategy: strategyName(side), side, action: 'Sold to open (paper)', strike: ticket.strike,
+      expiration: ticket.expiration, contracts: ticket.contracts, price: ticket.limitPrice, credit, delta: null,
+      monthlyYieldPct: yieldPct, realizedPnl: null, quoteAt: ticket.quoteAt ?? null, currency: 'USD'},
+    advice: {verdict, tone: warnings.length || !(inBand && inWindow) ? 'warn' : 'info', takeaways, warnings, nextStep},
+  };
+}
+
+export interface BrokerJournalEvent {
+  id: string; ticker: string; currency: string; date: string; action: string;
+  contract: {kind: 'PUT' | 'CALL'; strike: number; expiration: string; multiplier: number}; contracts: number; netPremium: number;
+}
+export interface BrokerJournalCycle {
+  status: string; closedAt: string | null; netPremium: number; adjustedCostBasis: number | null;
+}
+/** Short-option lifecycle fills that get a journal row. Long options and share trades are not Wheel decisions. */
+export const JOURNALED_ACTIONS = new Set(['open', 'close', 'expire', 'assign']);
+
+/** `cycle` is the Wheel cycle as it stood right after this fill; `tradedOn` is the fill's New York trade date. */
+export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent, cycle: BrokerJournalCycle | null,
+  tradedOn: string): AutoJournalEntry | null {
+  if (!JOURNALED_ACTIONS.has(event.action)) return null;
+  const side = event.contract.kind;
+  const {strike, expiration, multiplier} = event.contract;
+  const shares = event.contracts * multiplier;
+  const price = event.action === 'open' || event.action === 'close' ? cents(Math.abs(event.netPremium) / shares) : null;
+  const basis = cycle?.adjustedCostBasis ?? null;
+  // Realized P&L belongs only to the fill that closed a put-only cycle, so it is never repeated on earlier rows.
+  const putCycleClosed = cycle?.closedAt === event.date && (cycle.status === 'put_expired' || cycle.status === 'put_closed');
+  const label = {open: 'Sold to open', close: 'Bought to close', expire: 'Expired', assign: side === 'PUT' ? 'Assigned' : 'Called away'}[
+    event.action as 'open' | 'close' | 'expire' | 'assign'];
+  let advice: Advice;
+  if (event.action === 'open' && side === 'PUT') {
+    advice = {verdict: 'Short put opened', tone: 'info', warnings: [], takeaways: [
+      `Collected ${usd(event.netPremium)} for ${event.contracts} contract${event.contracts === 1 ? '' : 's'}.`,
+      `Break-even ${usd(strike - (price ?? 0))}; assignment would buy ${shares} shares at ${usd(strike)}.`],
+      nextStep: `Take profit near 50% of the credit, or roll out at ${WHEEL.rollDte} DTE if the put is tested.`};
+  } else if (event.action === 'open') {
+    const protects = basis === null ? null : strike >= basis;
+    advice = {verdict: protects === false ? 'Covered call below your cost basis' : 'Covered call opened',
+      tone: protects === false ? 'warn' : protects ? 'good' : 'info',
+      warnings: protects === false ? [`Strike ${usd(strike)} is below your adjusted basis ${usd(basis!)}: assignment would lock in a loss.`] : [],
+      takeaways: [`Collected ${usd(event.netPremium)} for ${event.contracts} contract${event.contracts === 1 ? '' : 's'}.`,
+        protects ? `Strike ${usd(strike)} is at or above your adjusted basis ${usd(basis!)}, so assignment locks in a gain.` :
+          'Adjusted cost basis was not available for this cycle.'],
+      nextStep: 'Take profit near 50% of the credit; if the stock runs toward the strike, roll up and out for a net credit.'};
+  } else if (event.action === 'close') {
+    advice = {verdict: 'Position closed', tone: 'info', warnings: [], takeaways: [
+      `Bought back for ${usd(Math.abs(event.netPremium))}.`,
+      ...(cycle ? [`Cycle net premium so far: ${usd(cycle.netPremium)}.`] : [])],
+      nextStep: 'Re-enter only on a setup that fits |Δ| ≤ 0.30 and 5–10% per 30 days.'};
+  } else if (event.action === 'expire') {
+    advice = {verdict: 'Expired worthless: full credit kept', tone: 'good', warnings: [], takeaways: [
+      `${event.contracts} ${side.toLowerCase()} contract${event.contracts === 1 ? '' : 's'} at ${usd(strike)} expired.`],
+      nextStep: side === 'PUT' ? 'Sell the next put to keep the Wheel turning.' :
+        basis === null ? 'You still hold the shares; sell the next call at or above your adjusted basis.' :
+          `You still hold the shares; sell the next call at or above ${usd(basis)}.`};
+  } else if (side === 'PUT') {
+    advice = {verdict: 'Assigned: now holding shares', tone: 'info', warnings: [], takeaways: [
+      `Bought ${shares} shares at ${usd(strike)}.`,
+      ...(basis === null ? [] : [`Adjusted cost basis after premiums: ${usd(basis)}.`])],
+      nextStep: basis === null ? 'Sell a covered call at or above your adjusted basis.' : `Sell a covered call at or above ${usd(basis)}.`};
+  } else {
+    advice = {verdict: 'Called away: cycle complete', tone: 'good', warnings: [], takeaways: [
+      `Sold ${shares} shares at ${usd(strike)}.`, ...(cycle ? [`Cycle net premium: ${usd(cycle.netPremium)}.`] : [])],
+      nextStep: 'Restart the Wheel with a cash-secured put when a setup fits.'};
+  }
+  return {
+    source: 'broker', sourceRef: `broker:${accountId}:${event.id}`, tradedOn,
+    trade: {ticker: event.ticker, strategy: strategyName(side), side, action: label, strike, expiration,
+      contracts: event.contracts, price, credit: event.action === 'open' ? cents(event.netPremium) : null, delta: null,
+      monthlyYieldPct: null, realizedPnl: putCycleClosed ? cents(cycle!.netPremium) : null, quoteAt: null, currency: event.currency},
+    advice,
+  };
+}
+
+/** Insert or refresh an auto-tracked row. The user's own note is never written here. */
+export async function upsertAutoJournal(c: PoolClient, userId: string, entry: AutoJournalEntry) {
+  await c.query(`INSERT INTO journal (user_id, ticker, strategy, traded_on, note, source, source_ref, trade_snapshot, advice)
+    VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8)
+    ON CONFLICT (user_id, source_ref) WHERE source_ref IS NOT NULL
+    DO UPDATE SET trade_snapshot=EXCLUDED.trade_snapshot, advice=EXCLUDED.advice`,
+  [userId, entry.trade.ticker, entry.trade.strategy, entry.tradedOn, entry.source, entry.sourceRef,
+    JSON.stringify(entry.trade), JSON.stringify(entry.advice)]);
 }

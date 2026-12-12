@@ -29,6 +29,8 @@ const journal = z.strictObject({
   accountId: uuid.nullish(), ticker: ticker.nullish(), strategy: text(80).nullish(),
   tradedOn: day.nullish(), tags: z.array(text(32)).max(12).optional(), note: text(4000),
 });
+// Edits may clear the personal note on an auto-tracked trade; the database keeps manual notes non-empty.
+const journalEdit = journal.extend({note: z.string().max(4000)}).partial().refine(body => Object.keys(body).length > 0);
 const hasEdits = (body: object) => Object.keys(body).length > 0;
 const alert = z.discriminatedUnion('kind', [
   z.strictObject({kind: z.literal('expiration'), ticker, expiration: day, daysBefore: z.int().min(0).max(365)}),
@@ -116,7 +118,7 @@ const routes = new Map<string, Methods>([
   ['orders/list', {GET: null}],
   ['orders/submit', {GET: null, POST: empty}],
   ['journal', {GET: null, POST: journal}],
-  ['journal/:id', {GET: null, PATCH: journal.partial().refine(hasEdits), DELETE: empty}],
+  ['journal/:id', {GET: null, PATCH: journalEdit, DELETE: empty}],
   ['journal/list', {GET: null}],
   ['journal/create', {POST: z.strictObject({accountId: uuid, note: text(4000)})}],
   ['alerts', {GET: null, POST: alert}],

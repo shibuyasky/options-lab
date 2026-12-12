@@ -17,6 +17,13 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
 let chainRequests=0;
+// Journal: one auto-tracked paper trade with advice and an empty note, one manual note.
+const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
+  createdAt:'2026-12-11T15:00:00Z',updatedAt:'2026-12-11T15:00:00Z',
+  trade:{ticker:'NVDA',strategy:'Cash-secured put',side:'PUT',action:'Sold to open (paper)',strike:50,expiration:'2027-01-15',contracts:1,price:1.2,credit:120,delta:null,monthlyYieldPct:1.6,realizedPnl:null,quoteAt:'2026-12-11T15:00:00Z',currency:'USD'},
+  advice:{verdict:'Paper trade is outside the Wheel targets',tone:'warn',takeaways:['1.60% per 30 days on the strike (below the 5–10% target).','35 days to expiration, inside the 0–45 day window.'],warnings:['Earnings fall before expiration.'],nextStep:'Take profit near 50% of the credit (buy back around $0.60), or roll out at 21 DTE.'}},
+ {id:'22222222-2222-4222-8222-222222222222',source:'manual',ticker:'AAPL',strategy:'Covered call',tradedOn:'2026-12-10',tags:['income'],note:'Manual thesis note.',
+  createdAt:'2026-12-10T15:00:00Z',updatedAt:'2026-12-10T15:00:00Z',trade:null,advice:null}];
 const api=(route,q)=>{
   switch(route){
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
@@ -35,7 +42,7 @@ const api=(route,q)=>{
     }
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
-    case 'journal':return {data:[]};
+    case 'journal':return {data:journalFixture};
     case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'}}))};
     case 'market/chain':{
       chainRequests++;
@@ -50,7 +57,9 @@ const api=(route,q)=>{
       shares:100,tracked:true,rolledContracts:0,openOptions:[],startedAt:'2026-11-02T15:00:00Z',closedAt:null,rawCostBasis:60,adjustedCostBasis:57.5,annualizedYield:0.4
     }]}};
     case 'strategies':case 'trades/proposals':return {data:[]};
-    default:throw Error('Missing fixture '+route);
+    default:
+      if(/^journal\/[0-9a-f-]{36}$/.test(route)){const entry=journalFixture.find(e=>e.id===route.slice(8));if(entry)return {data:{...entry,note:'Saved by audit'}};}
+      throw Error('Missing fixture '+route);
   }
 };
 const server=createServer(async(req,res)=>{
@@ -350,6 +359,20 @@ try{
   await key('End');await until("document.activeElement?.id==='tab-backtest'");
   await key('Home');await until("document.activeElement?.id==='tab-portfolio'");
   report.checks.push(step);
+  step='Trade journal: advice next to an inline note, filters and note save';
+  await evaluate("document.getElementById('tab-journal').click()");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===2");
+  assert.match(await evaluate("document.querySelector('#journal-entries .journal-advice').textContent"),/Options Lab Advice[\s\S]*Next: Take profit/);
+  await evaluate("document.querySelector('.journal-filters [data-view=\"auto\"]').click()");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===1");
+  await evaluate("document.querySelector('.journal-filters [data-view=\"manual\"]').click()");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===1 && document.querySelector('#journal-entries .journal-card textarea').value==='Manual thesis note.'");
+  await evaluate("{document.querySelector('.journal-filters [data-view=\"all\"]').click();const s=document.querySelector('.journal-filters input');s.value='nv';s.dispatchEvent(new Event('input'))}");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===1");
+  await evaluate("{const a=document.querySelector('#journal-entries .journal-card textarea');a.value='My thesis';[...document.querySelectorAll('#journal-entries .journal-card button')].find(b=>b.textContent==='Save note').click()}");
+  await until("document.querySelector('#journal-entries .journal-card textarea').value==='Saved by audit' && /Note saved/.test(document.getElementById('journal-status').textContent)");
+  assert.match(await evaluate("document.querySelector('#journal-entries .journal-card').textContent"),/Options Lab Advice/,'advice stays after saving the note');
+  await renderCheck(step);report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';
   await until("document.querySelector('#research-csp select option[value=fixture]')!==null");

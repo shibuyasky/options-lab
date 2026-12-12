@@ -531,6 +531,20 @@ ALTER TABLE public.journal
 CREATE INDEX IF NOT EXISTS journal_tenant_created
   ON public.journal (user_id, created_at DESC, id);
 
+-- 009: Auto-tracked journal entries (paper submissions and synced broker fills) with Options Lab advice.
+ALTER TABLE public.journal
+  ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'manual' CHECK (source IN ('manual', 'proposal', 'broker')),
+  ADD COLUMN IF NOT EXISTS source_ref text CHECK (length(source_ref) BETWEEN 1 AND 300),
+  ADD COLUMN IF NOT EXISTS trade_snapshot jsonb CHECK (trade_snapshot IS NULL OR jsonb_typeof(trade_snapshot) = 'object'),
+  ADD COLUMN IF NOT EXISTS advice jsonb CHECK (advice IS NULL OR jsonb_typeof(advice) = 'object');
+-- Auto rows always carry a source_ref and may start with an empty note; manual notes stay non-empty.
+ALTER TABLE public.journal DROP CONSTRAINT IF EXISTS journal_source_shape;
+ALTER TABLE public.journal ADD CONSTRAINT journal_source_shape CHECK (
+  (source = 'manual') = (source_ref IS NULL) AND (source <> 'manual' OR length(btrim(note)) > 0)) NOT VALID;
+-- One journal row per tracked trade per tenant, so re-syncs and repeated submits never duplicate.
+CREATE UNIQUE INDEX IF NOT EXISTS journal_source_ref_key
+  ON public.journal (user_id, source_ref) WHERE source_ref IS NOT NULL;
+
 DO $$
 DECLARE
   relation text;
@@ -602,8 +616,8 @@ GRANT INSERT (tenant_id, kind, ticker, expiration, days_before, option_type, str
   ON public.alert_rules TO options_lab_runtime;
 GRANT UPDATE (enabled, deleted_at) ON public.alert_rules TO options_lab_runtime;
 GRANT INSERT (tenant_id, rule_id, days_to_expiration, spot) ON public.alert_history TO options_lab_runtime;
-GRANT INSERT (user_id, account_id, note, ticker, strategy, traded_on, tags),
-  UPDATE (account_id, note, ticker, strategy, traded_on, tags, updated_at), DELETE
+GRANT INSERT (user_id, account_id, note, ticker, strategy, traded_on, tags, source, source_ref, trade_snapshot, advice),
+  UPDATE (account_id, note, ticker, strategy, traded_on, tags, updated_at, trade_snapshot, advice), DELETE
   ON public.journal TO options_lab_runtime;
 
 COMMIT;

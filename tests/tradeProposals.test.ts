@@ -27,6 +27,7 @@ interface Proposal {
 }
 
 function fixture() {
+  const journal: {sql: string; values: unknown[]}[] = [];
   const history: NonNullable<Proposal['history']> = [];
   let saved: Proposal | undefined;
   let confirmationHash: string | null = null;
@@ -54,6 +55,7 @@ function fixture() {
       return {rows: []};
     }
     if (statement.includes('FROM trade_proposal_audit')) return {rows: [...history].reverse()};
+    if (statement.startsWith('INSERT INTO journal')) { journal.push({sql: statement, values}); return {rows: []}; }
     if (!saved || (values[1] && values[1] !== saved.id)) return {rows: []};
     if (statement.endsWith('FOR UPDATE')) {
       return {rows: [{...saved, confirmation_hash: confirmationHash, confirmation_expires_at: confirmationExpiresAt}]};
@@ -85,7 +87,7 @@ function fixture() {
   }
   const act = (action: string, input?: Record<string, unknown>, session?: string) =>
     request(`${root}/${proposalId}/${action}`, input, session);
-  return {state, history, request, act};
+  return {state, history, journal, request, act};
 }
 
 test('proposal routes expose the intended HTTP methods', () => {
@@ -229,4 +231,29 @@ test('explicit live requests never fall through to paper, and only literal true 
     if (previous === undefined) delete process.env.ENABLE_LIVE_TRADING;
     else process.env.ENABLE_LIVE_TRADING = previous;
   }
+});
+
+test('a paper submission auto-creates one journal entry with advice and an empty personal note', async () => {
+  const {request, act, journal} = fixture();
+  await request(root, order);
+  const reviewed = await act('review');
+  assert.equal((await act('approve', {confirmationToken: reviewed.data.confirmationToken, acknowledgeWarnings: true})).status, 200);
+  assert.equal(journal.length, 0, 'approval alone is not a trade');
+  const submissionReview = await act('review');
+  assert.equal((await act('submit', {confirmationToken: submissionReview.data.confirmationToken, acknowledgeWarnings: true})).status, 200);
+  assert.equal(journal.length, 1);
+  const [{sql, values}] = journal;
+  assert.match(sql, /VALUES \(\$1, \$2, \$3, \$4, '', /, 'personal note starts empty');
+  assert.match(sql, /ON CONFLICT \(user_id, source_ref\)/);
+  assert.doesNotMatch(sql.split('DO UPDATE')[1], /note/, 'an existing note is never overwritten');
+  const [tenant, ticker, strategy, , source, sourceRef, trade, advice] = values as string[];
+  assert.deepEqual([tenant, ticker, strategy, source, sourceRef], [tenantId, 'ABC', 'Cash-secured put', 'proposal', 'proposal:' + proposalId]);
+  const snapshot = JSON.parse(trade), guidance = JSON.parse(advice);
+  assert.equal(snapshot.strike, 75);
+  assert.equal(snapshot.credit, 100);
+  assert.equal(snapshot.quoteAt, order.quoteAt);
+  assert.equal(snapshot.delta, null, 'delta is never invented');
+  assert.ok(snapshot.monthlyYieldPct > 0);
+  assert.ok(guidance.verdict && guidance.nextStep.includes('50%'));
+  assert.ok(Array.isArray(guidance.takeaways) && guidance.takeaways.length >= 2);
 });

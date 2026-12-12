@@ -4,6 +4,7 @@ import {text, uuid, ValidationError} from '../security.ts';
 import {evaluateTrade, issueTradeConfirmation, parseTradeTicket, validTradeConfirmation} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
 import type {BrokerPortfolio} from './portfolioAnalytics.ts';
+import {proposalJournalEntry, upsertAutoJournal} from './journal.ts';
 
 type Status = 'draft' | 'approved' | 'rejected' | 'submitted';
 type Action = 'review' | 'approve' | 'reject' | 'submit';
@@ -154,5 +155,7 @@ export async function tradeProposals(c: PoolClient, tenantId: string, sessionHas
     WHERE tenant_id=$1 AND id=$2 RETURNING ${fields}`, [...key, approving ? 'approved' : 'submitted']);
   await audit(c, tenantId, id, approving ? 'approved' : 'submitted',
     {risk, acknowledgedWarnings: hasWarnings, ...(approving ? {} : {mode: 'paper'})});
+  // Same transaction: a paper submission and its journal entry commit together.
+  if (!approving) await upsertAutoJournal(c, tenantId, proposalJournalEntry(updated, checkedAt));
   return result(updated);
 }
