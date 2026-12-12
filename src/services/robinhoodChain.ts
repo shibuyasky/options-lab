@@ -45,7 +45,9 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
     let cursor:string|undefined;
     const seen=new Set<string>();
     do {
-      const page=await call('get_option_instruments',{chain_id:chain.id,expiration_dates:expiration,state:'active',tradability:'tradable',...(cursor?{cursor}:{})});
+      // A server-side tradability filter can hide the nearest listed expiry.
+      // Validate the returned status on every row before requesting quotes.
+      const page=await call('get_option_instruments',{chain_id:chain.id,expiration_dates:expiration,state:'active',...(cursor?{cursor}:{})});
       const instruments=rows(page.instruments??[]).filter(i=>i.chain_id===chain.id&&i.chain_symbol===symbol&&i.expiration_date===expiration&&
         i.state==='active'&&i.tradability==='tradable'&&i.underlying_type==='equity'&&Number(i.trade_value_multiplier)===100&&
         (i.type==='put'||i.type==='call')&&(numeric(i.strike_price)??0)>0&&typeof i.id==='string');

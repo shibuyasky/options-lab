@@ -326,7 +326,8 @@ export function setupWheelTerminal(root, inspect) {
     card.append(duel);
     if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best));
     if (side === 'CALL') {
-      card.append(node('p', 'Covered-call outcomes are measured against today\'s share price, not your cost basis.', 'wheel-note'));
+      card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
+        (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded from target matches.' : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
       card.append(playbookPanel(rows, chain, costBasis, ceilingKey, key => {
         ceilingKey = key;
         render(snapshot);

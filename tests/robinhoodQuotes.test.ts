@@ -18,10 +18,12 @@ test('Robinhood reads both option sides across pages and joins only fresh standa
       trade_value_multiplier:'100',underlying_instruments:[{symbol:''}],expiration_dates:[expiration,'2027-03-19']}]};
     if (tool === 'get_option_instruments') {
       assert.equal(args.expiration_dates,expiration);
+      assert.ok(!('tradability' in args));
       const type = args.cursor ? 'call' : 'put';
       const row = {id:type,chain_id:'chain',chain_symbol:'NVDA',underlying_type:'equity',expiration_date:expiration,
         trade_value_multiplier:'100',state:'active',tradability:'tradable',strike_price:type==='call'?'135':'125',type};
-      return {instruments:[row,{...row,id:'expired'},{...row,id:'adjusted',trade_value_multiplier:'50'}],next:args.cursor?'':'page2'};
+      return {instruments:[row,{...row,id:'expired'},{...row,id:'halted',tradability:'untradable'},
+        {...row,id:'adjusted',trade_value_multiplier:'50'}],next:args.cursor?'':'page2'};
     }
     assert.equal(tool,'get_option_quotes');
     const ids = args.instrument_ids as string[];

@@ -135,6 +135,14 @@ try{
     report.checks.push(step);
   }else{
   step='Open workspace and scanner';await send('Page.navigate',{url:origin});await until("document.querySelector('#workspace')?.hidden===false");await evaluate("document.querySelector('#tab-scanner').click()");report.checks.push(step);
+  step='Wheel source settings and synced ticker selection';
+  await until("document.querySelector('#wheel-holdings option[value=NVDA]')");
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-access').click()");
+  await until("document.querySelector('#rh-connect').closest('details').open");
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-holdings').value='NVDA';document.querySelector('#wheel-holdings').dispatchEvent(new Event('change'))");
+  await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for NVDA')");
+  assert.equal(await evaluate("document.querySelector('#wheel-terminal-controls input[type=number]').value"),'48');
+  report.checks.push(step);
   step='Live sync badge, elapsed ticker, Pause/Resume and Moved Only';
   await evaluate("document.querySelector('#tab-portfolio').click()");
   await until("document.querySelector('#broker-connection .live-badge .live-dot') && /^Live · /.test(document.querySelector('#broker-snapshot').textContent) && document.querySelector('#toggle-moved-only')");

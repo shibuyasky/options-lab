@@ -370,7 +370,11 @@ function showRobinhoodSettings() {
 }
 wheelAccess.onclick=()=>workspace.hidden ? liveMode.open() : showRobinhoodSettings();
 wheelHoldings.onchange=()=>{
-  if(wheelHoldings.value) terminal.selectSymbol(wheelHoldings.value);
+  const selected=wheelHoldings.selectedOptions[0];
+  if(selected?.value) {
+    terminal.selectSymbol(selected.value);
+    optionLab.setHoldingBasis(Number(selected.dataset.basis));
+  }
   wheelHoldings.value='';
 };
 function robinhoodSelected() {
@@ -611,11 +615,15 @@ async function loadBrokerage() {
     updateSyncButton();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts);
-    const held = new Set(portfolio.accounts.flatMap(account => (account.positions??[])
+    const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
       .filter(p=>p.kind==='equity' && Number(p.quantity)>0 && /^[A-Z][A-Z0-9.-]{0,14}$/.test(p.ticker))
-      .map(p=>p.ticker)));
-    wheelHoldings.replaceChildren(new Option('Scan a holding…',''), ...[...held].sort().map(t=>new Option(t,t)));
-    wheelHoldings.hidden=!held.size;
+      .map(p=>{
+        const option=new Option(p.ticker+' · '+accountLabel(account),p.ticker);
+        if(p.currency==='USD' && Number(p.averageCost)>0) option.dataset.basis=p.averageCost;
+        return option;
+      }));
+    wheelHoldings.replaceChildren(new Option('Scan a holding…',''), ...held.sort((a,b)=>a.text.localeCompare(b.text)));
+    wheelHoldings.hidden=!held.length;
     const empty = portfolioConnected
       ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')

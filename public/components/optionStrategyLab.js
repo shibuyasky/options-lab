@@ -171,12 +171,14 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         session.wheelScan = {loading:true};
         // A request for one expiration can return a shortened calendar. Discover all dates first.
         void (async () => {
+          let result;
           try {
-            const first = expiration ? await getChain(null, true) : snapshot;
-            session.wheelScan = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, true), session.controller.signal);
-          } catch { session.wheelScan = {error:true}; }
+            const first = expiration && snapshot.provider !== 'Robinhood' ? await getChain(null, true) : snapshot;
+            result = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, true), session.controller.signal);
+          } catch { result = {error:true}; }
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
+            session.wheelScan = result;
             renderWheel(chain, session.wheelScan);
           }
         })();
@@ -459,6 +461,9 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   renderMarket();
   function coveredCall(basis) {
     root.querySelector('#wheel-cat-cc').click();
+    setHoldingBasis(basis);
+  }
+  function setHoldingBasis(basis) {
     const field = root.querySelector('#wheel-terminal-controls input[type=number]');
     field.value = Number.isFinite(basis) && basis > 0 ? basis : '';
     field.dispatchEvent(new Event('input'));
@@ -474,5 +479,5 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     requestedPreset = preset;
     void pickExpiration(draft.expiration, true);
   }
-  return {open, setMode, setSymbol, applyPreset, coveredCall, updateReference};
+  return {open, setMode, setSymbol, applyPreset, coveredCall, setHoldingBasis, updateReference};
 }
