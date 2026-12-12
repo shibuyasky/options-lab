@@ -4,6 +4,12 @@ const nyHour = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', h
 const density = z => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
 
 export const contractSize = 100;
+/** True while a chain will still be inside the 2-minute freshness limit `ahead` ms from now. For live quotes it uses the
+ * older of retrievedAt and asOf (last trade), because retrievedAt is stamped when served and can hide feed-cache age. */
+export function quotesFresh(chain, now, ahead = 0) {
+  const times = [chain?.retrievedAt, chain?.dataSource === 'live' ? chain.asOf : null].map(value => Date.parse(value ?? '')).filter(Number.isFinite);
+  return times.length > 0 && now + ahead - Math.min(...times) <= 120_000;
+}
 export const rate = .04;
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 export const marketDay = now => nyDate.format(now);

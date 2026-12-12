@@ -3,7 +3,7 @@ import {scanWheelDates} from './wheelSearch.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
-import {expiryDays, marketDay} from './optionMath.js';
+import {expiryDays, marketDay, quotesFresh} from './optionMath.js';
 import {setupPayoffChart} from './payoffChart.js';
 import {tickerForm} from '../tickerSuggest.js';
 import {analyzeStrategy} from './strategyAnalytics.js';
@@ -13,8 +13,6 @@ import {renderLegs, renderMetrics} from './strategyTray.js';
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
 const dayMs = 86_400_000;
 const quoteTtl = 30_000;
-// Past this age a quote is no longer live (matches the 2-minute freshness gate), so a failed refresh clears it.
-const staleAfter = 120_000;
 const maxLegs = 20;
 
 export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot}) {
@@ -172,7 +170,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     requestedExpiry = expiration;
     root.dataset.loading = 'true';
     // A background refresh keeps everything on screen and only marks the source pill as updating.
-    silent &&= Boolean(chain);
+    // Quotes already past the freshness limit get the normal loading state, never a quiet "Updating…".
+    silent &&= quotesFresh(chain, Date.now());
     if (silent) setUpdating(true);
     else {
       ladder.setAttribute('aria-busy', 'true');
@@ -221,9 +220,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       sampleAvailable = false;
       if (selected) applyPreset(selected);
     } catch (error) {
-      const age = Date.now() - Date.parse(chain?.retrievedAt ?? '');
-      if (call === request && silent && age <= staleAfter) {
-        // Still inside the 2-minute freshness window: keep what is on screen, but say plainly it was not refreshed.
+      // Keep quotes only if they stay fresh until the next 60-second refresh; otherwise clear them as before.
+      if (call === request && silent && quotesFresh(chain, Date.now(), 60_000)) {
         refreshError = true;
         feedback(status, 'Background refresh failed: ' + error.message + ' Quotes shown were fetched at ' + timeLabel(chain.retrievedAt) + '.', 'error');
       } else if (call === request) {

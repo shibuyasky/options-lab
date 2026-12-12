@@ -69,3 +69,17 @@ test('ranked table columns: Delta stays at index 4 and every column sorts on its
   assert.equal(quoteTimeLabel('2026-12-11T20:59:00Z', Date.parse('2026-12-14T15:00:00Z')), 'Dec 11, 3:59 PM ET');
   for (const bad of [null, undefined, '', 'not a date']) assert.equal(quoteTimeLabel(bad), '—');
 });
+
+test('quotesFresh: kept only while fresh until the next refresh, using the older timestamp', async () => {
+  // @ts-ignore Browser ES module
+  const {quotesFresh} = await import('../public/components/optionMath.js');
+  const now = Date.parse('2026-12-14T15:00:00Z');
+  const at = (ms: number) => new Date(now - ms).toISOString();
+  assert.equal(quotesFresh({retrievedAt: at(60_000)}, now, 60_000), true, 'exactly 2 minutes at the next refresh');
+  assert.equal(quotesFresh({retrievedAt: at(60_001)}, now, 60_000), false, 'just past the limit at the next refresh');
+  assert.equal(quotesFresh({dataSource: 'live', retrievedAt: at(1_000), asOf: at(90_000)}, now, 60_000), false, 'live: old trade time wins over a fresh serve time');
+  assert.equal(quotesFresh({dataSource: 'delayed', retrievedAt: at(1_000), asOf: at(900_000)}, now, 60_000), true, 'delayed feeds are not judged by last-trade time');
+  assert.equal(quotesFresh({retrievedAt: at(120_000)}, now), true);
+  assert.equal(quotesFresh({retrievedAt: at(120_001)}, now), false);
+  for (const chain of [null, {}, {retrievedAt: 'bad', asOf: null}]) assert.equal(quotesFresh(chain, now), false);
+});
