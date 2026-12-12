@@ -1,4 +1,5 @@
 import {setupCsp} from '../cspWorkspace.js';
+import * as localQuotes from '../robinhoodLocal.js';
 import {cspSymbol,cspTarget} from '../csp.js';
 import {previewCommand, setupAutopilot} from '../autopilot.js';
 
@@ -33,7 +34,7 @@ function post(path, body, signal) {
 
 const csp = setupCsp(document.getElementById('research-csp'), async (path,method,signal) => {
   if (!await session) throw new Error('Sign in for provider quotes or import reviewed screenshot rows below.');
-  if (path.startsWith('market/chain?') && sessionStorage.getItem('rh-wheel') === '1') path += '&feed=robinhood';
+  if (path.startsWith('market/chain?') && localQuotes.selected()) return localQuotes.localChain(path,signal);
   return api(path,{method,signal});
 });
 void session.then(async connected => {

@@ -18,7 +18,7 @@ const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateStr
 let chainRequests=0;
 const api=(route,q)=>{
   switch(route){
-    case 'quotes/robinhood/status':return {connected:false};
+    case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
     case 'auth/session':return {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}};
     case 'portfolio':return {connected:true,accounts:[{account_id:'fixture',account:{id:'fixture',name:'Test USD'},
       positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],

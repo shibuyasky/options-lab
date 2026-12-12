@@ -2,7 +2,10 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {robinhoodChain} from '../src/services/robinhoodChain.ts';
 import {quoteTools} from '../src/services/robinhoodTools.ts';
-import {begin, exchange, access, disconnect, resource, quoteStatus} from '../src/services/robinhoodSession.ts';
+import {registerLocalClient,localOrigin,previewOrigin,resource} from '../src/services/robinhoodSession.ts';
+import {localQuotes} from '../src/services/robinhoodLocal.ts';
+import {request} from 'node:http';
+import {createHash} from 'node:crypto';
 
 const time = '2026-12-11T17:00:00Z';
 const expiration = '2027-01-08';
@@ -87,38 +90,79 @@ test('Robinhood MCP initializes once and consumes JSON and event-stream response
   assert.deepEqual(await call('get_option_chains',{underlying_symbol:'NVDA'}),{chains:[]});
 });
 
-test('Robinhood authorization binds single-use state and encrypted access to a single session',async t=>{
-  const store=new Map<string,string>();
-  const env={...process.env};
-  t.after(()=>{process.env=env;});
-  process.env.APP_ORIGIN='https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
-  process.env.BROKER_ENCRYPTION_KEY='a'.repeat(64);
-  process.env.UPSTASH_REDIS_REST_URL='https://cache.invalid/';
-  process.env.UPSTASH_REDIS_REST_TOKEN='fixture';
-  t.mock.method(globalThis,'fetch',async(url:string,init:RequestInit)=>{
-    if(url==='https://api.robinhood.com/oauth2/token/') {
-      assert.ok(new URLSearchParams(String(init.body)).get('code_verifier'));
-      return Response.json({access_token:'test-only-secret',token_type:'Bearer',expires_in:600});
+test('registration requires the exact desktop redirect',async()=>{
+  await assert.rejects(registerLocalClient(async()=>Response.json({
+    client_id:'test',token_endpoint_auth_method:'none',redirect_uris:[previewOrigin+'/callback'],
+  })),/local callback/);
+});
+
+test('loopback consent, per-session isolation, quote verification and disconnect',async t=>{
+  const redirect=localOrigin+'/callback';
+  let challenge='', exchanges=0;
+  const upstream:typeof fetch=async (url,init)=>{
+    if(String(url).endsWith('/register')) {
+      const data=JSON.parse(String(init?.body));
+      assert.deepEqual(data.redirect_uris,[redirect]);
+      return Response.json({...data,client_id:'desktop'});
     }
-    assert.equal(url,'https://cache.invalid/');
-    const [op,id,value]=JSON.parse(String(init.body));
-    const result=op==='EXISTS'?Number(store.has(id)):store.get(id)??null;
-    if(op==='SET') store.set(id,value);
-    if(op==='GETDEL'||op==='DEL') store.delete(id);
-    return Response.json({result});
-  });
-  const login=new URL((await begin('alice')).url);
-  const state=login.searchParams.get('state')!;
-  assert.equal(login.searchParams.get('code_challenge_method'),'S256');
-  await assert.rejects(exchange('bob',state,'code'),/expired/);
-  await exchange('alice',state,'code');
-  assert.deepEqual(await quoteStatus('alice'),{connected:true});
-  assert.deepEqual(await quoteStatus('bob'),{connected:false});
-  await assert.rejects(exchange('alice',state,'code'),/expired/);
-  assert.ok(!Array.from(store.values()).join('').includes('test-only-secret'));
-  assert.equal(await access('alice'),'test-only-secret');
-  await assert.rejects(access('bob'),/Reconnect/);
-  await disconnect('alice');
-  assert.deepEqual(await quoteStatus('alice'),{connected:false});
-  await assert.rejects(access('alice'),/Reconnect/);
+    if(String(url).endsWith('/token/')) {
+      exchanges++;
+      const form=new URLSearchParams(String(init?.body));
+      assert.equal(form.get('redirect_uri'),redirect);
+      assert.equal(form.get('client_id'),'desktop');
+      assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'),challenge);
+      return Response.json({access_token:'only-in-memory',token_type:'Bearer',expires_in:600});
+    }
+    assert.equal(url,resource);
+    assert.equal(new Headers(init?.headers).get('authorization'),'Bearer only-in-memory');
+    const {id,method,params}=JSON.parse(String(init?.body));
+    if(method==='notifications/initialized') return new Response(null,{status:202});
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-03-26'}});
+    assert.equal(params.name,'get_equity_quotes');
+    return Response.json({id,result:{structuredContent:{data:{results:[{quote:{symbol:'NVDA',has_traded:true}}]}}}});
+  };
+  const server=localQuotes(await registerLocalClient(upstream),upstream);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();});
+  const address=server.address();
+  assert.ok(address && typeof address==='object');
+  const port=address.port;
+  const alice='a'.repeat(64),bob='b'.repeat(64);
+  async function call(path:string,method='POST',binding=alice,cookie='',origin=previewOrigin,host='localhost:49176'){
+    return new Promise<{status:number;body:string;location:string;cookie:string}>((resolve,reject)=>{
+      const req=request({host:'127.0.0.1',port,path,method,headers:{host,origin,cookie,'Content-Type':'application/json',
+        'X-Options-Session':binding}},res=>{
+        let body='';
+        res.on('data',part=>body+=part);
+        res.on('end',()=>resolve({status:res.statusCode!,body,location:res.headers.location??'',
+          cookie:res.headers['set-cookie']?.[0]?.split(';')[0]??''}));
+      });
+      req.on('error',reject);
+      req.end(method==='POST'?JSON.stringify(path==='/chain'?{symbol:'NVDA',expiration:null}:path==='/connect'?{symbol:'NVDA'}:{}):undefined);
+    });
+  }
+  assert.equal((await call('/connect','OPTIONS')).status,204);
+  assert.equal((await call('/connect','POST',alice,'','https://other.invalid')).status,403);
+  assert.equal((await call('/connect','POST',alice,'',previewOrigin,'other.invalid')).status,403);
+  const launch='/launch?id='+JSON.parse((await call('/connect')).body).launch;
+  const page=await call(launch,'GET');
+  assert.equal((await call(launch,'GET')).status,400);
+  const link=new URL(page.location);
+  assert.equal(link.origin,'https://robinhood.com');
+  assert.equal(link.searchParams.get('redirect_uri'),redirect);
+  assert.equal(link.searchParams.get('code_challenge_method'),'S256');
+  challenge=link.searchParams.get('code_challenge')!;
+  const path='/callback?code=example&state='+link.searchParams.get('state');
+  assert.equal((await call(path,'GET')).status,400);
+  assert.equal((await call(path+'x','GET',alice,page.cookie)).status,400);
+  const done=await call(path,'GET',alice,page.cookie);
+  assert.equal(done.location,previewOrigin+'/?wheel=robinhood&symbol=NVDA');
+  assert.equal((await call(path,'GET',alice,page.cookie)).status,400);
+  assert.equal(exchanges,1);
+  assert.equal((await call('/status')).body,'{"connected":true}');
+  assert.equal((await call('/status','POST',bob)).body,'{"connected":false}');
+  assert.equal((await call('/chain','POST',bob)).status,401);
+  assert.equal((await call('/order')).status,404);
+  await call('/disconnect');
+  assert.equal((await call('/chain')).status,401);
 });

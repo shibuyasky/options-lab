@@ -1,4 +1,5 @@
 import {accountLabel} from './formatters.js';
+import * as localQuotes from './robinhoodLocal.js';
 import {badge, busy, dataTable, dateLabel, emptyState, feedback, money, node, number, skeleton, timeLabel} from './ui.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
@@ -245,18 +246,16 @@ async function renderSession(message) {
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
-  try {
-    const state = await brokerApi('quotes/robinhood/status','GET',signal);
-    if (signal.aborted) return;
-    if (state.connected) sessionStorage.setItem('rh-wheel','1');
-    else sessionStorage.removeItem('rh-wheel');
-  } catch { /* Keep an explicit tab selection if status is temporarily unavailable. */ }
+  let connectionError='';
+  try { await localQuotes.restore(signal); }
+  catch(error) { connectionError=error.message; }
   if (signal.aborted) return;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   sessionControls.hidden = false;
   workspace.hidden = false;
   terminal.setMode('live');
+  if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
   const url = new URL(location.href);
   const requestedDraft = url.searchParams.get('proposal');
@@ -290,9 +289,10 @@ retry.addEventListener('click', () => renderSession(''));
 logout.addEventListener('click', async () => {
   logout.disabled = true;
   try {
+    if(robinhoodSelected()) await localQuotes.disconnect().catch(()=>{});
     const response = await post('logout');
     if (response.status !== 401) await requireAuthSuccess(response, 'Could not confirm sign-out. Try again.');
-    try { sessionStorage.removeItem('rh-wheel'); } catch { /* Storage may be disabled. */ }
+    try { localQuotes.forget(); } catch { /* Storage may be disabled. */ }
     showQuoteSource();
     await renderSession('Signed out.');
   } catch (error) {
@@ -340,7 +340,7 @@ async function initialize() {
 
 
 async function brokerApi(path, method = 'GET', signal, body = {}) {
-  if (path.startsWith('market/chain?') && robinhoodSelected()) path += '&feed=robinhood';
+  if (path.startsWith('market/chain?') && robinhoodSelected()) return localQuotes.localChain(path,signal);
   const response = await fetch('/api/' + path, {
     method, signal, credentials: 'same-origin', cache: 'no-store',
     ...(method !== 'GET' ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
@@ -378,11 +378,11 @@ wheelHoldings.onchange=()=>{
   wheelHoldings.value='';
 };
 function robinhoodSelected() {
-  try { return sessionStorage.getItem('rh-wheel') === '1'; } catch { return false; }
+  return localQuotes.selected();
 }
 function showQuoteSource() {
   rhDisconnect.hidden = !robinhoodSelected();
-  rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Authorized for this session';
+  rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Local connector selected';
   const signedIn=!workspace.hidden;
   document.getElementById('wheel-feed-status').textContent=!signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
     robinhoodSelected() ? 'Robinhood selected · Live during regular hours · Closing review after hours' :
@@ -393,17 +393,15 @@ showQuoteSource();
 rhConnect.onclick=async()=>{
   rhConnect.disabled=true;
   try {
-    const {url}=await brokerApi('quotes/robinhood/connect','POST');
-    if(new URL(url).origin!=='https://robinhood.com') throw Error('Invalid Robinhood sign-in link.');
-    sessionStorage.setItem('rh-ticker',document.getElementById('lab-symbol').value.trim().toUpperCase());
-    location.assign(url);
+    rhStatus.textContent=' · Opening the local Robinhood connector…';
+    await localQuotes.connect(document.getElementById('lab-symbol').value.trim().toUpperCase());
   } catch(e) {rhStatus.textContent=e.message;} finally {rhConnect.disabled=false;}
 };
 rhDisconnect.onclick=async()=>{
   try {
-    await brokerApi('quotes/robinhood/disconnect','POST');
-    sessionStorage.removeItem('rh-wheel'); location.reload();
-  } catch(e) {rhStatus.textContent=e.message;}
+    await localQuotes.disconnect();
+    location.reload();
+  } catch(e) {showQuoteSource();rhStatus.textContent=e.message;}
 };
 const brokerTables = document.getElementById('broker-tables');
 const brokerConnection = document.getElementById('broker-connection');

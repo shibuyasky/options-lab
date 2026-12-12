@@ -4,6 +4,7 @@
   "type": "module",
   "engines": {"node": "22.x"},
   "scripts": {
+    "quotes:local": "node --experimental-strip-types scripts/robinhood-local.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "audit:site": "node scripts/audit-site.mjs",
     "audit:agent": "node scripts/audit-site.mjs --agent",
