@@ -4,9 +4,13 @@
 
 Real Robinhood authorization completed on the localhost connector: callback, token exchange, MCP initialization and the NVDA quote check all succeeded. NVDA chains then returned for 11 expirations as `close` (weekend review). Live intraday refresh remains to be verified during a regular session.
 
+## History rewrite · December 12, 2026
+
+Every branch was rewritten so commits use the GitHub noreply address, then force-pushed, and the repository was made public. Commit IDs from before that date no longer exist on GitHub; the ones cited below are updated. A full pre-rewrite mirror is kept outside the repo at `C:\Users\user\Projects\options-lab-backup-2026-12-12.git`. The default branch is `feat/astra-6-3-revamp`.
+
 ## Resume here
 
-Work on `shibuyasky/options-lab`, branch `feat/astra-6-3-revamp`. Windows checkout is `C:\Users\user\Projects\options-lab`. The latest application commit is `5b5919b0425428a697dc01d9f36e2787abab1d73`. The following handoff commit contains only documentation and a diagnostic script. Earlier fixes `7ef0762` and `80e9c56` cover the Wheel scanner.
+Work on `shibuyasky/options-lab`, branch `feat/astra-6-3-revamp`. Windows checkout is `C:\Users\user\Projects\options-lab`. The latest application commit is `fd9a466950f0832a521ae27e0c5d7cd81dbd0022`. The following handoff commit contains only documentation and a diagnostic script. Earlier fixes `cd5a7f6` and `85a5941` cover the Wheel scanner.
 
 **Pending user authorization.** The user was already asked once to authorize Robinhood again on the same PC. First check for a completed connection. Preserve any running connector. Restarting discards its in-memory grant. Ask the user only for actual interactive authorization, never passwords, tokens, cookies, redirect URLs or PowerShell commands.
 
