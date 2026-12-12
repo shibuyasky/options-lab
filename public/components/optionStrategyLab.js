@@ -175,6 +175,11 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
           try {
             const first = expiration && snapshot.provider !== 'Robinhood' ? await getChain(null, true) : snapshot;
             result = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, true), session.controller.signal);
+            // Earnings are a catalyst flag only. A failed lookup is reported as unknown, never as 'no earnings'.
+            try {
+              const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', session.controller.signal)).quotes?.[0];
+              result.earnings = quote?.symbol === snapshot.symbol && quote.earnings ? quote.earnings : {date: null, status: 'unavailable'};
+            } catch { session.controller.signal.throwIfAborted(); result.earnings = {date: null, status: 'unavailable'}; }
           } catch { result = {error:true}; }
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {

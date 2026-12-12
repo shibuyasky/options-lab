@@ -1,6 +1,7 @@
 import {accountLabel} from './formatters.js';
 import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
-import {checklist, collateralLabel, credit, hasQuote, legSummary, preview} from './ticketPreview.js';
+import {checkLabels, checklist, collateralLabel, credit, hasQuote, legSummary, preview} from './ticketPreview.js';
+import {copyText, ticketPlan} from './components/tradePlan.js';
 
 const path = 'trades/proposals';
 const strategyLabel = strategy => strategy === 'covered-call' ? 'Covered call' : 'Cash-secured put';
@@ -132,6 +133,12 @@ export function setupTradeTicket(api) {
     if (risk.snapshotAt) review.append(node('p', 'Brokerage snapshot ' + timeLabel(risk.snapshotAt), 'builder-note'));
 
     review.append(checklist(ticket, risk.checks));
+    const copy = button('Copy trade plan (Markdown)', async () => {
+      const ok = await copyText(ticketPlan(ticket, risk.checks, {labels: checkLabels}));
+      feedback(status, ok ? 'Trade plan copied.' : 'Copy failed. Your browser blocked clipboard access.', ok ? 'success' : 'error');
+    });
+    copy.classList.add('copy-plan');
+    review.append(copy);
     if (proposal.status === 'submitted' || proposal.status === 'rejected') return;
 
     const actions = document.createElement('div');

@@ -227,3 +227,58 @@ export function wheelScore({absDelta, return30dPct: pct30, spreadPct: spread, op
   else if (pct30 > TARGET_30D.high) flags.push('rich-yield');
   return {score: Math.round(clamp(parts.delta + parts.efficiency + parts.liquidity, 0, 100)), parts, flags};
 }
+
+/** A call within this percent below spot counts as near the money for roll planning. */
+export const NEAR_ITM_PCT = 3;
+const cents = (value: number) => Math.round(value * 100) / 100;
+export type RollWarning = {key: 'no-quote' | 'wait' | 'source-quote' | 'down' | 'debit'; tone: 'bad' | 'warn'; detail: string};
+export type RollCandidate<T extends PlaybookCall> = {
+  row: T; strike: number; expiration: string; dte: number; credit: number; buyBack: number; net: number; netContract: number;
+  kind: 'credit' | 'debit'; strikeGain: number; issues: string[]; upsidePct: number | null; fomo: number | null; annualizedPct: number | null;
+};
+
+export function rollSources<T extends PlaybookCall>(rows: readonly T[] | null | undefined, spot?: number | null) {
+  return (rows ?? []).filter(row => {
+    const price = finite(row?.spot) ? row.spot : spot;
+    return finite(price) && price > 0 && finite(row?.strike) && row.strike > 0 && finite(row?.ask) && row.ask > 0 &&
+      row.strike <= price * (1 + NEAR_ITM_PCT / 100);
+  }).sort((a, b) => (a.dte ?? 0) - (b.dte ?? 0) || a.strike - b.strike).slice(0, 40);
+}
+
+export function rollCandidates<T extends PlaybookCall>(current: PlaybookCall | null | undefined, rows: readonly T[] | null | undefined,
+  {spot}: {spot?: number | null} = {}) {
+  const warnings: RollWarning[] = [];
+  const price = finite(spot) && spot > 0 ? spot : finite(current?.spot) && current.spot > 0 ? current.spot : null;
+  if (!current || !finite(current.strike) || !finite(current.ask) || current.ask <= 0)
+    return {candidates: [] as RollCandidate<T>[], excludedDown: 0, warnings: [{key: 'no-quote', tone: 'bad', detail: 'No ask to buy back the current call, so a roll cannot be priced.'}] as RollWarning[]};
+  const ask = current.ask;
+  const currentDte = finite(current.dte) ? Math.max(0, current.dte) : 0;
+  if (currentDte > ROLL_WAIT_DTE) warnings.push({key: 'wait', tone: 'warn',
+    detail: currentDte + ' DTE remain. Time value still guards against assignment; rolling this early usually costs a net debit, so wait.'});
+  let excludedDown = 0;
+  const candidates: RollCandidate<T>[] = [];
+  for (const row of rows ?? []) {
+    if (!finite(row?.strike) || !finite(row.dte) || row.dte < CEILING_DTE.min || row.dte > CEILING_DTE.max) continue;
+    if (!(typeof row.expiration === 'string' && typeof current.expiration === 'string' && row.expiration > current.expiration)) continue;
+    if (!finite(row.bid) || row.bid <= 0) continue;
+    if (row.strike < current.strike) { excludedDown++; continue; }
+    const extraDays = row.dte - currentDte;
+    if (extraDays <= 0) continue;
+    const net = cents(row.bid - ask);
+    candidates.push({row, strike: row.strike, expiration: row.expiration, dte: row.dte, credit: row.bid, buyBack: ask,
+      net, netContract: cents(net * SHARES_PER_CONTRACT), kind: net >= 0 ? 'credit' : 'debit', strikeGain: cents(row.strike - current.strike),
+      issues: [...(row.reasons ?? [])],
+      upsidePct: price === null ? null : cents(100 * (row.strike - price) / price), fomo: fomoPoint(row.strike, row.bid),
+      annualizedPct: price === null ? null : cents(100 * net / price * 365 / extraDays)});
+  }
+  // Clean quotes first: a stale or wide quote can make a roll look like a credit it would not fill at.
+  candidates.sort((a, b) => Number(a.issues.length > 0) - Number(b.issues.length > 0) || (a.kind === b.kind ? 0 : a.kind === 'credit' ? -1 : 1) || b.strike - a.strike || b.net - a.net ||
+    a.dte - b.dte);
+  if (current.reasons?.length) warnings.push({key: 'source-quote', tone: 'warn',
+    detail: 'The buy-back price fails a quote check: ' + current.reasons[0].replace(/\.$/, '') + '. Re-check the ask before rolling.'});
+  if (excludedDown) warnings.push({key: 'down', tone: 'warn',
+    detail: excludedDown + ' lower-strike calls skipped. Rolling down in strike for cash locks in the loss on your shares.'});
+  if (candidates.length && candidates.every(item => item.kind === 'debit')) warnings.push({key: 'debit', tone: 'bad',
+    detail: 'Every same-or-higher strike roll in ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE costs a net debit. Consider letting the shares be called away.'});
+  return {candidates: candidates.slice(0, 8), excludedDown, warnings};
+}

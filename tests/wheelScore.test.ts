@@ -296,3 +296,83 @@ test('browser and server playbooks are identical', () => {
   assert.deepEqual(clientPlaybook.selectCeilings(grid), server.selectCeilings(grid));
   assert.deepEqual(clientPlaybook.rollChecks(grid), server.rollChecks(grid));
 });
+test('roll comparator buys back at the ask, sells later 21-45 DTE calls at the bid and never rolls down', () => {
+  const current = cc({strike: 100, expiration: '2026-12-18', dte: 6, bid: 4.8, ask: 5, spot: 104.5});
+  const rows = [
+    cc({strike: 105, expiration: '2027-01-15', dte: 34, bid: 5.6}),
+    cc({strike: 110, expiration: '2027-01-15', dte: 34, bid: 3.1}),
+    cc({strike: 95, expiration: '2027-01-15', dte: 34, bid: 10.5}),
+    cc({strike: 105, expiration: '2026-12-31', dte: 19, bid: 4}),
+    cc({strike: 105, expiration: '2027-02-19', dte: 69, bid: 7}),
+    cc({strike: 106, expiration: '2027-01-15', dte: 34, bid: 0}),
+    cc({strike: 100, expiration: '2026-12-18', dte: 6, bid: 4.8}),
+  ];
+  const {candidates, excludedDown, warnings} = server.rollCandidates(current, rows, {spot: 104.5});
+  assert.equal(excludedDown, 1);
+  assert.deepEqual(candidates.map(c => [c.strike, c.kind]), [[105, 'credit'], [110, 'debit']]);
+  const [up] = candidates;
+  assert.equal(up.net, 0.6);
+  assert.equal(up.netContract, 60);
+  assert.equal(up.strikeGain, 5);
+  assert.equal(up.fomo, 110.6);
+  assert.equal(up.upsidePct, Math.round(100 * 100 * 0.5 / 104.5) / 100);
+  close(up.annualizedPct!, Math.round(100 * 100 * 0.6 / 104.5 * 365 / 28) / 100);
+  assert.equal(candidates[1].net, -1.9);
+  assert.deepEqual(warnings.map(w => w.key), ['down']);
+  assert.deepEqual(server.rollCandidates({...current, ask: null}, rows).warnings.map(w => w.key), ['no-quote']);
+  const early = server.rollCandidates({...current, dte: 50, expiration: '2026-12-31'}, rows, {spot: 104.5});
+  assert.ok(early.warnings.some(w => w.key === 'wait'));
+  const allDebit = server.rollCandidates(current, [cc({strike: 110, expiration: '2027-01-15', dte: 34, bid: 1})], {spot: 104.5});
+  assert.deepEqual(allDebit.warnings.map(w => w.key), ['debit']);
+  assert.notEqual(server.rollCandidates(current, rows).candidates[0].upsidePct, null, 'falls back to the current row spot');
+  assert.equal(server.rollCandidates({...current, spot: null}, rows).candidates[0].annualizedPct, null, 'no spot, no yield');
+  assert.deepEqual(server.rollSources([current, cc({strike: 120, ask: 1, spot: 104.5}), cc({strike: 107, ask: 1, spot: 104.5})], 104.5).map(r => r.strike), [100, 107]);
+});
+
+test('browser and server roll comparators are identical', () => {
+  const rows: Call[] = [];
+  for (const strike of [95, 100, 105, 110])
+    for (const [expiration, dte] of [['2026-12-18', 6], ['2027-01-08', 27], ['2027-01-15', 34], ['2027-02-19', 69]] as [string, number][])
+      for (const bid of [0, 1.5, 4.2]) rows.push(cc({strike, expiration, dte, bid, ask: bid + 0.2, spot: 103}));
+  for (const current of rows.filter(r => r.dte! <= 34))
+    for (const spot of [null, 103]) {
+      assert.deepEqual(clientPlaybook.rollCandidates(current, rows, {spot}), server.rollCandidates(current, rows, {spot}));
+      assert.deepEqual(clientPlaybook.rollSources(rows, spot), server.rollSources(rows, spot));
+    }
+  assert.equal(clientPlaybook.NEAR_ITM_PCT, server.NEAR_ITM_PCT);
+});
+
+test('earnings catalyst flag: only dates between today and expiration, never from bad input', async () => {
+  // @ts-ignore Browser ES module
+  const {earningsInWindow, marketToday} = await import('../public/components/wheelScore.js');
+  const earnings = {date: '2027-01-20', status: 'estimated'};
+  assert.equal(earningsInWindow('2027-01-22', earnings, '2026-12-14').date, '2027-01-20');
+  assert.equal(earningsInWindow('2027-01-20', earnings, '2026-12-14').label, 'Earnings in window', 'expiration day counts');
+  assert.equal(earningsInWindow('2027-01-15', earnings, '2026-12-14'), null, 'expires before the report');
+  assert.equal(earningsInWindow('2027-02-19', earnings, '2027-01-21'), null, 'report already passed');
+  for (const bad of [null, {date: null, status: 'unavailable'}, {date: '20-01-2027', status: 'estimated'}])
+    assert.equal(earningsInWindow('2027-01-22', bad, '2026-12-14'), null);
+  assert.equal(earningsInWindow(undefined, earnings, '2026-12-14'), null);
+  assert.equal(marketToday(Date.parse('2026-12-12T03:00:00Z')), '2026-12-11', 'New York calendar, not UTC');
+});
+
+test('roll comparator edge cases: 0-DTE current call, missing spot, equal strikes and partial chains', () => {
+  const current = cc({strike: 100, expiration: '2026-12-14', dte: 0, bid: 4.4, ask: 4.6, spot: 104});
+  const later = [cc({strike: 100, expiration: '2027-01-15', dte: 32, bid: 6.1}), cc({strike: 120, expiration: '2027-01-15', dte: 32, bid: null})];
+  const result = server.rollCandidates(current, later, {spot: 104});
+  assert.equal(result.candidates.length, 1, 'no bid, no candidate');
+  assert.equal(result.candidates[0].strikeGain, 0, 'same strike roll out is allowed');
+  assert.equal(result.candidates[0].annualizedPct, Math.round(100 * 100 * 1.5 / 104 * 365 / 32) / 100, '0-DTE: every remaining day is extra');
+  assert.deepEqual(server.rollCandidates(current, [], {spot: 104}), {candidates: [], excludedDown: 0, warnings: []});
+  assert.deepEqual(server.rollCandidates(null, later).warnings.map(w => w.key), ['no-quote']);
+  for (const value of [Number.NaN, -1, 0]) assert.equal(server.rollSources([cc({strike: 100, ask: 1, spot: value})], value).length, 0);
+});
+
+test('roll comparator ranks clean quotes first and flags a stale buy-back quote', () => {
+  const current = cc({strike: 100, expiration: '2026-12-18', dte: 6, ask: 5, spot: 104, reasons: ['Quote older than 20 minutes']});
+  const rows = [cc({strike: 110, expiration: '2027-01-15', dte: 34, bid: 6, reasons: ['Wide bid-ask spread']}), cc({strike: 105, expiration: '2027-01-15', dte: 34, bid: 5.5})];
+  const result = server.rollCandidates(current, rows, {spot: 104});
+  assert.deepEqual(result.candidates.map(c => [c.strike, c.issues.length]), [[105, 0], [110, 1]]);
+  assert.ok(result.warnings.some(w => w.key === 'source-quote'));
+  assert.deepEqual(clientPlaybook.rollCandidates(current, rows, {spot: 104}), result);
+});

@@ -839,6 +839,13 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .wheel-roll-checks { margin-top: 0.75rem; }
 .wheel-roll-checks ul { margin: 0.4rem 0 0; padding-left: 0; list-style: none; display: grid; gap: 0.4rem; }
 .wheel-roll-checks li { font-size: 0.85rem; line-height: 1.45; }
+.wheel-roll-compare { margin-top: 0.75rem; }
+.wheel-roll-compare > summary { cursor: pointer; font-weight: 600; }
+.wheel-roll-compare select { max-width: 100%; }
+.wheel-table-scroll { max-width: 100%; overflow-x: auto; }
+.wheel-roll-table td, .wheel-roll-table th { white-space: nowrap; }
+.wheel-roll-debit td:nth-child(4) { color: #f87171; }
+.wheel-roll-credit td:nth-child(4) { color: #34d399; }
 .wheel-file input[type="number"] { width: 7.5rem; }
 .wheel-best-card:has(.wheel-ranked-table) { grid-template-columns: minmax(0,1fr); }
 .wheel-best-card details:has(.wheel-ranked-table), .wheel-ranked-table { overflow: auto; }
@@ -865,3 +872,18 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .ticker-suggest-heading { padding: .3rem .55rem; font-size: .8em; color: var(--muted); }
 .ticker-note { display: block; margin-top: .35rem; font-size: .85em; opacity: .8; }
 .ticker-note:empty { display: none; }
+
+.wheel-ladder { margin-top: 0.75rem; }
+.wheel-ladder h4 { margin: 0 0 0.4rem; font-size: 0.9rem; }
+.wheel-ladder-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.3rem; }
+.wheel-ladder-steps li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.75rem; font-size: 0.85rem; }
+.wheel-ladder-steps li i { grid-column: 1 / -1; display: block; height: 4px; border-radius: 2px; background: rgba(148, 163, 184, 0.45); }
+.wheel-ladder-steps li[data-step="adjusted"] i { background: #10b981; }
+.wheel-ladder-steps li[data-step="spot"] i { background: #38bdf8; }
+.wheel-ladder-steps li[data-step="protect"] i { background: #f59e0b; }
+.wheel-ladder-source, .wheel-ladder-note { margin: 0.4rem 0 0; font-size: 0.8rem; opacity: 0.85; }
+.wheel-ladder-negative { color: #f87171; }
+.wheel-ladder-positive { color: #34d399; }
+.stress-switch { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.25rem 0 0.75rem; }
+.stress-switch button[aria-pressed="true"] { font-weight: 600; }
+.stress-warning { color: #f87171; }

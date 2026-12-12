@@ -182,3 +182,20 @@ export function rateContracts(chain, side, now = Date.now()) {
   }
   return rows.sort((a, b) => b.score - a.score || (b.monthly ?? -Infinity) - (a.monthly ?? -Infinity));
 }
+
+const isoDay = value => typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value);
+/** Today's date in New York (YYYY-MM-DD), the calendar option expirations use. */
+export const marketToday = (now = Date.now()) => new Date(now).toLocaleDateString('en-CA', {timeZone: 'America/New_York'});
+
+/**
+ * Earnings catalyst check for one contract. Flags a contract whose life spans the next earnings date
+ * (on or after `from`, on or before expiration). Informational: it never changes the quality score.
+ * Returns null when no date is known or the date falls outside the contract's window.
+ */
+export function earningsInWindow(expiration, earnings, from) {
+  if (!isoDay(expiration) || !isoDay(earnings?.date) || !isoDay(from)) return null;
+  if (earnings.date < from || earnings.date > expiration) return null;
+  return {date: earnings.date, status: earnings.status ?? 'estimated', label: 'Earnings in window',
+    detail: 'Earnings ' + ({confirmed: 'on ', simulated: '(simulated) '}[earnings.status] ?? 'expected ') + earnings.date + ' falls before this ' + expiration +
+      ' expiration. Expect a larger move and wider quotes around the report; size for a gap through the strike.'};
+}

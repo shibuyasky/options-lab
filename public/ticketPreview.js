@@ -1,7 +1,7 @@
 import {badge, dateLabel, metricGrid, money, node, number} from './ui.js';
 import {calendarDays, contractSize, marketDay} from './components/optionMath.js';
 
-const labels = {
+export const checkLabels = {
   account_snapshot: 'Account snapshot',
   buying_power: 'Buying power',
   share_coverage: 'Share coverage',
@@ -11,6 +11,7 @@ const labels = {
   expiration: 'Expiration proximity',
   quote_freshness: 'Quote freshness',
 };
+const labels = checkLabels;
 const states = {
   pass: ['Pass', 'positive'],
   warning: ['Warning', 'warning'],
