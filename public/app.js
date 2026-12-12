@@ -119,6 +119,8 @@ async function startLogin(reportError = false) {
     sessionStorage.setItem(transactionKey, JSON.stringify({
       state, verifier, clientId: config.clientId, issuer: config.issuer,
       audience: config.audience, redirectUri, createdAt: Date.now(),
+      wheelSymbol: new URLSearchParams(location.search).get('wheel')==='robinhood'
+        ? new URLSearchParams(location.search).get('symbol') || 'NVDA' : null,
     }));
     location.assign(authorize.href);
   } catch (error) {
@@ -166,6 +168,9 @@ async function completeLogin(params) {
   if (typeof token !== 'string' || !token) throw new Error('Access token missing');
   const session = await post('session', {Authorization: 'Bearer ' + token});
   await requireAuthSuccess(session, 'Could not complete sign-in. Try again.');
+  if (/^[A-Z][A-Z0-9.-]{0,14}$/.test(transaction.wheelSymbol??'')) {
+    history.replaceState(null,'','/?wheel=robinhood&symbol='+transaction.wheelSymbol);
+  }
 }
 
 function resetWorkspace() {
@@ -240,6 +245,13 @@ async function renderSession(message) {
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
+  try {
+    const state = await brokerApi('quotes/robinhood/status','GET',signal);
+    if (signal.aborted) return;
+    if (state.connected) sessionStorage.setItem('rh-wheel','1');
+    else sessionStorage.removeItem('rh-wheel');
+  } catch { /* Keep an explicit tab selection if status is temporarily unavailable. */ }
+  if (signal.aborted) return;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   sessionControls.hidden = false;
@@ -248,6 +260,15 @@ async function renderSession(message) {
   void strategyBuilder.load();
   const url = new URL(location.href);
   const requestedDraft = url.searchParams.get('proposal');
+  if (url.searchParams.get('wheel') === 'robinhood') {
+    const ticker = url.searchParams.get('symbol') ?? '';
+    url.searchParams.delete('wheel');
+    url.searchParams.delete('symbol');
+    history.replaceState(null,'',url);
+    terminal.selectSymbol(/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker) ? ticker : 'NVDA');
+    if (robinhoodSelected()) openOptionLab();
+    else showRobinhoodSettings();
+  }
   if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestedDraft ?? '')) {
     document.getElementById('tab-ticket').click();
     void tradeTicket.load(requestedDraft);
@@ -339,12 +360,30 @@ async function brokerApi(path, method = 'GET', signal, body = {}) {
 const brokerStatus = document.getElementById('broker-status');
 const rhConnect=document.getElementById('rh-connect'), rhDisconnect=document.getElementById('rh-disconnect');
 const rhStatus=document.getElementById('rh-status');
+const wheelAccess=document.getElementById('wheel-access');
+const wheelHoldings=document.getElementById('wheel-holdings');
+function showRobinhoodSettings() {
+  document.getElementById('tab-portfolio').click();
+  rhConnect.closest('details').open=true;
+  rhConnect.focus();
+  rhConnect.scrollIntoView({block:'center'});
+}
+wheelAccess.onclick=()=>workspace.hidden ? liveMode.open() : showRobinhoodSettings();
+wheelHoldings.onchange=()=>{
+  if(wheelHoldings.value) terminal.selectSymbol(wheelHoldings.value);
+  wheelHoldings.value='';
+};
 function robinhoodSelected() {
   try { return sessionStorage.getItem('rh-wheel') === '1'; } catch { return false; }
 }
 function showQuoteSource() {
   rhDisconnect.hidden = !robinhoodSelected();
-  rhStatus.textContent=rhDisconnect.hidden?'':' · Selected for this tab';
+  rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Authorized for this session';
+  const signedIn=!workspace.hidden;
+  document.getElementById('wheel-feed-status').textContent=!signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
+    robinhoodSelected() ? 'Robinhood selected · Live during regular hours · Closing review after hours' :
+    'Robinhood quotes not connected · Portfolio sync is separate.';
+  wheelAccess.textContent=!signedIn ? 'Sign in for quotes' : robinhoodSelected() ? 'Manage Robinhood' : 'Connect Robinhood quotes';
 }
 showQuoteSource();
 rhConnect.onclick=async()=>{
@@ -352,6 +391,7 @@ rhConnect.onclick=async()=>{
   try {
     const {url}=await brokerApi('quotes/robinhood/connect','POST');
     if(new URL(url).origin!=='https://robinhood.com') throw Error('Invalid Robinhood sign-in link.');
+    sessionStorage.setItem('rh-ticker',document.getElementById('lab-symbol').value.trim().toUpperCase());
     location.assign(url);
   } catch(e) {rhStatus.textContent=e.message;} finally {rhConnect.disabled=false;}
 };
@@ -541,6 +581,8 @@ function updateConnectionStatus(connected, syncedAt) {
 }
 
 function resetBrokerage() {
+  wheelHoldings.hidden=true;
+  wheelHoldings.replaceChildren();
   portfolioConnected = false;
   portfolioSyncAvailable = false;
   brokerageSyncing = false;
@@ -569,6 +611,11 @@ async function loadBrokerage() {
     updateSyncButton();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts);
+    const held = new Set(portfolio.accounts.flatMap(account => (account.positions??[])
+      .filter(p=>p.kind==='equity' && Number(p.quantity)>0 && /^[A-Z][A-Z0-9.-]{0,14}$/.test(p.ticker))
+      .map(p=>p.ticker)));
+    wheelHoldings.replaceChildren(new Option('Scan a holding…',''), ...[...held].sort().map(t=>new Option(t,t)));
+    wheelHoldings.hidden=!held.size;
     const empty = portfolioConnected
       ? emptyState('Your portfolio is ready to sync', 'Sync now to import balances and positions from your connected brokerage.')
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
@@ -946,6 +993,7 @@ const terminal = setupTerminal({
   onOptionLab: openOptionLab,
   onReferencePrice: optionLab.updateReference,
   onMode(mode) {
+    showQuoteSource();
     stagedGuardrail.clear();
     optionLab.setMode(mode);
     if (mode === 'live') {

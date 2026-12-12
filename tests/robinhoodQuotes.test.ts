@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {robinhoodChain} from '../src/services/robinhoodChain.ts';
 import {quoteTools} from '../src/services/robinhoodTools.ts';
-import {begin, exchange, access, disconnect, resource} from '../src/services/robinhoodSession.ts';
+import {begin, exchange, access, disconnect, resource, quoteStatus} from '../src/services/robinhoodSession.ts';
 
 const time = '2026-12-11T17:00:00Z';
 const expiration = '2027-01-08';
@@ -15,7 +15,7 @@ test('Robinhood reads both option sides across pages and joins only fresh standa
     if (tool === 'get_equity_quotes') return {results:[{quote:{symbol:'NVDA',has_traded:true,state:'active',
       venue_last_trade_time:time,last_trade_price:'130'}}]};
     if (tool === 'get_option_chains') return {chains:[{id:'chain',symbol:'NVDA',can_open_position:true,
-      trade_value_multiplier:'100',underlying_instruments:[{symbol:'NVDA'}],expiration_dates:[expiration,'2027-03-19']}]};
+      trade_value_multiplier:'100',underlying_instruments:[{symbol:''}],expiration_dates:[expiration,'2027-03-19']}]};
     if (tool === 'get_option_instruments') {
       assert.equal(args.expiration_dates,expiration);
       const type = args.cursor ? 'call' : 'put';
@@ -43,6 +43,32 @@ test('Robinhood rejects stale underlying trades before requesting instruments',a
   await assert.rejects(robinhoodChain(async tool=>tool==='get_equity_quotes'?
     {results:[{quote:{symbol:'NVDA',state:'active',has_traded:true,last_trade_price:120,venue_last_trade_time:time}}]}:
     {chains:[]},'NVDA',null,now+121000),/older than two minutes/);
+});
+
+test('Monday premarket uses the previous regular close, excludes overnight prints and keeps empty dates navigable',async()=>{
+  const close='2026-12-11T20:59:59.999908988Z',monday=Date.parse('2026-12-14T13:40:00Z');
+  const chain=await robinhoodChain(async tool=>{
+    if(tool==='get_equity_quotes') return {results:[{quote:{symbol:'NVDA',has_traded:true,state:'active',
+      venue_last_trade_time:close,last_trade_price:'130',last_non_reg_trade_price:'140',venue_last_non_reg_trade_time:'2026-12-14T13:39:59Z'}}]};
+    if(tool==='get_option_chains') return {chains:[{id:'main',symbol:'NVDA',can_open_position:true,
+      trade_value_multiplier:'100',underlying_instruments:[{symbol:'NVDA'}],expiration_dates:['2026-12-18',expiration]}]};
+    assert.equal(tool,'get_option_instruments');
+    return {instruments:null};
+  },'NVDA',null,monday);
+  assert.equal(chain.dataSource,'close');
+  assert.equal(chain.reviewAt,'2026-12-11T21:00:00.000Z');
+  assert.equal(chain.spot,130);
+  assert.equal(chain.expirations.length,2);
+  assert.deepEqual(chain.puts,[]);
+});
+
+test('Robinhood rejects conflicting equity tickers and adjusted or multiple deliverables',async()=>{
+  for(const underlying_instruments of [[{symbol:'OTHER'}],[{symbol:''},{symbol:'NVDA'}],[]]){
+    await assert.rejects(robinhoodChain(async tool=>tool==='get_equity_quotes'?
+      {results:[{quote:{symbol:'NVDA',state:'active',has_traded:true,last_trade_price:130,venue_last_trade_time:time}}]}:
+      {chains:[{symbol:'NVDA',id:'id',underlying_instruments,trade_value_multiplier:'100',can_open_position:true,expiration_dates:[expiration]}]},
+      'NVDA',null,now),/No standard equity/);
+  }
 });
 
 test('Robinhood MCP initializes once and consumes JSON and event-stream responses',async()=>{
@@ -74,7 +100,7 @@ test('Robinhood authorization binds single-use state and encrypted access to a s
     }
     assert.equal(url,'https://cache.invalid/');
     const [op,id,value]=JSON.parse(String(init.body));
-    const result=store.get(id)??null;
+    const result=op==='EXISTS'?Number(store.has(id)):store.get(id)??null;
     if(op==='SET') store.set(id,value);
     if(op==='GETDEL'||op==='DEL') store.delete(id);
     return Response.json({result});
@@ -84,10 +110,13 @@ test('Robinhood authorization binds single-use state and encrypted access to a s
   assert.equal(login.searchParams.get('code_challenge_method'),'S256');
   await assert.rejects(exchange('bob',state,'code'),/expired/);
   await exchange('alice',state,'code');
+  assert.deepEqual(await quoteStatus('alice'),{connected:true});
+  assert.deepEqual(await quoteStatus('bob'),{connected:false});
   await assert.rejects(exchange('alice',state,'code'),/expired/);
   assert.ok(!Array.from(store.values()).join('').includes('test-only-secret'));
   assert.equal(await access('alice'),'test-only-secret');
   await assert.rejects(access('bob'),/Reconnect/);
   await disconnect('alice');
+  assert.deepEqual(await quoteStatus('alice'),{connected:false});
   await assert.rejects(access('alice'),/Reconnect/);
 });

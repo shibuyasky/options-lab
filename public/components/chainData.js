@@ -8,7 +8,7 @@ const dayMs = 86_400_000;
 const hash = value => [...value].reduce((seed, char) => (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0, 0);
 const cents = value => Math.round(value * 100) / 100;
 const hasIv = contract => Number.isFinite(contract.iv) && contract.iv > 0;
-export const sourceLabel = source => ({live: 'Live', delayed: 'Delayed', simulated: 'Simulated'})[source] ?? 'Market data';
+export const sourceLabel = source => ({live: 'Live', close: 'Historical close', delayed: 'Delayed', simulated: 'Simulated'})[source] ?? 'Market data';
 
 export function chainIv(chain) {
   const closest = side => side.filter(hasIv).reduce((best, contract) =>

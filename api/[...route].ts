@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {access,begin,exchange,disconnect,QuoteConnectionError} from '../src/services/robinhoodSession.ts';
+import {access,begin,exchange,disconnect,quoteStatus,QuoteConnectionError} from '../src/services/robinhoodSession.ts';
 import {quoteTools} from '../src/services/robinhoodTools.ts';
 import {robinhoodChain} from '../src/services/robinhoodChain.ts';
 import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
@@ -159,6 +159,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
   if(path==='quotes/robinhood/connect') return send(200,await begin(sessionHash));
+  if(path==='quotes/robinhood/status') return send(200,await quoteStatus(sessionHash));
   if(path==='quotes/robinhood/callback') {
     await exchange(sessionHash,String(b.state),String(b.code));
     return send(200,{connected:true});

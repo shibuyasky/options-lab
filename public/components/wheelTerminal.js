@@ -1,5 +1,5 @@
 import {node} from '../ui.js';
-import {wheelDecision, termTarget} from './wheelSearch.js';
+import {wheelDecision, closingComparison, termTarget} from './wheelSearch.js';
 import {usd} from './optionChainTable.js';
 import {explainBest, explainWorst, GOOD_SCORE, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {CEILING_DTE, ceilingPlan, ivQuality, rollChecks, rollGuardrail, selectCeilings} from './coveredCallPlaybook.js';
@@ -39,7 +39,11 @@ function verdictPanel(kind, title, row, side, chain) {
   const grid = node('div', undefined, 'wheel-best-grid');
   grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
     stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
-  panel.append(grid, node('p', kind === 'best' ? explainBest(row, side) : explainWorst(row, side), 'wheel-rationale'));
+  const historical = chain.dataSource === 'close';
+  const rationale = historical && kind === 'best'
+    ? 'At the close, this bid was ' + row.status.toLowerCase() + ' for your 5–10% target. Spread ' + percent(row.spread) + '. Check new quotes at the open.'
+    : kind === 'best' ? explainBest(row, side) : explainWorst(row, side);
+  panel.append(grid, node('p', rationale, 'wheel-rationale'));
   if(kind === 'best' && row.collateral > 0 && row.dte > 0){
     const [low,high]=termTarget(row);
     panel.append(node('p', 'Your 5–10% monthly target scales to '+usd(low)+'–'+usd(high)+' in gross credit over '+row.dte+' days on '+usd(row.collateral)+(side==='PUT'?' cash reserved.':' of covering shares.')+' The 30-day equivalent assumes the same pace and is not a forecast.'));
@@ -279,26 +283,40 @@ export function setupWheelTerminal(root, inspect) {
     chain = manual ?? chain;
     syncControls();
     card.replaceChildren();
-    if (!chain) { card.textContent = 'Search a ticker to rank its contracts.'; return; }
+    if (!chain) {
+      card.textContent = search?.loading ? 'Loading option quotes…' : search?.failure
+        ? 'No ranking available. ' + search.failure : 'Search a ticker to rank its contracts.';
+      return;
+    }
     if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through 45 days…'));return;}
     if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
-    const rated = wheelDecision(manual || !search ? [chain] : search.chains, side, Date.now(), costBasis);
+    const history = chain.dataSource === 'close';
+    const chains = manual || !search ? [chain] : search.chains;
+    const rated = history ? closingComparison(chains,side,costBasis) : wheelDecision(chains, side, Date.now(), costBasis);
     const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
     const best = rated.match;
     const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
     if(chain.dataSource==='simulated')card.append(node('p','Practice chain · sign in to scan brokerage-market quotes. Simulated bids cannot qualify for a Wheel recommendation.','wheel-note'));
-    card.append(node('strong', best ? 'Best ' + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
+    if(history) card.append(node('strong','Market closed · Robinhood historical review · '+new Date(chain.reviewAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET. No live recommendation.','wheel-headline'));
+    card.append(node('strong', best ? (history ? 'Highest rated at close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
     if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
 
     if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
       rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
     const duel = node('div', undefined, 'wheel-duel');
-    duel.append(verdictPanel('best', !best && rated.closest ? 'Closest eligible · misses target or quality' : '#1 Best contract',
+    if (!best && !rated.closest) {
+      const counts = new Map();
+      for (const row of rows) for (const reason of row.reasons) counts.set(reason,(counts.get(reason)??0)+1);
+      card.append(node('p', rows.length ? 'Why no match? ' + [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3)
+        .map(([reason,n])=>n+' of '+rows.length+' · '+reason).join(' / ') :
+        'No usable '+label+' quotes returned. Check the feed and retry during regular market hours.', 'wheel-note'));
+    }
+    duel.append(verdictPanel('best', !best ? rated.closest ? 'Closest eligible · misses target or quality' : 'No eligible contract' : history ? 'Historical target match' : '#1 Best contract',
       best ?? rated.closest, side, chain), verdictPanel('worst', '#1 Trap to avoid', worst, side, chain));
     const preview = best ?? rated.closest;
-    if (preview && !manual) {
+    if (preview && !manual && !history) {
       const button = node('button', 'Inspect payoff ↗', 'inspect-wheel');
       button.type = 'button';
       button.onclick = () => inspect(preview, side, costBasis);

@@ -7,6 +7,8 @@ async function finish() {
   const data=await response.json();
   if(!response.ok||data.connected!==true) throw Error(data.error||'Could not finish connecting Robinhood quotes.');
   sessionStorage.setItem('rh-wheel','1');
-  location.replace('/');
+  const ticker=sessionStorage.getItem('rh-ticker')||'NVDA';
+  sessionStorage.removeItem('rh-ticker');
+  location.replace('/?wheel=robinhood&symbol='+encodeURIComponent(ticker));
 }
 finish().catch(error=>{document.getElementById('result').textContent=error.message;});

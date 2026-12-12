@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-ignore Browser ES module
-import {scanWheelDates, wheelDecision, termTarget} from '../public/components/wheelSearch.js';
+import {scanWheelDates, wheelDecision, termTarget, closingComparison} from '../public/components/wheelSearch.js';
 
 const now=Date.parse('2026-12-01T16:00:00Z');
 function chain(date:string, bid:number, delta:number) {
@@ -16,6 +16,22 @@ test('shorter eligible put wins over a below-target month and a higher-credit un
   const {match}=wheelDecision(scan.chains,'PUT',now);
   assert.equal(match.dte,14);assert.equal(match.premium,312.5);assert.equal(match.actual,2.5);
   assert.equal(match.monthly,2.5*30/14);assert.equal(termTarget(match)[0],12500*.05*14/30);
+});
+test('an empty front expiration does not block the next date or mix quote sources',async()=>{
+  const first={...chain('2026-12-08',0,0),puts:[]};
+  const scan=await scanWheelDates(first,async(date:string)=>({...chain(date,3,-.25),
+    provider:date==='2026-12-31'?'different':'fixture'}),new AbortController().signal);
+  assert.deepEqual(scan.missing,['2026-12-08','2026-12-31']);
+  assert.equal(wheelDecision(scan.chains,'PUT',now).match.expiration,'2026-12-15');
+});
+test('closing comparisons are separate from live picks, reject stale bids and preserve original timestamps',()=>{
+  const snapshot={...chain('2026-12-15',3.125,-.25),dataSource:'close',provider:'Robinhood',
+    asOf:new Date(now).toISOString(),reviewAt:new Date(now).toISOString()};
+  assert.equal(wheelDecision([snapshot],'PUT',now).match,undefined);
+  assert.equal(closingComparison([snapshot],'PUT',null).match.premium,312.5);
+  assert.equal(snapshot.dataSource,'close');
+  snapshot.puts[0].quoteAt=new Date(now-120001).toISOString();
+  assert.equal(closingComparison([snapshot],'PUT',null).match,undefined);
 });
 test('partial calendars and no-target results stay explicit',async()=>{
   const first=chain('2026-12-31',2,-.25);

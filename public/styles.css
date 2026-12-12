@@ -480,6 +480,9 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .overview-header .wheel-search-entry input { width: 14rem; }
 .wheel-search-entry input::placeholder { text-transform: none; }
 .quote-settings { padding: .8rem 1rem; }
+.wheel-feed { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem 1rem; padding:.6rem 0; font-size:.84rem; color:var(--muted); }
+.wheel-feed > span { flex:1 1 15rem; }
+.wheel-feed :is(button, select) { width:auto; max-width:100%; font-size:.84rem; }
 .quote-settings p { margin-block: .8rem; color: var(--muted); max-width: 75ch; }
 #rh-status { color: var(--mint); }
 .position-drawer[open] { display: grid; align-content: start; gap: 1.4rem; }

@@ -68,6 +68,11 @@ export function tapeSession(now: number) {
   return {open, close, previousClose: regularClose(previous, sessionHours(previous)!.close)};
 }
 
+export function lastRegularClose(now: number) {
+  const {close, previousClose} = tapeSession(now);
+  return sessionHours(Date.parse(marketDate(now))) && now >= close ? close : previousClose;
+}
+
 function listedFriday(friday: number) {
   while (!sessionHours(friday)) friday -= DAY_MS;
   return friday;

@@ -93,6 +93,7 @@ const routes = new Map<string, Methods>([
   ['market/overview', {GET: null}],
   ['market/chain', {GET: null}],
   ['quotes/robinhood/connect', {POST:empty}],
+  ['quotes/robinhood/status', {GET:null}],
   ['quotes/robinhood/disconnect', {POST:empty}],
   ['quotes/robinhood/callback', {POST:z.strictObject({state:z.string().regex(/^[\w-]{43}$/),code:text(4096)})}],
   ['market/options/:symbol', {GET: null}],

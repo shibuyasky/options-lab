@@ -79,7 +79,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       analytics ? 'Expiration ' + dateLabel(analytics.firstExpiry) : '';
     read('chart-model').textContent = analytics && !analytics.theoretical ?
       'Theoretical curve needs implied volatility for every leg.' : 'European pricing · 100 shares per contract · 4% risk-free rate · Excludes fees and dividends';
-    stage.disabled = !analytics || draft.pending.size > 0;
+    stage.disabled = !analytics || draft.pending.size > 0 || chain?.dataSource === 'close';
     updateSliders();
   }
 
@@ -159,6 +159,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     root.dataset.loading = 'true';
     ladder.setAttribute('aria-busy', 'true');
     feedback(status, 'Loading option quotes…', 'loading');
+    if (!chain) renderWheel(null, {loading:true});
     try {
       const snapshot = await getChain(expiration, force);
       if (call !== request) return;
@@ -172,10 +173,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         void (async () => {
           try {
             const first = expiration ? await getChain(null, true) : snapshot;
-            session.wheelScan = await scanWheelDates(first, date => getChain(date), session.controller.signal);
+            session.wheelScan = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, true), session.controller.signal);
           } catch { session.wheelScan = {error:true}; }
           finally { discovery.pending = false; }
-          if (context === session && !session.controller.signal.aborted) renderWheel(chain, session.wheelScan);
+          if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
+            renderWheel(chain, session.wheelScan);
+          }
         })();
       }
       draft.expiration = chain.expiration;
@@ -190,7 +193,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (selected) applyPreset(selected);
     } catch (error) {
       if (call === request) {
-        if (mode === 'live') {chain=null;renderMarket();}
+        if (mode === 'live') {
+          chain=null;
+          context.discovery=null;
+          context.wheelScan={failure:error.message};
+          renderMarket();
+        }
         feedback(status, error.message, 'error');
       }
     } finally {
@@ -218,7 +226,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
 
   function setSymbol(next) {
-    if (next === symbol) return;
+    if (next === symbol) {
+      if (opened && !root.dataset.loading) read('refresh').click();
+      return;
+    }
     resetContext();
     renderWheel.resetBasis();
     symbol = next;
@@ -434,7 +445,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     input.addEventListener('change', () => { if (!input.validity.valid) input.value = draft.stock[key]; });
   }
   stage.addEventListener('click', async () => {
-    if (!analytics || draft.pending.size) return;
+    if (!analytics || draft.pending.size || chain?.dataSource === 'close') return;
     const snapshot = analytics;
     const staged = {symbol, spot: chain.spot, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
       strategy: presets.find(([key]) => key === draft.preset)?.[1] ?? 'Custom strategy', analytics};

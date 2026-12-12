@@ -35,6 +35,9 @@ export async function exchange(session:string,state:string,code:string) {
   await command(['SET','rh:access:'+session,JSON.stringify(seal(grant.access_token,session,'rh-quotes','1',key)),'EX',ttl]);
 }
 export async function disconnect(session:string) { await command(['DEL','rh:access:'+session]); }
+export async function quoteStatus(session:string) {
+  return {connected:await command<number>(['EXISTS','rh:access:'+session])===1};
+}
 export async function access(session:string) {
   const value=await command<string|null>(['GET','rh:access:'+session]);
   if(!value) throw new QuoteConnectionError('Reconnect Robinhood quotes for this Options Lab session.');

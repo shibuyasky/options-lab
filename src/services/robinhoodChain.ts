@@ -1,7 +1,7 @@
 import {DAY_MS,marketDate} from '../market-date.ts';
 import {ValidationError} from '../security.ts';
 import {contractDetails} from './marketDataEngine.ts';
-import {chainDte,expirationKind,marketState} from './marketCalendar.ts';
+import {chainDte,expirationKind,lastRegularClose,marketState} from './marketCalendar.ts';
 import {QuoteConnectionError} from './robinhoodSession.ts';
 import type {QuoteTool} from './robinhoodTools.ts';
 
@@ -13,20 +13,29 @@ function rows(value:unknown):Record<string,any>[] {
   if(!Array.isArray(value)) throw new QuoteConnectionError('Robinhood returned incomplete quote data.');
   return value.filter(row=>row&&typeof row==='object');
 }
-export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:string|null,now=Date.now()) {
+export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:string|null,at?:number) {
   const symbol=raw?.trim().toUpperCase()??'';
   if(!/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol)||(requested&&!/^\d{4}-\d{2}-\d{2}$/.test(requested))) throw new ValidationError('Invalid chain selection.');
   const [stock,listing]=await Promise.all([call('get_equity_quotes',{symbols:[symbol]}),call('get_option_chains',{underlying_symbol:symbol})]);
   const q=rows(stock.results).find(row=>row.quote?.symbol===symbol)?.quote;
   if(!q?.has_traded||q.state!=='active') throw new QuoteConnectionError('No active underlying quote for '+symbol+'.');
-  const ticks=[[q.venue_last_trade_time,q.last_trade_price],[q.venue_last_non_reg_trade_time,q.last_non_reg_trade_price]]
-    .filter(([t,p])=>Number.isFinite(Date.parse(t))&&Date.parse(t)<=now+5000&&(numeric(p)??0)>0).sort((a,b)=>Date.parse(b[0])-Date.parse(a[0]));
-  if(!ticks.length) throw new QuoteConnectionError('Missing timestamped underlying price.');
-  const [asOf,price]=ticks[0],spot=Number(price);
-  const fresh=(time:string)=>now-Date.parse(time)>=-5000 && now-Date.parse(time)<=120_000;
-  if (!fresh(asOf)) throw new QuoteConnectionError('Robinhood’s last trade is older than two minutes. Retry during market hours.');
+  // An extended-hours stock trade must never be paired with regular-session options.
+  const now=at??Date.now(),state=marketState(now), review=state!=='open';
+  const clock=review?lastRegularClose(now):now;
+  const asOf=q.venue_last_trade_time,spot=numeric(q.last_trade_price);
+  const fresh=(time:string)=>{
+    const age=(review?clock:at??Date.now())-Date.parse(time);
+    return age>=0 && age<=120_000;
+  };
+  if(!spot || spot<=0 || !Number.isFinite(Date.parse(asOf))) throw new QuoteConnectionError('Missing timestamped underlying price.');
+  if(!fresh(asOf)) throw new QuoteConnectionError(review
+    ? 'Market closed. No Robinhood stock trade within two minutes of the last close.'
+    : 'Robinhood’s last trade is older than two minutes. Retry during market hours.');
+  // Robinhood can leave the nested ticker empty. Require the exact parent ticker,
+  // one equity deliverable and the matching chain ID and ticker on every instrument.
   const chains=rows(listing.chains).filter(c=>c.symbol===symbol&&c.can_open_position===true&&Number(c.trade_value_multiplier)===100&&
-    (!c.cash_component||Number(c.cash_component)===0)&&c.underlying_instruments?.length===1&&c.underlying_instruments[0]?.symbol===symbol&&Array.isArray(c.expiration_dates));
+    (!c.cash_component||Number(c.cash_component)===0)&&Array.isArray(c.underlying_instruments)&&c.underlying_instruments.length===1&&
+    [symbol,''].includes(c.underlying_instruments[0]?.symbol)&&typeof c.id==='string'&&c.id&&Array.isArray(c.expiration_dates));
   const today=Date.parse(marketDate(now));
   const dates=[...new Set<string>(chains.flatMap(c=>c.expiration_dates))].filter(date=>chainDte(date,now)>0&&(Date.parse(date)-today)/DAY_MS<=45).sort();
   const expiration=requested??dates[0];
@@ -37,13 +46,13 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
     const seen=new Set<string>();
     do {
       const page=await call('get_option_instruments',{chain_id:chain.id,expiration_dates:expiration,state:'active',tradability:'tradable',...(cursor?{cursor}:{})});
-      const instruments=rows(page.instruments).filter(i=>i.chain_id===chain.id&&i.chain_symbol===symbol&&i.expiration_date===expiration&&
+      const instruments=rows(page.instruments??[]).filter(i=>i.chain_id===chain.id&&i.chain_symbol===symbol&&i.expiration_date===expiration&&
         i.state==='active'&&i.tradability==='tradable'&&i.underlying_type==='equity'&&Number(i.trade_value_multiplier)===100&&
         (i.type==='put'||i.type==='call')&&(numeric(i.strike_price)??0)>0&&typeof i.id==='string');
       for(let start=0;start<instruments.length;start+=50) {
         const batch=instruments.slice(start,start+50);
         const data=await call('get_option_quotes',{instrument_ids:batch.map(i=>i.id)});
-        const quotes=new Map(rows(data.results).map(r=>[r.quote?.instrument_id,r.quote]));
+        const quotes=new Map(rows(data.results??[]).map(r=>[r.quote?.instrument_id,r.quote]));
         for(const i of batch) {
           const quote=quotes.get(i.id);
           if (!quote || !fresh(quote.updated_at)) continue;
@@ -61,9 +70,10 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
       if(cursor) seen.add(cursor);
     } while(cursor);
   }
-  if(!calls.length&&!puts.length) throw new QuoteConnectionError('Robinhood returned no option quotes from the last two minutes for this expiration.');
+  // Keep the calendar even if the nearest expiration is empty. Later dates may have bids.
   const sorted=(list:typeof calls)=>list.sort((a,b)=>a.strike-b.strike);
-  return {symbol,spot,asOf,expiration,provider:'Robinhood',dataSource:'live',marketState:marketState(now),
+  return {symbol,spot,asOf,expiration,provider:'Robinhood',dataSource:review?'close':'live',marketState:state,
+    ...(review?{reviewAt:new Date(clock).toISOString()}:{}),
     retrievedAt:new Date(now).toISOString(),expirations:dates.map(date=>({date,type:expirationKind(date,now),dte:(Date.parse(date)-today)/DAY_MS})),
     calls:sorted(calls),puts:sorted(puts)};
 }
