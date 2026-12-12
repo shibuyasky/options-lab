@@ -84,12 +84,17 @@ test('inline note edits change only the note, and empty notes are allowed only a
   const {request} = fixture();
   await request('POST', {note: 'Thesis'});
   const sqls: string[] = [];
-  const c = {async query(sql: string) { sqls.push(sql); return {rows: [{id}]}; }} as unknown as PoolClient;
+  let source = 'proposal';
+  const c = {async query(sql: string) { sqls.push(sql); return {rows: [{id, source}]}; }} as unknown as PoolClient;
   await tradeJournal(c, 'tenant-a', 'PATCH', id, {note: '  '});
   const update = sqls.find(sql => sql.startsWith('UPDATE journal'))!;
   assert.match(update, /SET note=\$3, updated_at=/);
   assert.doesNotMatch(update.split('WHERE')[0], /advice|trade_snapshot/, 'only the note is written');
   await assert.rejects(request('POST', {note: '   '}), ValidationError);
+  source = 'manual';
+  await assert.rejects(tradeJournal(c, 'tenant-a', 'PATCH', id, {note: ' '}), ValidationError, 'blank manual note is a 400');
+  source = 'broker';
+  await assert.rejects(tradeJournal(c, 'tenant-a', 'PATCH', id, {ticker: 'MSFT'}), ValidationError, 'auto rows keep their trade');
 });
 
 test('advice is deterministic, honest about missing data, and never scales 0-DTE yield', () => {

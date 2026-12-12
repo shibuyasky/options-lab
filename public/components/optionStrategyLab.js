@@ -1,5 +1,5 @@
 import {setupWheelTerminal} from './wheelTerminal.js';
-import {scanWheelDates} from './wheelSearch.js';
+import {scanWheelDates, withFreshChain} from './wheelSearch.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
@@ -118,7 +118,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const move = expectedMove(chain?.spot, atmIv, chain?.days);
     read('iv').textContent = atmIv > 0 ? (atmIv * 100).toFixed(1) + '%' : '—';
     read('move').textContent = move === null ? '—' : '±' + usd(move);
-    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + calendarDays(active.date, Date.now()) + ' DTE' : 'Choose an expiration';
+    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + Math.max(0, calendarDays(active.date, Date.now())) + ' DTE' : 'Choose an expiration';
     read('source').textContent = chain ? chainSource(chain) : 'Option quotes';
     read('source').dataset.source = chain?.dataSource ?? '';
     renderExpirations();
@@ -187,9 +187,11 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       chain = snapshot;
       const session = context;
       // A kept scan gets this expiration's fresh chain now, so rankings are never a refresh behind.
-      if (session.wheelScan?.chains?.some(item => item.expiration === snapshot.expiration)) {
-        session.wheelScan = {...session.wheelScan,
-          chains: session.wheelScan.chains.map(item => item.expiration === snapshot.expiration ? snapshot : item)};
+      // A chain from another feed cannot be mixed in: drop the scan and rescan.
+      const swapped = withFreshChain(session.wheelScan, snapshot);
+      if (swapped !== session.wheelScan) {
+        session.wheelScan = swapped ?? {loading:true};
+        if (!swapped) session.discovery = null;
       }
       if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
         const discovery = {started:Date.now(),pending:true};
@@ -210,7 +212,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
           } catch { result = {error:true}; }
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
-            session.wheelScan = result;
+            // A refresh that landed while this scan ran is newer than the chain the scan captured.
+            session.wheelScan = withFreshChain(result, chain) ?? result;
             renderWheel(chain, session.wheelScan);
           }
         })();

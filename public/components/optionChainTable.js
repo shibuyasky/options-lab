@@ -21,7 +21,7 @@ export function expirationPills(target, dates, active, spot, fallbackIv, onSelec
     pill.setAttribute('aria-pressed', String(selected));
     pill.title = iv == null && move !== null ? 'Implied move estimated using available near-the-money IV' : 'One standard deviation implied move';
     // Same browser-side calendar count as the Wheel verdict, so a cached chain never shows a different day count.
-    pill.append(node('strong', shortDate(new Date(date))), node('span', calendarDays(date, Date.now()) + ' DTE'),
+    pill.append(node('strong', shortDate(new Date(date))), node('span', Math.max(0, calendarDays(date, Date.now())) + ' DTE'),
       node('small', move === null ? 'Move —' : (iv == null ? '≈ ±' : '±') + usd(move)));
     pill.addEventListener('click', () => onSelect(date));
     return pill;

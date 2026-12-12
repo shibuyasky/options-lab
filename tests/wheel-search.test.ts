@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-ignore Browser ES module
-import {scanWheelDates, wheelDecision, termTarget, closingComparison} from '../public/components/wheelSearch.js';
+import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshChain} from '../public/components/wheelSearch.js';
 
 const now=Date.parse('2026-12-01T16:00:00Z');
 function chain(date:string, bid:number, delta:number) {
   const contract={strike:125,bid,ask:bid+.05,delta,expiration:date,multiplier:100,volume:40,openInterest:250,quoteAt:new Date(now).toISOString()};
-  return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',expiration:date,puts:[contract],calls:[],
+  return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',retrievedAt:new Date(now).toISOString(),expiration:date,puts:[contract],calls:[],
     expirations:[{date:'2026-12-31',dte:30},{date:'2026-12-15',dte:14},{date:'2026-12-08',dte:7},{date:'2027-02-01',dte:62}]};
 }
 test('shorter eligible put wins over a below-target month and a higher-credit unsafe contract',async()=>{
@@ -40,4 +40,20 @@ test('partial calendars and no-target results stay explicit',async()=>{
   const {closest,match}=wheelDecision(scan.chains,'PUT',now);
   assert.equal(match,undefined);assert.equal(closest.status,'Below target');
   assert.equal(wheelDecision(scan.chains,'PUT',now+600000).closest,undefined);
+});
+
+test('a refreshed chain replaces its expiration only when it comes from the same feed', () => {
+  const a={symbol:'NVDA',expiration:'2026-12-18',dataSource:'live',provider:'Robinhood',reviewAt:null,v:1};
+  const b={...a,expiration:'2027-01-15'};
+  const scan={chains:[a,b],missing:[],total:2};
+  assert.equal(withFreshChain(scan,{...a,v:2})?.chains[0].v,2);
+  assert.equal(withFreshChain(scan,{...a,provider:'Delayed feed'}),null,'never mix feeds in one ranking');
+  assert.equal(withFreshChain(scan,{...a,expiration:'2027-02-19'}),scan,'other expirations leave the scan alone');
+});
+
+test('kept live chains past the two-minute gate are flagged, not ranked as fresh', () => {
+  const old=chain('2026-12-18',1.2,-.25);
+  Object.assign(old,{dataSource:'live',retrievedAt:new Date(now-121000).toISOString(),asOf:new Date(now).toISOString()});
+  assert.match(JSON.stringify(wheelDecision([old],'PUT',now)),/Quotes older than two minutes/);
+  assert.doesNotMatch(JSON.stringify(wheelDecision([chain('2026-12-18',1.2,-.25)],'PUT',now)),/older than two minutes/);
 });

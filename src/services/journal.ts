@@ -79,9 +79,14 @@ export async function tradeJournal(c: PoolClient, userId: string, method: string
     return entry;
   }
 
-  if (changes.some(change => change.column !== 'note')) {
+  const blankNote = changes.some(change => change.column === 'note' && !change.value);
+  const structural = changes.some(change => change.column !== 'note');
+  if (blankNote || structural) {
     const {rows: [row]} = await c.query('SELECT source FROM journal WHERE user_id=$1 AND id=$2', [userId, id]);
-    if (row?.source && row.source !== 'manual') throw new ValidationError('Only your note can be edited on an auto-tracked trade.');
+    if (!row) return null;
+    const auto = row.source && row.source !== 'manual';
+    if (auto && structural) throw new ValidationError('Only your note can be edited on an auto-tracked trade.');
+    if (!auto && blankNote) throw new ValidationError('Enter a trade note.');
   }
   const assignments = changes.map((change, index) => `${change.column}=$${index + 3}`);
   const {rows: [entry]} = await c.query(`UPDATE journal SET ${assignments.join(', ')}, updated_at=statement_timestamp()

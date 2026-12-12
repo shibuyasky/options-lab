@@ -396,11 +396,11 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
     (known.size>0||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS));
   const history=rows.map(row=>row.event);
   for(const event of fresh) {
-    // Advice reflects the cycle as it stood right after this fill: replay only the earlier fills plus this one,
-    // so a later premium or a same-day new cycle never leaks into it. The latest-started cycle is the one it touched.
+    // Advice reflects the cycle as it stood right after this fill: replay fills up to its date plus this one, so a
+    // later premium never leaks in. Same-date fills are included because SnapTrade often stamps them all midnight UTC.
     const at=Date.parse(event.date);
     const cycle=reconcileWheelCycles([...history.filter(other=>other.ticker===event.ticker&&other.currency===event.currency&&
-      Date.parse(other.date)<at),event]).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
+      Date.parse(other.date)<=at&&other.id!==event.id),event]).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
     const entry=brokerJournalEntry(accountId,event,cycle?{status:cycle.status,closedAt:cycle.closedAt,netPremium:cycle.netPremium,
       adjustedCostBasis:wheelMetrics(cycle,now).adjustedCostBasis}:null,tradeDate(event.date));
     if(entry) await upsertAutoJournal(c,tenantId,entry);

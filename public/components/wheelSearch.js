@@ -1,4 +1,16 @@
 import {rateContracts, GOOD_SCORE, TARGET_30D} from './wheelScore.js';
+import {quotesFresh} from './optionMath.js';
+
+/** True when `chain` can sit in a scan built from `ref` (same symbol, feed and review time). */
+export const sameFeed = (chain, ref) => chain.symbol === ref.symbol && chain.dataSource === ref.dataSource &&
+  chain.reviewAt === ref.reviewAt && chain.provider === ref.provider;
+
+/** The scan with `fresh` in place of its expiration, or null when `fresh` comes from another feed (rescan). */
+export function withFreshChain(scan, fresh) {
+  if (!scan?.chains?.some(item => item.expiration === fresh.expiration)) return scan;
+  if (!sameFeed(fresh, scan.chains[0])) return null;
+  return {...scan, chains: scan.chains.map(item => item.expiration === fresh.expiration ? fresh : item)};
+}
 
 export async function scanWheelDates(first, load, signal) {
   const dates = [...new Set(first.expirations.filter(e => e.dte >= 0 && e.dte <= 45).map(e => e.date))].sort();
@@ -10,9 +22,7 @@ export async function scanWheelDates(first, load, signal) {
       const date = dates[index++];
       try {
         const chain = first.expiration === date ? first : await load(date);
-        if (chain.symbol !== first.symbol || chain.expiration !== date ||
-          chain.dataSource !== first.dataSource || chain.reviewAt !== first.reviewAt ||
-          chain.provider !== first.provider || (!chain.calls?.length && !chain.puts?.length)) throw Error();
+        if (!sameFeed(chain, first) || chain.expiration !== date || (!chain.calls?.length && !chain.puts?.length)) throw Error();
         chains.push(chain);
       } catch { signal.throwIfAborted(); missing.push(date); }
     }
@@ -23,9 +33,9 @@ export async function scanWheelDates(first, load, signal) {
 
 export function wheelDecision(chains, side, now = Date.now(), costBasis = null) {
   const rows = chains.flatMap(chain => rateContracts(chain, side, now).map(row => {
-    if (chain.provider === 'Robinhood' && chain.dataSource === 'live' &&
-        !(Math.abs(now - Date.parse(chain.asOf)) <= 120000)) {
-      row.reasons.push('Underlying trade older than two minutes');
+    // A kept scan holds chains from earlier fetches: a live one past the 2-minute gate is flagged, never ranked as fresh.
+    if (chain.dataSource === 'live' && !quotesFresh(chain, now)) {
+      row.reasons.push('Quotes older than two minutes');
       row.score = Math.min(row.score, 44);
     }
     return {...row, provider:chain.provider};
