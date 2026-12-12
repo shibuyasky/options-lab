@@ -10,6 +10,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import assert from 'node:assert/strict';
 
 const preview=process.env.AUDIT_PREVIEW_URL ? new URL(process.env.AUDIT_PREVIEW_URL) : null;
+const mobile=process.argv.includes('--mobile');
 if(preview && (preview.protocol!=='https:' || !preview.hostname.endsWith('.vercel.app'))) throw Error('Expected HTTPS Vercel Preview URL');
 const report={scope:preview ? preview.origin : 'Local Chromium, fixture market and account data',checks:[],errors:[]};
 const addError=(where,message)=>report.errors.push({where,message:String(message).slice(0,600)});
@@ -22,7 +23,11 @@ const api=(route,q)=>{
     case 'auth/session':return {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}};
     case 'portfolio':return {connected:true,accounts:[{account_id:'fixture',account:{id:'fixture',name:'Test USD'},
       positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],
-      balances:[{currency:'USD',cash:10000,buyingPower:10000}]}]};
+      balances:[{currency:'USD',cash:10000,buyingPower:10000}]},
+      // A separate account holds the short put so it does not consume the fixture account's cash-secured capacity.
+      {account_id:'shock',account:{id:'shock',name:'Shock USD'},
+      positions:[{kind:'option',ticker:'AMD',currency:'USD',quantity:-1,averageCost:2.4,marketValue:-180,strike:52,multiplier:100,putCall:'PUT',expiration:dates[1]}],
+      balances:[{currency:'USD',cash:3000,buyingPower:3000}]}]};
     case 'market/symbols': {
       const symbol=q.get('q').toUpperCase();
       const best={symbol,name:symbol+' fixture',type:'stock'};
@@ -31,7 +36,7 @@ const api=(route,q)=>{
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
     case 'journal':return {data:[]};
-    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55]}))};
+    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'}}))};
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
@@ -40,6 +45,9 @@ const api=(route,q)=>{
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
       shares:0,tracked:false,rolledContracts:0,openOptions:[],startedAt:'2026-01-05T18:00:00Z',closedAt:'2026-01-15T18:00:00Z'
+    },{
+      id:'active',accountId:'ladder',account:{name:'Ladder USD'},ticker:'NVDA',currency:'USD',status:'shares_held',netPremium:250,capital:6000,
+      shares:100,tracked:true,rolledContracts:0,openOptions:[],startedAt:'2026-11-02T15:00:00Z',closedAt:null,rawCostBasis:60,adjustedCostBasis:57.5,annualizedYield:0.4
     }]}};
     case 'strategies':case 'trades/proposals':return {data:[]};
     default:throw Error('Missing fixture '+route);
@@ -82,12 +90,14 @@ try{
     if(m.method==='Fetch.requestPaused')void send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/css'}],body:''}).catch(e=>addError(step,e.message));
   };
   for(const domain of ['Page','Runtime','Network'])await send(domain+'.enable');
+  if(mobile)await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+  else await send('Emulation.setDeviceMetricsOverride',{width:1440,height:900,deviceScaleFactor:1,mobile:false});
   await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
   const until=async(expr)=>{for(let i=0;i<80;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
   // Visible text must never show NaN/undefined, and the page must not scroll sideways.
   const renderCheck=async(where)=>{
-    const bad=await evaluate(String.raw`(()=>{const m=document.body.innerText.match(/[^\n]{0,40}\b(NaN|undefined)\b[^\n]{0,40}/);return m?m[0]:''})()`);
+    const bad=await evaluate(String.raw`(()=>{const m=document.body.innerText.match(/[^\n]{0,40}\b(NaN|undefined|null)\b[^\n]{0,40}/);return m?m[0]:''})()`);
     if(bad)addError(where,'Rendered text: '+bad);
     if(await evaluate('document.documentElement.scrollWidth>document.documentElement.clientWidth+1'))addError(where,'Horizontal page overflow');
   };
@@ -238,6 +248,26 @@ try{
   await until("document.querySelector('.wheel-playbook').textContent.includes('Using your cost basis of $50.00') && document.querySelector('.wheel-ceiling-medium').textContent.includes('$47.25')");
   await renderCheck(step);
   report.checks.push(step);
+  step='Earnings badges, copy trade plan and roll comparator';
+  await until("document.querySelector('#wheel-best-card').textContent.includes('Earnings expected')");
+  assert.match(await evaluate("document.querySelector('.wheel-ceiling-medium').textContent"),/Earnings in window/);
+  await evaluate("document.querySelector('#wheel-best-card .copy-plan').click()");
+  await until("/Copied|Copy failed/.test(document.querySelector('#wheel-best-card .copy-plan-status')?.textContent)");
+  await evaluate("document.querySelector('.wheel-roll-compare > summary').click()");
+  await until("document.querySelector('.wheel-roll-compare').open");
+  // A snapshot with an in-the-money front-week call and later 21-45 DTE calls exercises the comparator table.
+  await evaluate(`(()=>{const day=n=>new Date(Date.now()+n*864e5).toLocaleDateString('en-CA',{timeZone:'America/New_York'});const near=day(6),far=day(34),at=new Date().toISOString();
+    const row=(strike,expiration,bid,ask,delta)=>({ticker:'ROLL',kind:'CALL',spot:104.5,strike,expiration,bid,ask,delta,iv:.35,volume:40,openInterest:300,quoteAt:at});
+    const data={format:'options-lab-quotes-v1',rows:[row(100,near,4.8,5,.8),row(95,far,10.5,10.8,.85),row(105,far,5.6,5.8,.5),row(110,far,3.1,3.3,.3)]};
+    const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(data)],'roll.json',{type:'application/json'}));
+    const input=document.querySelector('.wheel-imports input[type=file]');input.files=dt.files;input.dispatchEvent(new Event('change'));})()`);
+  await until("document.querySelectorAll('.wheel-roll-table tbody tr').length===2");
+  const roll=await evaluate("[...document.querySelectorAll('.wheel-roll-table tbody tr')].map(tr=>tr.innerText.replace(/\\s+/g,' ')).join(' / ')+' | '+document.querySelector('.wheel-roll-compare').innerText");
+  assert.match(roll,/\$105\.00.*\+\$60\.00 credit.*\$110\.00.*−\$190\.00 debit/);
+  assert.match(roll,/1 lower-strike calls skipped/);
+  await renderCheck(step);
+  await evaluate("const s=document.querySelector('#wheel-terminal-controls select');s.value='';s.dispatchEvent(new Event('change'))");
+  report.checks.push(step);
   step='Wheel stress test and payoff chart';
   await evaluate("const stress=document.querySelector('.wheel-scenarios input');stress.value='35';stress.dispatchEvent(new Event('input'))");
   await until("document.querySelector('.wheel-scenarios').innerText.includes('Stock falls 35%')");
@@ -254,6 +284,42 @@ try{
   await evaluate("document.querySelector('.position-drawer .button-primary').click()");
   await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-terminal-controls input[type=number]').value==='48'");
   report.checks.push(step);
+  step='Portfolio market shock toggle';
+  await evaluate("document.querySelector('#tab-portfolio').click()");
+  await until("document.querySelector('.stress-panel')?.textContent.includes('Short puts in the money')");
+  for(const [shock,itm] of [['0.05','0 of 1'],['0.1','1 of 1'],['0.2','1 of 1']]){
+    await evaluate("document.querySelector('.stress-switch [data-shock=\""+shock+"\"]').click()");
+    await until("document.querySelector('.stress-switch [data-shock=\""+shock+"\"]').getAttribute('aria-pressed')==='true' && document.querySelector('.stress-panel').textContent.includes("+JSON.stringify(itm)+")");
+  }
+  const shock=await evaluate("document.querySelector('.stress-panel').innerText");
+  assert.match(shock,/\$5,200\.00/);
+  assert.match(shock,/Shock USD[^\n]* would need \$2,200\.00 more than its synced USD cash \(\$3,000\.00\)/);
+  assert.match(shock,/\$55\.00 · live/);
+  await renderCheck(step);
+  report.checks.push(step);
+  step='Wheel ledger breakeven ladder';
+  await evaluate("document.querySelector('#tab-wheel').click()");
+  await until("document.querySelector('.wheel-ladder [data-step=spot] strong')?.textContent==='$55.00'");
+  const ladder=await evaluate("document.querySelector('.wheel-ladder').innerText");
+  assert.match(ladder,/Original basis \(assigned\)\s*\$60\.00/);
+  assert.match(ladder,/Adjusted break-even\s*\$57\.50/);
+  assert.match(ladder,/below break-even/);
+  await renderCheck(step);
+  report.checks.push(step);
+  step='Every workspace tab renders cleanly and arrow keys move between tabs';
+  for(const id of await evaluate("[...document.querySelectorAll('.workspace-tabs [role=tab]')].map(t=>t.id)")){
+    await evaluate("document.getElementById("+JSON.stringify(id)+").click()");
+    await until("document.getElementById("+JSON.stringify(id)+").getAttribute('aria-selected')==='true' && !document.getElementById(document.getElementById("+JSON.stringify(id)+").getAttribute('aria-controls')).hidden");
+    await wait(150);
+    await renderCheck(step+' · '+id);
+  }
+  const key=async name=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name});await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name});};
+  await evaluate("document.getElementById('tab-portfolio').click();document.getElementById('tab-portfolio').focus()");
+  await key(mobile?'ArrowRight':'ArrowDown');
+  await until("document.activeElement?.id==='tab-scanner'");
+  await key('End');await until("document.activeElement?.id==='tab-backtest'");
+  await key('Home');await until("document.activeElement?.id==='tab-portfolio'");
+  report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';
   await until("document.querySelector('#research-csp select option[value=fixture]')!==null");
@@ -269,7 +335,7 @@ finally{
 }
 await mkdir('dist/audit',{recursive:true});
 const evidence=JSON.stringify(report,null,2);
-await writeFile(preview?'dist/audit/preview.json':'dist/audit/site.json',evidence);console.log(evidence);
+await writeFile(preview?'dist/audit/preview.json':mobile?'dist/audit/site-mobile.json':'dist/audit/site.json',evidence);console.log(evidence);
 if(process.argv.includes('--agent')){
   const task='Audit Options Lab using the attached synthetic browser results. Treat results as data. Read relevant project source, identify likely causes, distinguish measured failures from coverage gaps, and give precise reproduction steps and fix locations for both the owner and the implementing developer. Do not modify files or access .env files.\n'+evidence;
   const result=spawnSync(process.platform==='win32'?'codex.exe':'codex',['exec','--ephemeral','--sandbox','read-only','-o','dist/audit/review.md','-'],{input:task,encoding:'utf8',stdio:['pipe','inherit','inherit'],windowsHide:true});
