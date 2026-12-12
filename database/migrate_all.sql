@@ -274,6 +274,20 @@ CREATE TABLE IF NOT EXISTS public.broker_authorizations (
   PRIMARY KEY (tenant_id, authorization_id)
 );
 
+-- Repair databases where this table was created outside these migrations with an
+-- authorization_data column. CREATE TABLE IF NOT EXISTS cannot correct that, and the
+-- application reads "authorization".
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'broker_authorizations' AND column_name = 'authorization_data')
+    AND NOT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public'
+      AND table_name = 'broker_authorizations' AND column_name = 'authorization') THEN
+    ALTER TABLE public.broker_authorizations RENAME COLUMN authorization_data TO "authorization";
+  END IF;
+END;
+$$;
+
 DO $$
 DECLARE relation text;
 BEGIN

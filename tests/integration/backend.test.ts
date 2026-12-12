@@ -52,6 +52,8 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
     return {data: {redirectURI: 'https://connect.snaptrade.com/session'}};
   });
   t.mock.method(Object.getPrototypeOf(sdk.referenceData), 'listAllBrokerages', async () => ({data: [{}]}));
+  t.mock.method(Object.getPrototypeOf(sdk.connections), 'listBrokerageAuthorizations',
+    async () => ({data: [{id: 'auth-1', brokerage: {name: 'Test brokerage'}, disabled: false}]}));
   const accounts = Object.getPrototypeOf(sdk.accountInformation);
   t.mock.method(accounts, 'listAllUserAccounts', async () => ({data: {results: [{kind: 'investment', id: accountId}]}}));
   t.mock.method(accounts, 'getAccountBalancesV2', async () => ({data: {
@@ -112,6 +114,11 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
   assert.equal(synced.accounts[0].positions[0].marketValue, '10000');
   assert.deepEqual((await request('portfolio', 200, undefined, b)).accounts, []);
   await request('brokers/sync', 200, {});
+  // Reads and rewrites broker_authorizations."authorization" under the runtime role and RLS.
+  const brokers = await request('brokers', 200);
+  assert.equal(brokers.connected, true);
+  assert.deepEqual(brokers.authorizations.map((row: {id: string}) => row.id), ['auth-1']);
+  assert.deepEqual((await request('brokers', 200, undefined, b)).authorizations, []);
   const scan = await request('market/options/ABC?kind=CALL&template=wheel', 200);
   assert.equal(scan.source, 'theoretical');
   assert.ok(scan.candidates.length > 0);
