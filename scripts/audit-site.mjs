@@ -235,6 +235,36 @@ try{
     await renderCheck(step+' · '+id);
   }
   report.checks.push(step);
+  step='Sortable ranked columns, sticky Full Chain and preserved state across re-renders';
+  await evaluate("document.querySelector('#wheel-cat-csp').click();document.querySelector('#wheel-view-full').click()");
+  await until("document.querySelector('#wheel-best-card .wheel-full-scroll .wheel-full-table')!==null");
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wheel-full-table thead th')).position"),'sticky');
+  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wheel-full-table tbody td:nth-child(2)')).position"),'sticky');
+  assert.equal(await evaluate("document.querySelectorAll('.wheel-full-table thead th')[4].textContent.trim().startsWith('Delta')"),true);
+  const strikes="Array.from(document.querySelectorAll('.wheel-full-table tbody tr')).map(r=>Number(r.cells[1].textContent.replace(/[^0-9.]/g,'')))";
+  for(const [dir,aria] of [['asc','ascending'],['desc','descending']]){
+    await evaluate("document.querySelector('.wheel-full-table [data-sort=\"strike\"]').click()");
+    await until("document.querySelector('.wheel-full-table [data-sort=\"strike\"]')?.closest('th').getAttribute('aria-sort')==="+JSON.stringify(aria));
+    const list=await evaluate(strikes);
+    assert.deepEqual(list,[...list].sort((a,b)=>dir==='asc'?a-b:b-a),'strike sorted '+dir);
+  }
+  assert.match(await evaluate("document.querySelector('.wheel-full-table tbody td:nth-child(15)').textContent"),/^(—|.*\d:\d\d [AP]M ET)$/);
+  // Re-render (same category) keeps the sort; the guide view keeps the ranked panel open across re-renders.
+  await evaluate("document.querySelector('#wheel-cat-csp').click()");
+  assert.equal(await evaluate("document.querySelector('.wheel-full-table [data-sort=\"strike\"]').closest('th').getAttribute('aria-sort')"),'descending');
+  await evaluate("document.querySelector('#wheel-view-guide').click()");
+  const ranked=await evaluate("Boolean(document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]'))");
+  assert.ok(ranked,"Compare ranked alternatives panel is present");{
+    await evaluate("const d=document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]');d.open=true");
+    await until("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] .wheel-sort')!==null");
+    await evaluate("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] [data-sort=\"monthly\"]').click()");
+    await until("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]')?.open===true && document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] [data-sort=\"monthly\"]')?.closest('th').getAttribute('aria-sort')==='ascending'");
+    await evaluate("document.querySelector('#wheel-cat-csp').click()");
+    assert.equal(await evaluate("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]')?.open"),true,'ranked panel stays open after re-render');
+  }
+  await renderCheck(step);report.checks.push(step);
+  await evaluate("document.querySelector('#wheel-cat-cc').click()");
+  await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true'");
   step='Covered Call Ceiling switch (Low/Medium/High) and cost basis';
   // Ceilings use 21-45 DTE calls, so move the chain to the 30-day fixture expiration.
   await evaluate("document.querySelector('#lab-expirations .lab-expiry[data-expiration="+JSON.stringify(dates[1])+"]').click()");

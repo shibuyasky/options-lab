@@ -1,6 +1,6 @@
 import {setupWheelTerminal} from './wheelTerminal.js';
 import {scanWheelDates} from './wheelSearch.js';
-import {confirmAction, dateLabel, feedback, node} from '../ui.js';
+import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
 import {expiryDays, marketDay} from './optionMath.js';
@@ -13,6 +13,8 @@ import {renderLegs, renderMetrics} from './strategyTray.js';
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
 const dayMs = 86_400_000;
 const quoteTtl = 30_000;
+// Past this age a quote is no longer live (matches the 2-minute freshness gate), so a failed refresh clears it.
+const staleAfter = 120_000;
 const maxLegs = 20;
 
 export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot}) {
@@ -23,7 +25,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drawChart = setupPayoffChart(read('chart'), read('tooltip'), read('chart-placeholder'));
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
-  let chain, table, analytics, context, request = 0, nextId = 0, requestedPreset, requestedExpiry;
+  let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
   const renderWheel = setupWheelTerminal(root, inspectWheel);
   let draft = newDraft();
 
@@ -106,7 +108,9 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     expirationPills(expiry, allDates(), chain?.expiration, chain?.spot, chain && chainIv(chain), pickExpiration);
   }
 
-  function renderMarket() {
+  // silent: a background refresh. Keep the ladder where the user scrolled it and never re-center.
+  function renderMarket({silent = false} = {}) {
+    const keep = silent && !ladder.hidden ? {top: ladder.scrollTop, left: ladder.scrollLeft, y: window.scrollY} : null;
     renderWheel(chain, context?.wheelScan);
     read('symbol-label').textContent = symbol;
     read('spot').textContent = chain ? usd(chain.spot) : '—';
@@ -124,8 +128,18 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     read('center').disabled = !chain;
     table = chain ? renderChainTable(ladder, chain, move, toggleQuote) : null;
     if (!chain) ladder.replaceChildren();
-    table?.center();
+    if (keep && table) {
+      ladder.scrollTop = keep.top;
+      ladder.scrollLeft = keep.left;
+      if (Math.abs(window.scrollY - keep.y) > 1) window.scrollTo({top: keep.y, behavior: 'instant'});
+    } else table?.center();
     renderTray();
+  }
+
+  function setUpdating(on) {
+    const pill = read('source');
+    if (on) { pill.dataset.updating = 'true'; pill.setAttribute('aria-busy', 'true'); }
+    else { delete pill.dataset.updating; pill.removeAttribute('aria-busy'); }
   }
 
   async function getChain(expiration, force = false) {
@@ -144,7 +158,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     return pending;
   }
 
-  async function pickExpiration(expiration, force = false) {
+  async function pickExpiration(expiration, force = false, {silent = false} = {}) {
     if (!force && chain?.expiration === expiration && chain) {
       if (root.dataset.loading) {
         request++;
@@ -157,8 +171,13 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const call = ++request;
     requestedExpiry = expiration;
     root.dataset.loading = 'true';
-    ladder.setAttribute('aria-busy', 'true');
-    feedback(status, 'Loading option quotes…', 'loading');
+    // A background refresh keeps everything on screen and only marks the source pill as updating.
+    silent &&= Boolean(chain);
+    if (silent) setUpdating(true);
+    else {
+      ladder.setAttribute('aria-busy', 'true');
+      feedback(status, 'Loading option quotes…', 'loading');
+    }
     if (!chain) renderWheel(null, {loading:true});
     try {
       const snapshot = await getChain(expiration, force);
@@ -168,7 +187,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
         const discovery = {started:Date.now(),pending:true};
         session.discovery = discovery;
-        session.wheelScan = {loading:true};
+        // On a background refresh keep the last completed scan visible until the new one lands.
+        if (!(silent && session.wheelScan?.chains)) session.wheelScan = {loading:true};
         // A request for one expiration can return a shortened calendar. Discover all dates first.
         void (async () => {
           let result;
@@ -192,14 +212,21 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       // Every leg uses the same valuation timestamp even if its entry quotes came from another snapshot.
       const now = Date.parse(chain.retrievedAt);
       draft.legs = draft.legs.map(leg => ({...leg, days: expiryDays(leg.expiration, now)}));
-      renderMarket();
-      feedback(status);
+      renderMarket({silent});
+      // A background refresh only clears its own earlier failure, never an unrelated message.
+      if (!silent || refreshError) feedback(status);
+      refreshError = false;
       const selected = requestedPreset ?? (sampleAvailable && !draft.legs.length ? 'iron-condor' : null);
       requestedPreset = null;
       sampleAvailable = false;
       if (selected) applyPreset(selected);
     } catch (error) {
-      if (call === request) {
+      const age = Date.now() - Date.parse(chain?.retrievedAt ?? '');
+      if (call === request && silent && age <= staleAfter) {
+        // Still inside the 2-minute freshness window: keep what is on screen, but say plainly it was not refreshed.
+        refreshError = true;
+        feedback(status, 'Background refresh failed: ' + error.message + ' Quotes shown were fetched at ' + timeLabel(chain.retrievedAt) + '.', 'error');
+      } else if (call === request) {
         if (mode === 'live') {
           chain=null;
           context.discovery=null;
@@ -216,6 +243,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   function clearLoading() {
     delete root.dataset.loading;
     ladder.setAttribute('aria-busy', 'false');
+    setUpdating(false);
   }
 
   function resetContext() {
@@ -409,7 +437,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   function refreshVisibleChain() {
     if (!opened || mode !== 'live' || document.hidden || !root.getClientRects().length || root.dataset.loading) return;
     const selected = requestedExpiry ?? chain?.expiration;
-    void pickExpiration(selected && expiryDays(selected, Date.now()) > 0 ? selected : null, true);
+    void pickExpiration(selected && expiryDays(selected, Date.now()) > 0 ? selected : null, true, {silent: true});
   }
   // Match the server's one-minute options-chain cache.
   window.setInterval(refreshVisibleChain, 60_000);

@@ -3,6 +3,7 @@ import {wheelDecision, closingComparison, termTarget} from './wheelSearch.js';
 import {usd} from './optionChainTable.js';
 import {earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {contractPlan, copyText} from './tradePlan.js';
+import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
 import {CEILING_DTE, ceilingPlan, ivQuality, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
@@ -248,41 +249,114 @@ function rollComparator(rows, chain, state, onChange) {
   return drawer;
 }
 
-const ivText = r => {
-  if (!Number.isFinite(r.iv)) return '—';
-  const info = ivQuality(r.iv);
-  return (r.iv * 100).toFixed(1) + '%' + (info ? ' · ' + info.label : '');
-};
+const finiteOrNull = value => Number.isFinite(value) ? value : null;
+/** "3:59 PM ET", with the date when the quote is not from today (New York calendar). */
+export function quoteTimeLabel(iso, now = Date.now()) {
+  const at = Date.parse(iso ?? '');
+  if (!Number.isFinite(at)) return '—';
+  const zone = {timeZone: 'America/New_York'};
+  const day = value => new Date(value).toLocaleDateString('en-CA', zone);
+  const time = new Date(at).toLocaleTimeString('en-US', {...zone, hour: 'numeric', minute: '2-digit'});
+  return (day(at) === day(now) ? '' : new Date(at).toLocaleDateString('en-US', {...zone, month: 'short', day: 'numeric'}) + ', ') + time + ' ET';
+}
 
+function ivCell(row) {
+  if (!Number.isFinite(row.iv)) return '—';
+  const info = ivQuality(row.iv);
+  const pill = node('span', (row.iv * 100).toFixed(1) + '%' + (info ? ' · ' + info.label.replace(/ IV \(/, ' (') : ''), 'wheel-iv-pill' + (info ? ' wheel-score-' + info.tone : ''));
+  if (info) pill.title = info.detail;
+  return pill;
+}
+
+function notesCell(row, side, compact) {
+  const guardrail = side === 'CALL' ? rollGuardrail(row) : null;
+  const notes = [row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, guardrail?.label, ...row.reasons].filter(Boolean);
+  if (!compact) return notes.join('. ') || '—';
+  if (!notes.length) return '—';
+  if (notes.length === 1 && notes[0].length <= 40) return node('span', notes[0], 'wheel-note-chip');
+  const more = node('details', undefined, 'wheel-note');
+  more.append(node('summary', notes[0] + ' +' + (notes.length - 1), 'wheel-note-chip'));
+  const list = node('ul');
+  for (const note of notes) list.append(node('li', note));
+  more.append(list);
+  return more;
+}
+
+// [key, title, display, sort value, numeric]. Sorting always uses the sort value, never the formatted text.
+// Delta stays in column 5 (index 4) in both views: scripts/audit-site.mjs reads it.
+const col = (key, title, display, value, numeric = true) => ({key, title, display, value, numeric});
+const money = key => r => Number.isFinite(r[key]) ? usd(r[key]) : '—';
+const expirationCol = col('expiration', 'Expiration', r => r.expiration, r => r.expiration, false);
+const strikeCol = col('strike', 'Strike', r => usd(r.strike), r => finiteOrNull(r.strike));
+const deltaCol = col('delta', 'Delta', r => fixed(r.delta, 2), r => finiteOrNull(r.delta));
 const guideColumns = [
-  ['Expiration', r => r.expiration], ['Strike', r => usd(r.strike)], ['Bid', r => Number.isFinite(r.bid) ? usd(r.bid) : '—'],
-  ['Credit', r => Number.isFinite(r.premium) ? usd(r.premium) : '—'], ['Delta', r => fixed(r.delta, 2)],
-  ['Contract return', r => percent(r.actual)], ['30-day return', r => percent(r.monthly)],
+  expirationCol, strikeCol, col('bid', 'Bid', money('bid'), r => finiteOrNull(r.bid)),
+  col('premium', 'Credit', money('premium'), r => finiteOrNull(r.premium)), deltaCol,
+  col('actual', 'Contract return', r => percent(r.actual), r => finiteOrNull(r.actual)),
+  col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
 ];
-// Delta stays in column 5 in both views (scripts/audit-site.mjs reads it).
 const fullColumns = [
-  ['Expiration', r => r.expiration], ['Strike', r => usd(r.strike)], ['Bid', r => Number.isFinite(r.bid) ? usd(r.bid) : '—'],
-  ['Ask', r => Number.isFinite(r.ask) ? usd(r.ask) : '—'], ['Delta', r => fixed(r.delta, 2)], ['Gamma', r => fixed(r.gamma, 4)],
-  ['Theta', r => fixed(r.theta, 3)], ['Vega', r => fixed(r.vega, 3)], ['IV', ivText],
-  ['Spread', r => percent(r.spread)], ['OI', r => count(r.openInterest)], ['Volume', r => count(r.volume)],
-  ['Contract return', r => percent(r.actual)], ['30-day return', r => percent(r.monthly)], ['Quote time', r => r.quoteAt ?? '—'],
+  expirationCol, strikeCol, col('bid', 'Bid', money('bid'), r => finiteOrNull(r.bid)),
+  col('ask', 'Ask', money('ask'), r => finiteOrNull(r.ask)), deltaCol,
+  col('gamma', 'Gamma', r => fixed(r.gamma, 4), r => finiteOrNull(r.gamma)),
+  col('theta', 'Theta', r => fixed(r.theta, 3), r => finiteOrNull(r.theta)),
+  col('vega', 'Vega', r => fixed(r.vega, 3), r => finiteOrNull(r.vega)),
+  col('iv', 'IV', ivCell, r => finiteOrNull(r.iv)),
+  col('spread', 'Spread', r => percent(r.spread), r => finiteOrNull(r.spread)),
+  col('openInterest', 'OI', r => count(r.openInterest), r => finiteOrNull(r.openInterest)),
+  col('volume', 'Volume', r => count(r.volume), r => finiteOrNull(r.volume)),
+  col('actual', 'Contract return', r => percent(r.actual), r => finiteOrNull(r.actual)),
+  col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
+  col('quoteAt', 'Quote time', r => quoteTimeLabel(r.quoteAt), r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null),
 ];
+const scoreCol = col('score', 'Score', r => scorePill(r.score), r => finiteOrNull(r.score));
 
-function rankedTable(rows, proMode, side) {
-  const columns = proMode ? fullColumns : guideColumns;
-  const table = node('table', undefined, 'wheel-ranked-table');
+/** Columns for a view, exported for tests: every sortable column has a value accessor. */
+export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), scoreCol];
+
+function rankedTable(rows, proMode, side, sort, onSort) {
+  const columns = rankedColumns(proMode);
+  const table = node('table', undefined, 'wheel-ranked-table' + (proMode ? ' wheel-full-table' : ''));
   const head = table.createTHead().insertRow();
-  for (const [title] of columns) head.append(node('th', title));
-  head.append(node('th', 'Score'), node('th', 'Notes'));
-  const body = table.createTBody();
-  for (const row of rows) {
-    const tr = body.insertRow();
-    for (const [, value] of columns) tr.insertCell().textContent = value(row);
-    tr.insertCell().append(scorePill(row.score));
-    const guardrail = side === 'CALL' ? rollGuardrail(row) : null;
-    tr.insertCell().textContent = [row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, guardrail?.label, ...row.reasons].filter(Boolean).join('. ') || row.status;
+  for (const column of columns) {
+    const th = node('th');
+    th.scope = 'col';
+    th.setAttribute('aria-sort', ariaSort(sort, column.key));
+    if (column.numeric) th.classList.add('num');
+    const button = node('button', undefined, 'wheel-sort');
+    button.type = 'button';
+    button.dataset.sort = column.key;
+    button.append(document.createTextNode(column.title + ' '), node('span', sortGlyph(sort, column.key), 'wheel-sort-glyph'));
+    button.querySelector('span').setAttribute('aria-hidden', 'true');
+    button.setAttribute('aria-label', 'Sort by ' + column.title + (sort?.key === column.key ? ', currently ' + ariaSort(sort, column.key) : ''));
+    button.onclick = () => onSort(column.key);
+    th.append(button);
+    head.append(th);
   }
-  return table;
+  const notesHead = node('th', 'Notes');
+  notesHead.scope = 'col';
+  head.append(notesHead);
+  const body = table.createTBody();
+  const active = sort && columns.find(column => column.key === sort.key);
+  for (const row of active ? sortRows(rows, active.value, sort.dir) : rows) {
+    const tr = body.insertRow();
+    for (const column of columns) {
+      const cell = tr.insertCell();
+      const content = column.display(row);
+      if (typeof content === 'string') cell.textContent = content; else cell.append(content);
+      if (column.numeric) cell.className = 'num';
+      if (column.key === 'quoteAt' && row.quoteAt) cell.title = row.quoteAt;
+    }
+    const notes = notesCell(row, side, proMode);
+    if (typeof notes === 'string') tr.insertCell().textContent = notes; else tr.insertCell().append(notes);
+  }
+  if (!proMode) return table;
+  const scroll = node('div', undefined, 'table-scroll wheel-full-scroll');
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', 'Full chain and Greeks, scrolls horizontally');
+  scroll.append(table);
+  return scroll;
 }
 
 export function setupWheelTerminal(root, inspect) {
@@ -301,6 +375,9 @@ export function setupWheelTerminal(root, inspect) {
   const basisLabel = node('label', 'Cost basis / share ', 'wheel-file'); basisLabel.append(basisInput);
   let costBasis = null, ceilingKey = 'medium';
   const rollState = {open: false, key: null};
+  // Survives every re-render, including 60-second background refreshes.
+  let sort = null, sortFor = null, lastTable = null;
+  const openPanels = new Set();
   basisInput.oninput = () => {
     const value = Number(basisInput.value);
     costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
@@ -352,7 +429,22 @@ export function setupWheelTerminal(root, inspect) {
     const manual = imported.get(symbols.value);
     chain = manual ?? chain;
     syncControls();
+    // Remember what the user had open and where they were, so a refresh never collapses or jumps the page.
+    for (const panel of card.querySelectorAll('details[data-panel]')) if (panel.open) openPanels.add(panel.dataset.panel); else openPanels.delete(panel.dataset.panel);
+    const scrollY = window.scrollY;
+    const tableKey = [chain?.symbol, side, proMode].join('|');
+    if (sortFor !== [chain?.symbol, side].join('|')) { sort = null; sortFor = [chain?.symbol, side].join('|'); }
+    const tableScroll = tableKey === lastTable ? card.querySelector('.wheel-full-scroll') : null;
+    lastTable = tableKey;
+    const tableLeft = tableScroll?.scrollLeft ?? 0, tableTop = tableScroll?.scrollTop ?? 0;
+    const focused = card.contains(document.activeElement) ? document.activeElement.dataset?.sort : undefined;
     card.replaceChildren();
+    queueMicrotask(() => {
+      if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
+      const next = card.querySelector('.wheel-full-scroll');
+      if (next) { next.scrollLeft = tableLeft; next.scrollTop = tableTop; }
+      if (focused) (card.querySelector('[data-sort="' + focused + '"]') ?? card.querySelector('[data-sort]'))?.focus({preventScroll: true});
+    });
     if (!chain) {
       card.textContent = search?.loading ? 'Loading option quotes…' : search?.failure
         ? 'No ranking available. ' + search.failure : 'Search a ticker to rank its contracts.';
@@ -431,15 +523,22 @@ export function setupWheelTerminal(root, inspect) {
     card.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
       : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
     if (visible.length && !proMode && goodOnly) {
-      const more=node('details');more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
-      more.addEventListener('toggle',()=>{if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,false,side));});
+      const more=node('details');more.dataset.panel='ranked';more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
+      more.addEventListener('toggle',()=>{if(more.open)openPanels.add('ranked');else openPanels.delete('ranked');if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,false,side,sort,onSort));});
+      if(openPanels.has('ranked')){more.open=true;more.append(rankedTable(visible,false,side,sort,onSort));}
       card.append(more);
-    } else if (visible.length) card.append(rankedTable(visible, proMode, side));
+    } else if (visible.length) card.append(rankedTable(visible, proMode, side, sort, onSort));
     else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
     const scoring = node('details', undefined, 'wheel-method');
+    scoring.dataset.panel = 'method';
+    scoring.open = openPanels.has('method');
     scoring.append(node('summary', chain.provider + ' · ' + chain.dataSource + ' · How scoring works'),
       node('p', 'Delta contributes 35 points, 30-day premium yield 45, and liquidity 20. Failed quote checks cap the score at 44. Delta is a rough guide to assignment risk.'));
     card.append(scoring);
+  }
+  function onSort(key) {
+    sort = nextSort(sort, key);
+    render(snapshot);
   }
   puts.onclick = () => { side = 'PUT'; render(snapshot); };
   calls.onclick = () => { side = 'CALL'; render(snapshot); };

@@ -44,6 +44,12 @@
 .lab-source { margin-left: auto; }
 .lab-source[data-source="simulated"] { color: #e7ba71; }
 .lab-source[data-source="live"] { color: var(--lab-accent); }
+/* Background refresh: a quiet marker on the source pill; nothing on screen is cleared. */
+.lab-source[data-updating]::after { content: " · Updating…"; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+  .lab-source[data-updating]::after { animation: lab-updating 1.2s ease-in-out infinite alternate; }
+}
+@keyframes lab-updating { from { opacity: .45; } to { opacity: 1; } }
 .lab-market button { padding: .1rem .5rem; min-height: 2rem; font-size: 1.15rem; }
 .lab-expiry-bar { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; gap: .4rem; }
 .lab-expiry-bar h2 { color: var(--muted); padding-inline: .25rem .55rem; font-size: .82rem; }

@@ -1,0 +1,71 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+// @ts-ignore Browser ES module
+import {ariaSort, compareValues, nextSort, sortGlyph, sortRows} from '../public/components/tableSort.js';
+
+const rows = [
+  {id: 'a', strike: 105, bid: 1.2, expiration: '2027-01-15', iv: 0.31},
+  {id: 'b', strike: 95, bid: null, expiration: '2026-12-18', iv: Number.NaN},
+  {id: 'c', strike: 1000, bid: 12.5, expiration: '2027-02-19', iv: 0.2},
+  {id: 'd', strike: 100, bid: 1.2, expiration: '2026-12-18', iv: undefined},
+];
+const ids = (list: {id: string}[]) => list.map(row => row.id).join('');
+
+test('numeric columns sort by value, not formatted text ($1,000 after $105)', () => {
+  assert.equal(ids(sortRows(rows, (r: {strike: number}) => r.strike, 'asc')), 'bdac');
+  assert.equal(ids(sortRows(rows, (r: {strike: number}) => r.strike, 'desc')), 'cadb');
+});
+
+test('missing values stay last in both directions and ties keep their order', () => {
+  assert.equal(ids(sortRows(rows, (r: {bid: number | null}) => r.bid, 'asc')), 'adcb');
+  assert.equal(ids(sortRows(rows, (r: {bid: number | null}) => r.bid, 'desc')), 'cadb');
+  assert.equal(ids(sortRows(rows, (r: {iv?: number}) => r.iv, 'asc')), 'cabd', 'NaN and undefined both sort last');
+  assert.equal(ids(sortRows(rows, (r: {iv?: number}) => r.iv, 'desc')), 'acbd');
+});
+
+test('ISO dates sort chronologically and the input array is not mutated', () => {
+  const copy = [...rows];
+  assert.equal(ids(sortRows(rows, (r: {expiration: string}) => r.expiration, 'asc')), 'bdac');
+  assert.deepEqual(rows, copy);
+  assert.ok(compareValues('2026-12-18', '2027-01-15') < 0);
+});
+
+test('header clicks: new column ascending, same column toggles; aria-sort and glyphs follow', () => {
+  let state = nextSort(null, 'strike');
+  assert.deepEqual(state, {key: 'strike', dir: 'asc'});
+  state = nextSort(state, 'strike');
+  assert.deepEqual(state, {key: 'strike', dir: 'desc'});
+  assert.deepEqual(nextSort(state, 'bid'), {key: 'bid', dir: 'asc'});
+  assert.equal(ariaSort(state, 'strike'), 'descending');
+  assert.equal(ariaSort(state, 'bid'), 'none');
+  assert.equal(sortGlyph({key: 'bid', dir: 'asc'}, 'bid'), '↑');
+  assert.equal(sortGlyph(state, 'bid'), '↕');
+});
+
+test('ranked table columns: Delta stays at index 4 and every column sorts on its real value', async () => {
+  // @ts-ignore Browser ES module
+  const {rankedColumns, quoteTimeLabel} = await import('../public/components/wheelTerminal.js');
+  for (const pro of [false, true]) {
+    const columns = rankedColumns(pro);
+    assert.equal(columns[4].key, 'delta', 'scripts/audit-site.mjs reads column 5');
+    assert.equal(columns.at(-1).key, 'score');
+    assert.equal(new Set(columns.map((c: {key: string}) => c.key)).size, columns.length, 'unique sort keys');
+  }
+  const full = rankedColumns(true);
+  assert.deepEqual(full.map((c: {title: string}) => c.title), ['Expiration', 'Strike', 'Bid', 'Ask', 'Delta', 'Gamma', 'Theta', 'Vega', 'IV',
+    'Spread', 'OI', 'Volume', 'Contract return', '30-day return', 'Quote time', 'Score']);
+  const rows = [
+    {strike: 1000, bid: 12.5, ask: 12.9, premium: 1250, delta: -0.2, gamma: 0.01, theta: -0.3, vega: 0.2, iv: 0.4, spread: 3, openInterest: 1200, volume: 40, actual: 1.25, monthly: 6, score: 80, expiration: '2027-01-15', quoteAt: '2026-12-14T20:59:00Z'},
+    {strike: 95, bid: null, ask: 1, premium: null, delta: null, gamma: null, theta: null, vega: null, iv: null, spread: null, openInterest: null, volume: null, actual: null, monthly: null, score: 30, expiration: '2026-12-18', quoteAt: null},
+    {strike: 105, bid: 1.2, ask: 1.3, premium: 120, delta: -0.3, gamma: 0.02, theta: -0.1, vega: 0.1, iv: 0.3, spread: 8, openInterest: 300, volume: 900, actual: 1.1, monthly: 9.5, score: 70, expiration: '2026-12-31', quoteAt: '2026-12-14T15:00:00Z'},
+  ];
+  for (const column of full.filter((c: {key: string}) => c.key !== 'expiration' && c.key !== 'strike' && c.key !== 'ask' && c.key !== 'score')) {
+    const sorted = sortRows(rows, column.value, 'asc');
+    assert.equal(sorted.at(-1).strike, 95, column.key + ': missing value sorts last');
+  }
+  assert.deepEqual(sortRows(rows, full[1].value, 'asc').map((r: {strike: number}) => r.strike), [95, 105, 1000], 'strike $1,000 is not sorted as text');
+  assert.deepEqual(sortRows(rows, full[0].value, 'desc').map((r: {strike: number}) => r.strike), [1000, 105, 95]);
+  assert.equal(quoteTimeLabel('2026-12-14T20:59:00Z', Date.parse('2026-12-14T21:30:00Z')), '3:59 PM ET');
+  assert.equal(quoteTimeLabel('2026-12-11T20:59:00Z', Date.parse('2026-12-14T15:00:00Z')), 'Dec 11, 3:59 PM ET');
+  for (const bad of [null, undefined, '', 'not a date']) assert.equal(quoteTimeLabel(bad), '—');
+});
