@@ -166,3 +166,59 @@ test('loopback consent, per-session isolation, quote verification and disconnect
   await call('/disconnect');
   assert.equal((await call('/chain')).status,401);
 });
+
+test('loopback callback reports provider denial without exchanging and ignores extra provider parameters',async t=>{
+  let exchanges=0;
+  const upstream:typeof fetch=async (url,init)=>{
+    if(String(url).endsWith('/token/')) { exchanges++; return Response.json({access_token:'mem',token_type:'Bearer',expires_in:600}); }
+    const {id,method}=JSON.parse(String(init?.body));
+    if(method==='notifications/initialized') return new Response(null,{status:202});
+    if(method==='initialize') return Response.json({id,result:{protocolVersion:'2025-03-26'}});
+    return Response.json({id,result:{structuredContent:{data:{results:[{quote:{symbol:'NVDA',has_traded:true}}]}}}});
+  };
+  const events:string[]=[];
+  const server=localQuotes('desktop',upstream,event=>events.push(event));
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();});
+  const port=(server.address() as {port:number}).port;
+  const binding='c'.repeat(64);
+  function call(path:string,method='POST',cookie=''){
+    return new Promise<{status:number;body:string;location:string;cookie:string}>((resolve,reject)=>{
+      const req=request({host:'127.0.0.1',port,path,method,headers:{host:'localhost:49176',origin:previewOrigin,cookie,
+        'Content-Type':'application/json','X-Options-Session':binding}},res=>{
+        let body='';
+        res.on('data',part=>body+=part);
+        res.on('end',()=>resolve({status:res.statusCode!,body,location:res.headers.location??'',
+          cookie:res.headers['set-cookie']?.[0]?.split(';')[0]??''}));
+      });
+      req.on('error',reject);
+      req.end(method==='POST'?JSON.stringify(path==='/connect'?{symbol:'NVDA'}:{}):undefined);
+    });
+  }
+  async function consent() {
+    const page=await call('/launch?id='+JSON.parse((await call('/connect')).body).launch,'GET');
+    return {state:new URL(page.location).searchParams.get('state')!,cookie:page.cookie};
+  }
+  let tx=await consent();
+  // A provider error with the wrong state must not consume the pending connection.
+  assert.equal((await call('/callback?error=access_denied&state='+'x'.repeat(43),'GET',tx.cookie)).status,400);
+  const odd=await call('/callback?error=BAD%0Aline&state='+tx.state,'GET',tx.cookie);
+  assert.match(odd.body,/did not complete consent/);
+  assert.ok(events.includes('Robinhood returned OAuth error: unrecognized'));
+  assert.equal((await call('/callback?error=BAD&state='+tx.state,'GET',tx.cookie)).status,400);
+  tx=await consent();
+  const denied=await call('/callback?error=access_denied&error_description=User+said+no&state='+tx.state,'GET',tx.cookie);
+  assert.equal(denied.status,400);
+  assert.match(denied.body,/declined/);
+  assert.equal(exchanges,0);
+  assert.ok(events.includes('Robinhood returned OAuth error: access_denied'));
+  assert.ok(!events.some(event=>event.includes('said')));
+  assert.equal((await call('/status')).body,'{"connected":false}');
+  tx=await consent();
+  const done=await call('/callback?code=example&scope=internal&iss='+encodeURIComponent(resource)+'&state='+tx.state,'GET',tx.cookie);
+  assert.equal(done.location,previewOrigin+'/?wheel=robinhood&symbol=NVDA');
+  assert.equal(exchanges,1);
+  assert.equal((await call('/status')).body,'{"connected":true}');
+  assert.ok(events.includes('Token exchange succeeded'));
+  for(const secret of ['example','mem',tx.state,tx.cookie.split('=')[1],'BAD']) assert.ok(!events.some(event=>event.includes(secret)));
+});

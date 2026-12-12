@@ -7,7 +7,10 @@ import {robinhoodChain} from './robinhoodChain.ts';
 
 const ticker=z.string().regex(/^[A-Z][A-Z0-9.-]{0,14}$/);
 const selection=z.strictObject({symbol:ticker,expiration:z.iso.date().nullable()});
-const callback=z.strictObject({state:z.string().regex(/^[\w-]{43}$/),code:z.string().min(1).max(4096),iss:z.literal(resource).optional()});
+// Extra provider parameters (for example scope) are ignored; only code, state and iss are used.
+const callback=z.object({state:z.string().regex(/^[\w-]{43}$/),code:z.string().min(1).max(4096),iss:z.literal(resource).optional()});
+const providerError=z.string().regex(/^[a-z_]{1,64}$/);
+const pendingTtl=600000;
 type Pending=ReturnType<typeof authorization> & {
   binding:string; launch:string; browser:string; expires:number; symbol:string;
 };
@@ -42,22 +45,39 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       if(req.method==='GET' && url.pathname==='/launch') {
         if(!pending || pending.browser || url.searchParams.get('id')!==pending.launch) return send(400,{error:'Restart the quote connection in Preview.'});
         pending.browser=token();
-        res.setHeader('Set-Cookie','ol_rh='+pending.browser+'; HttpOnly; SameSite=Lax; Path=/callback; Max-Age=300');
+        res.setHeader('Set-Cookie','ol_rh='+pending.browser+'; HttpOnly; SameSite=Lax; Path=/callback; Max-Age=600');
         log('Opening Robinhood consent');
         return redirect(pending.url);
       }
       if(req.method==='GET' && url.pathname==='/callback') {
         const tx=pending;
+        log('Callback received');
         if(!tx?.browser || !req.headers.cookie?.split(/;\s*/).includes('ol_rh='+tx.browser) ||
-          url.searchParams.get('state')!==tx.state || url.searchParams.getAll('state').length!==1)
+          url.searchParams.get('state')!==tx.state || url.searchParams.getAll('state').length!==1) {
+          log('Callback rejected: '+(!tx?'no pending connection':!tx.browser?'launch not opened':
+            !req.headers.cookie?.includes('ol_rh=')?'browser cookie missing':'state or cookie mismatch'));
           return send(400,{error:'Connection expired or wrong browser. Restart the quote connection in Preview.'});
+        }
         pending=undefined;
         res.setHeader('Set-Cookie','ol_rh=; HttpOnly; SameSite=Lax; Path=/callback; Max-Age=0');
+        const denied=url.searchParams.get('error');
+        if(denied!==null) {
+          // Only the provider's error code is logged, never descriptions or URLs.
+          const code=providerError.safeParse(denied);
+          log('Robinhood returned OAuth error: '+(code.success?code.data:'unrecognized'));
+          return send(400,{error:code.success&&code.data==='access_denied'
+            ?'Robinhood authorization was declined. Return to Preview to try again.'
+            :'Robinhood did not complete consent. Return to Preview.'});
+        }
         const result=callback.safeParse(Object.fromEntries(url.searchParams));
-        if(!result.success || url.searchParams.getAll('code').length!==1 || url.searchParams.getAll('iss').length>1)
+        if(!result.success || url.searchParams.getAll('code').length!==1 || url.searchParams.getAll('iss').length>1) {
+          log('Callback rejected: malformed code, state or issuer');
           return send(400,{error:'Robinhood did not complete consent. Return to Preview.'});
+        }
         const grant=await redeem(client,tx.verifier,result.data.code,request);
+        log('Token exchange succeeded');
         const read=await quoteTools(grant.access,request);
+        log('Quote tools initialized');
         const test=await read('get_equity_quotes',{symbols:['NVDA']});
         if(!test.results?.some((row:any)=>row?.quote?.symbol==='NVDA' && row.quote.has_traded))
           throw new QuoteConnectionError('Robinhood did not return a verified NVDA quote.');
@@ -87,7 +107,8 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       const input=JSON.parse(body);
       if(url.pathname==='/connect') {
         const {symbol}=z.strictObject({symbol:ticker}).parse(input);
-        pending={...authorization(client),binding,symbol,browser:'',launch:token(),expires:Date.now()+300000};
+        pending={...authorization(client),binding,symbol,browser:'',launch:token(),expires:Date.now()+pendingTtl};
+        log('Connection requested from Preview');
         return send(200,{launch:pending.launch});
       }
       if(url.pathname==='/status') {

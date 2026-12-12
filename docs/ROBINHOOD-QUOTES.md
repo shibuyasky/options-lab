@@ -11,3 +11,7 @@ Run `npm run quotes:local` on the Windows machine used to open Preview, with Nod
 The local process holds the token in memory for at most eight hours. The Preview browser uses an opaque, session-specific binding from the authenticated API. It never sends the Robinhood token or authorization code to Vercel. Sign out, choose **Disconnect quotes**, or stop the process to end local access. Removing the grant at Robinhood is separate. A different PC, a new session, or a stopped connector requires reconnection. This feature does not power the public ticker tape or server-side analytics.
 
 If Robinhood ends at its own OAuth error page, no code has reached the local client. Never share the full redirect URL, code, token, or browser cookies. Check whether the provider accepts the desktop callback before retrying. Do not substitute another application's client ID or redirect.
+
+## Diagnostics
+
+The connector appends stage events to `%LOCALAPPDATA%\OptionsLab\local-quotes.log`: connection requested, callback received or rejected (with a category), the provider's OAuth error code, token exchange, tool initialization and per-chain counts. It never writes codes, tokens, cookies, state values or URLs. A provider `access_denied` is reported separately from other consent failures. The consent window is ten minutes.

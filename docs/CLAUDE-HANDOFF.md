@@ -1,5 +1,9 @@
 # Options Lab handoff · December 12, 2026 ET
 
+## Verified December 12, 2026 00:28 ET
+
+Real Robinhood authorization completed on the localhost connector: callback, token exchange, MCP initialization and the NVDA quote check all succeeded. NVDA chains then returned for 11 expirations as `close` (weekend review). Live intraday refresh remains to be verified during a regular session.
+
 ## Resume here
 
 Work on `shibuyasky/options-lab`, branch `feat/astra-6-3-revamp`. Windows checkout is `C:\Users\user\Projects\options-lab`. The latest application commit is `5b5919b0425428a697dc01d9f36e2787abab1d73`. The following handoff commit contains only documentation and a diagnostic script. Earlier fixes `7ef0762` and `80e9c56` cover the Wheel scanner.
