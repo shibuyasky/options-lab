@@ -283,6 +283,15 @@ try{
     await until("document.querySelector('#wheel-ceiling-pick-"+key+"').getAttribute('aria-pressed')==='true' && document.querySelector('.wheel-ceiling-selected')?.dataset.ceiling==="+JSON.stringify(key));
   }
   assert.match(await evaluate("document.querySelector('.wheel-ceiling-medium').textContent"),/FOMO point.*\$62\.75/);
+  assert.match(await evaluate("document.querySelector('.wheel-ceiling-low header').textContent"),/Above 0\.30 safety band · max income/);
+  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-ceiling-medium header').textContent"),/safety band/);
+  {
+    // The verdict and the expiration chip count days the same way.
+    const verdict=await evaluate("document.querySelector('.wheel-verdict-best').textContent");
+    const [,date,days]=/(\d{4}-\d{2}-\d{2}) · (\d+) days/.exec(verdict)??[];
+    assert.ok(date,'verdict shows an expiration and day count');
+    assert.equal(await evaluate("document.querySelector('#lab-expirations [data-expiration=\""+date+"\"] span')?.textContent"),days+' DTE');
+  }
   await evaluate("const basis=document.querySelector('#wheel-terminal-controls input[type=number]');basis.value='50';basis.dispatchEvent(new Event('input'))");
   await until("document.querySelector('.wheel-playbook').textContent.includes('Using your cost basis of $50.00') && document.querySelector('.wheel-ceiling-medium').textContent.includes('$47.25')");
   await renderCheck(step);

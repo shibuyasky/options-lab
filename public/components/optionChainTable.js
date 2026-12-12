@@ -1,5 +1,6 @@
 import {node, timeLabel} from '../ui.js';
 import {contractKey, expectedMove, quotedPrice, sourceLabel} from './chainData.js';
+import {calendarDays} from './optionMath.js';
 
 export const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'}).format;
 const decimal = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
@@ -11,7 +12,7 @@ const metrics = [['volume', 'Vol'], ['openInterest', 'OI'], ['iv', 'IV'], ['delt
 export function expirationPills(target, dates, active, spot, fallbackIv, onSelect) {
   const previousScroll = target.scrollLeft;
   const focusedDate = target.contains(document.activeElement) ? document.activeElement.dataset.expiration : null;
-  const buttons = dates.map(({date, dte, days, iv}) => {
+  const buttons = dates.map(({date, days, iv}) => {
     const selected = date === active;
     const move = expectedMove(spot, iv ?? fallbackIv, days);
     const pill = node('button', undefined, 'lab-expiry');
@@ -19,7 +20,8 @@ export function expirationPills(target, dates, active, spot, fallbackIv, onSelec
     pill.dataset.expiration = date;
     pill.setAttribute('aria-pressed', String(selected));
     pill.title = iv == null && move !== null ? 'Implied move estimated using available near-the-money IV' : 'One standard deviation implied move';
-    pill.append(node('strong', shortDate(new Date(date))), node('span', dte + ' DTE'),
+    // Same browser-side calendar count as the Wheel verdict, so a cached chain never shows a different day count.
+    pill.append(node('strong', shortDate(new Date(date))), node('span', calendarDays(date, Date.now()) + ' DTE'),
       node('small', move === null ? 'Move —' : (iv == null ? '≈ ±' : '±') + usd(move)));
     pill.addEventListener('click', () => onSelect(date));
     return pill;
@@ -44,6 +46,7 @@ function quoteCell(contract, side, buttons, onQuote) {
   const control = node('button', decimal(price), 'lab-quote');
   control.type = 'button';
   control.dataset.side = side;
+  control.dataset.key = contractKey(contract);
   control.setAttribute('aria-label', (side === 'sell' ? 'Sell' : 'Buy') + ' ' + usd(contract.strike) +
     ' ' + contract.kind.toLowerCase() + ' at ' + usd(price));
   control.title = control.getAttribute('aria-label');

@@ -1,7 +1,7 @@
 import {node} from '../ui.js';
 import {wheelDecision, closingComparison, termTarget} from './wheelSearch.js';
 import {usd} from './optionChainTable.js';
-import {earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
+import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {contractPlan, copyText} from './tradePlan.js';
 import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
 import {CEILING_DTE, ceilingPlan, ivQuality, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
@@ -108,6 +108,8 @@ function ceilingCard(ceiling, chain, costBasis, selected) {
   card.dataset.ceiling = ceiling.key;
   const header = node('header', undefined, 'wheel-best-header');
   header.append(node('h4', ceiling.label + ' · Δ≈' + ceiling.targetDelta.toFixed(2)));
+  // Non-blocking: the Low ceiling deliberately sits outside the |Δ| ≤ 0.30 Wheel rule to maximize income.
+  if (ceiling.targetDelta > DELTA_BAND.high) header.append(badge({label: 'Above ' + DELTA_BAND.high.toFixed(2) + ' safety band · max income', tone: 'warn'}));
   card.append(header);
   const row = ceiling.row;
   if (!row) {

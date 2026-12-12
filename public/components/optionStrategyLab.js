@@ -3,7 +3,7 @@ import {scanWheelDates} from './wheelSearch.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
-import {expiryDays, marketDay, quotesFresh} from './optionMath.js';
+import {calendarDays, expiryDays, marketDay, quotesFresh} from './optionMath.js';
 import {setupPayoffChart} from './payoffChart.js';
 import {tickerForm} from '../tickerSuggest.js';
 import {analyzeStrategy} from './strategyAnalytics.js';
@@ -108,7 +108,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
 
   // silent: a background refresh. Keep the ladder where the user scrolled it and never re-center.
   function renderMarket({silent = false} = {}) {
-    const keep = silent && !ladder.hidden ? {top: ladder.scrollTop, left: ladder.scrollLeft, y: window.scrollY} : null;
+    const keep = silent && !ladder.hidden ? {top: ladder.scrollTop, left: ladder.scrollLeft, y: window.scrollY,
+      focus: ladder.contains(document.activeElement) ? document.activeElement.dataset : null} : null;
     renderWheel(chain, context?.wheelScan);
     read('symbol-label').textContent = symbol;
     read('spot').textContent = chain ? usd(chain.spot) : '—';
@@ -117,7 +118,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const move = expectedMove(chain?.spot, atmIv, chain?.days);
     read('iv').textContent = atmIv > 0 ? (atmIv * 100).toFixed(1) + '%' : '—';
     read('move').textContent = move === null ? '—' : '±' + usd(move);
-    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + active.dte + ' DTE' : 'Choose an expiration';
+    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + calendarDays(active.date, Date.now()) + ' DTE' : 'Choose an expiration';
     read('source').textContent = chain ? chainSource(chain) : 'Option quotes';
     read('source').dataset.source = chain?.dataSource ?? '';
     renderExpirations();
@@ -130,6 +131,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       ladder.scrollTop = keep.top;
       ladder.scrollLeft = keep.left;
       if (Math.abs(window.scrollY - keep.y) > 1) window.scrollTo({top: keep.y, behavior: 'instant'});
+      if (keep.focus?.key) [...ladder.querySelectorAll('.lab-quote')].find(button =>
+        button.dataset.key === keep.focus.key && button.dataset.side === keep.focus.side)?.focus({preventScroll: true});
     } else table?.center();
     renderTray();
   }
@@ -183,6 +186,11 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (call !== request) return;
       chain = snapshot;
       const session = context;
+      // A kept scan gets this expiration's fresh chain now, so rankings are never a refresh behind.
+      if (session.wheelScan?.chains?.some(item => item.expiration === snapshot.expiration)) {
+        session.wheelScan = {...session.wheelScan,
+          chains: session.wheelScan.chains.map(item => item.expiration === snapshot.expiration ? snapshot : item)};
+      }
       if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
         const discovery = {started:Date.now(),pending:true};
         session.discovery = discovery;
