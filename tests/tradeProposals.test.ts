@@ -10,7 +10,7 @@ const tenantId = '4b9566f2-fa12-4d24-aa56-33197a51395d';
 const root = 'trades/proposals';
 const date = Date.parse('2026-07-06T17:00:00Z');
 const order = {accountId: 'broker', ticker: 'ABC', strategy: 'cash-secured-put', contracts: 1,
-  expiration: '2026-07-17', strike: 75, limitPrice: 1, bid: 0.9, ask: 1.1, earningsDate: '2026-07-20'};
+  expiration: '2026-07-17', strike: 75, limitPrice: 1, bid: 0.9, ask: 1.1, quoteAt: new Date(date).toISOString(), earningsDate: '2026-07-20'};
 
 interface Proposal {
   id: string;
@@ -157,7 +157,7 @@ test('hard blocks cannot issue confirmations and risk is rechecked when approval
 
 test('warning acknowledgment is explicit and tokens expire independently of the risk data', async () => {
   const {request, act, state, history} = fixture();
-  await request(root, {...order, bid: 0, earningsDate: null});
+  await request(root, {...order, bid: 0, quoteAt: null, earningsDate: null});
   const review = await act('review');
   assert.ok(review.data.confirmationExpiresAt);
   const confirmationToken = review.data.confirmationToken;
@@ -171,6 +171,24 @@ test('warning acknowledgment is explicit and tokens expire independently of the 
   assert.equal((await act('submit', {confirmationToken: submission.data.confirmationToken, acknowledgeWarnings: true})).status, 200);
   assert.deepEqual(history.find(entry => entry.event === 'approved')?.details,
     {risk: refreshed.data.risk_checks, acknowledgedWarnings: true});
+});
+
+test('stored proposals keep the quote time and a stale quote needs explicit acknowledgment at review', async () => {
+  const {request, act, state} = fixture();
+  const draft = await request(root, order);
+  assert.equal(draft.data.ticket.quoteAt, order.quoteAt);
+  const fresh = await act('review');
+  assert.equal(fresh.data.risk_checks.checks.find(item => item.code === 'quote_freshness')?.status, 'pass');
+  state.now = date + 120_001;
+  const stale = await act('review');
+  const freshness = stale.data.risk_checks.checks.find(item => item.code === 'quote_freshness');
+  assert.equal(freshness?.status, 'warning');
+  assert.match(freshness?.message ?? '', /not current/);
+  assert.match((await act('approve', {confirmationToken: stale.data.confirmationToken})).error ?? '', /acknowledge/i);
+  const unquoted = fixture();
+  await unquoted.request(root, {...order, quoteAt: null});
+  const review = await unquoted.act('review');
+  assert.equal(review.data.risk_checks.checks.find(item => item.code === 'quote_freshness')?.status, 'warning');
 });
 
 test('reject records the decision and invalidates outstanding approval or submission confirmations', async () => {

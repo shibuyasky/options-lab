@@ -52,7 +52,7 @@ function verdictPanel(kind, title, row, side, chain) {
   return panel;
 }
 
-function scenarioStrip(row, side, chain, below) {
+function scenarioStrip(row, side, chain, below, costBasis = null) {
   const wrap = node('section', undefined, 'wheel-scenarios');
   wrap.setAttribute('aria-label', 'Outcome preview');
   const title = node('h3', 'One contract at expiration' + (below ? ' · closest eligible' : ''));
@@ -71,7 +71,7 @@ function scenarioStrip(row, side, chain, below) {
   function draw() {
     output.textContent = '−' + slider.value + '%';
     const shock = Number(slider.value) / 100;
-    const scenarios = outcomeScenarios(row, side, row.spot ?? chain.spot, shock);
+    const scenarios = outcomeScenarios(row, side, row.spot ?? chain.spot, shock, costBasis);
     const maximum = Math.max(1, ...scenarios.map(item => Math.abs(item.pnl)));
     grid.replaceChildren(...scenarios.map(scenario => {
       const tile = node('div', undefined, 'wheel-scenario wheel-scenario-' + (scenario.pnl >= 0 ? 'gain' : 'loss'));
@@ -136,7 +136,9 @@ function playbookPanel(rows, chain, costBasis, selectedKey, onSelect) {
   const wrap = node('section', undefined, 'wheel-playbook');
   wrap.setAttribute('aria-label', 'Covered Call Ceiling & Roll Playbook');
   wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE, monthly expirations preferred'));
-  const ceilings = selectCeilings(rows);
+  // Never offer a ceiling that would lock in a loss against the original share cost basis.
+  const protectedBasis = Number.isFinite(costBasis) && costBasis > 0;
+  const ceilings = selectCeilings(protectedBasis ? rows.filter(row => row.strike >= costBasis) : rows);
   const picker = node('div', undefined, 'wheel-ceiling-switch');
   picker.setAttribute('role', 'group');
   picker.setAttribute('aria-label', 'Ceiling');
@@ -155,7 +157,7 @@ function playbookPanel(rows, chain, costBasis, selectedKey, onSelect) {
   wrap.append(grid);
   const chosen = ceilings.find(ceiling => ceiling.key === selectedKey);
   if (chosen?.row) {
-    const strip = scenarioStrip(chosen.row, 'CALL', chain, false);
+    const strip = scenarioStrip(chosen.row, 'CALL', chain, false, costBasis);
     strip.querySelector('h3').textContent = chosen.label + ' · one contract at expiration';
     wrap.append(strip);
   }
@@ -324,7 +326,7 @@ export function setupWheelTerminal(root, inspect) {
     }
     if (!worst) duel.classList.add('no-trap');
     card.append(duel);
-    if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best));
+    if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
         (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded from target matches.' : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));

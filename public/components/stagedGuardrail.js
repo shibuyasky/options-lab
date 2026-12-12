@@ -12,7 +12,8 @@ export function ticketValues(draft) {
   if (draft.stock.shares !== (call ? leg.qty * 100 : 0)) return null;
   const usableQuote = leg.source !== 'simulated' && (leg.bid === 0 || centPrice(leg.bid)) && centPrice(leg.ask) && leg.bid <= leg.ask;
   return {ticker: draft.symbol, strategy: call ? 'covered-call' : 'cash-secured-put', expiration: leg.expiration,
-    contracts: leg.qty, strike: leg.strike, limitPrice: leg.limit, bid: usableQuote ? leg.bid : '', ask: usableQuote ? leg.ask : '', earningsDate: ''};
+    contracts: leg.qty, strike: leg.strike, limitPrice: leg.limit, bid: usableQuote ? leg.bid : '', ask: usableQuote ? leg.ask : '',
+    quoteAt: usableQuote && typeof leg.quoteAt === 'string' ? leg.quoteAt : '', earningsDate: ''};
 }
 
 export function setupStagedGuardrail(section, {onClose}) {

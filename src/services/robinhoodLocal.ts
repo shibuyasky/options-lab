@@ -2,7 +2,7 @@ import {createServer} from 'node:http';
 import {z} from 'zod';
 import {token} from '../security.ts';
 import {authorization,localOrigin,previewOrigin,QuoteConnectionError,redeem,resource} from './robinhoodSession.ts';
-import {quoteTools} from './robinhoodTools.ts';
+import {quoteTools,type QuoteTool} from './robinhoodTools.ts';
 import {robinhoodChain} from './robinhoodChain.ts';
 
 const ticker=z.string().regex(/^[A-Z][A-Z0-9.-]{0,14}$/);
@@ -14,7 +14,8 @@ const pendingTtl=600000;
 type Pending=ReturnType<typeof authorization> & {
   binding:string; launch:string; browser:string; expires:number; symbol:string;
 };
-type Session={binding:string;expires:number;access:string};
+// tools caches the initialized MCP session; it is dropped on any failure and ends with the session.
+type Session={binding:string;expires:number;access:string;tools?:Promise<QuoteTool>};
 
 // One local desktop session. Nothing is persisted, forwarded to Vercel or
 // accessible as a general MCP proxy. Only the normalized chain can leave here.
@@ -81,7 +82,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
         const test=await read('get_equity_quotes',{symbols:['NVDA']});
         if(!test.results?.some((row:any)=>row?.quote?.symbol==='NVDA' && row.quote.has_traded))
           throw new QuoteConnectionError('Robinhood did not return a verified NVDA quote.');
-        session={binding:tx.binding,...grant};
+        session={binding:tx.binding,...grant,tools:Promise.resolve(read)};
         log('Authorization and NVDA quote verified');
         return redirect(previewOrigin+'/?wheel=robinhood&symbol='+tx.symbol);
       }
@@ -126,15 +127,17 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       if(!session || session.binding!==binding) return send(401,{error:'Reconnect Robinhood quotes on this computer.'});
       if(active>=4) return send(429,{error:'Too many scans. Retry shortly.'});
       const current=session;
+      const tools=current.tools??=quoteTools(current.access,request);
       active++;
       try {
-        const read=await quoteTools(current.access,request);
-        const chain=await robinhoodChain(read,symbol,expiration);
+        const chain=await robinhoodChain(await tools,symbol,expiration);
         expire();
         if(current!==session) return send(401,{error:'Quote session ended.'});
         log('Chain '+symbol+' '+chain.expiration+' '+chain.dataSource+' puts='+chain.puts.length+' calls='+chain.calls.length);
         return send(200,chain);
       } catch(error) {
+        // Reinitialize on the next scan in case Robinhood ended the MCP session.
+        if(current.tools===tools) current.tools=undefined;
         if(current===session && error instanceof QuoteConnectionError && error.message.includes('HTTP 401')) session=undefined;
         throw error;
       } finally {active--;}

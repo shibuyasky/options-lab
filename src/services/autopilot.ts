@@ -237,7 +237,7 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
         const legs = [makeLeg(row, 'sell')];
         const ticket = {ticker: symbol, strategy, expiration, strike: row.strike, contracts: 1,
           limitPrice: legs[0].limit, bid: row.bid === null ? null : toCents(row.bid), ask: row.ask === null ? null : toCents(row.ask),
-          earningsDate: null} satisfies TradeTicket;
+          quoteAt: row.quoteAt ?? null, earningsDate: null} satisfies TradeTicket;
         const {checks} = evaluateTrade(ticket, account, now);
         const stockShares = covered ? 100 : 0;
         const capital = (covered ? spot : row.strike) * 100 - legs[0].limit * 100;
@@ -436,7 +436,7 @@ async function managePosition(input: NonNullable<Input['position']>, accounts: B
       const review = evaluateTrade({
         ticker: input.ticker, strategy: input.kind === 'CALL' ? 'covered-call' : 'cash-secured-put',
         expiration: replacement.expiration, strike: replacement.strike, contracts: 1,
-        limitPrice: legs[1].limit, bid: replacement.bid, ask: replacement.ask, earningsDate: null,
+        limitPrice: legs[1].limit, bid: replacement.bid, ask: replacement.ask, quoteAt: replacement.quoteAt ?? null, earningsDate: null,
       }, afterClose, now);
       checks.push(...review.checks.filter(row => row.code !== 'account_snapshot'));
     }

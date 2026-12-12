@@ -8,6 +8,8 @@ export const TRADE_LIMITS = {
   spreadPct: 20,
   nearExpirationDays: 7,
   snapshotMaxAgeMs: 30 * 60_000,
+  quoteMaxAgeMs: 120_000,
+  quoteClockSkewMs: 5_000,
   confirmationTtlMs: 5 * 60_000,
 } as const;
 
@@ -25,6 +27,8 @@ export interface TradeTicket {
   limitPrice: number;
   bid: number | null;
   ask: number | null;
+  /** ISO time the bid and ask were quoted. Older proposals saved before this field read as null. */
+  quoteAt?: string | null;
   earningsDate: string | null;
 }
 
@@ -51,7 +55,14 @@ export function parseTradeTicket(input: Record<string, unknown>): TradeTicket {
   if ((bid === null) !== (ask === null) || (bid !== null && ask !== null && bid > ask)) {
     throw new ValidationError('Enter both bid and ask, with ask at or above bid.');
   }
-  return {ticker, strategy, contracts, bid, ask, expiration: calendarDay(input.expiration, 'calendar date'),
+  let quoteAt: string | null = null;
+  if (input.quoteAt != null) {
+    const ms = typeof input.quoteAt === 'string' ? Date.parse(input.quoteAt) : NaN;
+    if (!Number.isFinite(ms)) throw new ValidationError('Enter a valid quote time.');
+    // A quote time only describes a supplied bid and ask.
+    if (bid !== null) quoteAt = new Date(ms).toISOString();
+  }
+  return {ticker, strategy, contracts, bid, ask, quoteAt, expiration: calendarDay(input.expiration, 'calendar date'),
     strike: price(input.strike, 'strike'), limitPrice: price(input.limitPrice, 'limit price'),
     earningsDate: input.earningsDate == null ? null : calendarDay(input.earningsDate, 'calendar date')};
 }
@@ -196,6 +207,8 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
     message: spread === null ? 'Option bid and ask were not provided.' :
       `The supplied bid–ask spread is ${spread.toFixed(1)}% of midpoint (${TRADE_LIMITS.spreadPct}% warning threshold).`});
 
+  if (ticket.bid !== null && ticket.ask !== null) checks.push(quoteFreshness(ticket.quoteAt ?? null, now));
+
   const today = Number.isFinite(now) ? marketDate(now) : '';
   const earningsDuringTrade = ticket.earningsDate !== null && ticket.earningsDate >= today && ticket.earningsDate <= ticket.expiration;
   const earningsUnknown = ticket.earningsDate === null || ticket.earningsDate < today;
@@ -205,6 +218,20 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
       `The supplied earnings date ${ticket.earningsDate} is after expiration.`});
 
   return {canApprove: checks.every(check => check.status !== 'blocked'), snapshotAt, checks};
+}
+
+// Bid and ask are only treated as current when their quote time is within two minutes of this review.
+function quoteFreshness(quoteAt: string | null, now: number): Check {
+  const quoted = quoteAt === null ? NaN : Date.parse(quoteAt);
+  const age = now - quoted;
+  const seconds = TRADE_LIMITS.quoteMaxAgeMs / 1000;
+  if (!Number.isFinite(age)) return {code: 'quote_freshness', status: 'warning',
+    message: 'No quote time was supplied, so the bid and ask cannot be verified as current. Refresh the quote before approval.'};
+  if (age < -TRADE_LIMITS.quoteClockSkewMs) return {code: 'quote_freshness', status: 'warning',
+    message: 'The quote time is in the future. Refresh the quote before approval.'};
+  if (age > TRADE_LIMITS.quoteMaxAgeMs) return {code: 'quote_freshness', status: 'warning',
+    message: `The bid and ask were quoted ${Math.round(age / 60_000) || 1} min ago, older than the ${seconds}-second limit. They are not current; refresh before approval.`};
+  return {code: 'quote_freshness', status: 'pass', message: `The bid and ask were quoted within ${seconds} seconds of this review.`};
 }
 
 export function issueTradeConfirmation(sessionHash: string, now: number) {

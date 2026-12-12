@@ -120,9 +120,10 @@ export function explainWorst(row, side) {
 
 /**
  * Dollar outcome for one contract at expiration under three scenarios.
- * Covered-call outcomes are measured against today's share price.
+ * A covered call that is called away is measured against the original cost basis when one is given,
+ * otherwise against today's share price. The adverse case is always a mark-to-market move from today.
  */
-export function outcomeScenarios(row, side, spot, shock = 0.20) {
+export function outcomeScenarios(row, side, spot, shock = 0.20, costBasis = null) {
   const premium = row.premium;
   if (!finite(premium) || !finite(spot) || spot <= 0) return [];
   const shares = 100;
@@ -140,11 +141,20 @@ export function outcomeScenarios(row, side, spot, shock = 0.20) {
   return [
     {key: 'favorable', title: 'Stock flat', pnl: premium,
       detail: 'The call expires worthless; you keep the ' + money(premium) + ' credit and your shares.'},
-    {key: 'assigned', title: 'Called away at strike', pnl: premium + (row.strike - spot) * shares,
-      detail: 'Shares sell for ' + money(row.strike * shares) + '; the credit plus ' + money((row.strike - spot) * shares) + ' of share gain versus today.'},
+    assignedCall(row, premium, shares, spot, costBasis),
     {key: 'adverse', title: 'Stock falls ' + Math.round(shock * 100) + '%', pnl: premium - spot * shock * shares,
       detail: 'The call expires worthless, but the shares lose ' + money(spot * shock * shares) + '; the credit cushions part of it.'},
   ];
+}
+
+function assignedCall(row, premium, shares, spot, costBasis) {
+  const basis = finite(costBasis) && costBasis > 0;
+  const reference = basis ? costBasis : spot;
+  const shareGain = (row.strike - reference) * shares;
+  return {key: 'assigned', title: 'Called away at strike · vs ' + (basis ? 'cost basis' : 'today’s price'), pnl: premium + shareGain,
+    basis: basis ? 'cost' : 'spot',
+    detail: 'Shares sell for ' + money(row.strike * shares) + '; the credit plus ' + money(shareGain) + ' of share ' +
+      (shareGain >= 0 ? 'gain' : 'loss') + ' versus ' + (basis ? 'your ' + money(costBasis) + ' cost basis.' : 'today’s ' + money(spot) + ' price. Enter your cost basis to measure against it.')};
 }
 
 /**

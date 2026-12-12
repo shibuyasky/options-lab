@@ -35,10 +35,10 @@ export function setupTradeTicket(api) {
   let priceMode = 'custom';
 
   function readTicket() {
-    const {ticker, strategy, expiration, contracts, strike, limitPrice, bid, ask, earningsDate} = form.elements;
+    const {ticker, strategy, expiration, contracts, strike, limitPrice, bid, ask, quoteAt, earningsDate} = form.elements;
     return {ticker: ticker.value.trim().toUpperCase(), strategy: strategy.value, expiration: expiration.value,
       contracts: contracts.valueAsNumber, strike: strike.valueAsNumber, limitPrice: limitPrice.valueAsNumber,
-      bid: bid.valueAsNumber, ask: ask.valueAsNumber, earningsDate: earningsDate.value || null};
+      bid: bid.valueAsNumber, ask: ask.valueAsNumber, quoteAt: quoteAt.value || null, earningsDate: earningsDate.value || null};
   }
 
   function renderPricing() {
@@ -69,6 +69,8 @@ export function setupTradeTicket(api) {
   form.addEventListener('input', event => {
     if (event.target === slider) form.elements.limitPrice.value = slider.value;
     if (event.target === slider || event.target === form.elements.limitPrice) priceMode = 'custom';
+    // A hand-edited bid or ask is no longer the timestamped quote.
+    if (event.target === form.elements.bid || event.target === form.elements.ask) form.elements.quoteAt.value = '';
     renderPricing();
   });
   priceModes.addEventListener('click', event => {
@@ -267,7 +269,8 @@ export function setupTradeTicket(api) {
     const account = accounts.find(item => item.account_id === accountPicker.value);
     if (!account) return;
     const body = {...ticket, accountId: account.account_id,
-      bid: Number.isFinite(ticket.bid) ? ticket.bid : null, ask: Number.isFinite(ticket.ask) ? ticket.ask : null};
+      bid: Number.isFinite(ticket.bid) ? ticket.bid : null, ask: Number.isFinite(ticket.ask) ? ticket.ask : null,
+      quoteAt: Number.isFinite(ticket.bid) && Number.isFinite(ticket.ask) ? ticket.quoteAt : null};
     const pending = {};
     stageConfirmation = pending;
     stageButton.disabled = true;

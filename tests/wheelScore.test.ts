@@ -110,6 +110,29 @@ test('outcome preview covers flat, assigned and sharp adverse moves in dollars',
   [260, 260 + 500, 260 - 2000].forEach((expected, i) => close(calls[i].pnl, expected, calls[i].key));
 });
 
+test('called-away covered-call outcome is measured against the original cost basis when given', () => {
+  const [call] = client.rateContracts(chain, 'CALL', now);
+  const spotBased = client.outcomeScenarios(call, 'CALL', 100)[1];
+  assert.equal(spotBased.basis, 'spot');
+  assert.match(spotBased.title, /today’s price/);
+  // Bought at $90: called away at the strike also realizes the gain from 90, not from today's 100.
+  const above = client.outcomeScenarios(call, 'CALL', 100, .2, 90)[1];
+  close(above.pnl, call.premium + (call.strike - 90) * 100);
+  assert.equal(above.basis, 'cost');
+  assert.match(above.title, /cost basis/);
+  assert.match(above.detail, /\$90\.00 cost basis/);
+  // Underwater basis: the loss versus basis must show, not a gain versus today.
+  const under = client.outcomeScenarios(call, 'CALL', 100, .2, call.strike + 20)[1];
+  close(under.pnl, call.premium - 20 * 100);
+  assert.match(under.detail, /share loss/);
+  for (const ignored of [0, -5, NaN, null]) assert.equal(client.outcomeScenarios(call, 'CALL', 100, .2, ignored)[1].basis, 'spot');
+  // Flat and adverse scenarios stay mark-to-market from today.
+  const flat = client.outcomeScenarios(call, 'CALL', 100);
+  const withBasis = client.outcomeScenarios(call, 'CALL', 100, .2, 90);
+  close(withBasis[0].pnl, flat[0].pnl);
+  close(withBasis[2].pnl, flat[2].pnl);
+});
+
 test('Autopilot put scans rank by Wheel quality and carry both return figures', async () => {
   const asOf = new Date(now).toISOString();
   const account: BrokerPortfolio = {account_id: 'a', account: {dataFreshness: {balancesAsOf: asOf, positionsAsOf: asOf}}, synced_at: asOf,

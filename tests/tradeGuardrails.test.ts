@@ -101,6 +101,24 @@ test('separates expired contracts, upcoming expiration, earnings, and wide or mi
   assert.equal(check(expired, 'expiration'), 'blocked');
 });
 
+test('treats bid and ask as current only with a quote time within two minutes', () => {
+  const quoted = (offset: number) => ({...call, quoteAt: new Date(now - offset).toISOString()});
+  assert.equal(parseTradeTicket({...call, quoteAt: '2026-07-06T13:00:00-04:00'}).quoteAt, '2026-07-06T17:00:00.000Z');
+  assert.equal(parseTradeTicket({...call, bid: null, ask: null, quoteAt: sourceTime}).quoteAt, null, 'no quote, no quote time');
+  for (const quoteAt of ['yesterday', 42, '']) assert.throws(() => parseTradeTicket({...call, quoteAt}), ValidationError, String(quoteAt));
+  assert.equal(check(evaluateTrade(quoted(0), account, now), 'quote_freshness'), 'pass');
+  assert.equal(check(evaluateTrade(quoted(TRADE_LIMITS.quoteMaxAgeMs), account, now), 'quote_freshness'), 'pass');
+  const stale = evaluateTrade(quoted(TRADE_LIMITS.quoteMaxAgeMs + 1), account, now);
+  assert.equal(check(stale, 'quote_freshness'), 'warning');
+  assert.match(stale.checks.find(item => item.code === 'quote_freshness')!.message, /not current/);
+  assert.equal(check(evaluateTrade(call, account, now), 'quote_freshness'), 'warning', 'missing quote time');
+  assert.equal(check(evaluateTrade({...call, quoteAt: undefined}, account, now), 'quote_freshness'), 'warning', 'legacy proposal');
+  assert.equal(check(evaluateTrade(quoted(-TRADE_LIMITS.quoteClockSkewMs), account, now), 'quote_freshness'), 'pass');
+  assert.equal(check(evaluateTrade(quoted(-TRADE_LIMITS.quoteClockSkewMs - 1), account, now), 'quote_freshness'), 'warning');
+  assert.equal(check(evaluateTrade({...call, bid: null, ask: null, quoteAt: null}, account, now), 'quote_freshness'), undefined);
+  assert.equal(check(evaluateTrade(quoted(0), account, NaN), 'quote_freshness'), 'warning');
+});
+
 test('expiration switches at New York market close and invalid time never approves', () => {
   const ticket = {...call, expiration: '2026-07-17'};
   const marketClose = Date.parse('2026-07-17T20:00:00Z');

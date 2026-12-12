@@ -38,7 +38,7 @@ const alert = z.discriminatedUnion('kind', [
 const proposal = z.strictObject({
   accountId: text(128), ticker, strategy: z.enum(['covered-call', 'cash-secured-put']), expiration: day,
   strike: price, contracts: z.int().min(1).max(1000), limitPrice: price, bid: z.number().min(0).max(1_000_000).nullish(),
-  ask: price.nullish(), earningsDate: day.nullish(),
+  ask: price.nullish(), quoteAt: z.iso.datetime({offset: true}).nullish(), earningsDate: day.nullish(),
 });
 const confirmation = {
   confirmationToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/),

@@ -222,3 +222,57 @@ test('loopback callback reports provider denial without exchanging and ignores e
   assert.ok(events.includes('Token exchange succeeded'));
   for(const secret of ['example','mem',tx.state,tx.cookie.split('=')[1],'BAD']) assert.ok(!events.some(event=>event.includes(secret)));
 });
+
+test('connector reuses one Robinhood MCP session across scans and reinitializes after a failure',async t=>{
+  const {lastRegularClose,marketState}=await import('../src/services/marketCalendar.ts');
+  const {marketDate}=await import('../src/market-date.ts');
+  let initializes=0,failNext=false;
+  const upstream:typeof fetch=async (url,init)=>{
+    if(String(url).endsWith('/token/')) return Response.json({access_token:'mem',token_type:'Bearer',expires_in:600});
+    const {id,method,params}=JSON.parse(String(init?.body));
+    if(method==='notifications/initialized') return new Response(null,{status:202});
+    if(method==='initialize') { initializes++; return Response.json({id,result:{protocolVersion:'2025-03-26'}}); }
+    if(failNext) { failNext=false; return new Response(null,{status:404}); }
+    const now=Date.now(),traded=marketState(now)==='open'?now-1000:lastRegularClose(now)-1000;
+    const expiration=marketDate(now+10*86_400_000);
+    const data=params.name==='get_equity_quotes'?{results:[{quote:{symbol:'NVDA',has_traded:true,state:'active',
+      venue_last_trade_time:new Date(traded).toISOString(),last_trade_price:'130'}}]}:
+      params.name==='get_option_chains'?{chains:[{id:'c',symbol:'NVDA',can_open_position:true,trade_value_multiplier:'100',
+        underlying_instruments:[{symbol:'NVDA'}],expiration_dates:[expiration]}]}:{instruments:[]};
+    return Response.json({id,result:{structuredContent:{data}}});
+  };
+  const server=localQuotes('desktop',upstream);
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{server.close();});
+  const port=(server.address() as {port:number}).port;
+  const binding='d'.repeat(64);
+  function call(path:string,method='POST',cookie='',body:object={}){
+    return new Promise<{status:number;location:string;cookie:string}>((resolve,reject)=>{
+      const req=request({host:'127.0.0.1',port,path,method,headers:{host:'localhost:49176',origin:previewOrigin,cookie,
+        'Content-Type':'application/json','X-Options-Session':binding}},res=>{
+        res.resume();
+        res.on('end',()=>resolve({status:res.statusCode!,location:res.headers.location??'',cookie:res.headers['set-cookie']?.[0]?.split(';')[0]??''}));
+      });
+      req.on('error',reject);
+      req.end(method==='POST'?JSON.stringify(body):undefined);
+    });
+  }
+  const {launch}=await new Promise<{launch:string}>((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port,path:'/connect',method:'POST',headers:{host:'localhost:49176',origin:previewOrigin,
+      'Content-Type':'application/json','X-Options-Session':binding}},res=>{let b='';res.on('data',p=>b+=p);res.on('end',()=>resolve(JSON.parse(b)));});
+    req.on('error',reject);req.end(JSON.stringify({symbol:'NVDA'}));
+  });
+  const page=await call('/launch?id='+launch,'GET');
+  const state=new URL(page.location).searchParams.get('state');
+  await call('/callback?code=example&state='+state,'GET',page.cookie);
+  assert.equal(initializes,1);
+  const scan={symbol:'NVDA',expiration:null};
+  assert.equal((await call('/chain','POST','',scan)).status,200);
+  assert.equal((await call('/chain','POST','',scan)).status,200);
+  assert.equal(initializes,1,'scans reuse the MCP session from authorization');
+  failNext=true;
+  assert.equal((await call('/chain','POST','',scan)).status,502);
+  assert.equal((await call('/chain','POST','',scan)).status,200);
+  assert.equal(initializes,2,'a failed scan drops the cached session');
+  assert.equal((await call('/status','POST')).status,200);
+});
