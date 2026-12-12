@@ -248,6 +248,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    } : undefined;
    return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage,url.searchParams.get('includeClosed')==='true'));
   }
+  if(path==='market/symbols'&&method==='GET'){
+   return send(200,await marketDataEngine.symbols(url.searchParams.get('q'),url.searchParams.get('mode')==='typeahead'));
+  }
   if(path==='market/chain'){
    const chain=await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true');
    if(url.searchParams.get('marketOnly')==='true' && chain.dataSource==='simulated'){

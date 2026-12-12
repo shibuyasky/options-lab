@@ -3,6 +3,7 @@ import {authPool} from './auth.ts';
 import {appPool, databaseConnectionString} from './db.ts';
 import {brokerEncryptionReady, snaptradeConfigured, snaptradeReady} from './services/snaptrade.ts';
 import {createOptionChainProvider} from './services/optionChainProvider.ts';
+import {tradierKey} from './services/marketDataFeeds.ts';
 
 async function healthQuery(pool: Pool, text: string, values: string[] = []) {
   const query = {text, values, query_timeout: 4_000};
@@ -110,7 +111,7 @@ function databasesConfigured() {
 
 function marketFeedState() {
   createOptionChainProvider(); // Validate the selected provider and environment without consuming a quote.
-  return process.env.OPTION_CHAIN_API_KEY?.trim() ? 'configured' : 'public_fallback';
+  return tradierKey() ? 'configured' : 'public_fallback';
 }
 
 async function runProbe(probe: Probe) {

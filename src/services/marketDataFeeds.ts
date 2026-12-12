@@ -205,8 +205,15 @@ function prices(fields: ChainFields, greeks: FeedGreeks | undefined, iv: unknown
   };
 }
 
+/** The Tradier token: OPTION_CHAIN_API_KEY, or TRADIER_ACCESS_TOKEN as Vercel's Tradier setup names it. */
+export function tradierKey(env: NodeJS.ProcessEnv = process.env) {
+  return env.OPTION_CHAIN_API_KEY?.trim() || env.TRADIER_ACCESS_TOKEN?.trim() || undefined;
+}
+
+export type TradierSecurity = {symbol?: string; exchange?: string; type?: string; description?: string};
+
 export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof marketDataFeeds>) {
-  const key = env.OPTION_CHAIN_API_KEY?.trim();
+  const key = tradierKey(env);
   const configured = (env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier') === 'tradier';
   const environment = env.OPTION_CHAIN_ENVIRONMENT?.trim().toLowerCase() || 'production';
   const sandbox = environment === 'sandbox';
@@ -240,7 +247,22 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
     }).sort((a, b) => a.date.localeCompare(b.date));
   }
 
+  // null means the request failed (auth, rate limit, timeout); [] means Tradier found nothing.
+  const securities = (data: {securities?: {security?: TradierSecurity | TradierSecurity[]} | null} | null) =>
+    data === null ? null : array(data?.securities?.security ?? undefined);
+
   return {
+    tradierConfigured: () => Boolean(key && configured && (sandbox || environment === 'production')),
+    /** Company-name and symbol search, ordered by Tradier by average volume. */
+    async tradierSearch(query: string) {
+      return securities(await tradier<{securities?: {security?: TradierSecurity | TradierSecurity[]} | null}>(
+        'search', {q: query, indexes: 'false'}, 24 * 60 * 60_000));
+    },
+    /** Symbol and partial-symbol lookup for stocks and ETFs. */
+    async tradierLookup(query: string) {
+      return securities(await tradier<{securities?: {security?: TradierSecurity | TradierSecurity[]} | null}>(
+        'lookup', {q: query, types: 'stock,etf'}, 24 * 60 * 60_000));
+    },
     async tradierQuote(symbol: string, now: number): Promise<FeedQuote | null> {
       const data = await tradier<{quotes?: {quote?: TradierQuote | TradierQuote[]}}>(
         'quotes', {symbols: symbol.replace('.', '/')}, QUOTE_TTL,

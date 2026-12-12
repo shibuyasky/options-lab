@@ -4,6 +4,7 @@ import {blackScholes, normalCdf} from './blackScholes.ts';
 import {chainDte, expirationKind, marketState, simulatedExpirations, tapeSession} from './marketCalendar.ts';
 import type {MarketState} from './marketCalendar.ts';
 import {CHAIN_TTL, createMarketFeeds, marketDataFeeds, MarketCache, nonnegative, positive, withinDeadline} from './marketDataFeeds.ts';
+import {searchSymbols} from './symbolSearch.ts';
 import type {DataSource, FeedContract, FeedQuote} from './marketDataFeeds.ts';
 import {createAlpacaMarketData, usesAlpaca, AlpacaDataError} from './alpacaMarketData.ts';
 
@@ -352,7 +353,10 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     return {quotes, closes, sectors, volatilities};
   }
 
-  return {overview, chain, portfolioMarketData};
+  /** Resolves a ticker, company name or typo to listed symbols. */
+  const symbols = (query: string | null, typeahead = false) => searchSymbols(query, feeds, {typeahead});
+
+  return {overview, chain, portfolioMarketData, symbols};
 }
 
 export const marketDataEngine = createMarketDataEngine();

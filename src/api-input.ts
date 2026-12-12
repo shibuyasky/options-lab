@@ -89,6 +89,7 @@ const routes = new Map<string, Methods>([
   ['analysis/autopilot', {POST: autopilotInput}],
   ['analytics/payoff', {POST: scenarioPayoffSchema}],
   ['market/quotes', {GET: null}],
+  ['market/symbols', {GET: null}],
   ['market/overview', {GET: null}],
   ['market/chain', {GET: null}],
   ['market/options/:symbol', {GET: null}],

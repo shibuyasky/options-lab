@@ -1,6 +1,7 @@
 import {blackScholes} from './blackScholes.ts';
 import {DAY_MS as day, marketDate, optionDte} from '../market-date.ts';
 import {createAlpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
+import {tradierKey} from './marketDataFeeds.ts';
 
 export {optionDte} from '../market-date.ts';
 export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
@@ -192,7 +193,7 @@ export function createOptionChainProvider(env = process.env, {
           greeks:{delta:c.delta,gamma:c.gamma,theta:c.theta,vega:c.vega,rho:c.rho}}))};
     }};
   }
-  const key = env.OPTION_CHAIN_API_KEY?.trim();
+  const key = tradierKey(env);
   if (!key) return new TheoreticalOptionChainProvider(referenceQuote);
   const provider = env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier';
   if (provider !== 'tradier') throw new OptionChainUnavailable('Unsupported option chain provider.');

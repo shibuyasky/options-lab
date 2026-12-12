@@ -1,4 +1,5 @@
 import {money} from './ui.js';
+import {tickerForm} from './tickerSuggest.js';
 
 const byId = id => document.getElementById(id);
 const symbols = new Map([
@@ -93,7 +94,9 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   const persist=()=>{try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}};
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
   try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
-  byId('watch-edit').onsubmit=e=>{e.preventDefault();const t=byId('watch-ticker').value.trim().toUpperCase();if(!validTicker.test(t)||(!watch.has(t)&&watch.size>=15)){byId('watch-note').textContent='Enter a ticker; maximum 15 symbols.';return;}add(t);persist();selectSymbol(t);byId('watch-note').textContent='';};
+  // Company names and typos resolve to the listed ticker before it joins the watchlist.
+  tickerForm(byId('watch-edit'),byId('watch-ticker'),t=>{if(!validTicker.test(t)||(!watch.has(t)&&watch.size>=15)){byId('watch-note').textContent='Enter a ticker; maximum 15 symbols.';return;}add(t);persist();selectSymbol(t);},
+    {note:text=>{byId('watch-note').textContent=text;}});
   byId('watch-remove').onclick=()=>{if(watch.size<=1||!watch.has(symbol))return;watch.get(symbol).button.remove();watch.delete(symbol);persist();selectSymbol([...watch.keys()][0]);};
   byId('chart-zoom').oninput=e=>{zoom=Number(e.target.value);renderSelection();};
   chart.onpointerdown=e=>{drag={x:e.clientX,pan};chart.setPointerCapture(e.pointerId);};

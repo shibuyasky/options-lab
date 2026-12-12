@@ -5,6 +5,7 @@ import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, qu
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
 import {expiryDays, marketDay} from './optionMath.js';
 import {setupPayoffChart} from './payoffChart.js';
+import {tickerForm} from '../tickerSuggest.js';
 import {analyzeStrategy} from './strategyAnalytics.js';
 import {presets, selectPreset} from './strategyPresets.js';
 import {renderLegs, renderMetrics} from './strategyTray.js';
@@ -350,12 +351,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }
   }
 
-  read('symbol-form').addEventListener('submit', event => {
-    event.preventDefault();
-    const next = read('symbol').value.trim().toUpperCase();
+  // Accepts tickers, company names and typos; a resolved name opens directly with a note saying so.
+  tickerForm(read('symbol-form'), read('symbol'), next => {
     if (tickerPattern.test(next)) onSymbol(next);
     else feedback(status, 'Enter a ticker such as SPY or AAPL.', 'error');
-  });
+  },
+    {note: text => feedback(status, text, text.startsWith('Showing') ? '' : text ? 'error' : '')});
   read('prev-expiries').addEventListener('click', () => expiry.scrollBy({left: -expiry.clientWidth * .75}));
   read('next-expiries').addEventListener('click', () => expiry.scrollBy({left: expiry.clientWidth * .75}));
   read('center').addEventListener('click', () => table?.center());

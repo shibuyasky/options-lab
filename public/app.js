@@ -15,6 +15,7 @@ import {cspSymbol,cspTarget} from './csp.js';
 import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
+import {tickerForm} from './tickerSuggest.js';
 let portfolioConnected=false;
 let portfolioSyncAvailable=false;
 let brokerageSyncing=false;
@@ -979,14 +980,11 @@ function showMarketHome(){
 }
 document.querySelectorAll('.wheel-search-entry').forEach(form => {
   const field=form.elements.namedItem('ticker');
-  field.oninput=()=>field.setCustomValidity('');
-  form.onsubmit=event=>{
-    event.preventDefault();
-    const ticker=field.value.trim().toUpperCase();
-    if(!/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker)){field.setCustomValidity('Enter a stock ticker, such as NVDA.');field.reportValidity();return;}
-    terminal.selectSymbol(ticker);
-    openOptionLab();
-  };
+  const note=node('small',undefined,'ticker-note');
+  note.setAttribute('role','status');
+  form.append(note);
+  // Accepts tickers, company names (anthropic) and typos (APPL), resolving them to the listed symbol.
+  tickerForm(form,field,ticker=>{terminal.selectSymbol(ticker);openOptionLab();},{note:text=>{note.textContent=text;}});
 });
 document.querySelector('.brand').addEventListener('click',showMarketHome);
 document.getElementById('watchlist').addEventListener('click',showMarketHome);
