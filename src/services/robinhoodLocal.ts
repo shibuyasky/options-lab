@@ -127,10 +127,20 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       if(!session || session.binding!==binding) return send(401,{error:'Reconnect Robinhood quotes on this computer.'});
       if(active>=4) return send(429,{error:'Too many scans. Retry shortly.'});
       const current=session;
-      const tools=current.tools??=quoteTools(current.access,request);
+      const reused=Boolean(current.tools);
+      let tools=current.tools??=quoteTools(current.access,request);
       active++;
       try {
-        const chain=await robinhoodChain(await tools,symbol,expiration);
+        let chain;
+        try {
+          chain=await robinhoodChain(await tools,symbol,expiration);
+        } catch(error) {
+          // A cached MCP session can expire upstream. Reconnect once in this request; a 401 ends the grant instead.
+          if(!reused || !(error instanceof QuoteConnectionError) || !/returned HTTP (?!401)/.test(error.message)) throw error;
+          if(current.tools===tools) current.tools=undefined;
+          tools=current.tools??=quoteTools(current.access,request);
+          chain=await robinhoodChain(await tools,symbol,expiration);
+        }
         expire();
         if(current!==session) return send(401,{error:'Quote session ended.'});
         log('Chain '+symbol+' '+chain.expiration+' '+chain.dataSource+' puts='+chain.puts.length+' calls='+chain.calls.length);

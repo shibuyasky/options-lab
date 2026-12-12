@@ -271,8 +271,9 @@ test('connector reuses one Robinhood MCP session across scans and reinitializes 
   assert.equal((await call('/chain','POST','',scan)).status,200);
   assert.equal(initializes,1,'scans reuse the MCP session from authorization');
   failNext=true;
-  assert.equal((await call('/chain','POST','',scan)).status,502);
+  assert.equal((await call('/chain','POST','',scan)).status,200,'an expired MCP session reconnects within the same scan');
+  assert.equal(initializes,2);
   assert.equal((await call('/chain','POST','',scan)).status,200);
-  assert.equal(initializes,2,'a failed scan drops the cached session');
+  assert.equal(initializes,2,'the new session is cached');
   assert.equal((await call('/status','POST')).status,200);
 });

@@ -9,6 +9,7 @@ const labels = {
   spread: 'Bid–ask spread width',
   earnings: 'Earnings proximity',
   expiration: 'Expiration proximity',
+  quote_freshness: 'Quote freshness',
 };
 const states = {
   pass: ['Pass', 'positive'],

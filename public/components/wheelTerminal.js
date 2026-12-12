@@ -104,7 +104,9 @@ function ceilingCard(ceiling, chain, costBasis, selected) {
   card.append(header);
   const row = ceiling.row;
   if (!row) {
-    card.append(node('p', 'No out-of-the-money call with ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE and a bid trades near this delta.', 'wheel-note'));
+    card.append(node('p', ceiling.belowBasis
+      ? 'Only strikes below your ' + usd(costBasis) + ' cost basis trade near this delta. They are excluded so assignment cannot lock in a loss.'
+      : 'No out-of-the-money call with ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE and a bid trades near this delta.', 'wheel-note'));
     return card;
   }
   const plan = ceilingPlan(row, {costBasis, spot: chain.spot});
@@ -138,7 +140,9 @@ function playbookPanel(rows, chain, costBasis, selectedKey, onSelect) {
   wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE, monthly expirations preferred'));
   // Never offer a ceiling that would lock in a loss against the original share cost basis.
   const protectedBasis = Number.isFinite(costBasis) && costBasis > 0;
-  const ceilings = selectCeilings(protectedBasis ? rows.filter(row => row.strike >= costBasis) : rows);
+  const unfiltered = selectCeilings(rows);
+  const ceilings = protectedBasis ? selectCeilings(rows.filter(row => row.strike >= costBasis))
+    .map((ceiling, i) => ({...ceiling, belowBasis: !ceiling.row && Boolean(unfiltered[i].row)})) : unfiltered;
   const picker = node('div', undefined, 'wheel-ceiling-switch');
   picker.setAttribute('role', 'group');
   picker.setAttribute('aria-label', 'Ceiling');
