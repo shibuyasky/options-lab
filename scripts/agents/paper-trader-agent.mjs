@@ -257,7 +257,8 @@ async function audit(browser,width) {
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker)])].slice(0,6);
     await step('Paper ticket',async()=>{
       assert.equal(await page.locator('#paper-source').inputValue(),'paper');
-      assert.ok(await page.locator('#paper-source option[value="reported"]').isDisabled());
+      // Playwright's isDisabled() reports false for a disabled <option>, so read the DOM property.
+      assert.ok(await page.locator('#paper-source option[value="reported"]').evaluate(o => o.disabled), 'Reported quotes need sign-in');
       await page.locator('#paper-scan').click();
       await page.locator('#paper-candidates button[data-ticket]').first().waitFor();
       for(const p of positions){
