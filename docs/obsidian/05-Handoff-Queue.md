@@ -8,9 +8,9 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · 2026-12-12 night, user handed over from Astra to finish Paper Part 2 and the Preview deploy on top of Astra's staged work
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · User requested Wheel Finder expiration and Radar upgrade.
 
-**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `9032e55`. The fixed Preview alias points to `options-37c10i8zb-kevinmontoya459-5762.vercel.app`, which has roll tools (`cb64998`), 3 tabs (`77cde7b`), the sticky tab bar (`4e3c1e5`, phone fix `95a5265`) and the dismissible Market Snapshot (`ac935ad`, id fix `9032e55`). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px, 0 bugs, including the new tab-pin and scroll-to-top checks. Opus stays code owner until the handover line changes.
+**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `9032e55`. The fixed Preview alias points to `options-37c10i8zb-kevinmontoya459-5762.vercel.app`, which has roll tools (`cb64998`), 3 tabs (`77cde7b`), the sticky tab bar (`4e3c1e5`, phone fix `95a5265`) and the dismissible Market Snapshot (`ac935ad`, id fix `9032e55`). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px, 0 bugs, including the new tab-pin and scroll-to-top checks. Astra took over for the Finder upgrade.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
