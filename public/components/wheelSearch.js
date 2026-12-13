@@ -1,4 +1,4 @@
-import {rateContracts, GOOD_SCORE, TARGET_30D} from './wheelScore.js';
+import {rateContracts, GOOD_SCORE, TARGET_30D, IVR_BAND, ivrInBand} from './wheelScore.js';
 import {chainIv, expectedMove} from './chainData.js';
 import {calendarDays} from './optionMath.js';
 
@@ -47,27 +47,37 @@ export async function scanWheelDates(first, load, signal) {
   return {chains: chains.sort((a,b) => a.expiration.localeCompare(b.expiration)), missing: missing.sort(), total: dates.length};
 }
 
-export function wheelDecision(chains, side, now = Date.now(), costBasis = null) {
+/**
+ * The pick needs IV Rank 30–70 for the ticker (fail closed when unknown) and score >= GOOD_SCORE; 30-day yield
+ * still feeds the score but no longer gates. Calls below the cost basis are excluded, except a repair call:
+ * shares under water (spot < basis) and strike at or above the adjusted break-even (basis - net premium per share).
+ */
+export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null} = {}) {
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
     return rateContracts(chain, side, now).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
   });
+  const breakEven = Number.isFinite(costBasis) && Number.isFinite(premium) && premium > 0 ? costBasis - premium : null;
   for(const row of rows){
     if(side==='CALL' && Number.isFinite(costBasis) && row.strike<costBasis){
-      row.reasons.push('Call strike below your entered share cost basis');
+      const underwater = breakEven !== null && row.spot < costBasis;
+      if (underwater && row.strike >= breakEven) { row.repair = true; continue; }
+      row.reasons.push(underwater ? 'Call strike below your adjusted break-even' : 'Call strike below your entered share cost basis');
       row.score=Math.min(row.score,44);
     }
   }
+  const gateNote = !Number.isFinite(ivRank) ? 'IV Rank unavailable' : ivrInBand(ivRank) ? null :
+    'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
   const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= 45);
-  eligible.sort((a,b) => a.gap-b.gap || b.score-a.score || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
-  const match = eligible.find(r => r.gap === 0 && r.score >= GOOD_SCORE);
+  eligible.sort((a,b) => b.score-a.score || a.gap-b.gap || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
+  const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
   const closest = match ? null : eligible[0];
-  return {rows, match, closest};
+  return {rows, match, closest, gateNote};
 }
 
 // Use the closing clock only for an explicitly historical comparison. The normal
 // decision path rejects the close source. Never pass this result to a ticket.
-export function closingComparison(chains, side, costBasis) {
+export function closingComparison(chains, side, costBasis, gate = {}) {
   const reviewAt = chains[0]?.reviewAt;
   const clock = Date.parse(reviewAt);
   const valid = t => clock - Date.parse(t) >= 0 && clock - Date.parse(t) <= 120000;
@@ -75,9 +85,9 @@ export function closingComparison(chains, side, costBasis) {
     c.reviewAt === reviewAt && valid(c.asOf)).map(c => ({
       ...c, dataSource:'manual', calls:c.calls.filter(q=>valid(q.quoteAt)), puts:c.puts.filter(q=>valid(q.quoteAt)),
     }));
-  const {rows,match,closest} = wheelDecision(snapshots,side,clock,costBasis);
-  for (const row of rows) row.source = 'historical close';
-  return {rows,match,closest};
+  const decision = wheelDecision(snapshots,side,clock,costBasis,gate);
+  for (const row of decision.rows) row.source = 'historical close';
+  return decision;
 }
 
 export function termTarget(row) {

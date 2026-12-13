@@ -146,7 +146,7 @@ export function setupPaperDesk(paper, api) {
     }
     if (signal.aborted || !active()) return;
     feedback(status,(reported ? 'Reported quotes' : 'Practice only · modeled prices and delta') + ' · ' +
-      rows.length + ' in-target put / call setups. ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
+      rows.length + ' in-target put / call setups. Practice gate · 5–10% yield (IV Rank needs sign-in). ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
     render();
     if (!rows.length) return;
     const table = dataTable('Paper tickets · 5–10% per 30 days · |Δ| ≤ 0.30',

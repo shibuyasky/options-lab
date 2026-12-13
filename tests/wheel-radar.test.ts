@@ -16,6 +16,7 @@ test('watchlist: uppercase, de-duplicated, invalid words reported, capped at 20'
 
 test('verdict: a pick only from a live quote inside its 2-minute window', () => {
   assert.equal(radarVerdict(decision(row()), now).status, 'pick');
+  assert.deepEqual(radarVerdict({...decision(null, [row()]), gateNote: 'IV Rank 82 outside 30–70'}, now), {status: 'gated', note: 'IV Rank 82 outside 30–70'});
   assert.equal(radarVerdict(decision(null, [row()]), now).status, 'none', 'fresh quotes, nothing in target');
   assert.equal(radarVerdict(decision(row({freshUntil: now})), now).status, 'stale', 'window just closed');
   assert.equal(radarVerdict(decision(row({source: 'delayed'})), now).status, 'stale', 'delayed quotes never rank');

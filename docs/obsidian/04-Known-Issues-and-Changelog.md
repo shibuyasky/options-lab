@@ -19,6 +19,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-13 · Opus · IV Rank 30–70 pick gate + repair call
+- The Wheel pick now needs IV Rank 30–70, with score ≥ 65, |Δ| ≤ 0.30 and 1–45 DTE, in the Builder, Radar and server autopilot. When IV Rank is unknown or out of band, there is no pick and the reason is shown. The 30-day yield only feeds the score.
+- Repair call: while shares are under water, a call strike may sit below the original basis down to basis − net premium (new Builder input). Paper practice keeps the 5–10% gate, labelled as such. The CSP scanner is unchanged.
+- The autopilot now fetches the overview for every non-hedge intent so it gets IV Rank, and its message names the gated tickers.
+
 ## 2026-12-12 · Opus · Backtest v3 + Paper Wheel ship to Preview
 - **Changed:** `d7dd616` calibrated `wheel_sim.py` (4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles) → [[research/02-wheel-backtest-results]]. Took over from Astra and shipped Astra's Paper ledger; the live Wheel ranked table now shows "Feed · stock / option time" beside Score in both views (`wheelTerminal.js`, `tableSort.test.ts`, `audit-site.mjs`).
 - **Evidence:** see the commit message and [[research/03-paper-agent-ux-findings]] for test, build and Preview paper-trade results. Backtest: IVR 30–70 + Core ETF 20% = +3.36% net CAGR; no trading combination beats 4.5% T-bills.

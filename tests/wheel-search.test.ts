@@ -4,6 +4,7 @@ import test from 'node:test';
 import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshChain} from '../public/components/wheelSearch.js';
 
 const now=Date.parse('2026-12-01T16:00:00Z');
+const G={ivRank:50}; // inside the IV Rank 30–70 pick gate
 function chain(date:string, bid:number, delta:number) {
   const contract={strike:125,bid,ask:bid+.05,delta,expiration:date,multiplier:100,volume:40,openInterest:250,quoteAt:new Date(now).toISOString()};
   return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',asOf:new Date(now).toISOString(),retrievedAt:new Date(now).toISOString(),expiration:date,puts:[contract],calls:[],
@@ -13,7 +14,7 @@ test('shorter eligible put wins over a below-target month and a higher-credit un
   const first=chain('2026-12-31',3,-.24);
   const scan=await scanWheelDates(first,async(date:string)=>date==='2026-12-08'?chain(date,5,-.55):chain(date,3.125,-.25),new AbortController().signal);
   assert.equal(scan.chains.length,3);
-  const {match}=wheelDecision(scan.chains,'PUT',now);
+  const {match}=wheelDecision(scan.chains,'PUT',now,null,G);
   assert.equal(match.dte,14);assert.equal(match.premium,312.5);assert.equal(match.actual,2.5);
   assert.equal(match.monthly,2.5*30/14);assert.equal(termTarget(match)[0],12500*.05*14/30);
 });
@@ -22,24 +23,24 @@ test('an empty front expiration does not block the next date or mix quote source
   const scan=await scanWheelDates(first,async(date:string)=>({...chain(date,3,-.25),
     provider:date==='2026-12-31'?'different':'fixture'}),new AbortController().signal);
   assert.deepEqual(scan.missing,['2026-12-08','2026-12-31']);
-  assert.equal(wheelDecision(scan.chains,'PUT',now).match.expiration,'2026-12-15');
+  assert.equal(wheelDecision(scan.chains,'PUT',now,null,G).match.expiration,'2026-12-15');
 });
 test('closing comparisons are separate from live picks, reject stale bids and preserve original timestamps',()=>{
   const snapshot={...chain('2026-12-15',3.125,-.25),dataSource:'close',provider:'Robinhood',
     asOf:new Date(now).toISOString(),reviewAt:new Date(now).toISOString()};
-  assert.equal(wheelDecision([snapshot],'PUT',now).match,undefined);
-  assert.equal(closingComparison([snapshot],'PUT',null).match.premium,312.5);
+  assert.equal(wheelDecision([snapshot],'PUT',now,null,G).match,undefined);
+  assert.equal(closingComparison([snapshot],'PUT',null,G).match.premium,312.5);
   assert.equal(snapshot.dataSource,'close');
   snapshot.puts[0].quoteAt=new Date(now-120001).toISOString();
-  assert.equal(closingComparison([snapshot],'PUT',null).match,undefined);
+  assert.equal(closingComparison([snapshot],'PUT',null,G).match,undefined);
 });
 test('partial calendars and no-target results stay explicit',async()=>{
   const first=chain('2026-12-31',2,-.25);
   const scan=await scanWheelDates(first,async()=>{throw Error('provider unavailable');},new AbortController().signal);
   assert.equal(scan.missing.length,2);
-  const {closest,match}=wheelDecision(scan.chains,'PUT',now);
+  const {closest,match}=wheelDecision(scan.chains,'PUT',now,null,G);
   assert.equal(match,undefined);assert.equal(closest.status,'Below target');
-  assert.equal(wheelDecision(scan.chains,'PUT',now+600000).closest,undefined);
+  assert.equal(wheelDecision(scan.chains,'PUT',now+600000,null,G).closest,undefined);
 });
 
 test('a refreshed chain replaces its expiration only when it comes from the same feed', () => {
@@ -54,7 +55,7 @@ test('a refreshed chain replaces its expiration only when it comes from the same
 
 test('kept live chains past the two-minute gate are flagged, not ranked as fresh', () => {
   for(const asOf of [null, 'invalid',new Date(now+5001).toISOString()]) {
-    assert.equal(wheelDecision([{...chain('2026-12-15',3.125,-.25),asOf}],'PUT',now).match,undefined);
+    assert.equal(wheelDecision([{...chain('2026-12-15',3.125,-.25),asOf}],'PUT',now,null,G).match,undefined);
   }
   const old=chain('2026-12-18',1.2,-.25);
   Object.assign(old,{dataSource:'live',retrievedAt:new Date(now-121000).toISOString(),asOf:new Date(now).toISOString()});
@@ -72,7 +73,7 @@ test('expected-move distance: OTM puts and calls in σ, ITM negative, null witho
   for (const [dte, iv] of [[0, .4], [30, null], [30, 0]]) assert.equal(moveSigma({kind: 'PUT', spot: 100, strike: 95, dte}, iv), null);
   const withIv = (iv: number) => ({...chain('2026-12-15', 3.125, -.25), calls: [{strike: 128, bid: 1, ask: 1.1, delta: .5, iv,
     expiration: '2026-12-15', multiplier: 100, volume: 40, openInterest: 250, quoteAt: new Date(now).toISOString()}]});
-  const [low, high] = [.2, .9].map(iv => wheelDecision([withIv(iv)], 'PUT', now).match);
+  const [low, high] = [.2, .9].map(iv => wheelDecision([withIv(iv)], 'PUT', now, null, G).match);
   assert.ok(low.sigma > high.sigma, 'higher IV puts the same strike fewer moves away');
   assert.equal(low.score, high.score, 'display only: the score ignores the expected move');
   assert.equal(low.pick, high.pick);
@@ -102,4 +103,37 @@ test('IV context text: source label, rich or thin premium, short history, nothin
   assert.equal(termText({points: [{expiration: '2026-12-15', iv: .5}], inverted: false}), null);
   assert.equal(termText({points: [{expiration: '2026-12-15', iv: .5}, {expiration: '2027-01-02', iv: .4}], inverted: true}),
     'Term structure (ATM IV): 12/15 50.0% → 1/2 40.0% · Inverted: the front month prices an event');
+});
+
+test('IV Rank 30–70 gates the pick; unknown fails closed; the 5–10% yield only feeds the score', () => {
+  const c = [chain('2026-12-15', 3.125, -.25)];
+  assert.equal(wheelDecision(c, 'PUT', now, null, G).match.premium, 312.5);
+  for (const [ivRank, note] of [[null, 'IV Rank unavailable'], [undefined, 'IV Rank unavailable'], [29.6, 'IV Rank 30 outside 30–70'], [71, 'IV Rank 71 outside 30–70']] as const) {
+    const d = wheelDecision(c, 'PUT', now, null, {ivRank});
+    assert.equal(d.match, undefined, String(ivRank));
+    assert.equal(d.gateNote, note);
+    assert.equal(d.closest.premium, 312.5, 'still scored and shown');
+  }
+  for (const ivRank of [30, 70]) assert.ok(wheelDecision(c, 'PUT', now, null, {ivRank}).match, 'band is inclusive');
+  // Yield no longer gates: a 20%/30-day put (above the old 10% cap) can be the pick when its score clears 65.
+  const rich = wheelDecision([chain('2026-12-15', 11, -.25)], 'PUT', now, null, G);
+  assert.ok(rich.rows[0].monthly > 10);
+  assert.equal(Boolean(rich.match), rich.rows[0].score >= 65);
+});
+
+test('repair call: below original basis only when shares are under water, never below the adjusted break-even', () => {
+  const calls = (spot: number) => ({...chain('2026-12-15', 0, 0), spot, puts: [], calls: [120, 130].map(strike =>
+    ({strike, bid: 2, ask: 2.05, delta: .25, expiration: '2026-12-15', multiplier: 100, volume: 40, openInterest: 250, quoteAt: new Date(now).toISOString()}))});
+  type Row = {strike: number; repair?: boolean; reasons: string[]};
+  const byStrike = (d: {rows: Row[]}): Record<number, Row> => Object.fromEntries(d.rows.map(r => [r.strike, r]));
+  // Basis 140, $15 net premium => adjusted break-even 125; spot 128 is under water.
+  const under = byStrike(wheelDecision([calls(128)], 'CALL', now, 140, {...G, premium: 15}));
+  assert.equal(under[130].repair, true);
+  assert.ok(!under[130].reasons.some((r: string) => /basis|break-even/.test(r)));
+  assert.ok(under[120].reasons.includes('Call strike below your adjusted break-even'));
+  // Without premium, or with shares above basis, the original basis floor stands.
+  for (const d of [wheelDecision([calls(128)], 'CALL', now, 140, G), wheelDecision([calls(141)], 'CALL', now, 140, {...G, premium: 15})]) {
+    const rows = byStrike(d);
+    assert.ok(!rows[130].repair && rows[130].reasons.includes('Call strike below your entered share cost basis'));
+  }
 });

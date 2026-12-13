@@ -305,7 +305,8 @@ function ivCell(row) {
 
 function notesCell(row, side, compact) {
   const guardrail = side === 'CALL' ? rollGuardrail(row) : null;
-  const notes = [row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, guardrail?.label, ...row.reasons].filter(Boolean);
+  const notes = [row.repair ? 'Repair call · below original basis, at or above adjusted break-even' : null,
+    row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, guardrail?.label, ...row.reasons].filter(Boolean);
   if (!compact) return notes.join('. ') || '—';
   if (!notes.length) return '—';
   if (notes.length === 1 && notes[0].length <= 40) return node('span', notes[0], 'wheel-note-chip');
@@ -419,7 +420,11 @@ export function setupWheelTerminal(root, inspect) {
   const basisInput = node('input'); basisInput.type = 'number'; basisInput.min = '0'; basisInput.step = '0.01'; basisInput.inputMode = 'decimal';
   basisInput.placeholder = 'e.g. 182.50';
   const basisLabel = node('label', 'Cost basis / share ', 'wheel-file'); basisLabel.append(basisInput);
-  let costBasis = null, ceilingKey = 'medium';
+  const premiumInput = node('input'); premiumInput.type = 'number'; premiumInput.min = '0'; premiumInput.step = '0.01'; premiumInput.inputMode = 'decimal';
+  premiumInput.placeholder = 'e.g. 4.20';
+  const premiumLabel = node('label', 'Net premium collected / share ', 'wheel-file'); premiumLabel.append(premiumInput);
+  premiumLabel.title = 'Optional. With shares below cost basis, allows a repair call down to the adjusted break-even (basis − premium).';
+  let costBasis = null, premium = null, ceilingKey = 'medium';
   const rollState = {open: false, key: null};
   // Survives every re-render, including 60-second background refreshes.
   let sort = null, sortFor = null, lastTable = null;
@@ -429,9 +434,14 @@ export function setupWheelTerminal(root, inspect) {
     costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
     render(snapshot);
   };
+  premiumInput.oninput = () => {
+    const value = Number(premiumInput.value);
+    premium = premiumInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
+    render(snapshot);
+  };
   const imports = node('details', undefined, 'wheel-imports');
   imports.append(node('summary', 'Quote snapshot'), fileLabel, symbols, message);
-  controls.append(basisLabel, imports);
+  controls.append(basisLabel, premiumLabel, imports);
   let imported = new Map();
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -517,7 +527,8 @@ export function setupWheelTerminal(root, inspect) {
     const history = chain.dataSource === 'close';
     const chains = manual || !search ? [chain] : search.chains;
     const now = Date.now();
-    const rated = history ? closingComparison(chains,side,costBasis) : wheelDecision(chains, side, now, costBasis);
+    const gate = {ivRank: search?.volatility?.ivRank ?? null, premium};
+    const rated = history ? closingComparison(chains,side,costBasis,gate) : wheelDecision(chains, side, now, costBasis, gate);
     // Expire a recommendation even when a background request stalls or fails.
     if (chain.dataSource === 'live') {
       let nextExpiry = Infinity;
@@ -572,7 +583,8 @@ export function setupWheelTerminal(root, inspect) {
         .map(([reason,n])=>n+' of '+rows.length+' · '+reason).join(' / ') :
         'No usable '+label+' quotes returned. Check the feed and retry during regular market hours.', 'wheel-note'));
     }
-    duel.append(verdictPanel('best', !best ? rated.closest ? 'Closest eligible · misses target or quality' : 'No eligible contract' : history ? 'Historical target match' : '#1 Best contract',
+    if (rated.gateNote) card.append(node('p', 'No pick · ' + rated.gateNote + '. The Wheel picks only when IV Rank is 30–70; contracts are still scored below.', 'wheel-note'));
+    duel.append(verdictPanel('best', !best ? rated.closest ? (rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Closest eligible · misses quality') : 'No eligible contract' : history ? 'Historical target match' : '#1 Best contract',
       best ?? rated.closest, side, chain), verdictPanel('worst', '#1 Trap to avoid', worst, side, chain));
     const preview = best ?? rated.closest;
     if (preview) {
@@ -597,7 +609,7 @@ export function setupWheelTerminal(root, inspect) {
     if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
-        (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded from target matches.' : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
+        (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
       const playbookRows = chain.dataSource === 'live' ? rows.filter(row => row.freshUntil >= now) : rows;
       card.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
         ceilingKey = key;
@@ -637,6 +649,8 @@ export function setupWheelTerminal(root, inspect) {
   if (fullView) fullView.onclick = () => { proMode = true; render(snapshot); };
   render.resetBasis = () => {
     basisInput.value = '';
+    premiumInput.value = '';
+    premium = null;
     costBasis = null;
     symbols.value = '';
   };

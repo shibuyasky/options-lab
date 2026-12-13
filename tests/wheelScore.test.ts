@@ -147,6 +147,14 @@ test('Autopilot put scans rank by Wheel quality and carry both return figures', 
     return {symbol, expiration: '2027-01-08', dataSource: 'live', provider: 'Test', spot: 100, marketState: 'open', asOf, retrievedAt: asOf,
       expirations: [{date: '2027-01-08', dte: 29, type: 'weekly'}], calls: [],
       puts: [row(88, .60, .66, -.13), row(95, 5.10, 5.30, -.27), row(93, 2.30, 2.45, -.25)]};
+  }, async overview() {
+    // Wheel proposals need a non-simulated IV Rank inside 30–70.
+    return {marketState: 'open', dataSource: 'live', retrievedAt: asOf,
+      quotes: [{symbol: 'AAPL', price: 100, asOf, bid: 99, ask: 101, provider: 'Test', dataSource: 'live',
+        marketState: 'open', previousClose: 100, dayLow: 98, dayHigh: 102, netChange: 0, pctChange: 0,
+        volume: 10, analyticsSource: 'delayed', sparklineSource: 'delayed',
+        iv30: 30, hv30: 19, ivRank: 50, ivPercentile: null, ivHistoryDays: 0,
+        expectedMove: null, earnings: {date: null, status: 'unavailable'}, sparkline: []}]};
   }};
   const result = await runAutopilot(autopilotInput.parse({preset: 'puts', symbols: ['AAPL']}), [account], engine, now);
   const [proposal] = result.proposals;

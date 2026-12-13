@@ -319,7 +319,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     for (const item of ranked) {
       const row = item.row;
       const cells = [item.ticker, row ? usd(row.strike) : '—', row ? dateLabel(row.expiration) : '—',
-        row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? String(row.score) : '—', radarText[item.status]];
+        row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? String(row.score) : '—',
+        item.status === 'gated' ? 'No pick · ' + item.note : radarText[item.status]];
       const tr = node('tr');
       tr.dataset.status = item.status;
       cells.forEach((text, i) => {
@@ -351,11 +352,17 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const results = [];
     feedback(radarStatus, `Scanning 0 of ${tickers.length} tickers…`, 'loading');
     try {
+      // One overview call for every ticker's IV Rank; the Wheel picks only at IV Rank 30–70, and unknown means no pick.
+      let ivRanks = new Map();
+      try {
+        const quotes = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(tickers.join(',')), 'GET', controller.signal)).quotes ?? [];
+        ivRanks = new Map(quotes.map(quote => [quote.symbol, quote.ivRank]));
+      } catch { controller.signal.throwIfAborted(); }
       await scanRadar(tickers, (ticker, expiration) => loadChain({api, mode: 'live', symbol: ticker, expiration,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])}), controller.signal, result => {
         results.push(result);
         feedback(radarStatus, `Scanning ${results.length} of ${tickers.length} tickers…`, 'loading');
-      });
+      }, ivRanks);
     } catch {
       if (!controller.signal.aborted) feedback(radarStatus, 'Radar scan failed. Try again.', 'error');
       return;

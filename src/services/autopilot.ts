@@ -7,7 +7,7 @@ import type {BrokerPortfolio} from './portfolioAnalytics.ts';
 import {isUsdEquity} from './strategyScanner.ts';
 import {accountSnapshot, evaluateTrade, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
-import {contractReturnPct, GOOD_SCORE, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
+import {contractReturnPct, GOOD_SCORE, IVR_BAND, ivrInBand, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
 import type {WheelFlag} from './wheelScore.ts';
 
 const intents = ['idle', 'wheel', 'hedge', 'spread', 'calls', 'puts'] as const;
@@ -228,6 +228,8 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
           ...proposalMetrics(spot, dte, legs, 0, 1, capital)});
       }
     } else if (plan.intent !== 'hedge') {
+      // Wheel pick gate, same as the browser: IV Rank 30–70; unknown IV Rank means no proposal.
+      if (!ivrInBand(ivRank)) continue;
       const hasShares = equityShares(account, symbol);
       const scanCalls = hasShares && plan.intent !== 'puts';
       const scanPuts = plan.intent !== 'calls' && !(plan.intent === 'wheel' && hasShares);
@@ -246,6 +248,7 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
           spreadPct: spreadPct(row.bid, row.ask), openInterest: row.openInterest, volume: row.volume});
         const wheel = {score: rated.score, flags: rated.flags,
           contractReturnPct: contractReturnPct(credit, collateral), return30dPct: return30dPct(credit, collateral, expirationDays)};
+        checks.push(check('iv_rank', true, `IV Rank ${ivRank} is within ${IVR_BAND.low}–${IVR_BAND.high}.`));
         checks.push({code: 'wheel_quality', status: rated.score >= GOOD_SCORE ? 'pass' : 'warning',
           message: `Wheel quality score ${rated.score}% (Good is ${GOOD_SCORE}% or higher).`});
         result.push({...base, strategy, legs, lots: 1, capital, stockShares, checks, ticket, wheel,
@@ -495,12 +498,16 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
   const days = input.days ?? plan.days;
   const [chains, overview] = await Promise.all([
     Promise.allSettled(symbols.map(symbol => nearestChain(engine, symbol, days, days - 8, days + 10))),
-    plan.intent === 'spread' && symbols.length ? engine.overview(symbols.join(','), undefined, true) : null,
+    plan.intent !== 'hedge' && symbols.length ? engine.overview(symbols.join(','), undefined, true) : null,
   ]);
+  const gated: string[] = [];
   const candidates = chains.flatMap(outcome => {
     if (outcome.status !== 'fulfilled' || !outcome.value) return [];
     const quote = overview?.quotes.find(row => row.symbol === outcome.value!.symbol && row.analyticsSource !== 'simulated');
-    return openProposals(plan, outcome.value, accounts, now, quote?.ivRank ?? null, hedgeTarget);
+    const ivRank = quote?.ivRank ?? null;
+    if (plan.intent !== 'hedge' && plan.intent !== 'spread' && !ivrInBand(ivRank))
+      gated.push(outcome.value.symbol + (ivRank === null ? ' (IV Rank unavailable)' : ' (IV Rank ' + Math.round(ivRank) + ')'));
+    return openProposals(plan, outcome.value, accounts, now, ivRank, hedgeTarget);
   });
   const byQuality = qualityIntents.has(plan.intent);
   const ranked = candidates.sort((a, b) => (byQuality ? (b.wheel?.score ?? -1) - (a.wheel?.score ?? -1) : 0) ||
@@ -526,5 +533,6 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     plan.intent === 'hedge' ? 'Ranked by modeled expected value for a 5% reduction in beta-weighted SPY delta.' :
     byQuality ? `Ranked by Wheel quality score (delta band, 30-day return, liquidity) across ${symbols.join(', ')}.` :
       `Ranked by modeled expected value across ${symbols.join(', ')}.`;
-  return {proposals, source, message: message + (unavailable ? ` Market chains or expirations unavailable for ${unavailable} of ${symbols.length} symbols.` : '')};
+  return {proposals, source, message: message + (unavailable ? ` Market chains or expirations unavailable for ${unavailable} of ${symbols.length} symbols.` : '') +
+    (gated.length ? ` No Wheel pick outside IV Rank ${IVR_BAND.low}–${IVR_BAND.high}: ${gated.join(', ')}.` : '')};
 }

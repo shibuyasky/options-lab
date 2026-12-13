@@ -11,11 +11,12 @@ export function parseWatchlist(text) {
 }
 
 /**
- * One ticker's Radar verdict, at `now`. A pick needs the Wheel match (5–10% / 30 days, |Δ| ≤ 0.30, 1–45 DTE)
+ * One ticker's Radar verdict, at `now`. A pick needs the Wheel match (IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65)
  * from a live quote still inside its 2-minute window; without one the ticker is "not ranked", never a pick.
  */
 export function radarVerdict(decision, now) {
   if (!decision.rows.some(row => row.source === 'live' && row.freshUntil > now)) return {status: 'stale'};
+  if (decision.gateNote) return {status: 'gated', note: decision.gateNote};
   const pick = decision.match;
   if (pick && !(pick.source === 'live' && pick.freshUntil > now)) return {status: 'stale'};
   return pick ? {status: 'pick', row: pick} : {status: 'none'};
@@ -35,7 +36,7 @@ export function radarRank(results, now) {
 
 /** Scan each ticker's 0–45 DTE puts, two tickers at a time (each scan loads two expirations at a time).
  * A rate limit stops new tickers; the rest are reported as limited instead of each failing in turn. */
-export async function scanRadar(tickers, load, signal, onResult) {
+export async function scanRadar(tickers, load, signal, onResult, ivRanks = new Map()) {
   let index = 0, limited = false;
   const report = result => { signal.throwIfAborted(); onResult(result); };
   async function worker() {
@@ -49,7 +50,7 @@ export async function scanRadar(tickers, load, signal, onResult) {
         const first = await loadOne(null);
         const scan = await scanWheelDates(first, loadOne, signal);
         limited ||= throttled;
-        result = {ticker, decision: wheelDecision(scan.chains, 'PUT', Date.now()), missing: scan.missing.length};
+        result = {ticker, decision: wheelDecision(scan.chains, 'PUT', Date.now(), null, {ivRank: ivRanks.get(ticker) ?? null}), missing: scan.missing.length};
       } catch (error) {
         signal.throwIfAborted();
         limited ||= rateLimited(error);

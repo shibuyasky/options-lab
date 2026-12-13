@@ -65,6 +65,18 @@ test('Autopilot ranks market-based tickets and enforces account and quote proven
   assert.deepEqual(simulated.proposals, []);
 });
 
+test('Autopilot Wheel proposals need IV Rank 30–70, the same gate as the browser, and say why when skipped', async () => {
+  const input = autopilotInput.parse({preset: 'wheel', symbols: ['AAPL']});
+  const inBand = await runAutopilot(input, [account], market('live', 65), now);
+  assert.ok(inBand.proposals.length > 0);
+  assert.ok(inBand.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'pass')));
+  for (const ivRank of [20, 85]) {
+    const out = await runAutopilot(input, [account], market('live', ivRank), now);
+    assert.deepEqual(out.proposals, [], 'IV Rank ' + ivRank);
+    assert.match(out.message, new RegExp('No Wheel pick outside IV Rank 30–70: AAPL \\(IV Rank ' + ivRank + '\\)'));
+  }
+});
+
 test('Autopilot routes natural language safely and enforces IV rank for credit spreads', async () => {
   const input = autopilotInput.parse({prompt: 'Find high-IV rank credit spreads on AAPL 30 DTE'});
   const result = await runAutopilot(input, [account], market(), now, {});
