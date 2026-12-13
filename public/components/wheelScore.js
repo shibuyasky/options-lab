@@ -105,7 +105,7 @@ const flaws = {
   'no-quote': () => 'it has no usable two-sided quote, so the credit shown may not be fillable',
   'wide-spread': row => 'the ' + pct(row.spread) + ' bid-ask spread means you give up a large share of the credit just to get filled',
   'low-liquidity': row => 'open interest of ' + (row.openInterest ?? 0) + ' and volume of ' + (row.volume ?? 0) + ' make it hard to enter or exit at a fair price',
-  'poor-yield': row => 'it earns only ' + pct(row.monthly) + ' per 30 days, below the 5% floor for the capital it ties up',
+  'poor-yield': row => 'it earns only ' + pct(row.monthly) + ' per 30 days, under the 5–10% range the score rewards, so the premium is thin for the capital it ties up',
   'rich-yield': row => 'its ' + pct(row.monthly) + ' per 30 days is above target, which usually means the market expects a big move',
   'delta-unknown': () => 'it has no reported delta, so its assignment risk cannot be judged',
 };
@@ -181,6 +181,7 @@ export function rateContracts(chain, side, now = Date.now()) {
       spreadPct: row.spread, openInterest: row.openInterest, volume: row.volume});
     row.parts = rated.parts;
     row.flags = rated.flags;
+    row.rawScore = rated.score;
     row.score = row.reasons.length ? Math.min(rated.score, 44) : rated.score;
   }
   return rows.sort((a, b) => b.score - a.score || (b.monthly ?? -Infinity) - (a.monthly ?? -Infinity));

@@ -19,6 +19,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-13 · Opus · Paper empty start, last-close picks, IV Rank warning
+- A fresh Paper account starts with $100,000 cash and no positions (no seeded shares or history). Practice puts work on any ticker; the Paper Scan covers SPY QQQ NVDA AAPL AMD.
+- When the market is closed, a real-feed chain is scored at its last close and can be the pick or a Paper Put Ticket ("Market Closed · Last Close"). Simulated Paper rows skip the reported-quote checks ("Practice · Simulated Quote").
+- An unknown IV Rank now warns ("regime unverified") instead of blocking, in the Builder, Radar and autopilot. The filter bar shows IV Rank 30–70; the trap copy drops "5% floor".
+
 ## 2026-12-13 · Opus · IV Rank 30–70 pick gate + repair call
 - The Wheel pick now needs IV Rank 30–70, with score ≥ 65, |Δ| ≤ 0.30 and 1–45 DTE, in the Builder, Radar and server autopilot. When IV Rank is unknown or out of band, there is no pick and the reason is shown. The 30-day yield only feeds the score.
 - Repair call: while shares are under water, a call strike may sit below the original basis down to basis − net premium (new Builder input). Paper practice keeps the 5–10% gate, labelled as such. The CSP scanner is unchanged.

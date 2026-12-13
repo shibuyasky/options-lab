@@ -1,5 +1,5 @@
 import {node} from '../ui.js';
-import {wheelDecision, closingComparison, termStructure, termTarget} from './wheelSearch.js';
+import {wheelDecision, closingComparison, isLastClose, termStructure, termTarget} from './wheelSearch.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
@@ -42,10 +42,12 @@ function verdictPanel(kind, title, row, side, chain) {
   const grid = node('div', undefined, 'wheel-best-grid');
   grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
     stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
-  const historical = chain.dataSource === 'close';
-  const rationale = historical && kind === 'best'
-    ? 'At the close, this bid was ' + row.status.toLowerCase() + ' for your 5–10% target. Spread ' + percent(row.spread) + '. Check new quotes at the open.'
+  const rationale = row.lastClose && kind === 'best'
+    ? 'At the last close this bid scored ' + row.score + '% with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
     : kind === 'best' ? explainBest(row, side) : explainWorst(row, side);
+  const badges = [row.lastClose && {label: 'Market Closed · Last Close · ' + closeTime(row.closeAt), tone: 'warn'},
+    row.practice && {label: 'Practice · Simulated Quote', tone: 'warn'}].filter(Boolean);
+  if (badges.length) { const p = node('p', undefined, 'wheel-note'); p.append(...badges.map(badge)); panel.append(p); }
   panel.append(grid, node('p', rationale, 'wheel-rationale'));
   if (row.earningsFlag) {
     const p = node('p', undefined, 'wheel-note wheel-earnings');
@@ -131,6 +133,7 @@ function sparkline(points) {
   return svg;
 }
 
+const closeTime = iso => new Date(iso).toLocaleString('en-US', {timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) + ' ET';
 function badge(info) {
   return node('span', info.label, 'wheel-score-pill wheel-score-' + info.tone);
 }
@@ -524,7 +527,7 @@ export function setupWheelTerminal(root, inspect) {
     }
     if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through 45 days…'));return;}
     if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
-    const history = chain.dataSource === 'close';
+    const history = isLastClose(chain);
     const chains = manual || !search ? [chain] : search.chains;
     const now = Date.now();
     const gate = {ivRank: search?.volatility?.ivRank ?? null, premium};
@@ -547,21 +550,22 @@ export function setupWheelTerminal(root, inspect) {
     // Simulated earnings dates are only meaningful next to a simulated chain; never flag a real quote with one.
     const earnings = !manual && /^\d{4}-\d\d-\d\d$/.test(search?.earnings?.date ?? '') && (['estimated', 'confirmed'].includes(search.earnings.status) ||
       (search.earnings.status === 'simulated' && chain.dataSource === 'simulated')) ? search.earnings : null;
-    const from = history && chain.reviewAt ? marketToday(Date.parse(chain.reviewAt)) : marketToday();
+    const reviewAt = history ? rated.reviewAt : null;
+    const from = reviewAt ? marketToday(Date.parse(reviewAt)) : marketToday();
     for (const row of rows) row.earningsFlag = earningsInWindow(row.expiration, earnings, from);
     const best = rated.match;
     const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
-    if(chain.dataSource==='simulated')card.append(node('p','Practice chain · sign in to scan brokerage-market quotes. Simulated bids cannot qualify for a Wheel recommendation.','wheel-note'));
-    if(history) card.append(node('strong','Market closed · Robinhood historical review · '+new Date(chain.reviewAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET. No live recommendation.','wheel-headline'));
-    card.append(node('strong', best ? (history ? 'Highest rated at close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
+    if(chain.dataSource==='simulated')card.append(node('p','Practice · Simulated Quote · modeled bids and delta for practice only. Sign in for brokerage-market quotes.','wheel-note'));
+    if(history) card.append(node('strong','Market Closed · Last Close · '+(reviewAt ? closeTime(reviewAt) : 'close time unavailable')+'. Re-check bid and ask at the open.','wheel-headline'));
+    card.append(node('strong', best ? (history ? 'Best at last close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
     if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
     if (!manual && search) {
       // Volatility context: informational only, never part of the score or the pick.
       // A close review uses its own clock, as scoring does; today's IV rank would not belong next to a past close.
       const vol = history ? null : ivContext(search.volatility);
-      const term = termStructure(search.chains, history ? Date.parse(chain.reviewAt) : now), shape = termText(term);
+      const term = termStructure(search.chains, reviewAt ? Date.parse(reviewAt) : now), shape = termText(term);
       if (vol || shape) {
         const strip = node('div', undefined, 'wheel-iv-strip');
         if (vol) strip.append(node('p', vol, 'wheel-note'));
@@ -584,7 +588,8 @@ export function setupWheelTerminal(root, inspect) {
         'No usable '+label+' quotes returned. Check the feed and retry during regular market hours.', 'wheel-note'));
     }
     if (rated.gateNote) card.append(node('p', 'No pick · ' + rated.gateNote + '. The Wheel picks only when IV Rank is 30–70; contracts are still scored below.', 'wheel-note'));
-    duel.append(verdictPanel('best', !best ? rated.closest ? (rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Closest eligible · misses quality') : 'No eligible contract' : history ? 'Historical target match' : '#1 Best contract',
+    if (rated.ivWarning) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' The pick is the top score; check the volatility regime yourself.')); card.append(p); }
+    duel.append(verdictPanel('best', !best ? rated.closest ? (rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Closest eligible · misses quality') : 'No eligible contract' : history ? '#1 Eligible contract · Last Close' : '#1 Best contract',
       best ?? rated.closest, side, chain), verdictPanel('worst', '#1 Trap to avoid', worst, side, chain));
     const preview = best ?? rated.closest;
     if (preview) {
@@ -610,7 +615,7 @@ export function setupWheelTerminal(root, inspect) {
     if (side === 'CALL') {
       card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
         (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
-      const playbookRows = chain.dataSource === 'live' ? rows.filter(row => row.freshUntil >= now) : rows;
+      const playbookRows = chain.dataSource === 'live' && !history ? rows.filter(row => row.freshUntil >= now) : rows;
       card.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
         ceilingKey = key;
         render(snapshot);

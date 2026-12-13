@@ -65,7 +65,7 @@ test('Autopilot ranks market-based tickets and enforces account and quote proven
   assert.deepEqual(simulated.proposals, []);
 });
 
-test('Autopilot Wheel proposals need IV Rank 30–70, the same gate as the browser, and say why when skipped', async () => {
+test('Autopilot Wheel proposals: known IV Rank must be 30–70 (same as the browser); unknown only warns', async () => {
   const input = autopilotInput.parse({preset: 'wheel', symbols: ['AAPL']});
   const inBand = await runAutopilot(input, [account], market('live', 65), now);
   assert.ok(inBand.proposals.length > 0);
@@ -75,6 +75,9 @@ test('Autopilot Wheel proposals need IV Rank 30–70, the same gate as the brows
     assert.deepEqual(out.proposals, [], 'IV Rank ' + ivRank);
     assert.match(out.message, new RegExp('No Wheel pick outside IV Rank 30–70: AAPL \\(IV Rank ' + ivRank + '\\)'));
   }
+  const unknown = await runAutopilot(input, [account], market('live', null as unknown as number), now);
+  assert.ok(unknown.proposals.length > 0, 'unknown IV Rank warns, never blocks');
+  assert.ok(unknown.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'warning' && /regime unverified/.test(c.message))));
 });
 
 test('Autopilot routes natural language safely and enforces IV rank for credit spreads', async () => {

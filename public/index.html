@@ -114,13 +114,13 @@
         <button type="button" id="leave-paper">Return to live workspace or sign-in</button>
       </header>
       <div id="paper-summary"></div>
-      <p id="paper-equity-note">Net equity includes $100,000 starting cash plus seeded shares minus short option liabilities. Premium increases cash and opening liabilities equally.</p>
+      <p id="paper-equity-note">A fresh paper account starts with $100,000 cash and no positions. Net equity is cash minus short option liabilities; premium increases cash and opening liabilities equally.</p>
       <section id="paper-desk" class="result-stack">
         <h2>Paper Wheel · one contract</h2>
         <p>Practice uses simulated prices and modeled Greeks. Reported quotes require authorized market access. Fills and alerts stay in this session.</p>
         <div class="section-heading">
           <label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
-          <button type="button" id="paper-scan">Scan paper holdings</button>
+          <button type="button" id="paper-scan">Scan practice watchlist</button>
           <button type="button" id="paper-journal-toggle" aria-expanded="false">Trade Journal</button>
         </div>
         <p id="paper-notice" role="status"></p>
@@ -164,7 +164,7 @@
           </div>
           <div class="wheel-filter-pills">
             <span class="wheel-rule-pill" title="Safety delta band">Target <strong>|Δ| 0.15–0.30</strong></span>
-            <span class="wheel-rule-pill" title="(Credit / Collateral) × (30 / DTE) × 100">30 days <strong>5%–10%</strong></span>
+            <span class="wheel-rule-pill" title="Pick gate: one-year IV Rank for the ticker; unknown shows a warning">IV Rank <strong>30–70</strong></span>
             <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good contracts only ≥65%</button>
           </div>
         </div>
@@ -181,7 +181,7 @@
             <label>Watchlist (up to 20 tickers) <textarea name="tickers" rows="2" spellcheck="false" autocomplete="off">SPY QQQ AAPL MSFT AMD</textarea></label>
             <button type="submit" class="button-primary">Scan radar</button>
           </form>
-          <p class="builder-note">Same Wheel targets as the finder: 5–10% per 30 days, |Δ| ≤ 0.30, 1–45 DTE. Only live quotes under 2 minutes old are ranked; a pick drops out when its quote ages. Analysis only.</p>
+          <p class="builder-note">Same Wheel gates as the finder: IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65. Only live quotes under 2 minutes old are ranked; a pick drops out when its quote ages. Analysis only.</p>
           <p id="wheel-radar-status" class="feedback" role="status"></p>
           <div id="wheel-radar-results"></div>
         </details>

@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, usd} from './paper-wheel.mjs';
 import {calendarDays} from '../../public/components/optionMath.js';
-import {checkPaper} from '../../public/paperDesk.js';
+import {checkPaper, PRACTICE_WATCHLIST} from '../../public/paperDesk.js';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
@@ -104,14 +104,15 @@ async function batch(page,result,canTrade) {
   const candidates = rows.map((r,i)=>({r,i})).filter(({r})=>checkPaper(r,account));
   result.eligible=candidates.length;
   let cash=result.cash, reserved=0;
-  for(const kind of ['PUT','CALL']){
+  // A fresh account has no shares: two practice puts. With covering shares, one put and one covered call.
+  for(const kind of account.holdings.some(h=>h.available>=1)?['PUT','CALL']:['PUT','PUT']){
     const pick=candidates.find(({r})=>r.kind===kind && checkPaper(r,account));
     assert.ok(pick,'No qualifying practice '+kind);
     const {r,i}=pick, button=buttons.nth(i);
     const h=account.holdings.find(p=>p.ticker===r.ticker);
     const call=kind==='CALL', days=calendarDays(r.expiration,Date.now());
     const pct=100*r.bid/(call?h.price:r.strike)*30/days;
-    assert.ok(r.source==='simulated' && r.deltaSource==='modeled' && r.spot===h.price &&
+    assert.ok(r.source==='simulated' && r.deltaSource==='modeled' && (!call || r.spot===h.price) &&
       days>0 && days<=45 && r.dte===days && Math.abs(r.delta)<=.30 && r.score>=65 &&
       pct>=5 && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
       (call?h.available>=1 && r.strike>=h.basis:account.power>=100*r.strike));
@@ -134,7 +135,7 @@ async function batch(page,result,canTrade) {
     assert.equal(amount(await page.locator('#account-net').innerText()),result.net);
     account.power=cash-reserved;
     account.holdings=await holdings(page);
-    assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-Number(call));
+    if(call)assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-1);
     result.fills.push({...r,id,contract,reserve});
     const box=page.locator('#paper-management [data-trade="'+id+'"]');
     assert.ok((await box.locator('summary').innerText()).includes(contract));
@@ -254,7 +255,7 @@ async function audit(browser,width) {
     },true);
     await page.locator('#paper-ticker').selectOption('');
     const positions=await holdings(page);
-    const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker)])].slice(0,6);
+    const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker),...PRACTICE_WATCHLIST])].slice(0,6);
     await step('Paper ticket',async()=>{
       assert.equal(await page.locator('#paper-source').inputValue(),'paper');
       // Playwright's isDisabled() reports false for a disabled <option>, so read the DOM property.

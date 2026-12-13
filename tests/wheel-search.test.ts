@@ -105,20 +105,53 @@ test('IV context text: source label, rich or thin premium, short history, nothin
     'Term structure (ATM IV): 12/15 50.0% → 1/2 40.0% · Inverted: the front month prices an event');
 });
 
-test('IV Rank 30–70 gates the pick; unknown fails closed; the 5–10% yield only feeds the score', () => {
+test('IV Rank: a known value must be 30–70; unknown warns but still picks; yield only feeds the score', () => {
   const c = [chain('2026-12-15', 3.125, -.25)];
   assert.equal(wheelDecision(c, 'PUT', now, null, G).match.premium, 312.5);
-  for (const [ivRank, note] of [[null, 'IV Rank unavailable'], [undefined, 'IV Rank unavailable'], [29.6, 'IV Rank 30 outside 30–70'], [71, 'IV Rank 71 outside 30–70']] as const) {
+  for (const ivRank of [null, undefined]) {
+    const d = wheelDecision(c, 'PUT', now, null, {ivRank});
+    assert.equal(d.match.premium, 312.5, 'unknown IV Rank never hard-blocks');
+    assert.equal(d.ivWarning, 'IV Rank unavailable (regime unverified)');
+    assert.equal(d.gateNote, null);
+  }
+  for (const [ivRank, note] of [[29.6, 'IV Rank 30 outside 30–70'], [71, 'IV Rank 71 outside 30–70']] as const) {
     const d = wheelDecision(c, 'PUT', now, null, {ivRank});
     assert.equal(d.match, undefined, String(ivRank));
     assert.equal(d.gateNote, note);
     assert.equal(d.closest.premium, 312.5, 'still scored and shown');
   }
   for (const ivRank of [30, 70]) assert.ok(wheelDecision(c, 'PUT', now, null, {ivRank}).match, 'band is inclusive');
-  // Yield no longer gates: a 20%/30-day put (above the old 10% cap) can be the pick when its score clears 65.
   const rich = wheelDecision([chain('2026-12-15', 11, -.25)], 'PUT', now, null, G);
   assert.ok(rich.rows[0].monthly > 10);
   assert.equal(Boolean(rich.match), rich.rows[0].score >= 65);
+});
+
+test('Paper practice: simulated rows skip reported-quote checks, keep |Δ| ≤ 0.30, and are tagged practice', () => {
+  const sim = (delta: number) => ({...chain('2026-12-15', 3.125, delta), dataSource: 'simulated',
+    puts: [{strike: 125, bid: 3.125, ask: 3.175, delta, deltaSource: 'modeled', expiration: '2026-12-15', multiplier: 100, volume: 40, openInterest: 250, quoteAt: new Date(now).toISOString()}]});
+  const ok = wheelDecision([sim(-.25)], 'PUT', now);
+  assert.equal(ok.match?.practice, true);
+  assert.deepEqual(ok.match.reasons, []);
+  const wide = wheelDecision([sim(-.4)], 'PUT', now);
+  assert.equal(wide.match, undefined);
+  assert.ok(wide.rows[0].reasons.includes('Delta outside |Δ| ≤ 0.30'));
+  // Live rows keep the strict checks: a modeled delta on a live chain is still rejected.
+  const live = {...sim(-.25), dataSource: 'live'};
+  assert.equal(wheelDecision([live], 'PUT', now, null, G).match, undefined);
+});
+
+test('after hours a real-feed chain is scored at its last close and labelled; simulated chains never are', () => {
+  const close = Date.parse('2026-12-01T21:00:00Z'), later = close + 5 * 3600_000;
+  const c = {...chain('2026-12-15', 3.125, -.25), provider: 'Tradier', dataSource: 'delayed', marketState: 'closed', asOf: new Date(close - 60_000).toISOString()};
+  c.puts[0].quoteAt = new Date(close).toISOString();
+  assert.equal(wheelDecision([c], 'PUT', later, null, G).match, undefined, 'hours-old quotes fail the live gate');
+  const d = closingComparison([c], 'PUT', null, G);
+  assert.equal(d.reviewAt, new Date(close).toISOString());
+  assert.equal(d.match.premium, 312.5);
+  assert.equal(d.match.lastClose, true);
+  assert.equal(d.match.closeAt, d.reviewAt);
+  assert.equal(closingComparison([{...c, dataSource: 'simulated'}], 'PUT', null, G).match, undefined);
+  assert.deepEqual(closingComparison([{...c, puts: [{...c.puts[0], quoteAt: null}], asOf: null}], 'PUT', null, G).rows, []);
 });
 
 test('repair call: below original basis only when shares are under water, never below the adjusted break-even', () => {

@@ -25,8 +25,19 @@ test('practice checks term, bid yield, provenance, quote freshness and liquidity
 test('paper revalidation prevents duplicate fills, insufficient collateral and below-basis calls',()=>{
   assert.equal(checkPaper(put,{...a,power:9999},now),null);
   assert.equal(checkPaper(put,{...a,trades:[put]},now),null);
+  assert.equal(checkPaper(put,{...a,holdings:[]},now).monthly,5,'a put needs collateral, not shares');
+  assert.equal(checkPaper(call,{...a,holdings:[]},now),null,'a covered call needs shares');
   for(const change of [{basis:116},{available:0},{shares:99}])
     assert.equal(checkPaper(call,{...a,holdings:[{...h,...change}]},now),null);
+});
+
+test('a last-close reported quote can fill a practice put after hours; a stale live quote cannot',()=>{
+  const close={...put,source:'historical close',lastClose:true,deltaSource:'reported',reasons:[],
+    asOf:'2026-12-11T20:59:00Z',retrievedAt:'2026-12-11T21:05:00Z',quoteAt:'2026-12-11T21:00:00Z'};
+  assert.equal(checkPaper(close,a,now).monthly,5);
+  assert.equal(checkPaper({...close,reasons:['Spot unknown']},a,now),null);
+  assert.equal(checkPaper({...close,lastClose:false,source:'live',freshUntil:now+1},a,now),null,'live needs fresh times');
+  assert.equal(checkPaper({...close,quoteAt:new Date(now+60000).toISOString()},a,now),null,'never a future time');
 });
 
 test('21-day review and take-profit evaluate independently on the close ask',()=>{

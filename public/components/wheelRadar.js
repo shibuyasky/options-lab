@@ -11,7 +11,7 @@ export function parseWatchlist(text) {
 }
 
 /**
- * One ticker's Radar verdict, at `now`. A pick needs the Wheel match (IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65)
+ * One ticker's Radar verdict, at `now`. A pick needs the Wheel match (IV Rank 30–70 or unknown with a warning, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65)
  * from a live quote still inside its 2-minute window; without one the ticker is "not ranked", never a pick.
  */
 export function radarVerdict(decision, now) {
@@ -19,7 +19,7 @@ export function radarVerdict(decision, now) {
   if (decision.gateNote) return {status: 'gated', note: decision.gateNote};
   const pick = decision.match;
   if (pick && !(pick.source === 'live' && pick.freshUntil > now)) return {status: 'stale'};
-  return pick ? {status: 'pick', row: pick} : {status: 'none'};
+  return pick ? {status: 'pick', row: pick, ...(decision.ivWarning ? {note: decision.ivWarning} : {})} : {status: 'none'};
 }
 
 /** A rate-limit answer from the API or the market feed behind it. */

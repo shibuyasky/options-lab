@@ -47,16 +47,27 @@ export async function scanWheelDates(first, load, signal) {
   return {chains: chains.sort((a,b) => a.expiration.localeCompare(b.expiration)), missing: missing.sort(), total: dates.length};
 }
 
+export const IV_RANK_UNAVAILABLE = 'IV Rank unavailable (regime unverified)';
+const MODELED = ['Modeled quote', 'Reported delta'];
+
 /**
- * The pick needs IV Rank 30–70 for the ticker (fail closed when unknown) and score >= GOOD_SCORE; 30-day yield
- * still feeds the score but no longer gates. Calls below the cost basis are excluded, except a repair call:
- * shares under water (spot < basis) and strike at or above the adjusted break-even (basis - net premium per share).
+ * The pick needs score >= GOOD_SCORE and an IV Rank inside 30–70. A known IV Rank outside the band blocks the pick;
+ * an unknown one only warns. 30-day yield feeds the score but does not gate. Simulated (Paper) rows skip the
+ * reported-quote checks and keep |Δ| <= 0.30, tagged practice. Calls below the cost basis are excluded, except a
+ * repair call: shares under water (spot < basis) and strike at or above basis - net premium per share.
  */
 export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null} = {}) {
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
     return rateContracts(chain, side, now).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
   });
+  for (const row of rows) {
+    if (row.source !== 'simulated') continue;
+    row.practice = true;
+    row.reasons = row.reasons.filter(reason => !MODELED.some(prefix => reason.startsWith(prefix)));
+    if (!(Number.isFinite(row.delta) && (side === 'CALL' ? row.delta >= 0 : row.delta <= 0) && Math.abs(row.delta) <= .30)) row.reasons.push('Delta outside |Δ| ≤ 0.30');
+    row.score = row.reasons.length ? Math.min(row.rawScore, 44) : row.rawScore;
+  }
   const breakEven = Number.isFinite(costBasis) && Number.isFinite(premium) && premium > 0 ? costBasis - premium : null;
   for(const row of rows){
     if(side==='CALL' && Number.isFinite(costBasis) && row.strike<costBasis){
@@ -66,28 +77,41 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
       row.score=Math.min(row.score,44);
     }
   }
-  const gateNote = !Number.isFinite(ivRank) ? 'IV Rank unavailable' : ivrInBand(ivRank) ? null :
+  const ivWarning = Number.isFinite(ivRank) ? null : IV_RANK_UNAVAILABLE;
+  const gateNote = !Number.isFinite(ivRank) || ivrInBand(ivRank) ? null :
     'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
   const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= 45);
   eligible.sort((a,b) => b.score-a.score || a.gap-b.gap || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
   const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
   const closest = match ? null : eligible[0];
-  return {rows, match, closest, gateNote};
+  return {rows, match, closest, gateNote, ivWarning};
 }
 
 // Use the closing clock only for an explicitly historical comparison. The normal
 // decision path rejects the close source. Never pass this result to a ticket.
+/** A real-feed chain fetched while the market is closed: scored at its last-close quotes, never simulated. */
+export const isLastClose = chain => chain?.dataSource === 'close' || (chain?.marketState === 'closed' && ['live', 'delayed'].includes(chain?.dataSource));
+
+/**
+ * Last-close review, scored on its own clock. Robinhood close snapshots carry reviewAt (quotes within 2 minutes of it);
+ * other feeds use their latest quote time, keeping quotes from the 20 minutes before it, from one provider.
+ */
 export function closingComparison(chains, side, costBasis, gate = {}) {
-  const reviewAt = chains[0]?.reviewAt;
-  const clock = Date.parse(reviewAt);
-  const valid = t => clock - Date.parse(t) >= 0 && clock - Date.parse(t) <= 120000;
-  const snapshots = chains.filter(c => c.provider === 'Robinhood' && c.dataSource === 'close' &&
-    c.reviewAt === reviewAt && valid(c.asOf)).map(c => ({
+  const robinhood = chains[0]?.dataSource === 'close';
+  const provider = chains[0]?.provider;
+  const times = c => [c.asOf, ...c.calls.map(q => q.quoteAt), ...c.puts.map(q => q.quoteAt)].map(t => Date.parse(t)).filter(Number.isFinite);
+  const clock = robinhood ? Date.parse(chains[0].reviewAt) : Math.max(...chains.filter(isLastClose).flatMap(times));
+  if (!Number.isFinite(clock)) return {rows: [], match: undefined, closest: undefined, gateNote: null, ivWarning: null, reviewAt: null};
+  const reviewAt = robinhood ? chains[0].reviewAt : new Date(clock).toISOString();
+  const window = robinhood ? 120000 : 20 * 60000;
+  const valid = t => clock - Date.parse(t) >= 0 && clock - Date.parse(t) <= window;
+  const snapshots = chains.filter(c => (robinhood ? c.provider === 'Robinhood' && c.dataSource === 'close' && c.reviewAt === reviewAt :
+    isLastClose(c) && c.provider === provider) && valid(c.asOf)).map(c => ({
       ...c, dataSource:'manual', calls:c.calls.filter(q=>valid(q.quoteAt)), puts:c.puts.filter(q=>valid(q.quoteAt)),
     }));
   const decision = wheelDecision(snapshots,side,clock,costBasis,gate);
-  for (const row of decision.rows) row.source = 'historical close';
-  return decision;
+  for (const row of decision.rows) Object.assign(row, {source: 'historical close', lastClose: true, closeAt: reviewAt});
+  return {...decision, reviewAt};
 }
 
 export function termTarget(row) {

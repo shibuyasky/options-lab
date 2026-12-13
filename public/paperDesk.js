@@ -2,12 +2,15 @@ import {dataTable, feedback, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
 import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
-import {scanWheelDates, wheelDecision} from './components/wheelSearch.js';
+import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
 
+// Tickers the practice model prices; an empty paper account scans these for cash-secured puts.
+export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
 const identity = r => [r.ticker,r.kind,r.expiration,r.strike].join('/');
 const label = r => [r.ticker,r.kind,r.expiration,money(r.strike)].join(' · ');
 const credit = r => Math.round(r.bid * 100);
-const modeName = r => r.source === 'simulated' ? 'Practice model · modeled Δ' : r.provider + ' · reported Δ';
+const modeName = r => r.source === 'simulated' ? 'Practice · Simulated Quote · modeled Δ' :
+  r.lastClose ? 'Market Closed · Last Close ' + r.closeAt + ' · ' + r.provider + ' · reported Δ' : r.provider + ' · reported Δ';
 
 // This sandbox never changes a contract's provenance or the market screener's eligibility.
 export function checkPaper(row, account, now = Date.now()) {
@@ -20,9 +23,11 @@ export function checkPaper(row, account, now = Date.now()) {
     openInterest:row.openInterest, volume:row.volume});
   const model = row.source === 'simulated' && row.provider === 'Preview model' && row.deltaSource === 'modeled';
   const reported = row.source === 'live' && row.deltaSource === 'reported' && row.freshUntil > now && !row.reasons?.length;
-  if (!h || (!model && !reported) || !['PUT','CALL'].includes(row.kind) || row.multiplier !== 100 ||
+  // After hours a reported quote can fill at its last-close bid: scored on the close clock, never in the future.
+  const lastClose = row.lastClose === true && row.deltaSource === 'reported' && !row.reasons?.length;
+  if ((call && !h) || (!model && !reported && !lastClose) || !['PUT','CALL'].includes(row.kind) || row.multiplier !== 100 ||
       ![row.bid,row.ask,row.spot,row.strike,row.delta,row.volume,row.openInterest].every(Number.isFinite) ||
-      ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now >= Date.parse(t) && now - Date.parse(t) < QUOTE_MAX_AGE_MS) ||
+      ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now >= Date.parse(t) && (lastClose || now - Date.parse(t) < QUOTE_MAX_AGE_MS)) ||
       !(row.bid > 0 && row.spot > 0 && row.strike > 0 && spread !== null && spread <= 20 && row.volume >= 1 && row.openInterest >= 10) ||
       !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && monthly >= 5 && monthly <= 10 && score >= GOOD_SCORE) ||
       Math.abs(row.delta) > .30 || (call ? row.delta < 0 : row.delta > 0) ||
@@ -36,12 +41,13 @@ export async function candidates(h, account, reported, api, signal, selected) {
   const load = expiration => loadChain({api, signal, mode:reported ? 'live' : 'paper',
     symbol:h.ticker, referenceSpot:h.price, expiration});
   const first = await load(selected?.expiration);
-  if (first.dataSource !== (reported ? 'live' : 'simulated')) throw Error('Wrong source');
+  const closed = reported && isLastClose(first);
+  if (!(reported ? first.dataSource === 'live' || closed : first.dataSource === 'simulated')) throw Error('Wrong source');
   const {chains, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
   const now = Date.now();
   const rows = [];
   for (const t of account.trades) {
-    if (signal.aborted || t.ticker !== h.ticker || (t.source === 'live') !== reported) continue;
+    if (signal.aborted || t.ticker !== h.ticker || (t.source !== 'simulated') !== reported) continue;
     const chain = chains.find(c => c.expiration === t.expiration && c.provider === t.provider);
     const mark = chain?.[t.kind === 'PUT' ? 'puts' : 'calls'].find(r => r.strike === t.strike && r.kind === t.kind);
     if (Number.isFinite(mark?.ask) && mark.ask >= 0 && mark.ask >= mark.bid &&
@@ -52,8 +58,8 @@ export async function candidates(h, account, reported, api, signal, selected) {
   }
   for (const kind of ['PUT','CALL']) {
     const key = kind === 'PUT' ? 'puts' : 'calls';
-    const pool = reported ? wheelDecision(chains.map(c => ({...c,[key]:c[key].filter(r =>
-      r.kind === kind && r.expiration === c.expiration && r.deltaSource === 'reported')})),kind,now,h.basis).rows :
+    const own = chains.map(c => ({...c,[key]:c[key].filter(r => r.kind === kind && r.expiration === c.expiration && r.deltaSource === 'reported')}));
+    const pool = closed ? closingComparison(own,kind,h.basis).rows : reported ? wheelDecision(own,kind,now,h.basis).rows :
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
     const best = pool.filter(r => !selected || (selected.kind === r.kind && selected.strike === r.strike && selected.bid === r.bid))
@@ -126,11 +132,11 @@ export function setupPaperDesk(paper, api) {
     other.replaceChildren();
     feedback(target === radar ? notice : document.getElementById('wheel-radar-status'),'');
     target.replaceChildren();
-    feedback(status,'Scanning paper holdings…');
+    feedback(status,'Scanning practice tickers…');
     for (const ticker of tickers) {
       try {
-        const h = account.holdings.find(item => item.ticker === ticker);
-        if (!h) { unavailable.push(ticker + ' outside practice portfolio'); continue; }
+        // No shares: puts only, priced from the practice model's own reference.
+        const h = account.holdings.find(item => item.ticker === ticker) ?? {ticker};
         const result = await candidates(h,account,reported,api,signal,selected);
         if (signal.aborted) return;
         rows.push(...result.rows.filter(r => !onlyKind || r.kind === onlyKind));
@@ -190,7 +196,7 @@ export function setupPaperDesk(paper, api) {
     feedback(document.getElementById('wheel-radar-status'),'');
     feedback(notice,'Source changed. Scan again.');
   });
-  el('scan').addEventListener('click', () => scan(paper.snapshot().holdings.map(h => h.ticker)));
+  el('scan').addEventListener('click', () => scan([...new Set([...paper.snapshot().holdings.map(h => h.ticker), ...PRACTICE_WATCHLIST])]));
   el('journal-toggle').addEventListener('click', () => {
     journal.hidden = !journal.hidden;
     el('journal-toggle').setAttribute('aria-expanded',String(!journal.hidden));

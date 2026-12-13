@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
-test('paper calls reserve whole lots, credit cash once per sale, and reset independently of live accounts', () => {
+test('a fresh paper account is $100,000 cash only; puts reserve collateral, calls need shares, open() resets', () => {
   class Element {
     value = '';
     disabled = false;
@@ -25,37 +25,29 @@ test('paper calls reserve whole lots, credit cash once per sale, and reset indep
   context.onAccount = (account: {cash: number}) => accounts.push(account);
   vm.runInContext(source.slice(source.indexOf('const PAPER_STARTING_CASH')).replace('export function', 'function') +
     '\nconst paper = setupPaperWorkspace(onAccount); paper.preview(); paper.open();', context);
-  assert.equal(accounts[0].cash, 100_000);
+  const fresh = JSON.parse(JSON.stringify(accounts[0])); // vm-realm arrays are not deep-equal to this realm's
+  assert.deepEqual({net: fresh.net, power: fresh.power, value: fresh.value, pnl: fresh.pnl, delta: fresh.delta, missingBeta: fresh.missingBeta},
+    {net: 100_000, power: 100_000, value: 0, pnl: 0, delta: 0, missingBeta: []});
   const filter = elements['paper-ticker'];
   const sell = elements['paper-call'];
-  const select = (ticker: string) => { filter.value = ticker; filter.fire('change'); };
   const cash = () => (elements['paper-summary'].children[0] as [string, string][])
     .find(([label]) => label === 'Paper cash')![1];
   const ledger = () => JSON.stringify(elements['paper-results'].children);
   assert.equal(cash(), '100000');
-  assert.deepEqual(filter.children, ['COIN', 'NVDA', 'AAPL', 'SPY', 'TSLA']);
-  assert.match(ledger(), /Assigned 100 shares/);
-  for (const ticker of ['SPY', 'COIN']) {
-    select(ticker);
-    assert.equal(sell.disabled, true);
-    assert.equal(vm.runInContext("paper.record({ticker:'"+ticker+"',kind:'CALL',strike:610,bid:3})",context),false);
-    assert.equal(cash(), '100000');
-  }
-  select('NVDA');
-  assert.equal(sell.disabled, false);
-  const record = (id:number) => vm.runInContext("paper.record({id:"+id+",ticker:'NVDA',kind:'CALL',strike:165,bid:3.45,delta:.25,expiration:'2027-01-15'})",context);
-  assert.equal(record(1),true);
-  assert.equal(record(1),false);
-  assert.equal(cash(), '100345');
-  assert.match(ledger(), /Sold covered call/);
-  assert.equal(record(2),true);
+  assert.deepEqual(filter.children, [], 'no seeded holdings');
+  assert.match(ledger(), /No paper trades yet/);
   assert.equal(sell.disabled, true);
-  assert.equal(record(3),false);
-  assert.equal(cash(), '100690');
-  assert.equal(vm.runInContext("paper.record({id:4,ticker:'NVDA',kind:'PUT',strike:150,bid:4,delta:-.25})",context),true);
-  assert.equal(vm.runInContext('paper.snapshot().power',context),86090);
-  assert.equal(vm.runInContext('paper.snapshot().net.toFixed(2)',context),'235434.40');
-  vm.runInContext('paper.open()', context);
+  const run = (code: string) => vm.runInContext(code, context);
+  assert.equal(run("paper.record({id:1,ticker:'NVDA',kind:'CALL',strike:165,bid:3.45,delta:.25})"), false, 'no shares, no covered call');
+  const put = (id: number) => run("paper.record({id:"+id+",ticker:'NVDA',kind:'PUT',strike:150,bid:4,delta:-.25,theta:-.05,expiration:'2027-01-15'})");
+  assert.equal(put(2), true);
+  assert.equal(put(2), false, 'one fill per id');
+  assert.equal(cash(), '100400');
+  assert.match(ledger(), /Sold cash-secured put/);
+  assert.deepEqual(JSON.parse(run("JSON.stringify((({power,net,reserved,missingBeta})=>({power,net,reserved,missingBeta}))(paper.snapshot()))")),
+    {power: 85_400, net: 100_000, reserved: 15_000, missingBeta: ['NVDA']});
+  assert.equal(run("paper.record({id:3,ticker:'SPY',kind:'PUT',strike:900,bid:5,delta:-.2})"), false, 'collateral must cover the strike');
+  run('paper.open()');
   assert.equal(cash(), '100000');
   assert.equal(filter.value, '');
 });

@@ -228,8 +228,8 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
           ...proposalMetrics(spot, dte, legs, 0, 1, capital)});
       }
     } else if (plan.intent !== 'hedge') {
-      // Wheel pick gate, same as the browser: IV Rank 30–70; unknown IV Rank means no proposal.
-      if (!ivrInBand(ivRank)) continue;
+      // Wheel pick gate, same as the browser: a known IV Rank must be 30–70; unknown only warns.
+      if (ivRank !== null && !ivrInBand(ivRank)) continue;
       const hasShares = equityShares(account, symbol);
       const scanCalls = hasShares && plan.intent !== 'puts';
       const scanPuts = plan.intent !== 'calls' && !(plan.intent === 'wheel' && hasShares);
@@ -248,7 +248,8 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
           spreadPct: spreadPct(row.bid, row.ask), openInterest: row.openInterest, volume: row.volume});
         const wheel = {score: rated.score, flags: rated.flags,
           contractReturnPct: contractReturnPct(credit, collateral), return30dPct: return30dPct(credit, collateral, expirationDays)};
-        checks.push(check('iv_rank', true, `IV Rank ${ivRank} is within ${IVR_BAND.low}–${IVR_BAND.high}.`));
+        checks.push(ivRank === null ? {code: 'iv_rank', status: 'warning', message: 'IV Rank unavailable (regime unverified).'} :
+          check('iv_rank', true, `IV Rank ${ivRank} is within ${IVR_BAND.low}–${IVR_BAND.high}.`));
         checks.push({code: 'wheel_quality', status: rated.score >= GOOD_SCORE ? 'pass' : 'warning',
           message: `Wheel quality score ${rated.score}% (Good is ${GOOD_SCORE}% or higher).`});
         result.push({...base, strategy, legs, lots: 1, capital, stockShares, checks, ticket, wheel,
@@ -505,8 +506,8 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     if (outcome.status !== 'fulfilled' || !outcome.value) return [];
     const quote = overview?.quotes.find(row => row.symbol === outcome.value!.symbol && row.analyticsSource !== 'simulated');
     const ivRank = quote?.ivRank ?? null;
-    if (plan.intent !== 'hedge' && plan.intent !== 'spread' && !ivrInBand(ivRank))
-      gated.push(outcome.value.symbol + (ivRank === null ? ' (IV Rank unavailable)' : ' (IV Rank ' + Math.round(ivRank) + ')'));
+    if (plan.intent !== 'hedge' && plan.intent !== 'spread' && ivRank !== null && !ivrInBand(ivRank))
+      gated.push(outcome.value.symbol + ' (IV Rank ' + Math.round(ivRank) + ')');
     return openProposals(plan, outcome.value, accounts, now, ivRank, hedgeTarget);
   });
   const byQuality = qualityIntents.has(plan.intent);

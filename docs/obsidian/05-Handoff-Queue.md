@@ -21,11 +21,13 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
+- [ ] P-assign · Paper has no assignment simulation, so covered-call practice needs shares the account never gains. Add lots on put assignment · `public/paperWorkspace.js`
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
+- [x] 2026-12-13 · Paper starts at $100,000 cash, 0 positions; last-close chains pick after hours ("Market Closed · Last Close"); simulated Paper rows are practice picks; unknown IV Rank warns instead of blocking (Opus)
 - [x] 2026-12-13 · Adopted IV Rank 30–70 as the Wheel pick gate (Builder, Radar, server autopilot; unknown = no pick with reason) and the repair call (under water, strike ≥ basis − net premium). Paper practice keeps the 5–10% gate; CSP scanner unchanged (Opus)
 - [x] 2026-12-12 · Backtest v3 (calibrated): 4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles. IVR 30–70 + Core ETF 20% = +3.36% net, nothing beats T-bills. Committed `d7dd616` (Opus)
 - [x] 2026-12-12 · Backtest v2: gates (a/a′/b/c) × B2 repair × 5 sleeves, 8 × 1M cycles, CRN, ruin + 20% friction; nothing net-profitable, IVR gate does not exclude crisis, Core ETF best sleeve (Opus)

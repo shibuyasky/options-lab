@@ -320,7 +320,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       const row = item.row;
       const cells = [item.ticker, row ? usd(row.strike) : '—', row ? dateLabel(row.expiration) : '—',
         row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? String(row.score) : '—',
-        item.status === 'gated' ? 'No pick · ' + item.note : radarText[item.status]];
+        item.status === 'gated' ? 'No pick · ' + item.note : radarText[item.status] + (item.note ? ' · ' + item.note : '')];
       const tr = node('tr');
       tr.dataset.status = item.status;
       cells.forEach((text, i) => {
