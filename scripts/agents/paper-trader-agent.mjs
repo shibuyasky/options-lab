@@ -219,8 +219,10 @@ async function audit(browser,width) {
       await assertPaper(page);
       result.net=amount(await page.locator('#account-net').innerText());
       result.cash=await paperCash(page);
-      if(result.net!==start)bug('Opening balance','Expected '+usd(start)+' net equity. Observed '+usd(result.net)+' net and '+usd(result.cash)+' cash.',
-        'Provide a reproducible $100,000 practice account. Gate all fills until this matches.');
+      if(result.cash!==start)bug('Opening balance','Expected '+usd(start)+' starting cash. Observed '+usd(result.cash)+' cash and '+usd(result.net)+' net equity.',
+        'Provide a reproducible $100,000 paper balance before any fills.');
+      if(result.net!==start)idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
+        'Explain how starting cash and the preloaded portfolio combine, or offer a cash-only reset.');
     },true);
     const positions=await holdings(page);
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker)])].slice(0,6);
@@ -280,7 +282,7 @@ async function audit(browser,width) {
     result.eligible=queue.length;
     await step('Paper batch',async()=>{
       let unreserved=result.cash;
-      const canTrade=()=>result.net===start && result.cash!==null && !blocked.size && !result.errors &&
+      const canTrade=()=>result.cash===start && Number.isFinite(result.net) && !blocked.size && !result.errors &&
         !result.runtime && ![...findings.values()].some(f=>f.level===0);
       if(!canTrade())return;
       const done=new Set();
@@ -313,9 +315,9 @@ async function save(){
     '[Preview]('+preview+') · '+stamp+' · local runner base '+sha+' · npm run agent:paper-trade','',
     (fatal?'**Incomplete run.** ':n?'**Paper trades exercised.** ':'**Paper trading blocked.** ')+n+' verified paper fills, '+
       runs.reduce((s,r)=>s+r.managed,0)+' rule pairs verified, '+runs.reduce((s,r)=>s+r.logged,0)+' journal entries reconciled.',
-    '','| Width | Net equity | Cash | Radar results | Screened | Eligible | Fills | Manage pairs | Journal | Runtime errors | Failed steps |',
-    '|---|---:|---:|---|---:|---:|---:|---:|---|---:|---:|'];
-  for(const r of runs)lines.push('| '+[r.width,usd(r.net),usd(r.cash),r.radar?'Yes':'No',r.screens.reduce((s,x)=>s+x.seen,0),r.eligible??'unknown',
+    '','| Width | Net equity | Cash | $100k cash | Radar results | Screened | Eligible | Fills | Manage pairs | Journal | Runtime errors | Failed steps |',
+    '|---|---:|---:|---|---|---:|---:|---:|---:|---|---:|---:|'];
+  for(const r of runs)lines.push('| '+[r.width,usd(r.net),usd(r.cash),r.cash===start?'Pass':'Mismatch',r.radar?'Yes':'No',r.screens.reduce((s,x)=>s+x.seen,0),r.eligible??'unknown',
     r.fills.length,r.managed,r.journal?r.logged:'Unavailable',r.runtime,r.errors].join(' | ')+' |');
   lines.push('','## Contract screening','',
     'Each viewport uses a fresh browser. The table counts displayed rows, including rejected rows. Rounded delta and yield are diagnostic only. A fill needs unrounded source values, reported delta, quality ≥65, an eligible 1–45 DTE contract, two-minute freshness, cash or shares, protected cost basis and a matching paper ticket. Same-day contracts cannot qualify.','',

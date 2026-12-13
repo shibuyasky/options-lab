@@ -183,10 +183,12 @@ try{
           await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
           await until("document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
           await evaluate("document.querySelector('#wheel-only-good').click()");
-          await until("document.querySelectorAll('#wheel-best-card tbody tr').length>0");
-          assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card tbody tr')).some(r=>Number(r.cells[4].textContent)*"+sign+">0)"));
+          // The covered-call roll comparator also renders rows, independently of the ranked-contract filter.
+          const ranked='#wheel-best-card .wheel-ranked-table:not(.wheel-roll-table) tbody tr';
+          await until("document.querySelectorAll('"+ranked+"').length>0");
+          assert.ok(await evaluate("Array.from(document.querySelectorAll('"+ranked+"')).some(r=>Number(r.cells[4].textContent)*"+sign+">0)"));
           await evaluate("document.querySelector('#wheel-only-good').click()");
-          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('#wheel-best-card tbody tr')");
+          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('"+ranked+"') && !document.querySelector('#wheel-best-card [data-panel=ranked]')");
           await renderCheck(step);
           report.checks.push(step);
         }
