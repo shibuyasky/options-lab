@@ -46,3 +46,10 @@ After every check passes:
 - Stage only the files you changed: `git add <paths>`, never `git add -A`, because the other agent may have work in the tree.
 - Commit with a concise message and push the current feature branch.
 - Never push if any check fails.
+
+## Token & Quota Discipline
+
+- **Filter verbose logs:** Route `npm test`, `npm run build`, `audit:site`, `audit:mobile` and `agent:paper-trade` through `rtk` or pipe to `tail -n 30`, so only exit codes and failures enter context.
+- **Targeted iteration:** Run single-file tests while iterating; run the full `typecheck` + `test` + `build` + `audit` + `agent:paper-trade` chain only once, at the end, before committing.
+- **Minimal reads:** Search for specific symbols or functions instead of reading whole files up front.
+- **One task per thread:** Keep each session scoped to a single feature and rely on `docs/obsidian/05-Handoff-Queue.md` for state.

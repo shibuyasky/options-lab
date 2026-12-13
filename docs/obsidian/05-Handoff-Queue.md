@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · Paper Wheel assignment lifecycle and R5.
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-13 · Market Snapshot polish and housekeeping.
 
 **Preview · 2026-12-13** · Paper Wheel release `7ffb1c4` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-p4n5w6zvf-kevinmontoya459-5762.vercel.app`. Desktop and mobile completed the modeled NVDA put → assignment → covered call → called-away cycle with $101,379 ending cash and no remaining collateral. The agent verified R5 with a manual dividend scenario. IV Rank remained unverified. See [[research/03-paper-agent-ux-findings]].
 
@@ -22,8 +22,6 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
 - [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
 - [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
-- [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]]
-- [ ] A8-fix · Neon `ep-hidden-boat` read: run `ALTER TABLE journal VALIDATE CONSTRAINT journal_source_shape;` after `db:migrate`.
 - [x] R5 · ITM short calls compare remaining time value with an upcoming per-share dividend. Missing inputs show a reminder. The roll drawer accepts manual scenarios.
 - [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
 
@@ -33,6 +31,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-13 · A8-apply · `db:migrate` on `ep-hidden-boat`; `journal.created_at` `is_nullable = 'NO'`. A8-fix · `journal_source_shape` `convalidated = true` (Claude)
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
 - [x] 2026-12-13 · Signed-out stack split into Paper / Finder / Chain tabs with hash state; Guide/Chain & Greeks toggle removed (Opus)
 - [x] 2026-12-13 · Roll tools simplified for newcomers: one accordion (opens for held short calls), a takeaway sentence, 5 columns plus advanced numbers, red badge only for the selected call (Opus)
