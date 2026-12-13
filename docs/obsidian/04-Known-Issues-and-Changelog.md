@@ -15,7 +15,14 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
 - **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
+- **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
+- **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
+
+## 2026-12-12 · Opus · $100k paper cash + Wheel backtest
+- **Changed:** Paper Mode (`paperWorkspace.js` `PAPER_STARTING_CASH`) and Autopilot sample buying power start at $100,000.00 (was $32,750); $6,082 exists only in broker fixtures. New `scripts/backtest/wheel_sim.py` Monte Carlo (1M cycles in ~15 s) → `data/backtest-summary.json` + [[research/02-wheel-backtest-results]].
+- **Evidence:** typecheck and build pass; tests 264 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors; `wheel_sim.py --self-test` ok; the no-edge put payoff matches BS within 0.05%.
+- **Open:** backtest regimes are assumptions (B3); yield gate decision B1; seeded holdings still make net equity higher than $100k.
 
 ## 2026-12-12 · Astra · Preview paper discovery
 - Added the [Playwright report](research/03-paper-agent-ux-findings.md) and `npm run agent:paper-trade`. Fixed 401s from signed-out market lookups and isolated ranked rows from the roll comparator. See `e79ec78` and `40f6380`.

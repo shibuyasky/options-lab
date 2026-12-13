@@ -21,31 +21,36 @@ test('paper calls reserve whole lots, credit cash once per sale, and reset indep
     dataTable: (title: string, _headers: unknown, rows: unknown) => ({title, rows}),
     number: String, money: String, dateLabel: String, feedback() {}});
   const source = readFileSync(new URL('../public/paperWorkspace.js', import.meta.url), 'utf8');
-  vm.runInContext(source.slice(source.indexOf('const holdings')).replace('export function', 'function') +
-    '\nconst paper = setupPaperWorkspace(); paper.open();', context);
+  const accounts: {cash: number}[] = [];
+  context.onAccount = (account: {cash: number}) => accounts.push(account);
+  vm.runInContext(source.slice(source.indexOf('const PAPER_STARTING_CASH')).replace('export function', 'function') +
+    '\nconst paper = setupPaperWorkspace(onAccount); paper.preview(); paper.open();', context);
+  assert.equal(accounts[0].cash, 100_000);
   const filter = elements['paper-ticker'];
   const sell = elements['paper-call'];
   const select = (ticker: string) => { filter.value = ticker; filter.fire('change'); };
-  const balance = () => JSON.stringify(elements['paper-summary'].children);
+  const cash = () => (elements['paper-summary'].children[0] as [string, string][])
+    .find(([label]) => label === 'Paper cash')![1];
   const ledger = () => JSON.stringify(elements['paper-results'].children);
+  assert.equal(cash(), '100000');
   assert.deepEqual(filter.children, ['COIN', 'NVDA', 'AAPL', 'SPY', 'TSLA']);
   assert.match(ledger(), /Assigned 100 shares/);
   for (const ticker of ['SPY', 'COIN']) {
     select(ticker);
     assert.equal(sell.disabled, true);
     sell.fire('click');
-    assert.match(balance(), /32750/);
+    assert.equal(cash(), '100000');
   }
   select('NVDA');
   assert.equal(sell.disabled, false);
   sell.fire('click');
-  assert.match(balance(), /33095/);
+  assert.equal(cash(), '100345');
   assert.match(ledger(), /Sold covered call/);
   sell.fire('click');
   assert.equal(sell.disabled, true);
   sell.fire('click');
-  assert.match(balance(), /33440/);
+  assert.equal(cash(), '100690');
   vm.runInContext('paper.open()', context);
-  assert.match(balance(), /32750/);
+  assert.equal(cash(), '100000');
   assert.equal(filter.value, '');
 });

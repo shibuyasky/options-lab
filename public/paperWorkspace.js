@@ -1,5 +1,7 @@
 import {dataTable, dateLabel, feedback, metricGrid, money, node, number} from './ui.js';
 
+// Every paper account and paper preview starts with exactly $100,000.00 cash.
+const PAPER_STARTING_CASH = 100_000;
 // Frozen sample prices and per-share premiums for the January 15, 2027 calls.
 const holdings = [
   {ticker: 'COIN', shares: 100, basis: 225, price: 238.40, strike: 250, premium: 6.20},
@@ -38,7 +40,7 @@ export function setupPaperWorkspace(onAccount) {
     return Math.floor(holding.shares / 100) - open;
   }
   function accountSummary(activity) {
-    const cash = 32750 + activity.reduce((sum, row) => sum + row[4], 0);
+    const cash = PAPER_STARTING_CASH + activity.reduce((sum, row) => sum + row[4], 0);
     const value = holdings.reduce((sum, h) => sum + h.price * h.shares, 0);
     const spyPrice = holdings.find(h => h.ticker === 'SPY').price;
     let liability = 0, pnl = 0, delta = 0, theta = 0;

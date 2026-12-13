@@ -78,8 +78,8 @@ function previewCommand(input) {
   const dte = targetDte + fridayOffset;
   const expiration = isoDay(targetDate + fridayOffset * 86_400_000);
   const account = {name: 'Sample brokerage'};
-  const buyingPower = 32_750;
-  // This paper portfolio holds 200 NVDA and 100 AAPL shares, with cash for one put.
+  const buyingPower = 100_000; // same $100,000 starting cash as paperWorkspace.js
+  // This paper portfolio holds 200 NVDA and 100 AAPL shares.
   const sample = [
     {ticker: 'NVDA', label: 'covered-call', spot: 159, iv: .42, legs: [['sell', 'CALL', 172, 3.85]]},
     {ticker: 'AAPL', label: 'covered-call', spot: 231, iv: .26, legs: [['sell', 'CALL', 245, 2.10]]},
