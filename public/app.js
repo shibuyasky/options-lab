@@ -1019,7 +1019,10 @@ const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
 /** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
 function showStack(name) {
   if (!stackTabs.some(tab => tab.dataset.stack === name)) return false;
+  const changed = mainContent.dataset.stack !== name;
   mainContent.dataset.stack = name;
+  // A new tab opens at the top, just below the pinned header and tab bar.
+  if (changed) window.scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   for (const tab of stackTabs) {
     const on = tab.dataset.stack === name;
     tab.setAttribute('aria-selected', String(on));
@@ -1039,6 +1042,9 @@ for (const [i, tab] of stackTabs.entries()) {
   });
 }
 window.addEventListener('hashchange', () => showStack(location.hash.slice(1)));
+// Scroll offsets include the pinned tab bar; 0 when it is hidden (signed in).
+new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
+  .observe(document.getElementById('stack-tabs'));
 showStack(location.hash.slice(1)) || showStack('paper');
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'));
 const optionLabRoot = document.getElementById('option-lab');

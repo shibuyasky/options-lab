@@ -33,7 +33,7 @@
   -webkit-font-smoothing: antialiased;
   scrollbar-color: #35425a var(--canvas);
   scrollbar-width: thin;
-  scroll-padding-top: calc(var(--header-height) + 1rem);
+  scroll-padding-top: calc(var(--header-height) + var(--stack-tabs-height, 0px) + 1rem);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -637,7 +637,10 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .overview-header .wheel-search-entry button { font-size: .86rem; padding-inline: .55rem; }
   .overview-header .ticker-note { grid-column: 1 / -1; }
   .terminal-header { position: static; }
-  :root { scroll-padding-top: .75rem; }
+  :root { scroll-padding-top: calc(var(--stack-tabs-height, 0px) + .75rem); }
+  /* The header scrolls away on phones; the tab bar pins to the top on its own. */
+  .stack-tabs { top: 0; padding: .4rem .6rem; }
+  .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: .84rem; padding: .35rem .4rem; }
   .live-metrics-group { font-size: .83rem; }
   .watchlist, .account-summary, .workspace-tabs { scrollbar-width: none; }
   .brand { font-size: 1.09rem; gap: .4rem; }
@@ -745,8 +748,15 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 #toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */
 /* Signed-out stack in 3 tabs (#paper, #finder, #chain). Signed in, the lab lives in the workspace and the bar is hidden. */
-.stack-tabs { display: flex; gap: .25rem; margin: 0 0 1rem; padding: .2rem; background: var(--inset); border: 1px solid var(--line); border-radius: .6rem; overflow-x: auto; }
-.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border-color: transparent; font-weight: 600; min-height: 2.5rem; white-space: nowrap; }
+.stack-tabs {
+  /* Pinned directly under the sticky header (its measured height); below the header's own dropdowns, above page content. */
+  position: sticky; top: var(--header-height); z-index: 19;
+  display: flex; gap: .35rem; padding: .5rem var(--space);
+  background: #0c1622; border-bottom: 1px solid var(--line); box-shadow: 0 6px 14px #02050c40;
+  overflow-x: auto; scrollbar-width: none;
+}
+.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.6rem; white-space: nowrap; }
+.stack-tabs [role=tab]:hover { color: var(--ink); }
 .stack-tabs [role=tab][aria-selected=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
 main[data-mode=live] .stack-tabs { display: none; }
 main:not([data-mode=live])[data-stack=paper] #option-lab-home,

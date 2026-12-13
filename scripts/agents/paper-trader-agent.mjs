@@ -284,6 +284,13 @@ async function audit(browser,width) {
       await page.locator('#open-option-lab').click();
       assert.equal(await page.locator('#stack-tab-chain').getAttribute('aria-selected'),'true','Option Chain opens Chain & Builder');
       assert.match(page.url(),/#chain$/);
+      // The tab bar stays pinned under the header (or at the top on phones, where the header scrolls away) with no gap.
+      await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
+      const pinned=()=>{const t=document.querySelector('#stack-tabs').getBoundingClientRect(),h=document.querySelector('.terminal-header');
+        const top=getComputedStyle(h).position==='sticky'?h.getBoundingClientRect().bottom:0;return scrollY>0 && t.height>0 && Math.abs(t.top-top)<=1;};
+      await page.waitForFunction(pinned,null,{timeout:5000}).catch(()=>bug('Tabs','Tab bar is not pinned below the header while scrolling.','Keep #stack-tabs sticky at the header height.'));
+      await page.locator('#stack-tab-paper').click();
+      await page.waitForFunction(()=>scrollY<2,null,{timeout:5000}).catch(()=>bug('Tabs','Switching tabs did not return to the top.','Scroll to the top on tab change.'));
       await tab(page,'finder');
       await page.locator('#wheel-radar > summary').click();
       await page.locator('#wheel-radar-form textarea').fill(symbols.join(' '));
