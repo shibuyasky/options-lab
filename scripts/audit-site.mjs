@@ -416,7 +416,9 @@ try{
   assert.equal(await evaluate("document.querySelectorAll('.wheel-roll-table thead th').length"),5,'five beginner columns');
   assert.match(roll,/1 lower-strike calls skipped/);
   await renderCheck(step);
-  await evaluate("const s=document.querySelector('#wheel-terminal-controls select');s.value='';s.dispatchEvent(new Event('change'))");
+  assert.match(roll,/Check ex-dividend date/);
+  await evaluate("const s=document.querySelector('.wheel-imports select');s.value='';s.dispatchEvent(new Event('change'))");
+  await until("!document.querySelector('.lab-expiry-bar').hidden");
   report.checks.push(step);
   step='Wheel stress test and payoff chart';
   await evaluate("const stress=document.querySelector('.wheel-scenarios input');stress.value='35';stress.dispatchEvent(new Event('input'))");

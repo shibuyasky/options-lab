@@ -1,11 +1,12 @@
 ---
 title: 01-Architecture
-updated: 2026-12-12
+updated: 2026-12-13
 owner: shared
 tags: [options-lab, architecture]
 ---
 
 # Architecture
+The Paper workspace delegates settlement to `public/paperLedger.js`. It stores cents, reserves assigned lots for each covered call, and marks a ticker at its latest assigned put's quoted spot. Open options carry their entry credit as a liability. Effective basis includes the put credit. The journal measures stock P&L against the unadjusted acquisition strike before adding both credits once. Assignments are manual, session-only events.
 The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, alerts and the journal. `paperWorkspace.js` accounts for cash, reserved collateral and share lots. Practice uses `chainData.js` with frozen portfolio spots. The optional reported source reads authorized chains through the existing GET path and rejects simulated fallback. Paper fills never call an order API. Rescan to evaluate local alerts. Leaving the workspace resets the session.
 [[00-Home]] · [[02-Auth-and-Preview]] · [[03-Wheel-Invariants]] · details in `docs/ARCHITECTURE.md`
 

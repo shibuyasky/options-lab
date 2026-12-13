@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · User requested Wheel Finder expiration and Radar upgrade.
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · Paper Wheel assignment lifecycle and R5.
 
 **Preview · 2026-12-13** · Finder release `45c279d` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) points to `options-miyhzg6wt-kevinmontoya459-5762.vercel.app`. Both widths verified all four horizons and both week reset actions. The cash-only agent filled two practice puts per run and reconciled alerts and journal entries. See [[research/03-paper-agent-ux-findings]].
 
@@ -24,11 +24,11 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
 - [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]]
 - [ ] A8-fix · Neon `ep-hidden-boat` read: run `ALTER TABLE journal VALIDATE CONSTRAINT journal_source_shape;` after `db:migrate`.
-- [ ] R5 · Ex-dividend early-assignment guardrail for short calls · `coveredCallPlaybook.js`, `wheelTerminal.js` + test · [[research/01-market-benchmark-roadmap]]
+- [x] R5 · ITM short calls compare remaining time value with an upcoming per-share dividend. Missing inputs show a reminder. The roll drawer accepts manual scenarios.
+- [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
 
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
-- [ ] P-assign · Paper has no assignment simulation, so covered-call practice needs shares the account never gains. Add lots on put assignment · `public/paperWorkspace.js`
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 

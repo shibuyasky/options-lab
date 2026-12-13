@@ -1013,7 +1013,16 @@ function inspectPosition(action, position) {
 const overview = setupPortfolioOverview(brokerTables, inspectPosition, updateLiveNetLiquidity, () => movedOnly);
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
-const paper = setupPaperWorkspace(account => terminal.setAccount(account));
+const paper = setupPaperWorkspace(account => terminal.setAccount(account), (ticker,basis) => {
+  if (paperWorkspace.hidden || !workspace.hidden) return;
+  showStack('finder');
+  terminal.selectSymbol(ticker);
+  optionLab.coveredCall(basis);
+  const radar = document.getElementById('wheel-radar');
+  radar.open = true;
+  document.querySelector('#wheel-radar-form textarea').value = ticker;
+  void paperDesk.scan([ticker],document.getElementById('wheel-radar-results'),document.getElementById('wheel-radar-status'),null,'CALL');
+});
 const mainContent = document.getElementById('main-content');
 const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
 /** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
@@ -1047,7 +1056,10 @@ window.addEventListener('hashchange', () => showStack(location.hash.slice(1)));
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
 showStack(location.hash.slice(1)) || showStack('paper');
-const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'));
+const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
+  const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
+  optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
+});
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');
 const stagedGuardrailRoot = document.getElementById('lab-staged');
@@ -1077,7 +1089,7 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
     const broker = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'option' && p.ticker === symbol &&
       p.putCall?.toUpperCase() === 'CALL' && Number(p.quantity) < 0).map(p => ({strike: Number(p.strike), expiration: p.expiration}));
     const practice = paperWorkspace.hidden ? [] : paper.snapshot().trades.filter(t => t.kind === 'CALL' && t.ticker === symbol);
-    return [...broker, ...practice.map(t => ({strike: t.strike, expiration: t.expiration}))];
+    return paperWorkspace.hidden ? broker : practice.map(t => ({strike: t.strike, expiration: t.expiration}));
   },
   referenceSpot(symbol) {
     if (!paperWorkspace.hidden) return paper.snapshot().holdings.find(h => h.ticker === symbol)?.price;

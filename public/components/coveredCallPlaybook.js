@@ -84,6 +84,23 @@ export function rollGuardrail(row) {
     detail: 'In the money: roll up and out to ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE for a net credit. Don\'t roll down in strike for upfront cash; that locks in the loss on your shares.'};
 }
 
+// Compare per-share amounts. Only a future ex-date during this call's life can trigger R5.
+export function dividendGuardrail(row, dividend, today) {
+  if (row?.kind === 'PUT' || !(callIntrinsic(row?.spot,row?.strike) > 0)) return null;
+  const valid = date => /^\d{4}-\d\d-\d\d$/.test(date) && Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0,10) === date;
+  const check = {tone:'warn',label:'Check ex-dividend date',
+    detail:'Confirm the upcoming cash dividend and remaining time value before holding this in-the-money call overnight.'};
+  if (!valid(today) || !valid(row.expiration) || !valid(dividend?.date) || dividend.date < today) return check;
+  if (dividend.date === today || dividend.date > row.expiration) return null;
+  const extra = extrinsicPerShare(row);
+  if (extra === null || !finite(dividend.amount) || dividend.amount <= 0) return check;
+  if (extra + 1e-9 >= dividend.amount) return null;
+  return {tone:'bad',label:'Ex-dividend early-assignment risk',
+    detail:'Ex-date ' + dividend.date + ' · $' + dividend.amount.toFixed(2) + ' dividend exceeds $' +
+      extra.toFixed(2) + ' remaining time value per share. Shares may be called away before the ex-date.'};
+}
+
 /** Standard monthly expiration: the third Friday of the month (YYYY-MM-DD). Holiday-shifted Thursday expirations are not detected. */
 export function isStandardMonthly(expiration) {
   const match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(expiration ?? '');

@@ -10,6 +10,11 @@ tags: [options-lab, changelog]
 
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
 
+## 2026-12-13 · Astra · Paper assignment and R5
+- Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits.
+- The Paper agent checks every balance, basis handoff, rules, settlements and the R5 reminder and warning. Its screening table reports IV Rank status, including unavailable data.
+- Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
+
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
 - Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
 - `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].

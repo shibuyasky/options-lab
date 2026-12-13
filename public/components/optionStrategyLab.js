@@ -256,6 +256,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
                 const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', scanSignal)).quotes?.[0];
                 if (quote?.symbol === snapshot.symbol) {
                   info.earnings = quote.earnings ?? info.earnings;
+                  info.exDividend = quote.exDividend;
                   const {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource} = quote;
                   info.volatility = {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource};
                   session.overview = {at:Date.now(),info};
@@ -663,5 +664,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     requestedPreset = preset;
     void pickExpiration(draft.expiration, true);
   }
-  return {open, setMode, setSymbol, applyPreset, coveredCall, setHoldingBasis, updateReference};
+  function paperPositionChanged(ticker,basis) {
+    if (mode !== 'paper' || symbol !== ticker) return;
+    renderWheel.resetRoll();
+    setHoldingBasis(basis);
+  }
+  return {open, setMode, setSymbol, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
 }

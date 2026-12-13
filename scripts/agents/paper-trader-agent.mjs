@@ -4,7 +4,8 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, tab, usd} from './paper-wheel.mjs';
-import {calendarDays} from '../../public/components/optionMath.js';
+import {ivrInBand} from '../../public/components/wheelScore.js';
+import {calendarDays,marketDay} from '../../public/components/optionMath.js';
 import {checkPaper, PRACTICE_WATCHLIST} from '../../public/paperDesk.js';
 import assert from 'node:assert/strict';
 
@@ -138,16 +139,27 @@ async function batch(page,result,canTrade) {
   await tab(page,'paper');
   await page.locator('#paper-ticker').selectOption('');
   const buttons = page.locator('#wheel-radar-results button[data-ticket]');
-  const rows = await buttons.evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
   const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
-  const account = {holdings:await holdings(page),power:result.cash,trades:result.fills};
-  const candidates = rows.map((r,i)=>({r,i})).filter(({r})=>checkPaper(r,account));
-  result.eligible=candidates.length;
-  let cash=result.cash, reserved=0;
-  // A fresh account has no shares: two practice puts. With covering shares, one put and one covered call.
-  for(const kind of account.holdings.some(h=>h.available>=1)?['PUT','CALL']:['PUT','PUT']){
+  const account = {holdings:await holdings(page),power:result.cash,trades:[]};
+  let cash=result.cash, reserved=0, equity=0, net=result.net, basis, put;
+  async function reconcile() {
+    assert.equal(await paperCash(page),cash);
+    assert.equal(await metric('Reserved cash'),reserved);
+    assert.equal(await metric('Available cash'),cash-reserved);
+    assert.equal(await metric('Equity holdings'),equity);
+    assert.equal(await metric('Net liquidity'),net);
+    assert.equal(amount(await page.locator('#account-net').innerText()),net);
+    account.power=cash-reserved;
+    account.holdings=await holdings(page);
+  }
+  result.eligible=0;
+  for (const kind of ['PUT','CALL']) {
     await tab(page,'finder');
-    const pick=candidates.find(({r})=>r.kind===kind && checkPaper(r,account));
+    await buttons.first().waitFor();
+    const rows=await buttons.evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
+    const candidates=rows.map((r,i)=>({r,i})).filter(({r})=>r.kind===kind && checkPaper(r,account));
+    result.eligible+=candidates.length;
+    const pick=candidates.find(({r})=>!put || r.ticker===put.ticker);
     assert.ok(pick,'No qualifying practice '+kind);
     const {r,i}=pick, button=buttons.nth(i);
     const h=account.holdings.find(p=>p.ticker===r.ticker);
@@ -170,12 +182,7 @@ async function batch(page,result,canTrade) {
     assert.equal(await button.innerText(),'Filled '+id);
     cash+=Math.round(100*r.bid);
     if(!call)reserved+=100*r.strike;
-    assert.equal(await paperCash(page),cash);
-    assert.equal(await metric('Reserved cash'),reserved);
-    assert.equal(await metric('Available cash'),cash-reserved);
-    assert.equal(amount(await page.locator('#account-net').innerText()),result.net);
-    account.power=cash-reserved;
-    account.holdings=await holdings(page);
+    await reconcile();
     if(call)assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-1);
     result.fills.push({...r,id,contract,reserve});
     const box=page.locator('#paper-management [data-trade="'+id+'"]');
@@ -188,19 +195,43 @@ async function batch(page,result,canTrade) {
     await box.getByRole('button',{name:'Save rules'}).click();
     assert.match(await box.locator('summary').innerText(),/21 DTE · 50% profit/);
     result.managed++;
-  }
-  result.closing={cash,reserved,power:cash-reserved};
-  await tab(page,'paper');
-  await page.locator('#paper-scan').click();
-  await page.locator('#paper-notice').filter({hasText:/in-target put/}).waitFor();
-  assert.equal(await paperCash(page),cash);
-  const rescanned=await page.locator('#paper-candidates button[data-ticket]').evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
-  for(const f of result.fills){
-    assert.ok(!rescanned.some(r=>r.ticker===f.ticker && r.kind===f.kind && r.expiration===f.expiration && r.strike===f.strike));
-    const box=page.locator('#paper-management [data-trade="'+f.id+'"]');
+    await page.locator('#paper-scan').click();
+    await page.locator('#paper-notice').filter({hasText:/in-target put/}).waitFor();
+    const rescanned=await page.locator('#paper-candidates button[data-ticket]').evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
+    assert.ok(!rescanned.some(q=>q.ticker===r.ticker && q.kind===kind && q.expiration===r.expiration && q.strike===r.strike));
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])assert.ok(await box.getByLabel(name).isChecked());
-    if(f.dte<=21)assert.match(await box.innerText(),/Review now/);
+    if(days<=21)assert.match(await box.innerText(),/Review now/);
+    await assertPaper(page);
+    assert.ok(canTrade());
+    await box.getByRole('button',{name:call?'Simulate Called Away':'Simulate Assignment',exact:true}).click();
+    assert.equal(await box.count(),0);
+    if (!call) {
+      put=r;
+      cash-=reserved;
+      reserved=0;
+      equity=Math.round(r.spot*100);
+      basis=Math.round((r.strike-r.bid)*100)/100;
+      net=cash+equity;
+      await reconcile();
+      assert.deepEqual(account.holdings,[{ticker:r.ticker,shares:100,basis,price:r.spot,available:1}]);
+      result.assignment={basis,cash,equity,net};
+      await page.getByRole('button',{name:'Sell Covered Call',exact:true}).click();
+      assert.match(page.url(),/#finder$/);
+      assert.equal(await page.locator('#lab-symbol').inputValue(),r.ticker);
+      assert.equal(await page.locator('#wheel-cat-cc').getAttribute('aria-pressed'),'true');
+      assert.equal(Number(await page.locator('#wheel-terminal-controls input[type=number]').first().inputValue()),basis);
+    } else {
+      cash+=r.strike*100;
+      equity=0;
+      net=cash;
+      await reconcile();
+      assert.equal(account.holdings.length,0);
+      const stock=Math.round(100*(r.strike-put.strike)), premium=Math.round(100*(put.bid+r.bid));
+      assert.equal(cash,start+stock+premium);
+      assert.equal(await metric('Realized Wheel P&L'),stock+premium);
+      result.closing={cash,reserved,power:cash,stock,premium,pnl:stock+premium};
+    }
   }
 }
 
@@ -214,8 +245,14 @@ async function inspectJournal(page,result) {
   for(const f of result.fills){
     const cells=await rows.filter({hasText:f.id}).locator('td').allInnerTexts();
     assert.equal(cells[0],f.id);
-    assert.deepEqual(cells.slice(2,6),[f.contract,usd(f.bid*100),f.reserve,'21 DTE · 50% profit']);
+    assert.deepEqual(cells.slice(2,6),[f.contract,usd(f.bid*100),'Released','21 DTE · 50% profit']);
     assert.match(cells[6],/modeled/);
+    if(f.kind==='PUT') {
+      assert.ok(cells[7].includes('Assigned') && cells[7].includes('100 shares') && cells[7].includes('basis '+usd(result.assignment.basis)));
+    } else {
+      const {stock,premium,pnl}=result.closing;
+      for(const part of ['Called away','100 shares','stock '+usd(stock),'combined premiums '+usd(premium),'realized '+usd(pnl)])assert.ok(cells[7].includes(part));
+    }
     result.logged++;
   }
   result.journal=true;
@@ -276,7 +313,7 @@ async function audit(browser,width) {
       bug(label,boundary?'Paper boundary lost. Stopped.':e.name==='TimeoutError'?'Control or result timed out at '+width+' px.':'Step did not complete at '+width+' px.',
         'Reproduce from the prior step and verify that the control is visible and actionable.',boundary?0:1);
       console.error(label,e.name,clean(e.message.split('\n').slice(0,2).join(' ')).replace(/https?:\S+/g,'[URL]'));
-      if(essential||boundary||label==='Paper batch')throw Error('Stop paper run');
+      if(essential||boundary||label==='Paper Wheel lifecycle')throw Error('Stop paper run');
     }finally{
       const elapsed=Math.round(performance.now()-then);
       result.timings.push([label,elapsed]);
@@ -349,7 +386,9 @@ async function audit(browser,width) {
           const {simulated,rows,goodCount}=await probeChain(page,symbol,side);
           const spot=amount(await page.locator('#lab-spot').innerText());
           const stats=screenRows(rows,side,spot,position??{},result.cash);
-          result.screens.push({symbol,side,spot,goodCount,simulated,...stats});
+          const raw=await page.locator('#wheel-best-card').getAttribute('data-iv-rank');
+          const regime=raw===null?'Unverified':raw+' · '+(ivrInBand(Number(raw))?'In band':'Blocked');
+          result.screens.push({symbol,side,spot,goodCount,simulated,regime,...stats});
           if(stats.mathErrors)bug('Yield','Displayed yield does not reconcile with bid and collateral on '+symbol+' '+side+'.','Check precision and the stock value used for calls.');
           if(simulated && !await page.locator('#paper-source option[value="reported"]').count())
             gap('Quote quality','Practice model only.','Offer authorized read-only market data.');
@@ -359,9 +398,29 @@ async function audit(browser,width) {
         if(symbol==='NVDA')await step('Strategy Builder '+side,()=>inspectBuilder(page,side));
       }
     }
-    await step('Paper batch',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
+    await step('Paper Wheel lifecycle',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
       !blocked.size && !result.errors && !result.runtime && ![...findings.values()].some(f=>f.level===0)));
     await step('Trade Journal',()=>inspectJournal(page,result));
+    await step('R5 dividend reminder',async()=>{
+      await tab(page,'finder');
+      const drawer=page.locator('.wheel-roll-compare');
+      if(!await drawer.evaluate(d=>d.open))await drawer.locator(':scope > summary').click();
+      const select=drawer.locator('#wheel-roll-source');
+      const spot=amount(await page.locator('#lab-spot').innerText());
+      const choices=await select.locator('option').allTextContents();
+      const index=choices.findIndex(text=>amount(text.split(' call')[0])>0 && amount(text.split(' call')[0])<spot &&
+        calendarDays(text.split(' · ')[1],Date.now())>0);
+      assert.ok(index>=0);
+      await select.selectOption({index});
+      await drawer.getByText('Check ex-dividend date',{exact:true}).waitFor();
+      await drawer.getByLabel('Manual ex-date').fill(marketDay(Date.now()+86400000));
+      await drawer.getByLabel('Cash dividend / share').fill('2.50');
+      await drawer.getByRole('button',{name:'Check dividend',exact:true}).click();
+      await drawer.getByText('Ex-dividend early-assignment risk',{exact:true}).waitFor();
+      await drawer.getByRole('button',{name:'Clear manual dividend'}).click();
+      await drawer.getByText('Check ex-dividend date',{exact:true}).waitFor();
+      result.dividend=true;
+    });
     if(!result.fills.length)idea('Paper lifecycle','No eligible fills to reconcile with Journal or management rules.',
       'Keep a paper trade ID across screening, fill, alerts and the Trade Journal.',1);
     console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',result.eligible,'practice eligible',result.fills.length,'fills');
@@ -385,9 +444,9 @@ async function save(){
     r.fills.length,r.managed,r.journal?r.logged:'Unavailable',r.runtime,r.errors].join(' | ')+' |');
   lines.push('','## Contract screening','',
     'Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the practice watchlist. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.','',
-    '| Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | Also 5–10% | Also covered or funded | Good filter | Missing quote time |',
+    '| Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | IVR 30–70 | Practice yield + collateral | Good filter | Missing quote time |',
     '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
-  for(const r of runs)for(const v of r.screens)lines.push('| '+[r.width,v.symbol,v.side,usd(v.spot),v.seen,v.inWindow,v.delta,v.target,v.ready,v.goodCount,v.missingTimes].join(' | ')+' |');
+  for(const r of runs)for(const v of r.screens)lines.push('| '+[r.width,v.symbol,v.side,usd(v.spot),v.seen,v.inWindow,v.delta,v.regime,v.ready,v.goodCount,v.missingTimes].join(' | ')+' |');
   for(const [i,heading] of sections.entries()){
     lines.push('','## '+heading,'','| Impact | Step | Evidence | Recommended change |','|---|---|---|---|');
     const entries=[...findings.values()].filter(f=>f.section===i).sort((a,b)=>a.level-b.level);
@@ -398,7 +457,10 @@ async function save(){
   for(const r of runs){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
     if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
-    if(r.closing)lines.push('- '+r.width+' px after fills · cash '+usd(r.closing.cash)+' · reserved '+usd(r.closing.reserved)+' · available '+usd(r.closing.power)+'.');
+    if(r.dividend)lines.push('- '+r.width+' px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.');
+    if(r.assignment)lines.push('- '+r.width+' px · Put assigned → 100 shares at '+usd(r.assignment.basis)+' effective basis · cash '+usd(r.assignment.cash)+' · equity '+usd(r.assignment.equity)+' · net '+usd(r.assignment.net)+'.');
+    if(r.closing)lines.push('- '+r.width+' px · Called away → stock '+usd(r.closing.stock)+' + combined premiums '+usd(r.closing.premium)+' = realized '+usd(r.closing.pnl)+'.');
+    if(r.closing)lines.push('- '+r.width+' px after settlement · cash '+usd(r.closing.cash)+' · reserved '+usd(r.closing.reserved)+' · available '+usd(r.closing.power)+'.');
     lines.push('- '+r.width+' px · '+r.timings.length+' steps · slowest '+slow.map(([s,t])=>s+' '+t+' ms').join(', ')+'.');
     for(const f of r.fills)lines.push('- '+r.width+' px · '+f.id+' · '+f.contract+' · credit '+usd(f.bid*100)+' · '+f.monthly.toFixed(2)+'% per 30 days · '+f.dte+' DTE · modeled Δ '+f.delta.toFixed(4)+' · score '+f.score+' · reserve '+f.reserve+'.');
   }
@@ -420,5 +482,5 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
 }

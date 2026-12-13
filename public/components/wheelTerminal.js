@@ -5,7 +5,7 @@ import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {contractPlan, copyText} from './tradePlan.js';
 import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
-import {CEILING_DTE, ceilingPlan, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
+import {CEILING_DTE, ceilingPlan, dividendGuardrail, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 const fixed = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : '—';
@@ -183,6 +183,14 @@ function playbookPanel(rows, chain, costBasis, selectedKey, onSelect, rollState,
   wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE, monthly expirations preferred'));
   // Never offer a ceiling that would lock in a loss against the original share cost basis.
   const protectedBasis = Number.isFinite(costBasis) && costBasis > 0;
+  for (const held of heldCalls) {
+    const row = rows.find(r => r.expiration === held.expiration && r.strike === held.strike) ?? {...held,spot:chain.spot};
+    const warning = dividendGuardrail(row,rollState.dividend ?? row.exDividend ?? chain.exDividend,marketToday());
+    if (!warning) continue;
+    const line = node('p',undefined,'wheel-note');
+    line.append(badge(warning),document.createTextNode(' ' + usd(held.strike) + ' · ' + held.expiration + ' · ' + warning.detail));
+    wrap.append(line);
+  }
   const unfiltered = selectCeilings(rows);
   const ceilings = protectedBasis ? selectCeilings(rows.filter(row => row.strike >= costBasis))
     .map((ceiling, i) => ({...ceiling, belowBasis: !ceiling.row && Boolean(unfiltered[i].row)})) : unfiltered;
@@ -269,11 +277,50 @@ function rollComparator(rows, chain, state, onChange, held) {
   drawer.append(label);
   // The only red alert: the call the user selected.
   const guard = rollGuardrail(current);
-  if (guard) { const p = node('p', undefined, 'wheel-note'); p.append(badge(guard), document.createTextNode(' ' + guard.detail)); drawer.append(p); }
+  const dividend = dividendGuardrail(current,state.dividend ?? current.exDividend ?? chain.exDividend,marketToday());
+  if (dividend && !held.some(h => h.expiration === current.expiration && h.strike === current.strike)) {
+    const p = node('p',undefined,'wheel-note');
+    p.append(badge(dividend),document.createTextNode(' ' + dividend.detail));
+    drawer.append(p);
+  }
+  if (guard && !(guard.key === 'wait' && dividend?.tone === 'bad')) {
+    const p = node('p', undefined, 'wheel-note');
+    p.append(badge(guard), document.createTextNode(' ' + guard.detail));
+    drawer.append(p);
+  }
+  const form = node('form',undefined,'wheel-radar-form');
+  const exDate = node('input'), amount = node('input');
+  exDate.type = 'date';
+  amount.type = 'number';
+  amount.min = '0.0001';
+  amount.step = 'any';
+  exDate.required = amount.required = true;
+  exDate.value = state.dividend?.date ?? '';
+  amount.value = state.dividend?.amount ?? '';
+  for (const [text,input] of [['Manual ex-date',exDate],['Cash dividend / share ($)',amount]]) {
+    const field = node('label',text);
+    field.append(input);
+    form.append(field);
+  }
+  const apply = node('button','Check dividend');
+  apply.type = 'submit';
+  form.append(apply);
+  form.onsubmit = event => {
+    event.preventDefault();
+    state.dividend = {date:exDate.value,amount:amount.valueAsNumber};
+    onChange();
+  };
+  if (state.dividend) {
+    const clear = node('button','Clear manual dividend');
+    clear.type = 'button';
+    clear.onclick = () => { state.dividend = null; onChange(); };
+    form.append(clear);
+  }
+  drawer.append(form);
   const notice = {close: 'Closing quotes: plan only. Re-check bid and ask at the open before rolling.', simulated: 'Simulated practice quotes, not market prices.',
     manual: 'Imported snapshot quotes: check their quote times before rolling.'}[chain.dataSource];
   if (notice) drawer.append(node('p', notice, 'wheel-note'));
-  for (const warning of warnings.filter(w => w.key !== 'debit')) {
+  for (const warning of warnings.filter(w => w.key !== 'debit' && !(w.key === 'wait' && dividend?.tone === 'bad'))) {
     const p = node('p', undefined, 'wheel-note');
     p.append(badge({label: {wait: 'Wait', down: 'No roll-downs', 'no-quote': 'No quote', 'source-quote': 'Check buy-back quote'}[warning.key], tone: warning.tone}), document.createTextNode(' ' + warning.detail));
     drawer.append(p);
@@ -494,6 +541,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
       : ['.wheel-roll-compare > summary','.copy-plan','.inspect-wheel','.wheel-scenarios input']
         .find(key => focused?.matches(key));
     card.replaceChildren();
+    delete card.dataset.ivRank;
     queueMicrotask(() => {
       if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
       const slider = card.querySelector('.wheel-scenarios input');
@@ -519,6 +567,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
     const chains = manual || !search ? [chain] : selectedChains(search.chains, search.week);
     const now = Date.now();
     const gate = {ivRank: search?.volatility?.ivRank ?? null, premium, horizon};
+    if (!manual && Number.isFinite(gate.ivRank)) card.dataset.ivRank = String(gate.ivRank);
     const rated = history ? closingComparison(chains,side,costBasis,gate) : wheelDecision(chains, side, now, costBasis, gate);
     // Expire a recommendation even when a background request stalls or fails.
     if (chain.dataSource === 'live') {
@@ -534,6 +583,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
       const source = chainFor.get(row.expiration) ?? chain;
       row.feed = row.provider ?? source.provider;
       row.stockAt = source.asOf;
+      row.exDividend ??= source.exDividend ?? (!manual ? search?.exDividend : null);
     }
     // Simulated earnings dates are only meaningful next to a simulated chain; never flag a real quote with one.
     const earnings = !manual && /^\d{4}-\d\d-\d\d$/.test(search?.earnings?.date ?? '') && (['estimated', 'confirmed'].includes(search.earnings.status) ||
@@ -604,6 +654,11 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
       card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
         (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
       const playbookRows = chain.dataSource === 'live' && !history ? rows.filter(row => row.freshUntil >= now) : rows;
+      if (rollState.symbol !== chain.symbol) {
+        rollState.symbol = chain.symbol;
+        rollState.dividend = null;
+        rollState.key = null;
+      }
       card.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
         ceilingKey = key;
         render(snapshot);
@@ -638,7 +693,10 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
   puts.onclick = () => { side = 'PUT'; render(snapshot); };
   calls.onclick = () => { side = 'CALL'; render(snapshot); };
   filter.onclick = () => { goodOnly = !goodOnly; render(snapshot); };
+  render.resetRoll = () => { rollState.key = null; rollState.open = null; };
   render.resetBasis = () => {
+    rollState.dividend = null;
+    render.resetRoll();
     basisInput.value = '';
     premiumInput.value = '';
     premium = null;

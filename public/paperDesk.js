@@ -8,7 +8,7 @@ import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './c
 export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
 const identity = r => [r.ticker,r.kind,r.expiration,r.strike].join('/');
 const label = r => [r.ticker,r.kind,r.expiration,money(r.strike)].join(' · ');
-const credit = r => Math.round(r.bid * 100);
+const credit = r => Math.round(r.bid * 100) * (r.contracts ?? 1);
 const modeName = r => r.source === 'simulated' ? 'Practice · Simulated Quote · modeled Δ' :
   r.lastClose ? 'Market Closed · Last Close ' + r.closeAt + ' · ' + r.provider + ' · reported Δ' : r.provider + ' · reported Δ';
 
@@ -31,7 +31,7 @@ export function checkPaper(row, account, now = Date.now()) {
       !(row.bid > 0 && row.spot > 0 && row.strike > 0 && spread !== null && spread <= 20 && row.volume >= 1 && row.openInterest >= 10) ||
       !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && monthly >= 5 && monthly <= 10 && score >= GOOD_SCORE) ||
       Math.abs(row.delta) > .30 || (call ? row.delta < 0 : row.delta > 0) ||
-      (call ? !(h.available >= 1 && h.shares >= 100 && h.basis > 0 && row.strike >= Math.max(h.basis,row.spot)) :
+      (call ? !(h.available >= 1 && h.shares >= 100 && h.basis > 0 && row.strike >= Math.max(h.coverBasis ?? h.basis,row.spot)) :
         !(row.strike <= row.spot && account.power >= row.strike * 100)) ||
       account.trades.some(t => identity(t) === identity(row))) return null;
   return {...row, dte, monthly, score};
@@ -75,6 +75,14 @@ export function ruleStatus(trade, ask, now = Date.now()) {
     trade.profit && Number.isFinite(ask) && ask >= 0 && ask <= trade.bid / 2 && 'Profit target reached'].filter(Boolean).join(' · ');
 }
 
+function settlementText(event) {
+  const title = event.type + ' · ' + event.date + ' · ' + event.shares + ' shares · ';
+  return title + (event.type === 'Assigned' ?
+    money(event.amount) + ' paid · basis ' + money(event.basis) + '/share' :
+    money(event.amount) + ' received · stock ' + money(event.stock) + ' · combined premiums ' +
+      money(event.premium) + ' · realized ' + money(event.pnl));
+}
+
 function button(text, action) {
   const b = node('button', text);
   b.type = 'button';
@@ -82,14 +90,14 @@ function button(text, action) {
   return b;
 }
 
-export function setupPaperDesk(paper, api, showPaper = () => {}) {
+export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}) {
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
   let controller;
   const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
   function render() {
-    const {trades} = paper.snapshot();
+    const {trades,journal:entries} = paper.snapshot();
     management.replaceChildren();
     if (trades.length) management.append(node('h3','Manage open paper trades'));
     for (const t of trades) {
@@ -113,11 +121,24 @@ export function setupPaperDesk(paper, api, showPaper = () => {}) {
         feedback(notice, t.id + ' · ' + rules(t) + ' saved. Alerts only.');
       }), node('p', 'Last ask ' + money(t.mark) + ' · buyback target ≤ ' + money(Math.floor(t.bid * 50 + 1e-8)/100) +
         ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + t.markAt));
+      box.append(button(t.kind === 'PUT' ? 'Simulate Assignment' : 'Simulate Called Away', () => {
+        if (!active()) return;
+        const event = paper.assign(t.id,marketDay(Date.now()));
+        if (!event) return feedback(notice,'Position already closed or collateral unavailable.','error');
+        onPositionChange(t.ticker);
+        controller?.abort();
+        el('candidates').replaceChildren();
+        document.getElementById('wheel-radar-results').replaceChildren();
+        feedback(document.getElementById('wheel-radar-status'),'');
+        render();
+        feedback(notice,t.ticker + ' · ' + settlementText(event),'success');
+      }));
       management.append(box);
     }
-    journal.replaceChildren(trades.length ? dataTable('Paper Trade Journal',
-      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source'],trades.map(t =>
-        [t.id,t.opened,label(t),money(credit(t)),t.kind === 'PUT' ? money(t.strike*100) : '100 shares',rules(t),modeName(t)])) :
+    journal.replaceChildren(entries.length ? dataTable('Paper Trade Journal',
+      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source','Settlement'],entries.map(t =>
+        [t.id,t.opened,label(t),money(credit(t)),t.settlement ? 'Released' : t.kind === 'PUT' ? money(t.strike*100*t.contracts) : t.contracts*100+' shares',
+          rules(t),modeName(t),t.settlement ? settlementText(t.settlement) : 'Open'])) :
       node('p','No paper fills this session.'));
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
@@ -163,11 +184,12 @@ export function setupPaperDesk(paper, api, showPaper = () => {}) {
           const state = paper.snapshot();
           const trade = checkPaper(r,state);
           if (!trade) return feedback(status,'Ticket expired, already sold or no longer eligible. Rescan.', 'error');
-          trade.id = 'P-' + (state.trades.length + 1);
+          trade.id = 'P-' + (state.journal.length + 1);
           trade.opened = marketDay(Date.now());
           trade.mark = trade.ask;
           trade.markAt = trade.quoteAt;
           if (!paper.record(trade)) return feedback(status,'Coverage changed. Rescan.', 'error');
+          onPositionChange(trade.ticker);
           sell.disabled = true;
           sell.textContent = 'Filled ' + trade.id;
           render();
