@@ -77,3 +77,29 @@ test('expected-move distance: OTM puts and calls in σ, ITM negative, null witho
   assert.equal(low.score, high.score, 'display only: the score ignores the expected move');
   assert.equal(low.pick, high.pick);
 });
+
+test('term structure: ATM IV per expiry within 1–45 DTE, nearest first, inversion only when the front is >5% above the back', async () => {
+  // @ts-ignore Browser ES module
+  const {termStructure} = await import('../public/components/wheelSearch.js');
+  const atm = (date: string, iv: number) => ({...chain(date, 3, -.25), calls: [{strike: 128, iv}], puts: [{strike: 128, iv}]});
+  const normal = termStructure([atm('2026-12-31', .40), atm('2026-12-15', .36), atm('2026-12-01', .9), atm('2027-02-01', .3)], now);
+  assert.deepEqual(normal.points.map((p: {expiration: string}) => p.expiration), ['2026-12-15', '2026-12-31'], '0 DTE and >45 DTE are left out');
+  assert.equal(normal.inverted, false);
+  assert.equal(termStructure([atm('2026-12-15', .42), atm('2026-12-31', .40)], now).inverted, false, 'within 5% is not inverted');
+  assert.equal(termStructure([atm('2026-12-15', .50), atm('2026-12-31', .40)], now).inverted, true);
+  assert.deepEqual(termStructure([atm('2026-12-15', .5)], now), {points: [{expiration: '2026-12-15', dte: 14, iv: .5}], inverted: false}, 'one point is never inverted');
+  assert.deepEqual(termStructure([{...chain('2026-12-15', 3, -.25), calls: undefined}], now).points, [], 'no IV, no point');
+});
+
+test('IV context text: source label, rich or thin premium, short history, nothing without data', async () => {
+  // @ts-ignore Browser ES module
+  const {ivContext, termText} = await import('../public/components/wheelTerminal.js');
+  const vol = {analyticsSource: 'delayed', ivRank: 62.4, ivPercentile: 70, iv30: 38.2, hv30: 31, ivHistoryDays: 180};
+  assert.equal(ivContext(vol), 'Delayed IV · Rank 62 · Percentile 70 · IV30 38.2% vs HV30 31.0% · IV above realized · from 180 days of history');
+  assert.match(ivContext({...vol, analyticsSource: 'simulated', hv30: 45, ivHistoryDays: 252}), /^Simulated IV .* IV at or below realized$/);
+  assert.equal(ivContext({...vol, ivRank: null, hv30: null, ivHistoryDays: 300}), 'Delayed IV · Rank — · Percentile 70 · IV30 38.2%');
+  for (const bad of [null, undefined, {...vol, analyticsSource: 'unavailable'}, {...vol, iv30: null}]) assert.equal(ivContext(bad), null);
+  assert.equal(termText({points: [{expiration: '2026-12-15', iv: .5}], inverted: false}), null);
+  assert.equal(termText({points: [{expiration: '2026-12-15', iv: .5}, {expiration: '2027-01-02', iv: .4}], inverted: true}),
+    'Term structure (ATM IV): 12/15 50.0% → 1/2 40.0% · Inverted: the front month prices an event');
+});

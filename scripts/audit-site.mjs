@@ -58,7 +58,8 @@ const api=(route,q)=>{
       return {data:{entries:rows.slice(start,start+1),hasMore,nextCursor:hasMore?String(start+1):null,
         summary:{total:2,auto:1,manual:1,closed:1,wins:1,netCents:12500}}};
     }
-    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'}}))};
+    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+      analyticsSource:'delayed',ivRank:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
@@ -300,6 +301,10 @@ try{
   step='Option Chain: Wheel terminal CSP/CC, Plain English/Full Chain and Good Contracts Only';
   await evaluate("document.querySelector('#tab-portfolio').click(); const f=document.querySelector('#panel-portfolio .wheel-search-entry'); f.elements.ticker.value='NVDA';f.requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('NVDA') && document.querySelector('#wheel-best-card').textContent.includes('2 of 2 listed expirations checked')");
+  // IV context strip: overview analytics with their source label, and a well-formed term-structure line when the chains carry IV.
+  await until("document.querySelector('#wheel-best-card .wheel-iv-strip')?.textContent.includes('Delayed IV · Rank 62 · Percentile 70')");
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')).every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent))"),'IV strip lines');
+  report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
   assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/Your 5–10% monthly target scales/);
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){

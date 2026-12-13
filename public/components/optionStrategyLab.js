@@ -208,6 +208,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
             try {
               const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', session.controller.signal)).quotes?.[0];
               result.earnings = quote?.symbol === snapshot.symbol && quote.earnings ? quote.earnings : {date: null, status: 'unavailable'};
+              const {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource} = quote?.symbol === snapshot.symbol ? quote : {};
+              result.volatility = {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource};
             } catch { session.controller.signal.throwIfAborted(); result.earnings = {date: null, status: 'unavailable'}; }
           } catch { result = {error:true}; }
           finally { discovery.pending = false; }

@@ -1,5 +1,14 @@
 import {rateContracts, GOOD_SCORE, TARGET_30D} from './wheelScore.js';
 import {chainIv, expectedMove} from './chainData.js';
+import {calendarDays} from './optionMath.js';
+
+/** ATM IV per scanned expiration (1–45 DTE), nearest first. Inverted = front IV more than 5% above the back:
+ * options price an event before the back month. Display only. */
+export function termStructure(chains, now = Date.now()) {
+  const points = chains.map(chain => ({expiration: chain.expiration, dte: calendarDays(chain.expiration, now), iv: chainIv(chain)}))
+    .filter(p => p.iv > 0 && p.dte > 0 && p.dte <= 45).sort((a, b) => a.dte - b.dte);
+  return {points, inverted: points.length >= 2 && points[0].iv > points.at(-1).iv * 1.05};
+}
 
 /** Strike distance from spot in 1σ expected moves to expiration (that expiry's ATM IV). Positive = out of the money.
  * Display only: never part of the score or the pick. Null without IV or at 0 DTE. */

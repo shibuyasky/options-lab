@@ -17,6 +17,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-12 · Opus · R3 IV context strip
+- **Changed:** the Wheel card shows overview IV Rank, IV Percentile and IV30 vs HV30 with the source label (a short history is flagged), plus ATM IV term structure across the scanned 1–45 DTE chains with an SVG sparkline and an inversion flag (front > back × 1.05). Display only. Close reviews use the review clock and omit today's IV rank.
+- **Evidence:** typecheck and build pass; tests 250 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with the strip and term structure checked in the browser.
+- **Open:** no inversion check needs a minimum DTE span between front and back; the ATM IV uses the nearest strike that reports an IV, without a quote-quality filter.
+
 ## 2026-12-12 · Opus · R1 expected move + queue clear
 - **Changed:** Wheel ranked table gains a sortable "Move (1σ)" column (strike distance in expected moves, ATM IV per expiry, display only) with an inside-move marker; server feeds use one `liveTime` window (2 min back, 5 s forward); journal keeps loaded pages after edits, computes the summary on first pages only, and disables Load more while busy; A8 migration written.
 - **Evidence:** typecheck and build pass; tests 248 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with new Move-column browser assertions.

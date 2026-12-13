@@ -1,5 +1,6 @@
 import {node} from '../ui.js';
-import {wheelDecision, closingComparison, termTarget} from './wheelSearch.js';
+import {wheelDecision, closingComparison, termStructure, termTarget} from './wheelSearch.js';
+import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {contractPlan, copyText} from './tradePlan.js';
@@ -96,6 +97,38 @@ function scenarioStrip(row, side, chain, below, costBasis = null) {
   draw();
   wrap.append(header, grid);
   return wrap;
+}
+
+/** One line of volatility context from the market overview, or null when the feed has none. Display only. */
+export function ivContext(vol) {
+  if (!vol || !['live', 'delayed', 'simulated'].includes(vol.analyticsSource) || !Number.isFinite(vol.iv30)) return null;
+  const whole = value => Number.isFinite(value) ? String(Math.round(value)) : '—';
+  const realized = Number.isFinite(vol.hv30) ? ' vs HV30 ' + vol.hv30.toFixed(1) + '%' +
+    (vol.iv30 > vol.hv30 ? ' · IV above realized' : ' · IV at or below realized') : '';
+  // A one-year rank needs ~252 sessions; say so when the history is shorter.
+  const days = vol.ivHistoryDays > 0 && vol.ivHistoryDays < 252 ? ' · from ' + vol.ivHistoryDays + ' days of history' : '';
+  return sourceLabel(vol.analyticsSource) + ' IV · Rank ' + whole(vol.ivRank) + ' · Percentile ' + whole(vol.ivPercentile) +
+    ' · IV30 ' + vol.iv30.toFixed(1) + '%' + realized + days;
+}
+
+/** Term structure line (ATM IV by expiration), or null with fewer than two points. */
+export function termText({points, inverted}) {
+  if (points.length < 2) return null;
+  const day = date => Number(date.slice(5, 7)) + '/' + Number(date.slice(8, 10));
+  return 'Term structure (ATM IV): ' + points.map(p => day(p.expiration) + ' ' + (p.iv * 100).toFixed(1) + '%').join(' → ') +
+    (inverted ? ' · Inverted: the front month prices an event' : ' · No inversion');
+}
+
+function sparkline(points) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const ivs = points.map(p => p.iv), low = Math.min(...ivs), span = Math.max(...ivs) - low || 1;
+  svg.setAttribute('viewBox', '0 0 100 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('wheel-term-spark');
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+  line.setAttribute('points', points.map((p, i) => (i * 100 / (points.length - 1)).toFixed(1) + ',' + (22 - 20 * (p.iv - low) / span).toFixed(1)).join(' '));
+  svg.append(line);
+  return svg;
 }
 
 function badge(info) {
@@ -504,6 +537,18 @@ export function setupWheelTerminal(root, inspect) {
     card.append(node('strong', best ? (history ? 'Highest rated at close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
     if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
+    if (!manual && search) {
+      // Volatility context: informational only, never part of the score or the pick.
+      // A close review uses its own clock, as scoring does; today's IV rank would not belong next to a past close.
+      const vol = history ? null : ivContext(search.volatility);
+      const term = termStructure(search.chains, history ? Date.parse(chain.reviewAt) : now), shape = termText(term);
+      if (vol || shape) {
+        const strip = node('div', undefined, 'wheel-iv-strip');
+        if (vol) strip.append(node('p', vol, 'wheel-note'));
+        if (shape) { const p = node('p', shape, 'wheel-note' + (term.inverted ? ' wheel-term-inverted' : '')); p.prepend(sparkline(term.points)); strip.append(p); }
+        card.append(strip);
+      }
+    }
 
     if (earnings && rows.some(row => row.earningsFlag)) card.append(node('p', 'Earnings ' + ({simulated: '(simulated) ', confirmed: 'on '}[earnings.status] ?? 'expected ') + earnings.date +
       ': ' + rows.filter(row => row.earningsFlag).length + ' of ' + rows.length + ' contracts span the report and are badged. Scores are unchanged; weigh the gap risk yourself.', 'wheel-note'));
