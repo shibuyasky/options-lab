@@ -7,6 +7,8 @@ const cache = new Map();
 let listCount = 0;
 
 export async function lookupSymbols(query, signal, {typeahead = false} = {}) {
+  // The search API requires a signed-in workspace. Paper accepts ticker symbols locally.
+  if (globalThis.document?.getElementById('workspace')?.hidden) return null;
   const q = String(query ?? '').trim().replace(/\s+/g, ' ');
   if (!q) return null;
   const key = (typeahead ? 't:' : 's:') + q.toUpperCase();
