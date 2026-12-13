@@ -149,6 +149,9 @@ export function rollChecks(rows) {
     .sort((a, b) => order[a.guardrail.key] - order[b.guardrail.key] || (a.row.dte ?? 0) - (b.row.dte ?? 0) || a.row.strike - b.row.strike);
 }
 
+// Rules for opening a new Wheel call, not quote problems: a roll target may sit outside them on purpose.
+const SELL_ONLY = ['Reported delta', 'Delta outside', 'ITM premium', 'Outside the 0–45', 'Call strike below'];
+
 /** A call within this percent below spot counts as near the money for roll planning. */
 export const NEAR_ITM_PCT = 3;
 const cents = value => Math.round(value * 100) / 100;
@@ -187,7 +190,7 @@ export function rollCandidates(current, rows, {spot} = {}) {
     const net = cents(row.bid - current.ask);
     candidates.push({row, strike: row.strike, expiration: row.expiration, dte: row.dte, credit: row.bid, buyBack: current.ask,
       net, netContract: cents(net * SHARES_PER_CONTRACT), kind: net >= 0 ? 'credit' : 'debit', strikeGain: cents(row.strike - current.strike),
-      issues: [...(row.reasons ?? [])],
+      issues: (row.reasons ?? []).filter(reason => !SELL_ONLY.some(prefix => reason.startsWith(prefix))),
       upsidePct: price === null ? null : cents(100 * (row.strike - price) / price), fomo: fomoPoint(row.strike, row.bid),
       annualizedPct: price === null ? null : cents(100 * net / price * 365 / extraDays)});
   }

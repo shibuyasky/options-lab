@@ -1,15 +1,14 @@
 import {node} from '../ui.js';
-import {wheelDecision, closingComparison, isLastClose, termStructure, termTarget} from './wheelSearch.js';
+import {wheelDecision, closingComparison, isLastClose, termStructure} from './wheelSearch.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
 import {contractPlan, copyText} from './tradePlan.js';
 import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
-import {CEILING_DTE, ceilingPlan, ivQuality, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
+import {CEILING_DTE, ceilingPlan, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 const fixed = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : '—';
-const count = value => Number.isFinite(value) ? value.toLocaleString('en-US') : '—';
 
 function scorePill(score) {
   return node('span', score + '% ' + scoreTier(score), 'wheel-score-pill wheel-score-' + scoreTone(score));
@@ -55,8 +54,6 @@ function verdictPanel(kind, title, row, side, chain) {
     panel.append(p);
   }
   if(kind === 'best' && row.collateral > 0 && row.dte > 0){
-    const [low,high]=termTarget(row);
-    panel.append(node('p', 'Your 5–10% monthly target scales to '+usd(low)+'–'+usd(high)+' in gross credit over '+row.dte+' days on '+usd(row.collateral)+(side==='PUT'?' cash reserved.':' of covering shares.')+' The 30-day equivalent assumes the same pace and is not a forecast.'));
     panel.append(node('p', (row.provider??chain.provider)+' · '+row.source+' · quoted '+(row.quoteAt??'time unavailable')+' · bid '+usd(row.bid)+' / ask '+usd(row.ask)+'.'));
   }
   return panel;
@@ -180,7 +177,7 @@ function ceilingCard(ceiling, chain, costBasis, selected) {
   return card;
 }
 
-function playbookPanel(rows, chain, costBasis, selectedKey, onSelect, rollState, onRollChange) {
+function playbookPanel(rows, chain, costBasis, selectedKey, onSelect, rollState, onRollChange, heldCalls = []) {
   const wrap = node('section', undefined, 'wheel-playbook');
   wrap.setAttribute('aria-label', 'Covered Call Ceiling & Roll Playbook');
   wrap.append(node('h3', 'Covered Call Ceiling & Roll Playbook · ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE, monthly expirations preferred'));
@@ -213,40 +210,54 @@ function playbookPanel(rows, chain, costBasis, selectedKey, onSelect, rollState,
   }
   wrap.append(node('p', 'Effective break-even = cost basis − premium. FOMO point = strike + premium: above it, keeping the shares would have paid more than the call. ' +
     (Number.isFinite(costBasis) && costBasis > 0 ? 'Using your cost basis of ' + usd(costBasis) + '.' : 'Enter your cost basis above; break-even uses today’s price until you do.'), 'wheel-note'));
-  const checks = rollChecks(rows);
-  const roll = node('div', undefined, 'wheel-roll-checks');
-  roll.append(node('h4', 'ITM roll guardrails'));
-  if (!checks.length) roll.append(node('p', 'No call in this chain is in the money, so there is nothing to roll.', 'wheel-note'));
-  else {
-    const list = node('ul');
-    for (const {row, guardrail} of checks.slice(0, 6)) {
-      const item = node('li');
-      item.append(badge(guardrail), node('span', ' ' + usd(row.strike) + ' · ' + row.expiration + ' — ' + guardrail.detail));
-      list.append(item);
-    }
-    roll.append(list);
-    if (checks.length > 6) roll.append(node('p', (checks.length - 6) + ' more in-the-money calls flagged; switch to Show all to see them in the table.', 'wheel-note'));
-  }
-  wrap.append(roll, rollComparator(rows, chain, rollState, onRollChange));
+  wrap.append(rollComparator(rows, chain, rollState, onRollChange, heldCalls));
   return wrap;
 }
 
 const sourceKey = row => (row.ticker ?? '') + '|' + row.expiration + '|' + row.strike;
 const signedUsd = value => (value < 0 ? '−' : '+') + usd(Math.abs(value));
 
-/** Roll up-and-out comparator: pick the short call you hold, see later 21-45 DTE calls at the same or a higher strike. */
-function rollComparator(rows, chain, state, onChange) {
+/**
+ * The short call to plan for: one the user holds on this ticker, else the highest strike at or below the stock price
+ * (at the money or slightly in the money; deep-ITM calls are rarely the one held), nearest expiry; else the closest OTM.
+ */
+export function defaultRollSource(sources, spot, held = []) {
+  const mine = sources.find(row => held.some(h => h.strike === row.strike && h.expiration === row.expiration));
+  if (mine) return mine;
+  const itm = sources.filter(row => row.strike <= spot).sort((a, b) => b.strike - a.strike || a.dte - b.dte);
+  return itm[0] ?? [...sources].sort((a, b) => a.strike - b.strike || a.dte - b.dte)[0];
+}
+
+/** One plain-English sentence on the roll for the selected call. */
+export function rollTakeaway(candidates) {
+  const clean = candidates.filter(item => !item.issues.length);
+  const credit = clean.find(item => item.kind === 'credit');
+  if (credit) return 'You can roll up and out to the ' + usd(credit.strike) + ' call (' + credit.expiration + ') for a ' + signedUsd(credit.netContract) + ' net credit.';
+  if (!candidates.length) return 'No later call at this strike or higher has a bid, so there is no roll to compare.';
+  if (!clean.length) return 'Every roll quote fails a quote check. Re-check bids and asks before deciding.';
+  const cheapest = clean.reduce((best, item) => item.net > best.net ? item : best);
+  return 'Rolling this call costs at least ' + usd(-cheapest.netContract) + ' — it may be better to let the shares be called away.';
+}
+
+const rollStatus = item => item.issues.length ? 'Check quote' : item.kind === 'debit' ? 'Costs money' : 'Good roll';
+const th = (title, tip) => { const cell = node('th', title); if (tip) cell.title = tip; return cell; };
+
+/** Roll tools in one accordion: collapsed unless the user holds a short call on this ticker. */
+function rollComparator(rows, chain, state, onChange, held) {
   const spot = Number.isFinite(chain.spot) ? chain.spot : null;
   const sources = rollSources(rows, spot);
   const drawer = node('details', undefined, 'wheel-roll-compare');
-  drawer.open = state.open;
+  drawer.open = state.open ?? held.length > 0;
   drawer.addEventListener('toggle', () => { state.open = drawer.open; });
-  drawer.append(node('summary', 'Compare roll candidates (' + sources.length + ' in or near the money)'));
+  drawer.append(node('summary', 'Already holding a short call? Compare roll options'));
+  if (rollChecks(rows).length) drawer.append(node('p', 'Tip: Deep in-the-money calls have little time value left and may be assigned early.', 'wheel-note wheel-roll-tip'));
   if (!sources.length) {
     drawer.append(node('p', 'No call is in the money or within ' + NEAR_ITM_PCT + '% of the stock price with an ask to buy it back.', 'wheel-note'));
     return drawer;
   }
-  const current = sources.find(row => sourceKey(row) === state.key) ?? sources[0];
+  const current = sources.find(row => sourceKey(row) === state.key) ?? defaultRollSource(sources, spot, held);
+  const {candidates, warnings} = rollCandidates(current, rows, {spot});
+  drawer.append(node('p', rollTakeaway(candidates), 'wheel-roll-takeaway'));
   const select = node('select');
   select.id = 'wheel-roll-source';
   for (const row of sources) select.add(new Option(usd(row.strike) + ' call · ' + row.expiration + ' · ' + row.dte + ' DTE · ask ' + usd(row.ask), sourceKey(row)));
@@ -256,34 +267,50 @@ function rollComparator(rows, chain, state, onChange) {
   label.htmlFor = select.id;
   label.append(select);
   drawer.append(label);
+  // The only red alert: the call the user selected.
+  const guard = rollGuardrail(current);
+  if (guard) { const p = node('p', undefined, 'wheel-note'); p.append(badge(guard), document.createTextNode(' ' + guard.detail)); drawer.append(p); }
   const notice = {close: 'Closing quotes: plan only. Re-check bid and ask at the open before rolling.', simulated: 'Simulated practice quotes, not market prices.',
     manual: 'Imported snapshot quotes: check their quote times before rolling.'}[chain.dataSource];
   if (notice) drawer.append(node('p', notice, 'wheel-note'));
-  const {candidates, warnings} = rollCandidates(current, rows, {spot});
-  for (const warning of warnings) {
+  for (const warning of warnings.filter(w => w.key !== 'debit')) {
     const p = node('p', undefined, 'wheel-note');
-    p.append(badge({label: {wait: 'Wait', down: 'No roll-downs', debit: 'Debit only', 'no-quote': 'No quote', 'source-quote': 'Check buy-back quote'}[warning.key], tone: warning.tone}), document.createTextNode(' ' + warning.detail));
+    p.append(badge({label: {wait: 'Wait', down: 'No roll-downs', 'no-quote': 'No quote', 'source-quote': 'Check buy-back quote'}[warning.key], tone: warning.tone}), document.createTextNode(' ' + warning.detail));
     drawer.append(p);
   }
-  if (!candidates.length) {
-    drawer.append(node('p', 'No later ' + CEILING_DTE.min + '–' + CEILING_DTE.max + ' DTE call at ' + usd(current.strike) + ' or higher has a bid in the scanned expirations.', 'wheel-note'));
-    return drawer;
-  }
+  if (!candidates.length) return drawer;
   const table = node('table', undefined, 'wheel-ranked-table wheel-roll-table');
-  const head = table.createTHead().insertRow();
-  for (const title of ['New call', 'Sell (bid)', 'Buy back (ask)', 'Net / contract', 'Strike gain', 'Upside', 'FOMO point', 'Annualized', 'Quote check']) head.append(node('th', title));
+  table.createTHead().insertRow().append(th('New Call', 'The later call you would sell: strike · expiration · days left'),
+    th('Net Credit / Cost', 'Per contract: new call bid − buy-back ask. A credit pays you; a cost you pay.'),
+    th('New Strike Change', 'How much higher the new strike is: more room before shares are called away.'),
+    th('Max Profit Price', 'New strike + new premium. Above this stock price, keeping the shares would have paid more.'),
+    th('Status', 'Good roll = net credit with clean quotes · Costs money = net debit · Check quote = a quote check failed'));
   const body = table.createTBody();
   for (const item of candidates) {
     const tr = body.insertRow();
     tr.className = 'wheel-roll-' + item.kind;
-    for (const value of [usd(item.strike) + ' · ' + item.expiration + ' · ' + item.dte + 'd', usd(item.credit), usd(item.buyBack),
-      signedUsd(item.netContract) + ' ' + item.kind, '+' + usd(item.strikeGain), percent(item.upsidePct), item.fomo === null ? '—' : usd(item.fomo),
-      percent(item.annualizedPct), item.issues.length ? item.issues.join('. ') : 'OK']) tr.insertCell().textContent = value;
+    for (const value of [usd(item.strike) + ' · ' + item.expiration + ' · ' + item.dte + 'd',
+      signedUsd(item.netContract) + ' ' + (item.kind === 'credit' ? 'credit' : 'cost'), '+' + usd(item.strikeGain),
+      item.fomo === null ? '—' : usd(item.fomo), rollStatus(item)]) tr.insertCell().textContent = value;
+    if (item.issues.length) tr.cells[4].title = item.issues.join('. ');
   }
   const scroll = node('div', undefined, 'wheel-table-scroll');
   scroll.append(table);
-  drawer.append(scroll, node('p', 'Net = new bid − buy-back ask, per contract. Annualized = net ÷ stock price × 365 ÷ extra days held. Strikes below ' +
-    usd(current.strike) + ' are never offered: rolling down for cash locks in the loss on your shares.', 'wheel-note'));
+  const advanced = node('details', undefined, 'wheel-roll-more');
+  advanced.open = Boolean(state.advanced);
+  advanced.addEventListener('toggle', () => { state.advanced = advanced.open; });
+  advanced.append(node('summary', 'Show advanced numbers'));
+  const raw = node('table', undefined, 'wheel-roll-advanced');
+  raw.createTHead().insertRow().append(th('New Call'), th('Sell (bid)'), th('Buy back (ask)'), th('Upside', 'New strike vs. today’s stock price'),
+    th('Annualized', 'Net ÷ stock price × 365 ÷ extra days held'));
+  for (const item of candidates) {
+    const tr = raw.createTBody().insertRow();
+    for (const value of [usd(item.strike) + ' · ' + item.expiration, usd(item.credit), usd(item.buyBack), percent(item.upsidePct), percent(item.annualizedPct)]) tr.insertCell().textContent = value;
+  }
+  const rawScroll = node('div', undefined, 'wheel-table-scroll');
+  rawScroll.append(raw);
+  advanced.append(rawScroll);
+  drawer.append(scroll, advanced, node('p', 'Strikes below ' + usd(current.strike) + ' are never offered: rolling down for cash locks in the loss on your shares.', 'wheel-note'));
   return drawer;
 }
 
@@ -298,31 +325,12 @@ export function quoteTimeLabel(iso, now = Date.now()) {
   return (day(at) === day(now) ? '' : new Date(at).toLocaleDateString('en-US', {...zone, month: 'short', day: 'numeric'}) + ', ') + time + ' ET';
 }
 
-function ivCell(row) {
-  if (!Number.isFinite(row.iv)) return '—';
-  const info = ivQuality(row.iv);
-  const pill = node('span', (row.iv * 100).toFixed(1) + '%' + (info ? ' · ' + info.label.replace(/ IV \(/, ' (') : ''), 'wheel-iv-pill' + (info ? ' wheel-score-' + info.tone : ''));
-  if (info) pill.title = info.detail;
-  return pill;
-}
-
-function notesCell(row, side, compact) {
-  const guardrail = side === 'CALL' ? rollGuardrail(row) : null;
-  const notes = [row.repair ? 'Repair call · below original basis, at or above adjusted break-even' : null,
-    row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, guardrail?.label, ...row.reasons].filter(Boolean);
-  if (!compact) return notes.join('. ') || '—';
-  if (!notes.length) return '—';
-  if (notes.length === 1 && notes[0].length <= 40) return node('span', notes[0], 'wheel-note-chip');
-  const more = node('details', undefined, 'wheel-note');
-  more.append(node('summary', notes[0] + ' +' + (notes.length - 1), 'wheel-note-chip'));
-  const list = node('ul');
-  for (const note of notes) list.append(node('li', note));
-  more.append(list);
-  return more;
-}
+// Roll guardrails show only for the call picked in the roll tools, never on every in-the-money row.
+const notesText = row => [row.repair ? 'Repair call · below original basis, at or above adjusted break-even' : null,
+  row.earningsFlag ? row.earningsFlag.label + ' (' + row.earningsFlag.date + ')' : null, ...row.reasons].filter(Boolean).join('. ') || '—';
 
 // [key, title, display, sort value, numeric]. Sorting always uses the sort value, never the formatted text.
-// Delta stays in column 5 (index 4) in both views: scripts/audit-site.mjs reads it.
+// Delta stays in column 5 (index 4): scripts/audit-site.mjs reads it. The full chain with Greeks lives in the Option Chain view.
 const col = (key, title, display, value, numeric = true) => ({key, title, display, value, numeric});
 const money = key => r => Number.isFinite(r[key]) ? usd(r[key]) : '—';
 const expirationCol = col('expiration', 'Expiration', r => r.expiration, r => r.expiration, false);
@@ -331,19 +339,6 @@ const deltaCol = col('delta', 'Delta', r => fixed(r.delta, 2), r => finiteOrNull
 const guideColumns = [
   expirationCol, strikeCol, col('bid', 'Bid', money('bid'), r => finiteOrNull(r.bid)),
   col('premium', 'Credit', money('premium'), r => finiteOrNull(r.premium)), deltaCol,
-  col('actual', 'Contract return', r => percent(r.actual), r => finiteOrNull(r.actual)),
-  col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
-];
-const fullColumns = [
-  expirationCol, strikeCol, col('bid', 'Bid', money('bid'), r => finiteOrNull(r.bid)),
-  col('ask', 'Ask', money('ask'), r => finiteOrNull(r.ask)), deltaCol,
-  col('gamma', 'Gamma', r => fixed(r.gamma, 4), r => finiteOrNull(r.gamma)),
-  col('theta', 'Theta', r => fixed(r.theta, 3), r => finiteOrNull(r.theta)),
-  col('vega', 'Vega', r => fixed(r.vega, 3), r => finiteOrNull(r.vega)),
-  col('iv', 'IV', ivCell, r => finiteOrNull(r.iv)),
-  col('spread', 'Spread', r => percent(r.spread), r => finiteOrNull(r.spread)),
-  col('openInterest', 'OI', r => count(r.openInterest), r => finiteOrNull(r.openInterest)),
-  col('volume', 'Volume', r => count(r.volume), r => finiteOrNull(r.volume)),
   col('actual', 'Contract return', r => percent(r.actual), r => finiteOrNull(r.actual)),
   col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
 ];
@@ -359,12 +354,12 @@ const moveCol = col('sigma', 'Move (1σ)', r => !Number.isFinite(r.sigma) ? '—
 moveCol.hint = 'Strike distance from spot in one-standard-deviation expected moves to expiration (spot × ATM IV × √(DTE/365)). ' +
   'Inside = the strike sits within the move options are pricing. Informational: it never changes the score.';
 
-/** Columns for a view, exported for tests: every sortable column has a value accessor. */
-export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), moveCol, feedCol, scoreCol];
+/** Ranked-table columns, exported for tests: every sortable column has a value accessor. */
+export const rankedColumns = () => [...guideColumns, moveCol, feedCol, scoreCol];
 
-function rankedTable(rows, proMode, side, sort, onSort) {
-  const columns = rankedColumns(proMode);
-  const table = node('table', undefined, 'wheel-ranked-table' + (proMode ? ' wheel-full-table' : ''));
+function rankedTable(rows, sort, onSort) {
+  const columns = rankedColumns();
+  const table = node('table', undefined, 'wheel-ranked-table');
   const head = table.createTHead().insertRow();
   for (const column of columns) {
     const th = node('th');
@@ -397,23 +392,15 @@ function rankedTable(rows, proMode, side, sort, onSort) {
       if (column.numeric) cell.className = 'num';
       if (column.key === 'quoteAt') cell.title = 'Stock ' + (row.stockAt ?? 'time unavailable') + ' · option ' + (row.quoteAt ?? 'time unavailable');
     }
-    const notes = notesCell(row, side, proMode);
-    if (typeof notes === 'string') tr.insertCell().textContent = notes; else tr.insertCell().append(notes);
+    tr.insertCell().textContent = notesText(row);
   }
-  if (!proMode) return table;
-  const scroll = node('div', undefined, 'table-scroll wheel-full-scroll');
-  scroll.tabIndex = 0;
-  scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', 'Full chain and Greeks, scrolls horizontally');
-  scroll.append(table);
-  return scroll;
+  return table;
 }
 
-export function setupWheelTerminal(root, inspect) {
+export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
   const find = id => root.querySelector('#wheel-' + id);
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
-  const guideView = find('view-guide'), fullView = find('view-full');
-  let side = 'PUT', goodOnly = true, proMode = false, snapshot;
+  let side = 'PUT', goodOnly = true, snapshot;
   const controls = find('terminal-controls');
   const picker = node('input'); picker.type = 'file'; picker.accept = '.json';
   const fileLabel = node('label', 'Robinhood quote snapshot ', 'wheel-file'); fileLabel.append(picker);
@@ -428,7 +415,7 @@ export function setupWheelTerminal(root, inspect) {
   const premiumLabel = node('label', 'Net premium collected / share ', 'wheel-file'); premiumLabel.append(premiumInput);
   premiumLabel.title = 'Optional. With shares below cost basis, allows a repair call down to the adjusted break-even (basis − premium).';
   let costBasis = null, premium = null, ceilingKey = 'medium';
-  const rollState = {open: false, key: null};
+  const rollState = {open: null, key: null, advanced: false};
   // Survives every re-render, including 60-second background refreshes.
   let sort = null, sortFor = null, lastTable = null;
   const openPanels = new Set();
@@ -471,7 +458,7 @@ export function setupWheelTerminal(root, inspect) {
   symbols.onchange = () => render(snapshot);
 
   function syncControls() {
-    for (const [button, on] of [[puts, side === 'PUT'], [calls, side === 'CALL'], [guideView, !proMode], [fullView, proMode]]) {
+    for (const [button, on] of [[puts, side === 'PUT'], [calls, side === 'CALL']]) {
       if (!button) continue;
       button.setAttribute('aria-pressed', String(on));
       button.classList.toggle('button-primary', on);
@@ -492,24 +479,20 @@ export function setupWheelTerminal(root, inspect) {
     // Remember what the user had open and where they were, so a refresh never collapses or jumps the page.
     for (const panel of card.querySelectorAll('details[data-panel]')) if (panel.open) openPanels.add(panel.dataset.panel); else openPanels.delete(panel.dataset.panel);
     const scrollY = window.scrollY;
-    const tableKey = [chain?.symbol, side, proMode].join('|');
+    const tableKey = [chain?.symbol, side].join('|');
     if (sortFor !== [chain?.symbol, side].join('|')) { sort = null; sortFor = [chain?.symbol, side].join('|'); }
-    const tableScroll = tableKey === lastTable ? card.querySelector('.wheel-full-scroll') : null;
     const shock = tableKey === lastTable ? card.querySelector('.wheel-scenarios input')?.value : null;
     lastTable = tableKey;
-    const tableLeft = tableScroll?.scrollLeft ?? 0, tableTop = tableScroll?.scrollTop ?? 0;
     const focused = card.contains(document.activeElement) ? document.activeElement : null;
     const panelKey = focused?.closest('details')?.dataset.panel;
     const selector = focused?.id ? '#' + CSS.escape(focused.id)
       : focused?.dataset.sort ? '[data-sort="' + CSS.escape(focused.dataset.sort) + '"]'
       : panelKey && focused.matches('summary') ? '[data-panel="' + CSS.escape(panelKey) + '"] > summary'
-      : ['.wheel-roll-compare > summary','.copy-plan','.inspect-wheel','.wheel-scenarios input','.wheel-full-scroll']
+      : ['.wheel-roll-compare > summary','.copy-plan','.inspect-wheel','.wheel-scenarios input']
         .find(key => focused?.matches(key));
     card.replaceChildren();
     queueMicrotask(() => {
       if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
-      const next = card.querySelector('.wheel-full-scroll');
-      if (next) { next.scrollLeft = tableLeft; next.scrollTop = tableTop; }
       const slider = card.querySelector('.wheel-scenarios input');
       if (slider && shock && slider.value !== shock) {
         slider.value = shock;
@@ -623,18 +606,18 @@ export function setupWheelTerminal(root, inspect) {
       }, rollState, () => {
         render(snapshot);
         card.querySelector('#wheel-roll-source')?.focus();
-      }));
+      }, shortCalls(chain.symbol)));
     }
 
     const visible = goodOnly ? rows.filter(r => r.score >= GOOD_SCORE && !r.reasons.length) : rows;
     card.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
       : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
-    if (visible.length && !proMode && goodOnly) {
+    if (visible.length && goodOnly) {
       const more=node('details');more.dataset.panel='ranked';more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
-      more.addEventListener('toggle',()=>{if(more.open)openPanels.add('ranked');else openPanels.delete('ranked');if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,false,side,sort,onSort));});
-      if(openPanels.has('ranked')){more.open=true;more.append(rankedTable(visible,false,side,sort,onSort));}
+      more.addEventListener('toggle',()=>{if(more.open)openPanels.add('ranked');else openPanels.delete('ranked');if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,sort,onSort));});
+      if(openPanels.has('ranked')){more.open=true;more.append(rankedTable(visible,sort,onSort));}
       card.append(more);
-    } else if (visible.length) card.append(rankedTable(visible, proMode, side, sort, onSort));
+    } else if (visible.length) card.append(rankedTable(visible, sort, onSort));
     else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
     const scoring = node('details', undefined, 'wheel-method');
     scoring.dataset.panel = 'method';
@@ -650,8 +633,6 @@ export function setupWheelTerminal(root, inspect) {
   puts.onclick = () => { side = 'PUT'; render(snapshot); };
   calls.onclick = () => { side = 'CALL'; render(snapshot); };
   filter.onclick = () => { goodOnly = !goodOnly; render(snapshot); };
-  if (guideView) guideView.onclick = () => { proMode = false; render(snapshot); };
-  if (fullView) fullView.onclick = () => { proMode = true; render(snapshot); };
   render.resetBasis = () => {
     basisInput.value = '';
     premiumInput.value = '';

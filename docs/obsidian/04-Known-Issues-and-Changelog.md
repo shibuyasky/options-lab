@@ -19,6 +19,16 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-13 · Opus · One Wheel Finder view
+- Removed the Guide / Chain & Greeks toggle and the full Greeks table from the Wheel Finder. The Option Chain view is the single place for the full chain and Greeks.
+- Removed the remaining yield-target copy ("5–10% monthly target", "inside the 5–10% target") from the Best/Closest and Trap explanations.
+- A roll's "Check quote" status now counts only quote and data problems, not the selling rules (delta, ITM, DTE, basis).
+
+## 2026-12-13 · Opus · Beginner roll tools
+- The ITM guardrail list and the roll comparator now share one accordion. It opens only when the user holds a short call on the ticker.
+- The 6-row red warning wall and the per-row guardrail notes are replaced by one info tip; the red badge appears only for the selected call. The default is the held call, else the highest strike at or below spot.
+- A one-sentence takeaway sits above a 5-column table ("FOMO point" is renamed Max Profit Price, with tooltips). Raw bid/ask, upside and annualized are behind "Show advanced numbers".
+
 ## 2026-12-13 · Opus · Paper empty start, last-close picks, IV Rank warning
 - A fresh Paper account starts with $100,000 cash and no positions (no seeded shares or history). Practice puts work on any ticker; the Paper Scan covers SPY QQQ NVDA AAPL AMD.
 - When the market is closed, a real-feed chain is scored at its last close and can be the pick or a Paper Put Ticket ("Market Closed · Last Close"). Simulated Paper rows skip the reported-quote checks ("Practice · Simulated Quote").

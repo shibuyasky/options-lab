@@ -19,6 +19,7 @@ import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 import {tickerForm} from './tickerSuggest.js';
 let portfolioConnected=false;
+let syncedAccounts=[];
 let portfolioSyncAvailable=false;
 let brokerageSyncing=false;
 function updateSyncButton() {
@@ -659,6 +660,7 @@ async function loadBrokerage(snapshot) {
     portfolioConnected = portfolio.connected === true;
     portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
+    syncedAccounts = portfolio.accounts;
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts);
     const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
@@ -1034,6 +1036,13 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
   paperDesk,
   api: brokerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
+  // Short calls the user holds on a ticker (synced brokerage, or open paper calls): opens the roll tools for them.
+  shortCalls(symbol) {
+    const broker = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'option' && p.ticker === symbol &&
+      p.putCall?.toUpperCase() === 'CALL' && Number(p.quantity) < 0).map(p => ({strike: Number(p.strike), expiration: p.expiration}));
+    const practice = paperWorkspace.hidden ? [] : paper.snapshot().trades.filter(t => t.kind === 'CALL' && t.ticker === symbol);
+    return [...broker, ...practice.map(t => ({strike: t.strike, expiration: t.expiration}))];
+  },
   referenceSpot(symbol) {
     if (!paperWorkspace.hidden) return paper.snapshot().holdings.find(h => h.ticker === symbol)?.price;
     return terminal.quotePrice(symbol);

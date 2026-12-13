@@ -44,13 +44,13 @@ let phase='Start';
 async function probeChain(page, symbol, side) {
   const button = page.locator(side==='PUT'?'#wheel-cat-csp':'#wheel-cat-cc');
   await button.click();
-  await page.locator('#wheel-view-full').click();
   const good=page.locator('#wheel-only-good');
   const card=page.locator('#wheel-best-card');
   await card.getByText(new RegExp('for '+symbol+'\\b','i')).first().waitFor({state:'visible'});
-  const goodCount=await card.locator('.wheel-full-table tbody tr').count();
+  // "Showing N Good contracts (≥65%) of M." Counted before switching to all contracts.
+  const goodCount=Number((await card.innerText()).match(/Showing (\d+) Good contracts/)?.[1] ?? 0);
   if(await good.getAttribute('aria-pressed')==='true')await good.click();
-  const table=card.locator('.wheel-full-table');
+  const table=page.locator('#wheel-best-card > .wheel-ranked-table');
   await table.locator('tbody tr').first().waitFor();
   await table.locator('[data-sort="delta"]').click();
   const sample=await table.evaluate(el=>{
@@ -59,16 +59,16 @@ async function probeChain(page, symbol, side) {
       [fields[i], fields[i]==='quoteAt'? c.title : c.innerText.trim()])));
     return {fields,rows};
   });
-  const keys=['strike','expiration','bid','ask','delta','gamma','theta','vega','iv','monthly','volume','openInterest','quoteAt','score'];
+  const keys=['strike','expiration','bid','delta','monthly','quoteAt','score'];
   const missing=keys.filter(k=>!sample.fields.includes(k));
-  if(missing.length)gap('Full Chain & Greeks','Absent columns '+missing.join(', '),'Restore stable column labels.');
+  if(missing.length)gap('Wheel Finder','Absent columns '+missing.join(', '),'Restore stable column labels.');
   const simulated=/simulat|preview model|practice/i.test(await page.locator('#lab-source').innerText()+' '+await card.innerText());
   // Paper practice picks may pass the quality filter (2026-12-13), but only labelled as simulated practice.
   if(simulated && goodCount && !(await card.innerText()).includes('Practice · Simulated Quote'))
     bug('Wheel','Simulated contracts passed the quality filter without the practice label.','Badge every simulated pick "Practice · Simulated Quote".',0);
   if(await good.getAttribute('aria-pressed')==='false')await good.click();
   return {simulated,goodCount,rows:sample.rows.map(r=>({
-    expiration:r.expiration, strike:amount(r.strike), bid:amount(r.bid), ask:amount(r.ask),
+    expiration:r.expiration, strike:amount(r.strike), bid:amount(r.bid),
     delta:amount(r.delta),monthly:amount(r.monthly?.replace('%','')),quoteAt:r.quoteAt
   }))};
 }
@@ -330,7 +330,7 @@ async function save(){
   for(const r of runs)lines.push('| '+[r.width,usd(r.net),usd(r.cash),r.cash===start?'Pass':'Mismatch',r.radar?'Yes':'No',r.screens.reduce((s,x)=>s+x.seen,0),r.eligible??'unknown',
     r.fills.length,r.managed,r.journal?r.logged:'Unavailable',r.runtime,r.errors].join(' | ')+' |');
   lines.push('','## Contract screening','',
-    'Each viewport starts fresh. Full Chain diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the seeded portfolio. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.','',
+    'Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the practice watchlist. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.','',
     '| Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | Also 5–10% | Also covered or funded | Good filter | Missing quote time |',
     '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
   for(const r of runs)for(const v of r.screens)lines.push('| '+[r.width,v.symbol,v.side,usd(v.spot),v.seen,v.inWindow,v.delta,v.target,v.ready,v.goodCount,v.missingTimes].join(' | ')+' |');

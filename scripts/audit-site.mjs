@@ -307,7 +307,8 @@ try{
   await until("document.querySelector('#wheel-best-card .wheel-iv-strip')?.textContent.includes('Delayed IV · Rank 62 · Percentile 70')");
   assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')).every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent))"),'IV strip lines');
   report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
-  assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/Your 5–10% monthly target scales/);
+  assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/quoted .* · bid \$[\d.]+ \/ ask \$/);
+  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-duel').textContent"),/5–10%|5% floor/,'no yield-target copy under the IV Rank gate');
   // Wheel Radar: a fresh live ticker ranks; a ticker whose option quotes are 5 minutes old is "not ranked", never a pick.
   await evaluate("{const r=document.querySelector('#wheel-radar');r.open=true;const f=document.querySelector('#wheel-radar-form');f.elements.tickers.value='nvda, STALE nvda';f.requestSubmit()}");
   await until("/1 of 2 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
@@ -319,10 +320,7 @@ try{
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
     await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
     await until("document.querySelector('#wheel-cat-"+id+"').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
-    for(const view of ['full','guide']){
-      await evaluate("document.querySelector('#wheel-view-"+view+"').click()");
-      await until("document.querySelector('#wheel-view-"+view+"').getAttribute('aria-pressed')==='true'");
-    }
+    assert.equal(await evaluate("document.querySelector('#wheel-view-full, #wheel-view-guide')"),null,'one finder view; the chain lives in Option Chain');
     for(const pressed of ['false','true']){
       await evaluate("document.querySelector('#wheel-only-good').click()");
       await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==="+JSON.stringify(pressed));
@@ -330,28 +328,30 @@ try{
     await renderCheck(step+' · '+id);
   }
   report.checks.push(step);
-  step='Sortable ranked columns, sticky Full Chain and preserved state across re-renders';
-  await evaluate("document.querySelector('#wheel-cat-csp').click();document.querySelector('#wheel-view-full').click()");
-  await until("document.querySelector('#wheel-best-card .wheel-full-scroll .wheel-full-table')!==null");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wheel-full-table thead th')).position"),'sticky');
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.wheel-full-table tbody td:nth-child(2)')).position"),'sticky');
-  assert.equal(await evaluate("document.querySelectorAll('.wheel-full-table thead th')[4].textContent.trim().startsWith('Delta')"),true);
-  const strikes="Array.from(document.querySelectorAll('.wheel-full-table tbody tr')).map(r=>Number(r.cells[1].textContent.replace(/[^0-9.]/g,'')))";
+  step='Sortable ranked columns and preserved state across re-renders';
+  // Show all contracts so the ranked table renders directly in the card.
+  const table='#wheel-best-card > .wheel-ranked-table';
+  await evaluate("document.querySelector('#wheel-cat-csp').click()");
+  await evaluate("document.querySelector('#wheel-only-good').click()");
+  await until("document.querySelector('"+table+"')!==null");
+  assert.equal(await evaluate("document.querySelectorAll('"+table+" thead th')[4].textContent.trim().startsWith('Delta')"),true);
+  const strikes="Array.from(document.querySelectorAll('"+table+" tbody tr')).map(r=>Number(r.cells[1].textContent.replace(/[^0-9.]/g,'')))";
   for(const [dir,aria] of [['asc','ascending'],['desc','descending']]){
-    await evaluate("document.querySelector('.wheel-full-table [data-sort=\"strike\"]').click()");
-    await until("document.querySelector('.wheel-full-table [data-sort=\"strike\"]')?.closest('th').getAttribute('aria-sort')==="+JSON.stringify(aria));
+    await evaluate("document.querySelector('"+table+" [data-sort=\"strike\"]').click()");
+    await until("document.querySelector('"+table+" [data-sort=\"strike\"]')?.closest('th').getAttribute('aria-sort')==="+JSON.stringify(aria));
     const list=await evaluate(strikes);
     assert.deepEqual(list,[...list].sort((a,b)=>dir==='asc'?a-b:b-a),'strike sorted '+dir);
   }
-  assert.match(await evaluate("document.querySelector('.wheel-full-table tbody td:nth-child(16)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET) \/ (—|.*\d:\d\d [AP]M ET)$/);
+  assert.match(await evaluate("document.querySelector('"+table+" tbody td:nth-child(9)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET) \/ (—|.*\d:\d\d [AP]M ET)$/);
   // Expected-move column: every cell is a σ distance, ITM or unknown, and "inside" rows carry the text, not only the marker.
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(15)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody tr.wheel-inside-move')).every(r=>r.cells[14].textContent.endsWith('inside'))"),'inside marker matches text');
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(15)')).some(c=>/σ/.test(c.textContent))"),'fixture renders at least one σ distance');
-  // Re-render (same category) keeps the sort; the guide view keeps the ranked panel open across re-renders.
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody td:nth-child(8)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody tr.wheel-inside-move')).every(r=>r.cells[7].textContent.endsWith('inside'))"),'inside marker matches text');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody td:nth-child(8)')).some(c=>/σ/.test(c.textContent))"),'fixture renders at least one σ distance');
+  // Re-render (same category) keeps the sort; with Good only, the ranked panel stays open across re-renders.
   await evaluate("document.querySelector('#wheel-cat-csp').click()");
-  assert.equal(await evaluate("document.querySelector('.wheel-full-table [data-sort=\"strike\"]').closest('th').getAttribute('aria-sort')"),'descending');
-  await evaluate("document.querySelector('#wheel-view-guide').click()");
+  assert.equal(await evaluate("document.querySelector('"+table+" [data-sort=\"strike\"]').closest('th').getAttribute('aria-sort')"),'descending');
+  await evaluate("document.querySelector('#wheel-only-good').click()");
+  await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true'");
   const ranked=await evaluate("Boolean(document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]'))");
   assert.ok(ranked,"Compare ranked alternatives panel is present");{
     await evaluate("const d=document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]');d.open=true");
@@ -395,13 +395,15 @@ try{
   await until("document.querySelector('.wheel-roll-compare').open");
   // A snapshot with an in-the-money front-week call and later 21-45 DTE calls exercises the comparator table.
   await evaluate(`(()=>{const day=n=>new Date(Date.now()+n*864e5).toLocaleDateString('en-CA',{timeZone:'America/New_York'});const near=day(6),far=day(34),at=new Date().toISOString();
-    const row=(strike,expiration,bid,ask,delta)=>({ticker:'ROLL',kind:'CALL',spot:104.5,strike,expiration,bid,ask,delta,iv:.35,volume:40,openInterest:300,quoteAt:at});
+    const row=(strike,expiration,bid,ask,delta)=>({ticker:'ROLL',kind:'CALL',spot:104.5,strike,expiration,bid,ask,delta,iv:.35,volume:40,openInterest:300,multiplier:100,quoteAt:at});
     const data={format:'options-lab-quotes-v1',rows:[row(100,near,4.8,5,.8),row(95,far,10.5,10.8,.85),row(105,far,5.6,5.8,.5),row(110,far,3.1,3.3,.3)]};
     const dt=new DataTransfer();dt.items.add(new File([JSON.stringify(data)],'roll.json',{type:'application/json'}));
     const input=document.querySelector('.wheel-imports input[type=file]');input.files=dt.files;input.dispatchEvent(new Event('change'));})()`);
   await until("document.querySelectorAll('.wheel-roll-table tbody tr').length===2");
   const roll=await evaluate("[...document.querySelectorAll('.wheel-roll-table tbody tr')].map(tr=>tr.innerText.replace(/\\s+/g,' ')).join(' / ')+' | '+document.querySelector('.wheel-roll-compare').innerText");
-  assert.match(roll,/\$105\.00.*\+\$60\.00 credit.*\$110\.00.*−\$190\.00 debit/);
+  assert.match(roll,/\$105\.00.*\+\$60\.00 credit.*Good roll.*\$110\.00.*−\$190\.00 cost.*Costs money/);
+  assert.match(roll,/You can roll up and out to the \$105\.00 call .* for a \+\$60\.00 net credit\./);
+  assert.equal(await evaluate("document.querySelectorAll('.wheel-roll-table thead th').length"),5,'five beginner columns');
   assert.match(roll,/1 lower-strike calls skipped/);
   await renderCheck(step);
   await evaluate("const s=document.querySelector('#wheel-terminal-controls select');s.value='';s.dispatchEvent(new Event('change'))");

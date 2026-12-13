@@ -16,7 +16,7 @@ const dayMs = 86_400_000;
 const quoteTtl = 30_000;
 const maxLegs = 20;
 
-export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk}) {
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
   const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
@@ -25,7 +25,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
-  const renderWheel = setupWheelTerminal(root, inspectWheel);
+  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls);
   let draft = newDraft();
 
   function newDraft() {

@@ -92,7 +92,8 @@ test('rated contracts reuse the CSP quote checks, cap failures at 44 and pick be
   assert.equal(worst.strike, 90);
   const why = client.explainBest(best, 'PUT');
   assert.equal(sentences(why), 2, why);
-  assert.match(why, /per 30 days, inside the 5–10% target/);
+  assert.match(why, /per 30 days/);
+  assert.doesNotMatch(why + client.explainWorst(worst, 'PUT'), /5–10%|5% floor|target/, 'no yield-target copy under the IV Rank gate');
   const avoid = client.explainWorst(worst, 'PUT');
   assert.equal(sentences(avoid), 2, avoid);
   assert.match(avoid, /bid-ask spread|open interest/);

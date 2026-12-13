@@ -93,7 +93,7 @@ export function explainBest(row, side) {
   const collateral = side === 'PUT' ? 'reserved cash' : 'covering shares';
   const first = 'The ' + contractName(row, side) + ' pays ' + money(row.premium) + ' on ' + money(row.collateral) + ' of ' + collateral +
     ', a ' + pct(row.actual) + ' contract return that works out to ' + pct(row.monthly) + ' per 30 days' +
-    (row.flags.includes('poor-yield') ? ', just under' : row.flags.includes('rich-yield') ? ', above' : ', inside') + ' the 5–10% target.';
+    (row.flags.includes('poor-yield') ? ', a thin premium for the capital' : row.flags.includes('rich-yield') ? ', rich enough that the market may expect a big move' : '') + '.';
   const second = 'Its ' + Math.abs(row.delta).toFixed(2) + ' delta ' +
     (row.flags.includes('assignment-risk') ? 'is above the 0.30 safety line' : 'sits in the safety band') + ' and the ' +
     pct(row.spread) + ' bid-ask spread with ' + (row.openInterest ?? 0).toLocaleString('en-US') + ' open interest means a fill near the quote is realistic.';
@@ -105,8 +105,8 @@ const flaws = {
   'no-quote': () => 'it has no usable two-sided quote, so the credit shown may not be fillable',
   'wide-spread': row => 'the ' + pct(row.spread) + ' bid-ask spread means you give up a large share of the credit just to get filled',
   'low-liquidity': row => 'open interest of ' + (row.openInterest ?? 0) + ' and volume of ' + (row.volume ?? 0) + ' make it hard to enter or exit at a fair price',
-  'poor-yield': row => 'it earns only ' + pct(row.monthly) + ' per 30 days, under the 5–10% range the score rewards, so the premium is thin for the capital it ties up',
-  'rich-yield': row => 'its ' + pct(row.monthly) + ' per 30 days is above target, which usually means the market expects a big move',
+  'poor-yield': row => 'it earns only ' + pct(row.monthly) + ' per 30 days, a thin premium for the capital it ties up',
+  'rich-yield': row => 'its ' + pct(row.monthly) + ' per 30 days is unusually rich, which usually means the market expects a big move',
   'delta-unknown': () => 'it has no reported delta, so its assignment risk cannot be judged',
 };
 const flawOrder = ['assignment-risk', 'no-quote', 'wide-spread', 'low-liquidity', 'poor-yield', 'rich-yield', 'delta-unknown'];

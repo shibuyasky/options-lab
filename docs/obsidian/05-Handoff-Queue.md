@@ -27,6 +27,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Done
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
+- [x] 2026-12-13 · Roll tools simplified for newcomers: one accordion (opens for held short calls), a takeaway sentence, 5 columns plus advanced numbers, red badge only for the selected call (Opus)
 - [x] 2026-12-13 · Paper starts at $100,000 cash, 0 positions; last-close chains pick after hours ("Market Closed · Last Close"); simulated Paper rows are practice picks; unknown IV Rank warns instead of blocking (Opus)
 - [x] 2026-12-13 · Adopted IV Rank 30–70 as the Wheel pick gate (Builder, Radar, server autopilot; unknown = no pick with reason) and the repair call (under water, strike ≥ basis − net premium). Paper practice keeps the 5–10% gate; CSP scanner unchanged (Opus)
 - [x] 2026-12-12 · Backtest v3 (calibrated): 4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles. IVR 30–70 + Core ETF 20% = +3.36% net, nothing beats T-bills. Committed `d7dd616` (Opus)
