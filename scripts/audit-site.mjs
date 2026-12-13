@@ -270,8 +270,10 @@ try{
   assert.equal(await evaluate(marketHidden),true);
   await evaluate("document.querySelector('.brand').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   assert.equal(await evaluate(marketHidden),true);
-  await evaluate("document.querySelector('.brand').click();document.querySelector('#market-close').click()");
+  await evaluate("document.querySelector('.brand').click();document.querySelector('#market-hide').click()");
   assert.equal(await evaluate(marketHidden),true);
+  // Duplicate ids let a second element silently take another's updates (the old #market-close clash).
+  assert.deepEqual(await evaluate("JSON.stringify([...document.querySelectorAll('[id]')].map(e=>e.id).filter((id,i,all)=>all.indexOf(id)!==i))"),'[]');
   report.checks.push(step);
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");

@@ -1164,7 +1164,7 @@ let activeTickerClick=false;
 document.getElementById('watchlist').addEventListener('click',event=>{
   activeTickerClick=event.target.closest('.watch-item')?.getAttribute('aria-pressed')==='true';
 },true);
-document.getElementById('market-close').addEventListener('click',hideMarket);
+document.getElementById('market-hide').addEventListener('click',hideMarket);
 marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button'))hideMarket();});
 document.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.defaultPrevented||!marketOpen()||document.querySelector('dialog[open]')||event.target.closest?.('[aria-expanded="true"]'))return;
