@@ -12,7 +12,7 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
 - Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
-- Unit tests cover the default and extended windows, delta and IV Rank gates, week selection, missing quotes and rate limits. The Paper agent checks the strip at both widths.
+- `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].
 - The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
 
 ## Open issues

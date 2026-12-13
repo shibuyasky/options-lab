@@ -10,7 +10,7 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · User requested Wheel Finder expiration and Radar upgrade.
 
-**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `9032e55`. The fixed Preview alias points to `options-37c10i8zb-kevinmontoya459-5762.vercel.app`, which has roll tools (`cb64998`), 3 tabs (`77cde7b`), the sticky tab bar (`4e3c1e5`, phone fix `95a5265`) and the dismissible Market Snapshot (`ac935ad`, id fix `9032e55`). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px, 0 bugs, including the new tab-pin and scroll-to-top checks. Astra took over for the Finder upgrade.
+**Preview · 2026-12-13** · Finder release `45c279d` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) points to `options-miyhzg6wt-kevinmontoya459-5762.vercel.app`. Both widths verified all four horizons and both week reset actions. The cash-only agent filled two practice puts per run and reconciled alerts and journal entries. See [[research/03-paper-agent-ux-findings]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
