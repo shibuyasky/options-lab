@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · since 2026-12-12 13:45 (Astra stopped, out of tokens)
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-12 · Preview paper-trading discovery agent
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
