@@ -63,7 +63,9 @@ async function probeChain(page, symbol, side) {
   const missing=keys.filter(k=>!sample.fields.includes(k));
   if(missing.length)gap('Full Chain & Greeks','Absent columns '+missing.join(', '),'Restore stable column labels.');
   const simulated=/simulat|preview model|practice/i.test(await page.locator('#lab-source').innerText()+' '+await card.innerText());
-  if(simulated && goodCount)bug('Wheel','Simulated contracts survived the quality filter.','Block all paper fills until source handling is corrected.',0);
+  // Paper practice picks may pass the quality filter (2026-12-13), but only labelled as simulated practice.
+  if(simulated && goodCount && !(await card.innerText()).includes('Practice · Simulated Quote'))
+    bug('Wheel','Simulated contracts passed the quality filter without the practice label.','Badge every simulated pick "Practice · Simulated Quote".',0);
   if(await good.getAttribute('aria-pressed')==='false')await good.click();
   return {simulated,goodCount,rows:sample.rows.map(r=>({
     expiration:r.expiration, strike:amount(r.strike), bid:amount(r.bid), ask:amount(r.ask),
