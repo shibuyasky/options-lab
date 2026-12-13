@@ -27,6 +27,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Done
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
+- [x] 2026-12-13 · Signed-out stack split into Paper / Finder / Chain tabs with hash state; Guide/Chain & Greeks toggle removed (Opus)
 - [x] 2026-12-13 · Roll tools simplified for newcomers: one accordion (opens for held short calls), a takeaway sentence, 5 columns plus advanced numbers, red badge only for the selected call (Opus)
 - [x] 2026-12-13 · Paper starts at $100,000 cash, 0 positions; last-close chains pick after hours ("Market Closed · Last Close"); simulated Paper rows are practice picks; unknown IV Rank warns instead of blocking (Opus)
 - [x] 2026-12-13 · Adopted IV Rank 30–70 as the Wheel pick gate (Builder, Radar, server autopilot; unknown = no pick with reason) and the repair call (under water, strike ≥ basis − net premium). Paper practice keeps the 5–10% gate; CSP scanner unchanged (Opus)

@@ -59,13 +59,20 @@ export function permitted(method, url) {
 }
 
 export async function assertPaper(page) {
-  if (new URL(page.url()).origin !== preview || !await page.locator('#paper-workspace').isVisible() ||
+  // Launched, not necessarily the visible tab: the paper stack splits into Paper / Finder / Chain tabs.
+  if (new URL(page.url()).origin !== preview || await page.locator('#paper-workspace').evaluate(el => el.hidden) ||
       await page.locator('#workspace').isVisible() ||
       await page.locator('#mode-paper').getAttribute('aria-pressed') !== 'true' ||
       await page.locator('#mode-live').getAttribute('aria-pressed') === 'true' ||
       !/Demo \/ Practice Balance/i.test(await page.locator('#account-mode').innerText())) {
     throw new Error('Paper-only boundary lost');
   }
+}
+
+/** Switch the signed-out stack tab (paper | finder | chain) when the tab bar is shown. */
+export async function tab(page, name) {
+  const button = page.locator('#stack-tab-' + name);
+  if (await button.isVisible() && await button.getAttribute('aria-selected') !== 'true') await button.click();
 }
 
 export async function paperCash(page) {
@@ -105,6 +112,7 @@ export function ruleMatches(before, after, fill) {
 
 export async function tryFill(page, chain, row, unreserved, canTrade) {
   await assertPaper(page);
+  await tab(page, 'paper');
   await page.locator('#paper-ticker').selectOption(row.ticker);
   const position = (await holdings(page)).find(h=>h.ticker===row.ticker);
   if (!position) return false;

@@ -3,7 +3,7 @@ import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, usd} from './paper-wheel.mjs';
+import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, tab, usd} from './paper-wheel.mjs';
 import {calendarDays} from '../../public/components/optionMath.js';
 import {checkPaper, PRACTICE_WATCHLIST} from '../../public/paperDesk.js';
 import assert from 'node:assert/strict';
@@ -42,6 +42,7 @@ let fatal=false;
 let phase='Start';
 
 async function probeChain(page, symbol, side) {
+  await tab(page,'finder');
   const button = page.locator(side==='PUT'?'#wheel-cat-csp':'#wheel-cat-cc');
   await button.click();
   const good=page.locator('#wheel-only-good');
@@ -74,6 +75,7 @@ async function probeChain(page, symbol, side) {
 }
 
 async function inspectBuilder(page, side) {
+  await tab(page,'chain');
   const name = side==='PUT' ? 'Cash-Secured Put' : 'Covered Call';
   await page.locator('#lab-presets').getByRole('button',{name,exact:true}).click();
   await page.locator('#lab-legs .lab-leg').first().waitFor();
@@ -98,6 +100,7 @@ async function inspectBuilder(page, side) {
 }
 
 async function batch(page,result,canTrade) {
+  await tab(page,'paper');
   await page.locator('#paper-ticker').selectOption('');
   const buttons = page.locator('#wheel-radar-results button[data-ticket]');
   const rows = await buttons.evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
@@ -108,6 +111,7 @@ async function batch(page,result,canTrade) {
   let cash=result.cash, reserved=0;
   // A fresh account has no shares: two practice puts. With covering shares, one put and one covered call.
   for(const kind of account.holdings.some(h=>h.available>=1)?['PUT','CALL']:['PUT','PUT']){
+    await tab(page,'finder');
     const pick=candidates.find(({r})=>r.kind===kind && checkPaper(r,account));
     assert.ok(pick,'No qualifying practice '+kind);
     const {r,i}=pick, button=buttons.nth(i);
@@ -140,6 +144,7 @@ async function batch(page,result,canTrade) {
     if(call)assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-1);
     result.fills.push({...r,id,contract,reserve});
     const box=page.locator('#paper-management [data-trade="'+id+'"]');
+    await tab(page,'paper');
     assert.ok((await box.locator('summary').innerText()).includes(contract));
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])await box.getByLabel(name).check();
@@ -150,6 +155,7 @@ async function batch(page,result,canTrade) {
     result.managed++;
   }
   result.closing={cash,reserved,power:cash-reserved};
+  await tab(page,'paper');
   await page.locator('#paper-scan').click();
   await page.locator('#paper-notice').filter({hasText:/in-target put/}).waitFor();
   assert.equal(await paperCash(page),cash);
@@ -164,6 +170,7 @@ async function batch(page,result,canTrade) {
 }
 
 async function inspectJournal(page,result) {
+  await tab(page,'paper');
   await page.locator('#paper-journal-toggle').click();
   const journal=page.locator('#paper-journal');
   await journal.waitFor();
@@ -259,6 +266,7 @@ async function audit(browser,width) {
     const positions=await holdings(page);
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker),...PRACTICE_WATCHLIST])].slice(0,6);
     await step('Paper ticket',async()=>{
+      await tab(page,'paper');
       assert.equal(await page.locator('#paper-source').inputValue(),'paper');
       // Playwright's isDisabled() reports false for a disabled <option>, so read the DOM property.
       assert.ok(await page.locator('#paper-source option[value="reported"]').evaluate(o => o.disabled), 'Reported quotes need sign-in');
@@ -274,6 +282,9 @@ async function audit(browser,width) {
     });
     await step('Wheel Radar',async()=>{
       await page.locator('#open-option-lab').click();
+      assert.equal(await page.locator('#stack-tab-chain').getAttribute('aria-selected'),'true','Option Chain opens Chain & Builder');
+      assert.match(page.url(),/#chain$/);
+      await tab(page,'finder');
       await page.locator('#wheel-radar > summary').click();
       await page.locator('#wheel-radar-form textarea').fill(symbols.join(' '));
       await page.locator('#wheel-radar-form button').click();

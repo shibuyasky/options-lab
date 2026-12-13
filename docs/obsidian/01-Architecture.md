@@ -53,3 +53,6 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - **SnapTrade:** brokerage data, read-only. Notes in [[02-Auth-and-Preview]].
 - **Robinhood:** quotes through a localhost OAuth connector. See `docs/ROBINHOOD-QUOTES.md`.
 - **Never enable live execution.**
+
+## Signed-out stack tabs
+The page splits into three tabs below the watchlist, set by `main[data-stack]` and the URL hash: **Paper Workspace** `#paper` (landing card or paper desk), **Wheel Finder** `#finder` (cards, roll tools, Radar) and **Chain & Builder** `#chain` (ladder, builder, staged ticket). CSS hides the inactive parts; the DOM never moves. `showStack` in `app.js`: Option Chain and Inspect payoff go to `#chain`; ticker searches and Sell CC go to `#finder`; launching Paper and "Review paper trade" go to `#paper`. Signed in (`main[data-mode=live]`), the lab lives in the workspace's Strategy Builder tab and the bar is hidden.

@@ -224,6 +224,7 @@ function openPaper() {
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   paperWorkspace.hidden = false;
+  showStack('paper');
   terminal.setMode('paper');
   paper.open(terminal.selectedSymbol());
   paperDesk.reset(signedIn);
@@ -991,7 +992,7 @@ function inspectPosition(action, position) {
     if (action === 'Manage') void workspaceTabs.manageAlerts(position);
     else if (action === 'Sell CC') {
       terminal.selectSymbol(ticker);
-      openOptionLab();
+      openOptionLab('finder');
       optionLab.coveredCall(basis);
     } else if (action === 'Hedge') openAutopilotScan({preset:'hedge'}, 'Hedge Portfolio Delta -5%');
     else openAutopilotScan({position:{action:action.toLowerCase(),ticker,accountId,kind:optionKind,strike,expiration:expiry}}, action + ' ' + ticker);
@@ -1013,7 +1014,33 @@ const overview = setupPortfolioOverview(brokerTables, inspectPosition, updateLiv
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));
-const paperDesk = setupPaperDesk(paper, brokerApi);
+const mainContent = document.getElementById('main-content');
+const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
+/** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
+function showStack(name) {
+  if (!stackTabs.some(tab => tab.dataset.stack === name)) return false;
+  mainContent.dataset.stack = name;
+  for (const tab of stackTabs) {
+    const on = tab.dataset.stack === name;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  return true;
+}
+for (const [i, tab] of stackTabs.entries()) {
+  tab.addEventListener('click', () => showStack(tab.dataset.stack));
+  tab.addEventListener('keydown', event => {
+    const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
+    if (!step) return;
+    const next = stackTabs[(i + step + stackTabs.length) % stackTabs.length];
+    showStack(next.dataset.stack);
+    next.focus();
+  });
+}
+window.addEventListener('hashchange', () => showStack(location.hash.slice(1)));
+showStack(location.hash.slice(1)) || showStack('paper');
+const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'));
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');
 const stagedGuardrailRoot = document.getElementById('lab-staged');
@@ -1024,8 +1051,9 @@ const stagedGuardrail = setupStagedGuardrail(stagedGuardrailRoot, {onClose() {
   openOptionLab();
 }});
 
-function openOptionLab() {
+function openOptionLab(stack = 'chain') {
   if (!workspace.hidden) strategyTab.click();
+  else showStack(stack);
   optionLab.open();
   const heading = document.getElementById('lab-heading');
   heading.focus({preventScroll: true});
@@ -1036,6 +1064,7 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
   paperDesk,
   api: brokerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
+  onInspect() { if (workspace.hidden) showStack('chain'); },
   // Short calls the user holds on a ticker (synced brokerage, or open paper calls): opens the roll tools for them.
   shortCalls(symbol) {
     const broker = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'option' && p.ticker === symbol &&
@@ -1054,21 +1083,23 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
       tradeTicket.stage(values);
       document.getElementById('tab-ticket').click();
     }
+    if (!signedIn) showStack('chain');
     stagedGuardrail.show(draft, Boolean(values), signedIn);
     if (!paperWorkspace.hidden) paperDesk.stage(draft, stagedGuardrailRoot);
   },
 });
 
 strategyTab.addEventListener('click', () => optionLab.open());
-document.getElementById('open-option-lab').addEventListener('click', openOptionLab);
-document.getElementById('preview-option-lab').addEventListener('click', openOptionLab);
+document.getElementById('open-option-lab').addEventListener('click', () => openOptionLab('chain'));
+document.getElementById('preview-option-lab').addEventListener('click', () => openOptionLab('chain'));
 const terminal = setupTerminal({
   presets,
-  onOptionLab: openOptionLab,
+  onOptionLab: () => openOptionLab('chain'),
   onReferencePrice(symbol, price) {
     if (paperWorkspace.hidden) optionLab.updateReference(symbol, price);
   },
   onMode(mode) {
+    mainContent.dataset.mode = mode;
     if (mode !== 'paper') paperDesk.reset();
     showQuoteSource();
     stagedGuardrail.clear();
@@ -1108,6 +1139,7 @@ const terminal = setupTerminal({
   },
 });
 function showMarketHome(){
+  showStack('paper');
   terminalHome.hidden=false;
   terminalHome.scrollIntoView({block:'start'});
 }
@@ -1117,7 +1149,7 @@ document.querySelectorAll('.wheel-search-entry').forEach(form => {
   note.setAttribute('role','status');
   form.append(note);
   // Accepts tickers, company names (anthropic) and typos (APPL), resolving them to the listed symbol.
-  tickerForm(form,field,ticker=>{terminal.selectSymbol(ticker);openOptionLab();},{note:text=>{note.textContent=text;}});
+  tickerForm(form,field,ticker=>{terminal.selectSymbol(ticker);openOptionLab('finder');},{note:text=>{note.textContent=text;}});
 });
 document.querySelector('.brand').addEventListener('click',showMarketHome);
 document.getElementById('watchlist').addEventListener('click',showMarketHome);

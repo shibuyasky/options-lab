@@ -77,7 +77,12 @@
       <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
     </div>
   </header>
-  <main id="main-content" tabindex="-1">
+  <main id="main-content" tabindex="-1" data-stack="paper">
+    <div id="stack-tabs" class="stack-tabs" role="tablist" aria-label="Terminal sections">
+      <button type="button" role="tab" id="stack-tab-paper" data-stack="paper" aria-selected="true">Paper Workspace</button>
+      <button type="button" role="tab" id="stack-tab-finder" data-stack="finder" aria-selected="false" tabindex="-1">Wheel Finder</button>
+      <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Chain &amp; Builder</button>
+    </div>
     <div id="terminal-home" class="terminal-home">
       <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">
         <p class="eyebrow">Options workspace</p>

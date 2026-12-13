@@ -82,7 +82,7 @@ function button(text, action) {
   return b;
 }
 
-export function setupPaperDesk(paper, api) {
+export function setupPaperDesk(paper, api, showPaper = () => {}) {
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
@@ -208,6 +208,7 @@ export function setupPaperDesk(paper, api) {
     root.querySelector('.lab-ticket-help').textContent = 'Check this exact contract against paper cash, available shares and Wheel limits. The paper sale uses the bid.';
     root.querySelector('.lab-ticket-body').append(button('Review paper trade at bid · ' + money(leg.bid), () => {
       if (!active()) return;
+      showPaper();
       void scan([draft.symbol],el('candidates'),notice,leg);
       el('desk').scrollIntoView();
     }));

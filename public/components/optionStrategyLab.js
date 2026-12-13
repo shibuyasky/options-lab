@@ -16,7 +16,7 @@ const dayMs = 86_400_000;
 const quoteTtl = 30_000;
 const maxLegs = 20;
 
-export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls}) {
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
   const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
@@ -410,6 +410,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       label: 'Load contract',
     })) return;
     if (session !== context) return;
+    onInspect();
     await pickExpiration(row.expiration);
     if (session !== context || chain?.expiration !== row.expiration) return;
     const contract = findContract(chain, side, row.strike);

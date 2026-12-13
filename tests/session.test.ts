@@ -298,6 +298,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
   const tool = {reset() {}, async load() {}};
   const origin = 'https://options.example';
   let paperOpens = 0;
+  const stacks: string[] = [];
   const context = vm.createContext({
     document: {getElementById}, location: {origin, href: origin + '/'}, URL, AbortController,
     fetch: async (path: string) => {
@@ -309,6 +310,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
       element.textContent = text;
       element.state = state;
     },
+    showStack(name: string) {stacks.push(name); return true;},
     paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
     resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, csp: tool, strategyBuilder: tool,
     localQuotes: {async restore(){return false;}},
@@ -339,6 +341,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
   vm.runInContext('openPaper()', context);
   assert.equal(paperOpens, 1);
   assert.equal(getElementById('paper-workspace').hidden, false);
+  assert.equal(stacks.at(-1), 'paper', 'launching paper opens the Paper Workspace tab');
   assert.equal(getElementById('session-gate').hidden, true);
   assert.deepEqual(requests, []);
 

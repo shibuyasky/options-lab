@@ -744,6 +744,14 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .pos-unmoved-hidden { display: none; }
 #toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */
+/* Signed-out stack in 3 tabs (#paper, #finder, #chain). Signed in, the lab lives in the workspace and the bar is hidden. */
+.stack-tabs { display: flex; gap: .25rem; margin: 0 0 1rem; padding: .2rem; background: var(--inset); border: 1px solid var(--line); border-radius: .6rem; overflow-x: auto; }
+.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border-color: transparent; font-weight: 600; min-height: 2.5rem; white-space: nowrap; }
+.stack-tabs [role=tab][aria-selected=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
+main[data-mode=live] .stack-tabs { display: none; }
+main:not([data-mode=live])[data-stack=paper] #option-lab-home,
+main:not([data-mode=live])[data-stack=finder] :is(#terminal-home, #paper-workspace, #option-lab-home .lab-grid, #lab-staged),
+main:not([data-mode=live])[data-stack=chain] :is(#terminal-home, #paper-workspace, #wheel-best-card, #wheel-radar, #wheel-terminal-controls > .wheel-mode-switch, #wheel-terminal-controls > .wheel-filter-pills) { display: none !important; }
 .wheel-terminal-bar, .wheel-filter-pills {
   display: flex;
   flex-wrap: wrap;
