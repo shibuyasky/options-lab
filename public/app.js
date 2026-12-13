@@ -376,6 +376,7 @@ async function brokerApi(path, method = 'GET', signal, body = {}) {
       payload?.error === 'Request rejected or service unavailable' ? null : payload?.error;
     const error = new Error(message || 'Could not complete the request. Try again.');
     error.data = payload?.data;
+    error.status = response.status;
     throw error;
   }
   return payload;

@@ -1,5 +1,6 @@
 import {setupWheelTerminal} from './wheelTerminal.js';
 import {scanWheelDates, withFreshChain} from './wheelSearch.js';
+import {parseWatchlist, radarRank, scanRadar} from './wheelRadar.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
@@ -290,11 +291,83 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }
   }
 
+  // Wheel Radar: rank in-target puts across a watchlist. Analysis only; picks expire with their 2-minute quote window.
+  const radarForm = root.querySelector('#wheel-radar-form'), radarStatus = root.querySelector('#wheel-radar-status');
+  const radarResults = root.querySelector('#wheel-radar-results');
+  let radarScan, radarTimer, notes = [];
+  const radarText = {pick: 'In target · live quote', none: 'No contract in target', stale: 'Not ranked · needs live quotes under 2 minutes old',
+    error: 'Not ranked · quotes unavailable', partial: 'Not ranked · some expirations did not load',
+    limited: 'Not ranked · rate limited, scan again shortly'};
+  function stopRadar() {
+    radarScan?.abort();
+    clearTimeout(radarTimer);
+  }
+  function renderRadar(results) {
+    clearTimeout(radarTimer);
+    const now = Date.now(), ranked = radarRank(results, now);
+    const table = node('table');
+    table.append(node('caption', 'Wheel Radar: cash-secured puts by 30-day yield'));
+    const head = node('tr');
+    for (const label of ['Ticker', 'Put', 'Expiration', '30-day yield', '|Δ|', 'Score', 'Status']) head.append(Object.assign(node('th', label), {scope: 'col'}));
+    table.append(node('thead'), node('tbody'));
+    table.tHead.append(head);
+    for (const item of ranked) {
+      const row = item.row;
+      const cells = [item.ticker, row ? usd(row.strike) : '—', row ? dateLabel(row.expiration) : '—',
+        row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? String(row.score) : '—', radarText[item.status]];
+      const tr = node('tr');
+      tr.dataset.status = item.status;
+      cells.forEach((text, i) => {
+        const cell = node(i ? 'td' : 'th', text);
+        if (!i) cell.scope = 'row';
+        if (i >= 3 && i <= 5) cell.dataset.align = 'number';
+        tr.append(cell);
+      });
+      table.tBodies[0].append(tr);
+    }
+    radarResults.className = 'table-scroll';
+    radarResults.replaceChildren(table);
+    const picks = ranked.filter(item => item.status === 'pick').length;
+    feedback(radarStatus, [`${picks} of ${ranked.length} tickers have an in-target put.`, ...notes].join(' '), 'success');
+    // Re-rank when the earliest pick's quote leaves the 2-minute window, so a stale pick never stays on screen.
+    const expires = Math.min(...ranked.filter(item => item.status === 'pick').map(item => item.row.freshUntil));
+    if (Number.isFinite(expires)) radarTimer = setTimeout(() => renderRadar(results), Math.max(0, expires - now) + 50);
+  }
+  radarForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    stopRadar();
+    radarResults.replaceChildren();
+    radarResults.className = '';
+    if (mode !== 'live') return feedback(radarStatus, 'Sign in for live brokerage quotes to run the Radar.', 'error');
+    const {tickers, invalid, dropped} = parseWatchlist(radarForm.elements.tickers.value);
+    if (!tickers.length) return feedback(radarStatus, 'Enter at least one valid ticker.', 'error');
+    const controller = radarScan = new AbortController();
+    const results = [];
+    feedback(radarStatus, `Scanning 0 of ${tickers.length} tickers…`, 'loading');
+    try {
+      await scanRadar(tickers, (ticker, expiration) => loadChain({api, mode: 'live', symbol: ticker, expiration,
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])}), controller.signal, result => {
+        results.push(result);
+        feedback(radarStatus, `Scanning ${results.length} of ${tickers.length} tickers…`, 'loading');
+      });
+    } catch {
+      if (!controller.signal.aborted) feedback(radarStatus, 'Radar scan failed. Try again.', 'error');
+      return;
+    }
+    notes = [];
+    if (invalid.length) notes.push('Skipped invalid: ' + invalid.join(', ') + '.');
+    if (dropped) notes.push('Only the first 20 tickers were scanned.');
+    renderRadar(results);
+  });
+
   function setMode(next) {
     if (next === mode) return;
     const liveBoundary = mode === 'live' || next === 'live';
     mode = next;
     if (liveBoundary) {
+      stopRadar();
+      radarResults.replaceChildren();
+      feedback(radarStatus);
       renderWheel.resetBasis();
       resetContext();
       drafts.clear();

@@ -22,6 +22,7 @@ tags: [options-lab, wheel, invariants]
 | Paper only | Tickets are paper. There is no live order path. | `tradeTicket.js`, `tradeGuardrails.ts` |
 | Expected move | "Move (1σ)" = strike distance from spot ÷ (spot × ATM IV × √(DTE/365)). **Display only**: never in the score, pick or eligibility. 0 DTE or no IV shows "—". | `wheelSearch.js` `moveSigma`, `wheelTerminal.js` `moveCol` |
 | IV context | IV Rank/Percentile, IV30 vs HV30 (overview analytics, labelled by source) and ATM term structure (1–45 DTE scanned chains). **Display only**; inverted = front IV > back × 1.05. | `wheelSearch.js` `termStructure`, `wheelTerminal.js` `ivContext` |
+| Wheel Radar | Reuses `scanWheelDates` + `wheelDecision` per ticker (puts, 0–45 DTE). A pick needs the Wheel match from a `live` row with `freshUntil > now`; otherwise "not ranked". The table re-ranks when the earliest pick's quote expires. Analysis only. | `wheelRadar.js` `radarVerdict` |
 | Management alerts | Take-profit (short: ask to buy back vs entry credit) reads only a live chain and contract quote within the 2-minute window; otherwise "unavailable", never a trigger. 21 DTE uses the server `expiration` rule. Alerts never trade. | `marketAlerts.js` `checkMarketRules`, `alerts.ts` |
 | Balances | Every broker money figure shows its source and as-of time. Stale values are never shown as current. | `portfolioOverview.js:53`, `app.js` header |
 

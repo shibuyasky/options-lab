@@ -16,13 +16,14 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
 - [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]] · user or agent with DB access
-- [ ] R4 · **Next sprint.** Multi-ticker Wheel Radar (roadmap #4, size M) · new `wheelRadar.js`, reuse `wheelDecision` · [[research/01-market-benchmark-roadmap]]
+- [ ] R5 · **Next sprint.** Ex-dividend early-assignment guardrail for short calls (roadmap #5, size S) · `coveredCallPlaybook.js`, `wheelTerminal.js` + test · [[research/01-market-benchmark-roadmap]]
 - [ ] A1b · SnapTrade "Refresh from broker", **blocked:** the user must confirm the plan tier (Daily or Real-time) first · `src/services/snaptrade.ts`, `public/app.js` · [[02-Auth-and-Preview]]
 
 ## Ready for Opus Review
 - [ ] Check the latest Preview sign-in and compare USD net value, balance and position times to a signed-in broker account. Verify automatic live refresh during market hours. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-12 · R4 · Wheel Radar: a watchlist of up to 20 tickers ranked by in-target put (same `wheelDecision`); only live quotes under 2 minutes old rank, and a pick is re-ranked when its quote expires (Opus)
 - [x] 2026-12-12 · R2 · Manage action on short options prefills a 50% take-profit + 21 DTE pair; take-profit fires only on live quotes under 2 minutes old (Opus)
 - [x] 2026-12-12 · R3 · Wheel IV context strip: IV Rank/Percentile, IV30 vs HV30, ATM term structure with inversion flag, display only (Opus)
 - [x] 2026-12-12 · R1 · Wheel ranked table "Move (1σ)" column + inside-move marker, display only (Opus)

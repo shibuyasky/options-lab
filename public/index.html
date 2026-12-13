@@ -161,6 +161,16 @@
           <button id="lab-refresh" type="button" aria-label="Refresh option chain" title="Refresh option chain">↻</button>
         </div>
         <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
+        <details id="wheel-radar" class="wheel-radar">
+          <summary>Wheel Radar · rank in-target puts across a watchlist</summary>
+          <form id="wheel-radar-form" class="wheel-radar-form">
+            <label>Watchlist (up to 20 tickers) <textarea name="tickers" rows="2" spellcheck="false" autocomplete="off">SPY QQQ AAPL MSFT AMD</textarea></label>
+            <button type="submit" class="button-primary">Scan radar</button>
+          </form>
+          <p class="builder-note">Same Wheel targets as the finder: 5–10% per 30 days, |Δ| ≤ 0.30, 1–45 DTE. Only live quotes under 2 minutes old are ranked; a pick drops out when its quote ages. Analysis only.</p>
+          <p id="wheel-radar-status" class="feedback" role="status"></p>
+          <div id="wheel-radar-results"></div>
+        </details>
         <div class="lab-expiry-bar">
           <h2 id="lab-expiry-heading">Expiration</h2>
           <button id="lab-prev-expiries" type="button" aria-label="Scroll to earlier expirations">‹</button>

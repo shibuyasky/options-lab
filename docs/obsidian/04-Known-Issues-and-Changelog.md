@@ -17,6 +17,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-12 · Opus · R4 Wheel Radar
+- **Changed:** a Wheel Radar panel scans up to 20 tickers (2 at a time) with the same `scanWheelDates` + `wheelDecision` and ranks in-target puts by 30-day yield. Only a live match inside its 2-minute window is a pick; it re-ranks when that window closes. Stale, partial, failed and rate-limited tickers are "not ranked". A rate limit stops new tickers. Analysis only.
+- **Evidence:** typecheck and build pass; tests 259 pass, 0 fail, 1 skip (new `wheel-radar.test.ts`); audit:site and audit:mobile at 0 errors, with a fresh ticker as the pick and a 5-minute-old one not ranked.
+- **Open:** a full 20-ticker scan is about 200 chain requests; behaviour under the real feed's limits is unmeasured. The watchlist is not saved between visits.
+
 ## 2026-12-12 · Opus · R2 management alerts
 - **Changed:** short options in Portfolio get **Manage**, which prefills a 50% take-profit rule (entry = average cost per share; a value over 20x the current mark is left blank) and adds a server 21 DTE rule without duplicates. The take-profit check now needs a live chain and contract quote under 2 minutes old, judged after the fetch. Delayed or stale data reads as unavailable.
 - **Evidence:** typecheck and build pass; tests 253 pass, 0 fail, 1 skip (new `marketAlerts.test.ts`); audit:site and audit:mobile at 0 errors, with the Manage prefill and focus checked in the browser.

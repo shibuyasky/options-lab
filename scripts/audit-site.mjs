@@ -63,7 +63,7 @@ const api=(route,q)=>{
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
-      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-optionAge).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-optionAge).toISOString()}]};
+      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
@@ -306,6 +306,13 @@ try{
   assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')).every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent))"),'IV strip lines');
   report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
   assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/Your 5–10% monthly target scales/);
+  // Wheel Radar: a fresh live ticker ranks; a ticker whose option quotes are 5 minutes old is "not ranked", never a pick.
+  await evaluate("{const r=document.querySelector('#wheel-radar');r.open=true;const f=document.querySelector('#wheel-radar-form');f.elements.tickers.value='nvda, STALE nvda';f.requestSubmit()}");
+  await until("/1 of 2 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody tr')).map(r=>r.firstChild.textContent+':'+r.dataset.status)"),['NVDA:pick','STALE:stale'],'radar ranking');
+  assert.match(await evaluate("document.querySelector('#wheel-radar-results tbody tr[data-status=stale]').textContent"),/Not ranked · needs live quotes under 2 minutes old/);
+  await renderCheck('Wheel Radar');
+  report.checks.push('Wheel Radar ranks live picks and marks stale tickers not ranked');
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
     await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
