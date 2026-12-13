@@ -1,5 +1,5 @@
 import {node} from '../ui.js';
-import {wheelDecision, closingComparison, isLastClose, termStructure} from './wheelSearch.js';
+import {wheelDecision, closingComparison, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
@@ -474,6 +474,9 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
     search = searchResult;
     snapshot = chain;
     const manual = imported.get(symbols.value);
+    root.querySelector('.lab-expiry-bar').hidden = Boolean(manual);
+    controls.querySelector('.finder-horizon').hidden = Boolean(manual);
+    find('horizon-badge').hidden = Boolean(manual) || !(search?.horizon > 45);
     chain = manual ?? chain;
     syncControls();
     // Remember what the user had open and where they were, so a refresh never collapses or jumps the page.
@@ -508,12 +511,14 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
         ? 'No ranking available. ' + search.failure : 'Search a ticker to rank its contracts.';
       return;
     }
-    if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through 45 days…'));return;}
+    const horizon = manual ? 45 : search?.horizon ?? 45;
+    if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through '+horizon+' days…'));return;}
+    if(!manual && search?.limited)card.append(node('p','Quote rate limit reached. Wait a minute before refreshing the scan.','wheel-note'));
     if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
     const history = isLastClose(chain);
-    const chains = manual || !search ? [chain] : search.chains;
+    const chains = manual || !search ? [chain] : selectedChains(search.chains, search.week);
     const now = Date.now();
-    const gate = {ivRank: search?.volatility?.ivRank ?? null, premium};
+    const gate = {ivRank: search?.volatility?.ivRank ?? null, premium, horizon};
     const rated = history ? closingComparison(chains,side,costBasis,gate) : wheelDecision(chains, side, now, costBasis, gate);
     // Expire a recommendation even when a background request stalls or fails.
     if (chain.dataSource === 'live') {
@@ -543,12 +548,12 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
     if(history) card.append(node('strong','Market Closed · Last Close · '+(reviewAt ? closeTime(reviewAt) : 'close time unavailable')+'. Re-check bid and ask at the open.','wheel-headline'));
     card.append(node('strong', best ? (history ? 'Best at last close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
-    if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–45 days'+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
+    if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–'+horizon+' days · '+(search.week || 'All in range')+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
     if (!manual && search) {
       // Volatility context: informational only, never part of the score or the pick.
       // A close review uses its own clock, as scoring does; today's IV rank would not belong next to a past close.
       const vol = history ? null : ivContext(search.volatility);
-      const term = termStructure(search.chains, reviewAt ? Date.parse(reviewAt) : now), shape = termText(term);
+      const term = termStructure(search.chains, reviewAt ? Date.parse(reviewAt) : now, horizon), shape = termText(term);
       if (vol || shape) {
         const strip = node('div', undefined, 'wheel-iv-strip');
         if (vol) strip.append(node('p', vol, 'wheel-note'));

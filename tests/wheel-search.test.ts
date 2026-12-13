@@ -1,10 +1,41 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-ignore Browser ES module
-import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshChain} from '../public/components/wheelSearch.js';
+import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshChain, selectedChains, toggleWeek} from '../public/components/wheelSearch.js';
 
 const now=Date.parse('2026-12-01T16:00:00Z');
 const G={ivRank:50}; // inside the IV Rank 30–70 pick gate
+test('Finder defaults to 45, supports each inclusive horizon and rejects unsupported ranges', async()=>{
+  const first=chain('2026-12-01',1,-.25);
+  first.expirations=[0,45,46,90,180,365,366].map(dte=>({dte,date:new Date(now+dte*86400000).toISOString().slice(0,10)}));
+  for(const [limit,count] of [[undefined,2],[45,2],[90,4],[180,5],[365,6],[999,2]]){
+    const result=await scanWheelDates(first,async(date:string)=>chain(date,3,-.25),new AbortController().signal,limit);
+    assert.equal(result.chains.length,count);
+  }
+  assert.equal(wheelDecision([first],'PUT',now,null,{...G,horizon:365}).rows[0].monthly,null);
+});
+test('365-day scoring preserves delta, IV Rank and quote checks for distant contracts',()=>{
+  const late=chain('2027-12-01',80,-.25);
+  const decide=(c=late,ivRank=50)=>wheelDecision([c],'PUT',now,null,{ivRank,horizon:365});
+  assert.equal(wheelDecision([late],'PUT',now,null,G).match,undefined);
+  assert.equal(decide().match.dte,365);
+  assert.equal(decide(chain('2027-12-02',80,-.25)).match,undefined);
+  assert.equal(decide(chain('2027-12-01',80,-.31)).match,undefined);
+  assert.equal(decide(late,71).match,undefined);
+  assert.ok(decide(late,29).gateNote);
+  late.puts[0].quoteAt=new Date(now-120001).toISOString();
+  assert.equal(decide().match,undefined);
+});
+test('week selection scopes the complete verdict pool and toggles back to All in range',()=>{
+  const dates=[chain('2026-12-15',3,-.25),chain('2026-12-31',7,-.22)];
+  const week=toggleWeek(null,dates[1].expiration);
+  const scoped=wheelDecision(selectedChains(dates,week),'PUT',now,null,G);
+  assert.equal(scoped.match.expiration,week);
+  assert.equal(scoped.rows.length,1);
+  assert.deepEqual(selectedChains(dates,'2026-12-08'),[]);
+  assert.equal(selectedChains(dates,toggleWeek(week,week)).length,2);
+  assert.equal(selectedChains(dates,toggleWeek(week,null)).length,2);
+});
 function chain(date:string, bid:number, delta:number) {
   const contract={strike:125,bid,ask:bid+.05,delta,expiration:date,multiplier:100,volume:40,openInterest:250,quoteAt:new Date(now).toISOString()};
   return {symbol:'NVDA',spot:128,provider:'fixture',dataSource:'live',asOf:new Date(now).toISOString(),retrievedAt:new Date(now).toISOString(),expiration:date,puts:[contract],calls:[],
@@ -23,7 +54,20 @@ test('an empty front expiration does not block the next date or mix quote source
   const scan=await scanWheelDates(first,async(date:string)=>({...chain(date,3,-.25),
     provider:date==='2026-12-31'?'different':'fixture'}),new AbortController().signal);
   assert.deepEqual(scan.missing,['2026-12-08','2026-12-31']);
+  const retry=withFreshChain(scan,chain('2026-12-08',2,-.25));
+  assert.deepEqual(retry.missing,['2026-12-31']);
+  assert.equal(retry.chains[0].expiration,'2026-12-08');
+  assert.equal(withFreshChain(scan,{...chain('2026-12-08',2,-.25),provider:'Other'}),null);
   assert.equal(wheelDecision(scan.chains,'PUT',now,null,G).match.expiration,'2026-12-15');
+});
+test('rate limiting stops calendar requests and reports unchecked weeks',async()=>{
+  const first=chain('2026-12-31',3,-.24);
+  let calls=0;
+  const scan=await scanWheelDates(first,async()=>{calls++;throw Object.assign(Error('slow down'),{status:429});},
+    new AbortController().signal,365);
+  assert.equal(calls,2);
+  assert.equal(scan.limited,true);
+  assert.equal(scan.chains.length+scan.missing.length,scan.total);
 });
 test('closing comparisons are separate from live picks, reject stale bids and preserve original timestamps',()=>{
   const snapshot={...chain('2026-12-15',3.125,-.25),dataSource:'close',provider:'Robinhood',

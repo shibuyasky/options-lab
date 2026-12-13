@@ -2,11 +2,15 @@ import {rateContracts, GOOD_SCORE, TARGET_30D, IVR_BAND, ivrInBand} from './whee
 import {chainIv, expectedMove} from './chainData.js';
 import {calendarDays} from './optionMath.js';
 
-/** ATM IV per scanned expiration (1–45 DTE), nearest first. Inverted = front IV more than 5% above the back:
+export const finderHorizon = value => [45,90,180,365].includes(value) ? value : 45;
+export const toggleWeek = (current, date) => !date || current === date ? null : date;
+export const selectedChains = (chains, week) => week ? chains.filter(c => c.expiration === week) : chains;
+
+/** ATM IV per scanned expiration, nearest first. Inverted = front IV more than 5% above the back:
  * options price an event before the back month. Display only. */
-export function termStructure(chains, now = Date.now()) {
+export function termStructure(chains, now = Date.now(), horizon = 45) {
   const points = chains.map(chain => ({expiration: chain.expiration, dte: calendarDays(chain.expiration, now), iv: chainIv(chain)}))
-    .filter(p => p.iv > 0 && p.dte > 0 && p.dte <= 45).sort((a, b) => a.dte - b.dte);
+    .filter(p => p.iv > 0 && p.dte > 0 && p.dte <= finderHorizon(horizon)).sort((a, b) => a.dte - b.dte);
   return {points, inverted: points.length >= 2 && points[0].iv > points.at(-1).iv * 1.05};
 }
 
@@ -24,27 +28,39 @@ export const sameFeed = (chain, ref) => chain.symbol === ref.symbol && chain.dat
 /** The scan with `fresh` in place of its expiration, or null when `fresh` comes from another feed (rescan). */
 export function withFreshChain(scan, fresh) {
   if (scan?.chains?.length && !sameFeed(fresh, scan.chains[0])) return null;
+  if (scan?.missing?.includes(fresh.expiration) && (fresh.calls?.length || fresh.puts?.length)) {
+    if (!scan.chains.length && scan.feed && !sameFeed(fresh,scan.feed)) return null;
+    return {...scan, chains:[...scan.chains,fresh].sort((a,b)=>a.expiration.localeCompare(b.expiration)),
+      missing:scan.missing.filter(date=>date!==fresh.expiration)};
+  }
   if (!scan?.chains?.some(item => item.expiration === fresh.expiration)) return scan;
   return {...scan, chains: scan.chains.map(item => item.expiration === fresh.expiration ? fresh : item)};
 }
 
-export async function scanWheelDates(first, load, signal) {
-  const dates = [...new Set(first.expirations.filter(e => e.dte >= 0 && e.dte <= 45).map(e => e.date))].sort();
+export async function scanWheelDates(first, load, signal, horizon = 45) {
+  const dates = [...new Set(first.expirations.filter(e => e.dte >= 0 && e.dte <= finderHorizon(horizon)).map(e => e.date))].sort();
   const chains = [], missing = [];
-  let index = 0;
+  let index = 0, limited = false;
   async function worker() {
-    while (index < dates.length) {
+    while (!limited && index < dates.length) {
       signal.throwIfAborted();
       const date = dates[index++];
       try {
         const chain = first.expiration === date ? first : await load(date);
         if (!sameFeed(chain, first) || chain.expiration !== date || (!chain.calls?.length && !chain.puts?.length)) throw Error();
         chains.push(chain);
-      } catch { signal.throwIfAborted(); missing.push(date); }
+      } catch (error) {
+        signal.throwIfAborted();
+        if (error.status === 429) limited = true;
+        missing.push(date);
+      }
     }
   }
   await Promise.all([worker(), worker()]);
-  return {chains: chains.sort((a,b) => a.expiration.localeCompare(b.expiration)), missing: missing.sort(), total: dates.length};
+  if (limited) missing.push(...dates.slice(index));
+  const {symbol,provider,dataSource,reviewAt} = first;
+  return {chains: chains.sort((a,b) => a.expiration.localeCompare(b.expiration)), missing: missing.sort(), total: dates.length,
+    limited, feed:{symbol,provider,dataSource,reviewAt}};
 }
 
 export const IV_RANK_UNAVAILABLE = 'IV Rank unavailable (regime unverified)';
@@ -56,10 +72,11 @@ const MODELED = ['Modeled quote', 'Reported delta'];
  * reported-quote checks and keep |Δ| <= 0.30, tagged practice. Calls below the cost basis are excluded, except a
  * repair call: shares under water (spot < basis) and strike at or above basis - net premium per share.
  */
-export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null} = {}) {
+export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null, horizon = 45} = {}) {
+  horizon = finderHorizon(horizon);
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
-    return rateContracts(chain, side, now).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
+    return rateContracts(chain, side, now, horizon).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
   });
   for (const row of rows) {
     if (row.source !== 'simulated') continue;
@@ -80,7 +97,7 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
   const ivWarning = Number.isFinite(ivRank) ? null : IV_RANK_UNAVAILABLE;
   const gateNote = !Number.isFinite(ivRank) || ivrInBand(ivRank) ? null :
     'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
-  const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= 45);
+  const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= horizon);
   eligible.sort((a,b) => b.score-a.score || a.gap-b.gap || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
   const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
   const closest = match ? null : eligible[0];

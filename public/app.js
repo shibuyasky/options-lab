@@ -1021,6 +1021,7 @@ function showStack(name) {
   if (!stackTabs.some(tab => tab.dataset.stack === name)) return false;
   const changed = mainContent.dataset.stack !== name;
   mainContent.dataset.stack = name;
+  if (changed) mainContent.dispatchEvent(new Event('stackchange'));
   // A new tab opens at the top, just below the pinned header and tab bar.
   if (changed) window.scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
   for (const tab of stackTabs) {

@@ -9,7 +9,7 @@ const shortDate = new Intl.DateTimeFormat('en-US', {month: 'short', day: 'numeri
 const display = (value, format) => Number.isFinite(value) ? format(value) : '—';
 const metrics = [['volume', 'Vol'], ['openInterest', 'OI'], ['iv', 'IV'], ['delta', 'Δ'], ['theta', 'Θ']];
 
-export function expirationPills(target, dates, active, spot, fallbackIv, onSelect) {
+export function expirationPills(target, dates, active, spot, fallbackIv, onSelect, showAll = false) {
   const previousScroll = target.scrollLeft;
   const focusedDate = target.contains(document.activeElement) ? document.activeElement.dataset.expiration : null;
   const buttons = dates.map(({date, days, iv}) => {
@@ -26,10 +26,19 @@ export function expirationPills(target, dates, active, spot, fallbackIv, onSelec
     pill.addEventListener('click', () => onSelect(date));
     return pill;
   });
+  if (showAll) {
+    const all = node('button', undefined, 'lab-expiry');
+    all.type = 'button';
+    all.dataset.expiration = '';
+    all.setAttribute('aria-pressed', String(!active));
+    all.append(node('strong', 'All in range'), node('small', dates.length + ' dates'));
+    all.addEventListener('click', () => onSelect(null));
+    buttons.unshift(all);
+  }
   target.replaceChildren(...buttons);
   target.scrollLeft = previousScroll;
   buttons.find(button => button.dataset.expiration === focusedDate)?.focus({preventScroll: true});
-  const selected = buttons.find(button => button.dataset.expiration === active);
+  const selected = buttons.find(button => button.dataset.expiration === (active ?? ''));
   if (selected && target.clientWidth && (selected.offsetLeft < target.scrollLeft ||
       selected.offsetLeft + selected.offsetWidth > target.scrollLeft + target.clientWidth)) {
     target.scrollLeft = selected.offsetLeft - target.clientWidth / 2 + selected.offsetWidth / 2;

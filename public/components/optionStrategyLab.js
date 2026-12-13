@@ -1,5 +1,5 @@
 import {setupWheelTerminal} from './wheelTerminal.js';
-import {scanWheelDates, withFreshChain} from './wheelSearch.js';
+import {finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
 import {parseWatchlist, radarRank, scanRadar} from './wheelRadar.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
@@ -26,6 +26,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
   const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls);
+  const horizonField = root.querySelector('#wheel-horizon');
+  const horizonBadge = root.querySelector('#wheel-horizon-badge');
+  const main = root.closest('main');
+  let horizon = 45, week = null;
   let draft = newDraft();
 
   function newDraft() {
@@ -103,15 +107,45 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     updateAnalytics();
   }
 
-  function renderExpirations() {
-    expirationPills(expiry, allDates(), chain?.expiration, chain?.spot, chain && chainIv(chain), pickExpiration);
+  function renderFinder() {
+    const scan = context?.wheelScan;
+    renderWheel(chain, scan ? {...scan, horizon, week} : null);
   }
+
+  function renderExpirations() {
+    const finder = mode === 'live' || main?.dataset.stack !== 'chain';
+    const dates = finder ? (context?.calendar ?? chain?.expirations ?? []).filter(item => {
+      const days = calendarDays(item.date, Date.now());
+      return days >= 0 && days <= horizon;
+    }) : allDates();
+    expirationPills(expiry, dates, finder ? week : chain?.expiration, chain?.spot, chain && chainIv(chain), date => {
+      if (!finder) return void pickExpiration(date);
+      week = toggleWeek(week, date);
+      renderExpirations();
+      renderFinder();
+      if (week) void pickExpiration(week, Boolean(context.wheelScan?.missing?.includes(week)));
+    }, finder);
+  }
+  main?.addEventListener('stackchange', renderExpirations);
+  horizonField.addEventListener('change', () => {
+    horizon = finderHorizon(Number(horizonField.value));
+    horizonBadge.hidden = horizon === 45;
+    horizonBadge.textContent = horizonBadge.hidden ? '' : 'Custom horizon · 0–' + horizon + ' DTE';
+    week = null;
+    if (!context) return;
+    context.discovery?.controller.abort();
+    context.discovery = null;
+    context.wheelScan = {loading:true};
+    renderExpirations();
+    renderFinder();
+    void pickExpiration(null, false, {resize:true});
+  });
 
   // silent: a background refresh. Keep the ladder where the user scrolled it and never re-center.
   function renderMarket({silent = false} = {}) {
     const keep = silent && !ladder.hidden ? {top: ladder.scrollTop, left: ladder.scrollLeft, y: window.scrollY,
       focus: ladder.contains(document.activeElement) ? document.activeElement.dataset : null} : null;
-    renderWheel(chain, context?.wheelScan);
+    renderFinder();
     read('symbol-label').textContent = symbol;
     read('spot').textContent = chain ? usd(chain.spot) : '—';
     const active = chain?.expirations.find(item => item.date === chain.expiration);
@@ -147,20 +181,25 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   async function getChain(expiration, force = false) {
     const session = context;
     const key = expiration ?? '';
-    const cached = draft.chains.get(key);
-    if (!force && cached && Date.now() - Date.parse(cached.retrievedAt) < quoteTtl && expiryDays(cached.expiration, Date.now()) > 0) return cached;
+    const cached = session.cache?.get(key);
+    if (!force && cached && quotesFresh(cached, Date.now()) && Date.now() - Date.parse(cached.retrievedAt) < quoteTtl && expiryDays(cached.expiration, Date.now()) > 0) return cached;
     if (session.inFlight.has(key)) return session.inFlight.get(key);
     const current = draft;
     const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(30_000)]);
     const pending = loadChain({api, mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
-      if (!session.controller.signal.aborted) current.chains.set(data.expiration, data);
+      if (!session.controller.signal.aborted) {
+        current.chains.set(data.expiration, data);
+        session.cache ??= new Map();
+        session.cache.set(key, data);
+        session.cache.set(data.expiration, data);
+      }
       return data;
     }).finally(() => session.inFlight.delete(key));
     session.inFlight.set(key, pending);
     return pending;
   }
 
-  async function pickExpiration(expiration, force = false, {silent = false} = {}) {
+  async function pickExpiration(expiration, force = false, {silent = false, resize = false} = {}) {
     if (!force && chain?.expiration === expiration && chain) {
       if (root.dataset.loading) {
         request++;
@@ -195,7 +234,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         if (!swapped) session.discovery = null;
       }
       if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
-        const discovery = {started:Date.now(),pending:true};
+        const discovery = {started:Date.now(),pending:true,controller:new AbortController(),horizon};
+        const scanSignal = AbortSignal.any([session.controller.signal,discovery.controller.signal]);
         session.discovery = discovery;
         // On a background refresh keep the last completed scan visible until the new one lands.
         if (!(silent && session.wheelScan?.chains)) session.wheelScan = {loading:true};
@@ -204,26 +244,37 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
           let result;
           try {
             const first = expiration && snapshot.provider !== 'Robinhood' ? await getChain(null, true) : snapshot;
-            result = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, true), session.controller.signal);
-            // Earnings are a catalyst flag only. A failed lookup is reported as unknown, never as 'no earnings'.
-            result.earnings = {date: null, status: 'unavailable'};
-            if (mode === 'live') {
+            scanSignal.throwIfAborted();
+            session.calendar = first.expirations;
+            renderExpirations();
+            // Get the regime before fan-out. Reuse it across quick horizon changes.
+            const info = {earnings:{date:null,status:'unavailable'}};
+            if (resize && session.overview && Date.now() - session.overview.at < quoteTtl) {
+              Object.assign(info, session.overview.info);
+            } else if (mode === 'live') {
               try {
-                const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', session.controller.signal)).quotes?.[0];
+                const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', scanSignal)).quotes?.[0];
                 if (quote?.symbol === snapshot.symbol) {
-                  result.earnings = quote.earnings ?? result.earnings;
+                  info.earnings = quote.earnings ?? info.earnings;
                   const {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource} = quote;
-                  result.volatility = {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource};
+                  info.volatility = {ivRank, ivPercentile, iv30, hv30, ivHistoryDays, analyticsSource};
+                  session.overview = {at:Date.now(),info};
                 }
-              } catch { session.controller.signal.throwIfAborted(); }
+              } catch (error) {
+                scanSignal.throwIfAborted();
+                if (error.status === 429) throw error;
+              }
             }
-          } catch { result = {error:true}; }
+            result = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, !resize), scanSignal, discovery.horizon);
+            Object.assign(result, info);
+          } catch (error) { result = {error:true,limited:error.status === 429}; }
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
             // A refresh that landed while this scan ran is newer than the chain the scan captured.
             session.wheelScan = withFreshChain(result, chain) ?? {error:true};
             if (session.wheelScan.error) session.discovery = null;
-            renderWheel(chain, session.wheelScan);
+            renderFinder();
+            renderExpirations();
           }
         })();
       }
@@ -265,6 +316,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
 
   function resetContext() {
+    week = null;
     context?.controller.abort();
     request++;
     draft.pending.clear();

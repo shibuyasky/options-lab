@@ -152,6 +152,16 @@
             <input id="lab-symbol" type="search" value="SPY" maxlength="15" autocomplete="off" spellcheck="false" required>
             <button type="submit" class="button-primary">Find contracts</button>
           </form>
+          <details id="wheel-radar" class="wheel-radar">
+            <summary>Wheel Radar</summary>
+            <form id="wheel-radar-form" class="wheel-radar-form">
+              <label>Watchlist (up to 20 tickers) <textarea name="tickers" rows="2" spellcheck="false" autocomplete="off">SPY QQQ AAPL MSFT AMD</textarea></label>
+              <button type="submit" class="button-primary">Scan radar</button>
+            </form>
+            <p class="builder-note">Rank puts across your watchlist using the standard window. IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65. Market rankings require fresh quotes. Paper uses a separate practice simulation.</p>
+            <p id="wheel-radar-status" class="feedback" role="status"></p>
+            <div id="wheel-radar-results"></div>
+          </details>
         </header>
         <div id="wheel-feed" class="wheel-feed">
           <span id="wheel-feed-status" role="status">Practice chain · Sign in for brokerage quotes</span>
@@ -164,10 +174,25 @@
             <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered calls</button>
           </div>
           <div class="wheel-filter-pills">
+            <label class="finder-horizon">DTE
+              <select id="wheel-horizon" aria-label="Finder DTE horizon">
+                <option value="45">0–45d · Default</option>
+                <option value="90">0–90d</option>
+                <option value="180">0–180d</option>
+                <option value="365">0–365d · All</option>
+              </select>
+            </label>
+            <span id="wheel-horizon-badge" role="status" hidden></span>
             <span class="wheel-rule-pill" title="Safety delta band">Target <strong>|Δ| 0.15–0.30</strong></span>
             <span class="wheel-rule-pill" title="Pick gate: one-year IV Rank for the ticker; unknown shows a warning">IV Rank <strong>30–70</strong></span>
             <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good contracts only ≥65%</button>
           </div>
+        </div>
+        <div class="lab-expiry-bar">
+          <h2 id="lab-expiry-heading">Expiration</h2>
+          <button id="lab-prev-expiries" type="button" aria-label="Scroll to earlier expirations">‹</button>
+          <div id="lab-expirations" role="group" aria-labelledby="lab-expiry-heading"></div>
+          <button id="lab-next-expiries" type="button" aria-label="Scroll to later expirations">›</button>
         </div>
         <div class="lab-market">
           <div class="lab-instrument"><strong id="lab-symbol-label">SPY</strong><span id="lab-spot">—</span></div>
@@ -176,22 +201,6 @@
           <button id="lab-refresh" type="button" aria-label="Refresh option chain" title="Refresh option chain">↻</button>
         </div>
         <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
-        <details id="wheel-radar" class="wheel-radar">
-          <summary>Wheel Radar · rank in-target puts across a watchlist</summary>
-          <form id="wheel-radar-form" class="wheel-radar-form">
-            <label>Watchlist (up to 20 tickers) <textarea name="tickers" rows="2" spellcheck="false" autocomplete="off">SPY QQQ AAPL MSFT AMD</textarea></label>
-            <button type="submit" class="button-primary">Scan radar</button>
-          </form>
-          <p class="builder-note">Same Wheel gates as the finder: IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65. Only live quotes under 2 minutes old are ranked; a pick drops out when its quote ages. Analysis only.</p>
-          <p id="wheel-radar-status" class="feedback" role="status"></p>
-          <div id="wheel-radar-results"></div>
-        </details>
-        <div class="lab-expiry-bar">
-          <h2 id="lab-expiry-heading">Expiration</h2>
-          <button id="lab-prev-expiries" type="button" aria-label="Scroll to earlier expirations">‹</button>
-          <div id="lab-expirations" role="group" aria-labelledby="lab-expiry-heading"></div>
-          <button id="lab-next-expiries" type="button" aria-label="Scroll to later expirations">›</button>
-        </div>
         <p id="lab-status" class="feedback" role="status"></p>
         <div class="lab-grid">
           <section class="lab-panel lab-chain" aria-labelledby="lab-chain-heading">

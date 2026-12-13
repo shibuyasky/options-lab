@@ -44,6 +44,8 @@ test('SIP and OPRA requests map paginated real quotes, metadata, volume and Gree
  const {fetcher,urls}=fixture();
  const engine=createMarketDataEngine({env,fetcher,now:()=>now});
  const chain=await engine.chain('ABC');
+ assert.equal(urls.find(u=>u.pathname==='/v2/options/contracts')?.searchParams.get('expiration_date_lte'),'2027-12-11');
+ assert.equal(urls.find(u=>u.pathname.endsWith('/snapshots/ABC'))?.searchParams.get('expiration_date_lte'),'2027-02-09');
  assert.equal(chain.dataSource,'live');assert.equal(chain.provider,'Alpaca SIP');
  assert.equal(chain.calls[0].delta,.25);assert.equal(chain.puts[0].delta,-.25);
  assert.equal(chain.puts[0].volume,30);assert.equal(chain.calls[0].multiplier,100);

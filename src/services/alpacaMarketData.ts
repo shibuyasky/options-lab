@@ -62,15 +62,17 @@ export function createAlpacaMarketData(env=process.env, fetcher:typeof fetch=fet
         provider:'Alpaca SIP',dataSource:'live' as const,sparkline:[] as number[]}];
     });
   }
-  async function chain(symbol:string, time=now(), expiration?:string) {
-    const params={expiration_date_gte:marketDate(time),expiration_date_lte:marketDate(time+60*DAY_MS),
-      ...(expiration?{expiration_date:expiration}:{})};
+  async function chain(symbol:string, time=now(), expiration?:string, finderCalendar=false) {
+    const params:Record<string,string>=expiration ? {expiration_date:expiration} :
+      {expiration_date_gte:marketDate(time),expiration_date_lte:marketDate(time+60*DAY_MS)};
+    // List a year of dates without downloading a year of OPRA snapshots and volume bars.
+    const listing = finderCalendar && !expiration ? {...params,expiration_date_lte:marketDate(time+365*DAY_MS)} : params;
     const stocksPromise=stocks([symbol]);
     const metadataPromise=(async()=>{
       const records:Contract[]=[];let token='';const seen=new Set<string>();
       do{
         const page=await get<{option_contracts:Contract[];next_page_token?:string|null}>('/v2/options/contracts',
-          {...params,underlying_symbols:symbol,limit:'10000',...(token?{page_token:token}:{})},true,60000);
+          {...listing,underlying_symbols:symbol,limit:'10000',...(token?{page_token:token}:{})},true,60000);
         if(!Array.isArray(page?.option_contracts))throw new AlpacaDataError('Alpaca contract metadata is incomplete.');
         records.push(...page.option_contracts);token=page.next_page_token??'';
         if(token&&(seen.has(token)||seen.size>=10))throw new AlpacaDataError('Alpaca contract pagination is incomplete.');
@@ -122,7 +124,9 @@ export function createAlpacaMarketData(env=process.env, fetcher:typeof fetch=fet
         iv:positive(s.impliedVolatility),delta:finite(s.greeks?.delta),gamma:finite(s.greeks?.gamma),
         theta:finite(s.greeks?.theta),vega:finite(s.greeks?.vega),rho:finite(s.greeks?.rho)}];
     });
-    return {quote:quotes[0] as FeedQuote,contracts};
+    const calendar = [...metadata.values()].filter(c => c.underlying_symbol===symbol && c.root_symbol===symbol &&
+      c.size==='100' && /^\d{4}-\d{2}-\d{2}$/.test(c.expiration_date)).map(c => c.expiration_date);
+    return {quote:quotes[0] as FeedQuote,contracts,calendar};
   }
   async function optionQuotes(symbols:string[]) {
     const data=await get<{quotes:Record<string,{bp?:number;ap?:number;t?:string}>}>(

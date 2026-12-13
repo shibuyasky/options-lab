@@ -13,7 +13,7 @@ tags: [options-lab, wheel, invariants]
 | Yield | Bid credit before fees ÷ collateral = term yield. Puts reserve strike × 100. Covered calls use the current value of the 100 covering shares. Keep stock P&L separate. | `wheelScore.js:20`, `csp.js:40` |
 | Pick gate | **IV Rank 30–70** (overview analytics, inclusive) for the ticker; a known value outside the band means **no pick**, with the reason shown; an unknown IV Rank shows the warning "IV Rank unavailable (regime unverified)" and still picks the top score. Adopted 2026-12-13 from [[research/02-wheel-backtest-results]] (gate b′). Applies to Wheel Builder, Radar and server autopilot Wheel proposals. | `wheelScore.js`/`wheelScore.ts` `IVR_BAND`, `wheelSearch.js` `wheelDecision`, `autopilot.ts` |
 | 30-day yield | Term yield × 30 / DTE, scored toward **5–10%** but **no longer a pick gate** (except Paper practice). Annualized figures elsewhere must be labelled "annualized". | `wheelSearch.js` `termTarget`, `wheelScore.js` |
-| DTE window | Scan **0–45 DTE**. DTE is whole New York calendar days. | `wheelSearch.js:16,49`, `csp.js:48` |
+| DTE window | **0–45 DTE** by default. Finder analysis alone can expand to 90, 180 or 365 days. A selected week scopes both verdicts. Radar, Paper eligibility and the 21–45 day call ceilings retain their standard limits. DTE uses New York calendar days. | `wheelSearch.js`, `optionStrategyLab.js`, `csp.js` |
 | 0 DTE | **Never normalize or annualize.** Show "Expires today" and do not rank. | `csp.js:53`, `wheelSearch.js:49` (`dte > 0`) |
 | Delta | Reported \|Δ\| ≤ **0.30**. Mark modeled delta as modeled. | `csp.js`, `wheelScore.js` |
 | Quality | Score ≥ 65 by default. A row with any reason is capped at 44. Spread and liquidity checks apply. | `wheelScore.js:173` |

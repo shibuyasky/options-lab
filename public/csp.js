@@ -33,7 +33,7 @@ export function capacity(account, collateral) {
   return Math.floor(Math.max(0, Math.min(cash, numeric(usd.buyingPower) ? Number(usd.buyingPower) : Infinity))/collateral);
 }
 
-export function rankPuts(contracts, limits=defaults, now=Date.now()) {
+export function rankPuts(contracts, limits=defaults, now=Date.now(), horizon=45) {
   const rows = contracts.map(c => {
     const dte = calendarDays(c.expiration, now);
     const standard = c.multiplier === 100;
@@ -50,7 +50,7 @@ export function rankPuts(contracts, limits=defaults, now=Date.now()) {
     if (!Number.isFinite(c.delta) || (call ? c.delta < 0 : c.delta > 0) || Math.abs(c.delta) > Math.min(0.30, limits.maxDelta) || c.deltaSource === 'modeled') {
       reasons.push('Reported delta must have the correct sign and absolute value at most ' + limits.maxDelta);
     }
-    if (dte > 45 || dte < 0) reasons.push('Outside the 0–45 DTE strategy');
+    if (dte > horizon || dte < 0) reasons.push('Outside the 0–' + horizon + ' DTE strategy');
     if (!standard) reasons.push('Standard 100-share deliverable unverified');
     if (!['live','delayed','manual'].includes(c.source)) reasons.push('Modeled quote');
     const freshness = c.source === 'live' ? QUOTE_MAX_AGE_MS : 20*60000;

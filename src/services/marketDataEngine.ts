@@ -298,9 +298,10 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     };
 
     if(usesAlpaca(env)){
-      const {quote,contracts}=await alpaca.chain(symbol,time,requested??undefined);
-      const expirations=available(contracts.map(c=>c.expiration));
-      const expiration=requested??expirations[0];
+      const {quote,contracts,calendar}=await alpaca.chain(symbol,time,requested??undefined,true);
+      const quoted=available(contracts.map(c=>c.expiration));
+      const expirations=available([...quoted,...calendar]);
+      const expiration=requested??quoted[0]??expirations[0];
       if(!expiration||!expirations.includes(expiration))throw new AlpacaDataError('No listed option contracts were returned for this expiration.');
       return format(quote,expirations,expiration,contracts.filter(c=>c.expiration===expiration));
     }

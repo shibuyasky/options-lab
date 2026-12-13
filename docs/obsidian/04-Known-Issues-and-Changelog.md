@@ -1,6 +1,6 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-12
+updated: 2026-12-13
 owner: shared
 tags: [options-lab, changelog]
 ---
@@ -9,6 +9,11 @@ tags: [options-lab, changelog]
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+
+## 2026-12-13 · Astra · Wheel Finder calendar and Radar
+- Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
+- Unit tests cover the default and extended windows, delta and IV Rank gates, week selection, missing quotes and rate limits. The Paper agent checks the strip at both widths.
+- The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
 
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.

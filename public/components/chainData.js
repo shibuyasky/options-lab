@@ -28,8 +28,8 @@ function previewChain(symbol, requested, referenceSpot, now) {
   const today = Date.parse(marketDay(now));
   const weekday = new Date(today).getUTCDay();
   const friday = today + ((5 - weekday + 7) % 7) * dayMs;
-  const dates = Array.from({length: 27}, (_, index) => previewExpiry(friday + index * 7 * dayMs))
-    .filter(date => expiryDays(date, now) > 0).slice(0, 26);
+  const dates = Array.from({length: 54}, (_, index) => previewExpiry(friday + index * 7 * dayMs))
+    .filter(date => expiryDays(date, now) > 0 && calendarDays(date, now) <= 365);
   if (requested && !dates.includes(requested)) throw new Error('That simulated expiration is no longer available.');
   const expirations = dates.map(date => {
     const days = expiryDays(date, now);

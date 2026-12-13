@@ -34,7 +34,7 @@ test('Robinhood reads both option sides across pages and joins only fresh standa
     return {results:[{quote:{instrument_id:'expired',updated_at:'2026-12-11T15:00:00Z'}},
       {quote:{instrument_id:ids[0],updated_at:time,bid_price:'3.05',ask_price:'3.10',delta:ids[0]==='call'?'.21':'-.26',volume:100,open_interest:200}}]};
   },'nvda',null,now);
-  assert.equal(chain.expirations.length,1);
+  assert.deepEqual(chain.expirations.map(e=>e.date),[expiration,'2027-03-19']);
   assert.equal(chain.calls.length,1);
   assert.equal(chain.puts.length,1);
   assert.equal(chain.puts[0].deltaSource,'reported');

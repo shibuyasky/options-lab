@@ -173,9 +173,9 @@ export function pickBestWorst(rows) {
 }
 
 /** Rank one side of a chain with the CSP quote checks, then attach Wheel scores. Failed checks cap a score at 44 (Avoid). */
-export function rateContracts(chain, side, now = Date.now()) {
+export function rateContracts(chain, side, now = Date.now(), horizon = 45) {
   const contracts = (side === 'PUT' ? chain.puts : chain.calls) ?? [];
-  const rows = rankPuts(contracts.map(c => chainContract(chain,c,side)), undefined, now);
+  const rows = rankPuts(contracts.map(c => chainContract(chain,c,side)), undefined, now, horizon);
   for (const row of rows) {
     const rated = wheelScore({absDelta: finite(row.delta) ? Math.abs(row.delta) : NaN, return30dPct: row.monthly,
       spreadPct: row.spread, openInterest: row.openInterest, volume: row.volume});

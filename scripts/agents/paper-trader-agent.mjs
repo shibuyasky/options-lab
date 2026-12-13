@@ -41,6 +41,41 @@ const blocked=new Set();
 let fatal=false;
 let phase='Start';
 
+async function checkFinder(page) {
+  const field=page.locator('#wheel-horizon'), strip=page.locator('#lab-expirations');
+  const all=strip.getByRole('button',{name:/All in range/});
+  const card=page.locator('#wheel-best-card');
+  assert.ok(await page.locator('.lab-header #wheel-radar').isVisible());
+  assert.ok(await page.locator('#wheel-terminal-controls + .lab-expiry-bar').isVisible());
+  assert.equal(await field.inputValue(),'45');
+  const counts=[];
+  for(const days of [45,90,180,365]){
+    if(days!==45)await field.selectOption(String(days));
+    await card.filter({hasText:'0–'+days+' days · All in range'}).waitFor();
+    assert.equal(await all.getAttribute('aria-pressed'),'true');
+    assert.equal(await page.locator('#wheel-horizon-badge').isVisible(),days!==45);
+    const chips=strip.locator('button:not([data-expiration=""])');
+    const dates=await chips.evaluateAll(nodes=>nodes.map(n=>n.dataset.expiration));
+    assert.ok(dates.length>(counts.at(-1)??0) && dates.every(d=>calendarDays(d,Date.now())<=days));
+    counts.push(dates.length);
+  }
+  const chips=strip.locator('button:not([data-expiration=""])');
+  for(const [chip,reset] of [[chips.last(),all],[chips.first(),chips.first()]]){
+    const date=await chip.getAttribute('data-expiration');
+    await chip.click();
+    await card.filter({hasText:'365 days · '+date}).waitFor();
+    assert.equal(await chip.getAttribute('aria-pressed'),'true');
+    assert.ok((await card.locator('.wheel-verdict-worst').innerText()).includes(date));
+    const best=await card.locator('.wheel-verdict-best').innerText();
+    assert.ok(best.includes(date) || best.includes('No eligible contract'));
+    await reset.click();
+    await card.filter({hasText:'365 days · All in range'}).waitFor();
+  }
+  await field.selectOption('45');
+  await card.filter({hasText:'0–45 days · All in range'}).waitFor();
+  return counts;
+}
+
 async function probeChain(page, symbol, side) {
   await tab(page,'finder');
   const button = page.locator(side==='PUT'?'#wheel-cat-csp':'#wheel-cat-cc');
@@ -310,6 +345,7 @@ async function audit(browser,width) {
             await page.locator('#lab-symbol').press('Enter');
             await page.locator('#lab-symbol-label').filter({hasText:new RegExp('^'+symbol+'$')}).waitFor();
           }
+          if(symbol==='NVDA' && side==='PUT')result.windows=await checkFinder(page);
           const {simulated,rows,goodCount}=await probeChain(page,symbol,side);
           const spot=amount(await page.locator('#lab-spot').innerText());
           const stats=screenRows(rows,side,spot,position??{},result.cash);
@@ -361,6 +397,7 @@ async function save(){
   lines.push('','## Run evidence','');
   for(const r of runs){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
+    if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
     if(r.closing)lines.push('- '+r.width+' px after fills · cash '+usd(r.closing.cash)+' · reserved '+usd(r.closing.reserved)+' · available '+usd(r.closing.power)+'.');
     lines.push('- '+r.width+' px · '+r.timings.length+' steps · slowest '+slow.map(([s,t])=>s+' '+t+' ms').join(', ')+'.');
     for(const f of r.fills)lines.push('- '+r.width+' px · '+f.id+' · '+f.contract+' · credit '+usd(f.bid*100)+' · '+f.monthly.toFixed(2)+'% per 30 days · '+f.dte+' DTE · modeled Δ '+f.delta.toFixed(4)+' · score '+f.score+' · reserve '+f.reserve+'.');
