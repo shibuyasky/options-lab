@@ -918,6 +918,8 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 /* Sortable ranked tables */
 .wheel-ranked-table th { white-space: nowrap; }
 .wheel-ranked-table th.num, .wheel-ranked-table td.num { text-align: right; }
+/* Opaque inset bar: sticky cells keep their solid background; the cell text also says "inside". */
+.wheel-ranked-table tr.wheel-inside-move td:first-child { box-shadow: inset 3px 0 0 var(--warning); }
 .wheel-sort { all: unset; cursor: pointer; display: inline-flex; gap: .3rem; align-items: center; font: inherit; font-weight: 600; color: var(--ink); border-radius: .3rem; min-height: 2rem; padding: .15rem .28rem; margin: -.15rem -.28rem; }
 .wheel-sort:hover { color: var(--accent-hover); }
 .wheel-sort:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

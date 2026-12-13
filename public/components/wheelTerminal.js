@@ -312,9 +312,15 @@ const fullColumns = [
   col('quoteAt', 'Quote time', r => quoteTimeLabel(r.quoteAt), r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null),
 ];
 const scoreCol = col('score', 'Score', r => scorePill(r.score), r => finiteOrNull(r.score));
+// Number.isFinite first: null >= 0 is true in JS, and an unknown distance is never "inside".
+export const insideMove = r => Number.isFinite(r.sigma) && r.sigma >= 0 && r.sigma < 1;
+const moveCol = col('sigma', 'Move (1σ)', r => !Number.isFinite(r.sigma) ? '—' : r.sigma < 0 ? 'ITM' :
+  r.sigma.toFixed(1) + 'σ' + (insideMove(r) ? ' · inside' : ''), r => finiteOrNull(r.sigma));
+moveCol.hint = 'Strike distance from spot in one-standard-deviation expected moves to expiration (spot × ATM IV × √(DTE/365)). ' +
+  'Inside = the strike sits within the move options are pricing. Informational: it never changes the score.';
 
 /** Columns for a view, exported for tests: every sortable column has a value accessor. */
-export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), scoreCol];
+export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), moveCol, scoreCol];
 
 function rankedTable(rows, proMode, side, sort, onSort) {
   const columns = rankedColumns(proMode);
@@ -325,6 +331,7 @@ function rankedTable(rows, proMode, side, sort, onSort) {
     th.scope = 'col';
     th.setAttribute('aria-sort', ariaSort(sort, column.key));
     if (column.numeric) th.classList.add('num');
+    if (column.hint) th.title = column.hint;
     const button = node('button', undefined, 'wheel-sort');
     button.type = 'button';
     button.dataset.sort = column.key;
@@ -342,6 +349,7 @@ function rankedTable(rows, proMode, side, sort, onSort) {
   const active = sort && columns.find(column => column.key === sort.key);
   for (const row of active ? sortRows(rows, active.value, sort.dir) : rows) {
     const tr = body.insertRow();
+    if (insideMove(row)) tr.classList.add('wheel-inside-move');
     for (const column of columns) {
       const cell = tr.insertCell();
       const content = column.display(row);

@@ -227,6 +227,7 @@ test('journal listing pages with a keyset cursor, filters by source, and keeps t
   assert.equal(manual.hasMore, false, 'manual notes are on the first page even after a large broker sync');
   assert.deepEqual((await walk({source: 'auto', limit: '100'})).sizes, [100, 27]);
   assert.deepEqual(manual.summary, {total: 130, auto: 127, manual: 3, closed: 40, wins: 30, netCents: -123456});
+  assert.equal(summaries.length, 3, 'only first pages compute the summary');
   for (const {sql, values} of summaries) {
     assert.deepEqual(values, [tenant], 'the summary ignores page, cursor and filter');
     assert.match(sql, /FROM journal WHERE user_id=\$1\) mine/);

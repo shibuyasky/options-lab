@@ -44,7 +44,12 @@ test('header clicks: new column ascending, same column toggles; aria-sort and gl
 
 test('ranked table columns: Delta stays at index 4 and every column sorts on its real value', async () => {
   // @ts-ignore Browser ES module
-  const {rankedColumns, quoteTimeLabel} = await import('../public/components/wheelTerminal.js');
+  const {rankedColumns, quoteTimeLabel, insideMove} = await import('../public/components/wheelTerminal.js');
+  for (const [sigma, inside] of [[0, true], [0.99, true], [1, false], [-0.2, false], [null, false], [undefined, false], [NaN, false]] as const) {
+    assert.equal(insideMove({sigma}), inside, `insideMove(${sigma})`);
+  }
+  const moveText = rankedColumns(false).find((c: {key: string}) => c.key === 'sigma').display;
+  assert.deepEqual([{sigma: null}, {sigma: -0.4}, {sigma: 0.6}, {sigma: 1.4}].map(moveText), ['—', 'ITM', '0.6σ · inside', '1.4σ']);
   for (const pro of [false, true]) {
     const columns = rankedColumns(pro);
     assert.equal(columns[4].key, 'delta', 'scripts/audit-site.mjs reads column 5');
@@ -53,11 +58,11 @@ test('ranked table columns: Delta stays at index 4 and every column sorts on its
   }
   const full = rankedColumns(true);
   assert.deepEqual(full.map((c: {title: string}) => c.title), ['Expiration', 'Strike', 'Bid', 'Ask', 'Delta', 'Gamma', 'Theta', 'Vega', 'IV',
-    'Spread', 'OI', 'Volume', 'Contract return', '30-day return', 'Quote time', 'Score']);
+    'Spread', 'OI', 'Volume', 'Contract return', '30-day return', 'Quote time', 'Move (1σ)', 'Score']);
   const rows = [
-    {strike: 1000, bid: 12.5, ask: 12.9, premium: 1250, delta: -0.2, gamma: 0.01, theta: -0.3, vega: 0.2, iv: 0.4, spread: 3, openInterest: 1200, volume: 40, actual: 1.25, monthly: 6, score: 80, expiration: '2027-01-15', quoteAt: '2026-12-14T20:59:00Z'},
-    {strike: 95, bid: null, ask: 1, premium: null, delta: null, gamma: null, theta: null, vega: null, iv: null, spread: null, openInterest: null, volume: null, actual: null, monthly: null, score: 30, expiration: '2026-12-18', quoteAt: null},
-    {strike: 105, bid: 1.2, ask: 1.3, premium: 120, delta: -0.3, gamma: 0.02, theta: -0.1, vega: 0.1, iv: 0.3, spread: 8, openInterest: 300, volume: 900, actual: 1.1, monthly: 9.5, score: 70, expiration: '2026-12-31', quoteAt: '2026-12-14T15:00:00Z'},
+    {strike: 1000, bid: 12.5, ask: 12.9, premium: 1250, delta: -0.2, gamma: 0.01, theta: -0.3, vega: 0.2, iv: 0.4, spread: 3, openInterest: 1200, volume: 40, actual: 1.25, monthly: 6, sigma: 1.4, score: 80, expiration: '2027-01-15', quoteAt: '2026-12-14T20:59:00Z'},
+    {strike: 95, bid: null, ask: 1, premium: null, delta: null, gamma: null, theta: null, vega: null, iv: null, spread: null, openInterest: null, volume: null, actual: null, monthly: null, sigma: null, score: 30, expiration: '2026-12-18', quoteAt: null},
+    {strike: 105, bid: 1.2, ask: 1.3, premium: 120, delta: -0.3, gamma: 0.02, theta: -0.1, vega: 0.1, iv: 0.3, spread: 8, openInterest: 300, volume: 900, actual: 1.1, monthly: 9.5, sigma: 0.6, score: 70, expiration: '2026-12-31', quoteAt: '2026-12-14T15:00:00Z'},
   ];
   for (const column of full.filter((c: {key: string}) => c.key !== 'expiration' && c.key !== 'strike' && c.key !== 'ask' && c.key !== 'score')) {
     const sorted = sortRows(rows, column.value, 'asc');

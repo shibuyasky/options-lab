@@ -61,3 +61,19 @@ test('kept live chains past the two-minute gate are flagged, not ranked as fresh
   assert.match(JSON.stringify(wheelDecision([old],'PUT',now)),/Quotes older than two minutes/);
   assert.doesNotMatch(JSON.stringify(wheelDecision([chain('2026-12-18',1.2,-.25)],'PUT',now)),/older than two minutes/);
 });
+
+test('expected-move distance: OTM puts and calls in σ, ITM negative, null without IV or at 0 DTE, never in the score', async () => {
+  // @ts-ignore Browser ES module
+  const {moveSigma} = await import('../public/components/wheelSearch.js');
+  const move = 100 * .4 * Math.sqrt(30 / 365); // spot × IV × √(DTE/365)
+  assert.ok(Math.abs(moveSigma({kind: 'PUT', spot: 100, strike: 95, dte: 30}, .4) - 5 / move) < 1e-12);
+  assert.ok(Math.abs(moveSigma({kind: 'CALL', spot: 100, strike: 110, dte: 30}, .4) - 10 / move) < 1e-12);
+  assert.ok(moveSigma({kind: 'PUT', spot: 100, strike: 105, dte: 30}, .4) < 0, 'ITM put');
+  for (const [dte, iv] of [[0, .4], [30, null], [30, 0]]) assert.equal(moveSigma({kind: 'PUT', spot: 100, strike: 95, dte}, iv), null);
+  const withIv = (iv: number) => ({...chain('2026-12-15', 3.125, -.25), calls: [{strike: 128, bid: 1, ask: 1.1, delta: .5, iv,
+    expiration: '2026-12-15', multiplier: 100, volume: 40, openInterest: 250, quoteAt: new Date(now).toISOString()}]});
+  const [low, high] = [.2, .9].map(iv => wheelDecision([withIv(iv)], 'PUT', now).match);
+  assert.ok(low.sigma > high.sigma, 'higher IV puts the same strike fewer moves away');
+  assert.equal(low.score, high.score, 'display only: the score ignores the expected move');
+  assert.equal(low.pick, high.pick);
+});

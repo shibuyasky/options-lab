@@ -282,3 +282,12 @@ test('portfolio market data returns dated closes, quotes, implied volatility and
   assert.deepEqual([...sectors], [['AAA', 'Technology']]);
   assert.deepEqual([...closes], [['AAA', [{date: '2026-10-15', close: 98}, {date: '2026-10-16', close: 100}]]]);
 });
+
+test('provider quotes are live only within 2 minutes back and 5 s of clock skew forward', async () => {
+  const {liveTime} = await import('../src/services/marketDataFeeds.ts');
+  const now = Date.parse('2026-12-14T15:00:00Z');
+  for (const [offset, live] of [[-120_000, true], [-120_001, false], [5_000, true], [5_001, false], [60_000, false]] as const) {
+    assert.equal(liveTime(now, now + offset), live, `trade time ${offset} ms from now`);
+  }
+  assert.equal(liveTime(now, NaN), false, 'an unknown trade time is never live');
+});

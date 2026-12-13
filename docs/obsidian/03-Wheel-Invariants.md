@@ -20,6 +20,7 @@ tags: [options-lab, wheel, invariants]
 | Freshness | Live ranking needs stock and option times **≤ 2 minutes** old. A failed refresh never extends that. | `optionMath.js:11`, `optionChainProvider.ts:190`, `robinhoodChain.ts:28`, `tradeGuardrails.ts:11` |
 | Feeds | Never promote simulated, stale, mixed-feed or historical-close data to live picks. Close reviews stay separate. | `wheelSearch.js` `sameFeed`, `closingComparison` |
 | Paper only | Tickets are paper. There is no live order path. | `tradeTicket.js`, `tradeGuardrails.ts` |
+| Expected move | "Move (1σ)" = strike distance from spot ÷ (spot × ATM IV × √(DTE/365)). **Display only**: never in the score, pick or eligibility. 0 DTE or no IV shows "—". | `wheelSearch.js` `moveSigma`, `wheelTerminal.js` `moveCol` |
 | Balances | Every broker money figure shows its source and as-of time. Stale values are never shown as current. | `portfolioOverview.js:53`, `app.js` header |
 
 `optionStrategyLab.js` refreshes the visible chain every 60 seconds. `optionMath.js` requires valid asOf and retrievedAt timestamps for live feeds, no more than `CLOCK_SKEW_MS` (5 s) in the future, because server stamps meet the browser clock. `csp.js` checks quoteAt with the same skew rule. `wheelTerminal.js` expires picks and ceiling quotes on the oldest timestamp even when a refresh stalls. Preserve sort, scroll, disclosure and keyboard state.

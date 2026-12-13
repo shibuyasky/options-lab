@@ -15,18 +15,17 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
-- [ ] A2 (server) · Browser side done. Review server clock skew in `marketDataFeeds.ts` against [[03-Wheel-Invariants]]. Keep the two-minute ceiling.
-- [ ] A6 · Journal summary only on the first page (`cursor` undefined) · `src/services/journal.ts:85` · audit · `tests/journal.test.ts` still green
-- [ ] A7 · Disable Load more while a journal request runs · `public/workspaceTabs.js:309` · audit · mobile audit passes twice in a row
-- [ ] A5 · Keep loaded pages after a journal save, edit or delete · `public/workspaceTabs.js:442,471,479` · audit
-- [ ] A8 · `journal.created_at SET NOT NULL` after checking for zero NULLs · `database/migrate_all.sql` · audit · migrate, then confirm in Neon
+- [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]] · user or agent with DB access
+- [ ] R3 · IV Rank / IV Percentile + term-structure strip in the Wheel header (roadmap #3, size S; data already in `marketDataEngine.ts`) · `wheelTerminal.js`, `wheelSearch.js` · [[research/01-market-benchmark-roadmap]]
+- [ ] R2 · 50% profit / 21 DTE management alerts (roadmap #2, size M) · `alerts.ts`, `api-input.ts`, `migrate_all.sql`, `marketAlerts.js` · roadmap
 - [ ] A1b · SnapTrade "Refresh from broker", **blocked:** the user must confirm the plan tier (Daily or Real-time) first · `src/services/snaptrade.ts`, `public/app.js` · [[02-Auth-and-Preview]]
-- [ ] R1 · Expected-move ±1σ band on ranked strikes (roadmap #1, size S) · `wheelTerminal.js`, `optionChainTable.js` · [[research/01-market-benchmark-roadmap]]
 
 ## Ready for Opus Review
 - [ ] Check the latest Preview sign-in and compare USD net value, balance and position times to a signed-in broker account. Verify automatic live refresh during market hours. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-12 · R1 · Wheel ranked table "Move (1σ)" column + inside-move marker, display only (Opus)
+- [x] 2026-12-12 · A2 server `liveTime` (±5 s skew), A5 keep loaded journal pages, A6 summary on first page only, A7 Load more disabled while busy, A8 migration written (Opus)
 - [x] 2026-12-12 · Astra's sprint committed; client skew tolerance, header broker as-of, null-safe `syncedUsd`, `vercel` 69.1.0, Tier-1 rule restored (Opus)
 - [x] 2026-12-12 · A1(a), A2 browser checks · Broker timestamps and expiry of stock and option quotes across Wheel, Scanner and Research (Astra)
 - [x] 2026-12-12 · A3 · `qa_hunter` agent exists at `.codex/agents/qa_hunter.toml` (Astra)

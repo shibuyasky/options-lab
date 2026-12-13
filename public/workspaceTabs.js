@@ -18,19 +18,20 @@ function setConditionalFields(section, show) {
   section.disabled = !show;
 }
 
-function setupRequests(fields, status) {
+function setupRequests(fields, status, extra = []) {
+  const lock = disabled => { fields.disabled = disabled; for (const control of extra) control.disabled = disabled; };
   let controller = new AbortController();
   return {
     reset() {
       controller.abort();
       controller = new AbortController();
-      fields.disabled = false;
+      lock(false);
       feedback(status);
     },
     async run(message, work) {
       if (fields.disabled) return;
       const {signal} = controller;
-      fields.disabled = true;
+      lock(true);
       feedback(status, message, 'loading');
       const trigger = document.activeElement;
       try {
@@ -40,8 +41,9 @@ function setupRequests(fields, status) {
         if (!signal.aborted) feedback(status, error.message, 'error');
       } finally {
         if (!signal.aborted) {
-          fields.disabled = false;
-          if (document.activeElement === document.body && fields.contains(trigger)) trigger.focus({preventScroll: true});
+          lock(false);
+          // A disabled control drops focus: give it back unless it was hidden meanwhile.
+          if (document.activeElement === document.body && (fields.contains(trigger) || extra.includes(trigger)) && !trigger.hidden) trigger.focus({preventScroll: true});
         }
       }
     },
@@ -254,7 +256,8 @@ function setupJournal(api) {
   const list = byId('journal-entries');
   const metrics = byId('journal-metrics');
   const cancel = byId('cancel-journal-edit');
-  const request = setupRequests(fields, status);
+  const busyControls = [];
+  const request = setupRequests(fields, status, busyControls);
   let editing;
 
   function clearForm() {
@@ -312,20 +315,24 @@ function setupJournal(api) {
     entriesData.push(...page.entries);
     nextCursor = page.nextCursor;
     renderEntries();
-    if (!nextCursor && document.activeElement === loadMore) heading.focus({preventScroll: true});
+    if (!nextCursor && [loadMore, document.body].includes(document.activeElement)) heading.focus({preventScroll: true});
     loadMore.hidden = !nextCursor;
     return `Loaded ${page.entries.length} more ${page.entries.length === 1 ? 'entry' : 'entries'}${nextCursor ? '' : '; that is all of them'}.`;
   }), 'journal-load-more');
+  busyControls.push(loadMore);
 
-  async function journalPage(signal, cursor, source = view) {
-    const query = new URLSearchParams({source});
+  async function journalPage(signal, cursor, source = view, limit = 50) {
+    const query = new URLSearchParams({source, limit: String(limit)});
     if (cursor) query.set('cursor', cursor);
     return (await api('journal?' + query, 'GET', signal)).data;
   }
 
   // Switches to `source` only once its first page has loaded, so a failed request keeps the current filter.
-  async function refresh(signal, source = view) {
-    const page = await journalPage(signal, undefined, source);
+  // shortcut: a save or delete keeps at most 100 loaded entries (the API page cap); Load more fetches the rest.
+  const keptLimit = () => Math.min(100, Math.max(50, entriesData.length));
+
+  async function refresh(signal, source = view, limit = 50) {
+    const page = await journalPage(signal, undefined, source, limit);
     if (signal.aborted) return;
     const restoreFocus = list.contains(document.activeElement);
     view = source;
@@ -439,7 +446,7 @@ function setupJournal(api) {
         await api(`journal/${entry.id}`, 'DELETE', signal);
         if (signal.aborted) return;
         if (editing === entry.id) clearForm();
-        await refresh(signal);
+        await refresh(signal, view, keptLimit());
         return 'Note deleted.';
       });
     }, 'button-danger'));
@@ -468,7 +475,7 @@ function setupJournal(api) {
       await api(editing ? `journal/${editing}` : 'journal', editing ? 'PATCH' : 'POST', signal, body);
       if (signal.aborted) return;
       clearForm();
-      await refresh(signal);
+      await refresh(signal, view, keptLimit());
       return 'Note saved.';
     });
   });

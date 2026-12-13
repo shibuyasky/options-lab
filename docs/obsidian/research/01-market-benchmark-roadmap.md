@@ -29,7 +29,7 @@ The cheapest wins surface these pieces in the Wheel workflow instead of adding n
 
 | # | Feature | Benchmark | Data source | New paid API? | Cost |
 |---|---|---|---|---|---|
-| 1 | Expected move (1σ) band on the ranked strike table | Barchart CSP screener "Expected Move" tab; Market Chameleon implied move | Existing `expectedMove(spot, iv30)`; chain IV from Robinhood local quotes | No | S |
+| 1 ✅ | Expected move (1σ) band on the ranked strike table (shipped 2026-12-12) | Barchart CSP screener "Expected Move" tab; Market Chameleon implied move | Existing `expectedMove(spot, iv30)`; chain IV from Robinhood local quotes | No | S |
 | 2 | Profit-take and management alerts (50% of max profit, 21 DTE) | tastylive "manage winners" studies | SnapTrade short positions + 2-minute live marks (`portfolioMarks.js`) | No | M |
 | 3 | IV Rank / IV Percentile + term-structure strip in the Wheel header | Market Chameleon IV30 % Rank and 30/60/90/120 term structure; Barchart IVR/IVP | `ivRank`/`ivPercentile` already computed. Term structure = ATM IV per expiry from the chains `scanWheelDates` already loads (0–45 DTE) | No | S |
 | 4 | Multi-ticker Wheel Radar (10–20 tickers, top in-target CSPs) | Barchart naked-put / covered-call screeners; QuantWheel "Find Deals" | Robinhood local quotes per ticker; reuse `wheelDecision` | No (rate limits apply) | M |

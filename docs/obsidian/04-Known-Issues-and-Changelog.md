@@ -14,8 +14,13 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
-- **Low-severity fixes** A2 (server feeds) and A5–A8 are queued in [[05-Handoff-Queue]].
+- **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
+
+## 2026-12-12 · Opus · R1 expected move + queue clear
+- **Changed:** Wheel ranked table gains a sortable "Move (1σ)" column (strike distance in expected moves, ATM IV per expiry, display only) with an inside-move marker; server feeds use one `liveTime` window (2 min back, 5 s forward); journal keeps loaded pages after edits, computes the summary on first pages only, and disables Load more while busy; A8 migration written.
+- **Evidence:** typecheck and build pass; tests 248 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with new Move-column browser assertions.
+- **Open:** apply A8 with `npm run db:migrate`; Opus review item still needs a signed-in session in market hours.
 
 ## 2026-12-12 · Opus · Astra handover and stabilization
 - **Changed:** committed Astra's account header, synced USD net liquidity (`syncedUsd`) and Wheel/CSP freshness work. Added a 5 s clock-skew tolerance (`CLOCK_SKEW_MS`) shared by `quotesFresh` and `csp.js`; the header always shows the broker as-of time; `syncedUsd` is null-safe on positions; `vercel` devDependency bumped to 69.1.0; Tier-1 rule restored in `CLAUDE.md`/`AGENTS.md`.

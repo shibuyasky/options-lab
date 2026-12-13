@@ -11,7 +11,7 @@ const hasIv = contract => Number.isFinite(contract.iv) && contract.iv > 0;
 export const sourceLabel = source => ({live: 'Live', close: 'Historical close', delayed: 'Delayed', simulated: 'Simulated'})[source] ?? 'Market data';
 
 export function chainIv(chain) {
-  const closest = side => side.filter(hasIv).reduce((best, contract) =>
+  const closest = side => (side ?? []).filter(hasIv).reduce((best, contract) =>
     !best || Math.abs(contract.strike - chain.spot) < Math.abs(best.strike - chain.spot) ? contract : best, null);
   const values = [closest(chain.calls), closest(chain.puts)].filter(Boolean).map(contract => contract.iv);
   return values.length ? values.reduce((sum, iv) => sum + iv, 0) / values.length : null;

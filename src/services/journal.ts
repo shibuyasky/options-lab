@@ -82,6 +82,8 @@ async function journalPage(c: PoolClient, userId: string, query: Record<string, 
   const entries = rows.slice(0, size);
   const nextCursor = hasMore ? `${entries[size - 1].cursorAt}_${entries[size - 1].id}` : null;
   for (const entry of entries) delete entry.cursorAt;
+  // Load more never reads the summary, so only the first page pays for the full-history aggregate.
+  if (after) return {entries, hasMore, nextCursor};
   const {rows: [totals]} = await c.query(`SELECT count(*)::int AS total,
       count(*) FILTER (WHERE source <> 'manual')::int AS auto, count(*) FILTER (WHERE source = 'manual')::int AS manual,
       count(pnl)::int AS closed, count(*) FILTER (WHERE pnl > 0)::int AS wins, COALESCE(sum(pnl), 0)::text AS "netCents"

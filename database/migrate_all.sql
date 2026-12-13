@@ -528,6 +528,10 @@ ALTER TABLE public.journal
   ADD COLUMN IF NOT EXISTS tags varchar(32)[] NOT NULL DEFAULT '{}' CHECK (cardinality(tags) <= 12),
   ADD COLUMN IF NOT EXISTS updated_at timestamptz;
 
+-- Keyset paging orders by created_at: backfill any legacy NULL (none expected; the column defaults to now()), then forbid it.
+UPDATE public.journal SET created_at = now() WHERE created_at IS NULL;
+ALTER TABLE public.journal ALTER COLUMN created_at SET NOT NULL;
+
 CREATE INDEX IF NOT EXISTS journal_tenant_created
   ON public.journal (user_id, created_at DESC, id);
 

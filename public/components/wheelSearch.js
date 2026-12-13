@@ -1,4 +1,12 @@
 import {rateContracts, GOOD_SCORE, TARGET_30D} from './wheelScore.js';
+import {chainIv, expectedMove} from './chainData.js';
+
+/** Strike distance from spot in 1σ expected moves to expiration (that expiry's ATM IV). Positive = out of the money.
+ * Display only: never part of the score or the pick. Null without IV or at 0 DTE. */
+export function moveSigma(row, atmIv) {
+  const move = expectedMove(row.spot, atmIv, row.dte);
+  return move > 0 && row.strike > 0 ? (row.kind === 'CALL' ? row.strike - row.spot : row.spot - row.strike) / move : null;
+}
 
 /** True when `chain` can sit in a scan built from `ref` (same symbol, feed and review time). */
 export const sameFeed = (chain, ref) => chain.symbol === ref.symbol && chain.dataSource === ref.dataSource &&
@@ -31,7 +39,10 @@ export async function scanWheelDates(first, load, signal) {
 }
 
 export function wheelDecision(chains, side, now = Date.now(), costBasis = null) {
-  const rows = chains.flatMap(chain => rateContracts(chain, side, now));
+  const rows = chains.flatMap(chain => {
+    const atmIv = chainIv(chain);
+    return rateContracts(chain, side, now).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
+  });
   for(const row of rows){
     if(side==='CALL' && Number.isFinite(costBasis) && row.strike<costBasis){
       row.reasons.push('Call strike below your entered share cost basis');

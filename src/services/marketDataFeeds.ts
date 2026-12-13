@@ -166,6 +166,9 @@ type CboeBar = {datetime?: string; date?: string; price?: {close?: number}; clos
 
 export interface DailyClose {date: string; close: number}
 
+// Live = trade time at most 2 minutes old, allowing 5 s of provider clock skew (the browser uses the same window).
+export const liveTime = (now: number, time: number) => now - time >= -5_000 && now - time <= 120_000;
+
 function iso(time: number) {
   const date = new Date(time);
   return Number.isFinite(date.valueOf()) ? date.toISOString() : null;
@@ -275,7 +278,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       return {price, bid: positive(quote.bid), ask: positive(quote.ask), previousClose: positive(quote.prevclose),
         netChange: finite(quote.change), pctChange: finite(quote.change_percentage), dayHigh: positive(quote.high),
         dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: iso(time),
-        dataSource: !sandbox && Math.abs(now - time) <= 120_000 ? 'live' : 'delayed', provider: 'Tradier'};
+        dataSource: !sandbox && liveTime(now, time) ? 'live' : 'delayed', provider: 'Tradier'};
     },
     async tradierDates(symbol: string) {
       const result = await tradier<{expirations?: {date?: string | string[]}}>(
@@ -318,7 +321,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
         price, netChange: exchangeNumber(primary?.netChange), pctChange: exchangeNumber(primary?.percentageChange),
         dayLow: positive(low), dayHigh: positive(high), volume: nonnegative(exchangeNumber(primary?.volume)),
         bid: positive(exchangeNumber(primary?.bidPrice)), ask: positive(exchangeNumber(primary?.askPrice)),
-        asOf, dataSource: primary?.isRealTime && asOf && Math.abs(now - Date.parse(asOf)) <= 120_000 ? 'live' : 'delayed',
+        asOf, dataSource: primary?.isRealTime && asOf && liveTime(now, Date.parse(asOf)) ? 'live' : 'delayed',
         provider: 'Nasdaq',
       };
       const event = array(data?.notifications).flatMap(item => array(item?.eventTypes))
