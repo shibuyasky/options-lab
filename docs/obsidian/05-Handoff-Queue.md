@@ -10,7 +10,7 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-13 · Paper Wheel assignment lifecycle and R5.
 
-**Preview · 2026-12-13** · Finder release `45c279d` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) points to `options-miyhzg6wt-kevinmontoya459-5762.vercel.app`. Both widths verified all four horizons and both week reset actions. The cash-only agent filled two practice puts per run and reconciled alerts and journal entries. See [[research/03-paper-agent-ux-findings]].
+**Preview · 2026-12-13** · Paper Wheel release `7ffb1c4` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-p4n5w6zvf-kevinmontoya459-5762.vercel.app`. Desktop and mobile completed the modeled NVDA put → assignment → covered call → called-away cycle with $101,379 ending cash and no remaining collateral. The agent verified R5 with a manual dividend scenario. IV Rank remained unverified. See [[research/03-paper-agent-ux-findings]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 

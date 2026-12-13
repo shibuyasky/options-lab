@@ -12,7 +12,7 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 
 ## 2026-12-13 · Astra · Paper assignment and R5
 - Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits.
-- The Paper agent checks every balance, basis handoff, rules, settlements and the R5 reminder and warning. Its screening table reports IV Rank status, including unavailable data.
+- `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]].
 - Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
 
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
