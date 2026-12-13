@@ -19,6 +19,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-13 · Opus · Sticky tab bar and dismissible Market Snapshot
+- The tab bar pins directly under the sticky header (at the top on phones, where the header scrolls away), and switching tabs returns to the top. A phone override declared before the base rule lost the cascade; it now comes after it.
+- Market Snapshot starts closed and opens from a Watchlist ticker or the logo. It closes with ×, the active ticker again, a double-click, or Esc.
+- The first × button reused the id `market-close` (already Prev. close), so the button showed the price. It is now `market-hide`, and audit:site fails on any duplicate id.
+
 ## 2026-12-13 · Opus · Paper / Finder / Chain tabs
 - The signed-out stack is now 3 tabs (Paper Workspace, Wheel Finder, Chain & Builder), kept in the URL hash (#paper, #finder, #chain) so a refresh stays on the same tab.
 - Option Chain and Inspect payoff go to Chain & Builder; ticker searches go to Wheel Finder; "Review paper trade" goes to Paper. Signed in, nothing changes.

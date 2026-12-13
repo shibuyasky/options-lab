@@ -10,13 +10,14 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · 2026-12-12 night, user handed over from Astra to finish Paper Part 2 and the Preview deploy on top of Astra's staged work
 
-**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `77cde7b`. The fixed Preview alias points to `options-nxu37vp0n-kevinmontoya459-5762.vercel.app`, which includes `cb64998` (roll tools, one finder view) and `77cde7b` (3 tabs). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px: $100,000 start, 2 put fills, 2 alert pairs, 2 journal entries, 0 bugs. Opus stays code owner until the handover line changes.
+**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `9032e55`. The fixed Preview alias points to `options-37c10i8zb-kevinmontoya459-5762.vercel.app`, which has roll tools (`cb64998`), 3 tabs (`77cde7b`), the sticky tab bar (`4e3c1e5`, phone fix `95a5265`) and the dismissible Market Snapshot (`ac935ad`, id fix `9032e55`). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px, 0 bugs, including the new tab-pin and scroll-to-top checks. Opus stays code owner until the handover line changes.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] M-qa · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
 - [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
 - [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
 - [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`

@@ -3,13 +3,13 @@ title: Paper agent UX findings
 updated: 2026-12-13
 owner: astra
 tags: [options-lab, research, audit]
-base: 77cde7b
+base: 9032e55
 ---
 
 # Paper Wheel discovery
 [[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]
 
-[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) · 2026-12-13T06:16:25.665Z · local runner base 77cde7b · npm run agent:paper-trade
+[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) · 2026-12-13T06:41:39.341Z · local runner base 9032e55 · npm run agent:paper-trade
 
 **Modeled practice trades exercised.** 4 verified paper fills, 4 rule pairs verified, 4 journal entries reconciled.
 
@@ -65,13 +65,13 @@ Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use 
 
 ## Run evidence
 
-- 1440 px after fills · cash $100,286.00 · reserved $29,500.00 · available $70,786.00.
-- 1440 px · 17 steps · slowest Open Paper 2655 ms, SPY PUT 799 ms, NVDA PUT 747 ms.
-- 1440 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2535 · score 100 · reserve $15,300.00.
-- 1440 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2752 · score 100 · reserve $14,200.00.
-- 390 px after fills · cash $100,286.00 · reserved $29,500.00 · available $70,786.00.
-- 390 px · 17 steps · slowest Open Paper 840 ms, SPY PUT 599 ms, AAPL PUT 585 ms.
-- 390 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2535 · score 100 · reserve $15,300.00.
-- 390 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2752 · score 100 · reserve $14,200.00.
+- 1440 px after fills · cash $100,285.00 · reserved $29,500.00 · available $70,785.00.
+- 1440 px · 17 steps · slowest Paper batch 2109 ms, Open Paper 1217 ms, Wheel Radar 1104 ms.
+- 1440 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2532 · score 100 · reserve $15,300.00.
+- 1440 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $141.00 · 5.96% per 30 days · 5 DTE · modeled Δ -0.2750 · score 100 · reserve $14,200.00.
+- 390 px after fills · cash $100,285.00 · reserved $29,500.00 · available $70,785.00.
+- 390 px · 17 steps · slowest Paper batch 2719 ms, NVDA CALL 1383 ms, Wheel Radar 746 ms.
+- 390 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2532 · score 100 · reserve $15,300.00.
+- 390 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $141.00 · 5.96% per 30 days · 5 DTE · modeled Δ -0.2750 · score 100 · reserve $14,200.00.
 - Only allowlisted GET requests to Preview were permitted. Blocked non-font routes 0. No broker session, real orders or production access.
 - A skipped fill, management pair or journal check is unverified. Wheel history alone cannot verify a journal entry.
