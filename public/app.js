@@ -1144,11 +1144,32 @@ const terminal = setupTerminal({
     (button.disabled ? document.getElementById('paper-ticker') : button).focus();
   },
 });
+const marketCard=document.getElementById('market-card');
 function showMarketHome(){
   showStack('paper');
+  marketCard.hidden=false;
   terminalHome.hidden=false;
   terminalHome.scrollIntoView({block:'start'});
 }
+// Closed by default; once Paper or Live is open the card is the only thing left in #terminal-home, so hide both.
+function hideMarket(){
+  const hadFocus=marketCard.contains(document.activeElement);
+  marketCard.hidden=true;
+  if(sessionGate.hidden)terminalHome.hidden=true;
+  if(hadFocus)(paperWorkspace.hidden?mainContent:document.getElementById('paper-heading')).focus();
+}
+const marketOpen=()=>!marketCard.hidden&&!terminalHome.hidden;
+// Read in the capture phase, before the watchlist button marks the new symbol active.
+let activeTickerClick=false;
+document.getElementById('watchlist').addEventListener('click',event=>{
+  activeTickerClick=event.target.closest('.watch-item')?.getAttribute('aria-pressed')==='true';
+},true);
+document.getElementById('market-close').addEventListener('click',hideMarket);
+marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button'))hideMarket();});
+document.addEventListener('keydown',event=>{
+  if(event.key!=='Escape'||event.defaultPrevented||!marketOpen()||document.querySelector('dialog[open]')||event.target.closest?.('[aria-expanded="true"]'))return;
+  hideMarket();
+});
 document.querySelectorAll('.wheel-search-entry').forEach(form => {
   const field=form.elements.namedItem('ticker');
   const note=node('small',undefined,'ticker-note');
@@ -1158,7 +1179,11 @@ document.querySelectorAll('.wheel-search-entry').forEach(form => {
   tickerForm(form,field,ticker=>{terminal.selectSymbol(ticker);openOptionLab('finder');},{note:text=>{note.textContent=text;}});
 });
 document.querySelector('.brand').addEventListener('click',showMarketHome);
-document.getElementById('watchlist').addEventListener('click',showMarketHome);
+document.getElementById('watchlist').addEventListener('click',event=>{
+  if(!event.target.closest('.watch-item'))return;
+  if(activeTickerClick&&marketOpen())hideMarket();
+  else showMarketHome();
+});
 document.getElementById('watch-edit').addEventListener('submit',showMarketHome);
 const liveMode = setupLiveMode({
   async readSession() {

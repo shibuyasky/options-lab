@@ -495,6 +495,10 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .terminal-home { display: grid; grid-template-columns: minmax(0, .94fr) minmax(0, 1.06fr); gap: var(--space); max-width: 100rem; margin-inline: auto; padding: clamp(1.35rem, 4.5vw, 4.4rem) clamp(1rem, 4vw, 4rem); }
 #option-lab-home:not(:has(> :not([hidden]))) { display: none; }
 .terminal-home:has(#session-gate[hidden]) { grid-template-columns: 1fr; padding: var(--space); }
+.terminal-home:has(#market-card[hidden]) { grid-template-columns: minmax(0, 44rem); justify-content: center; }
+.market-heading-end { display: flex; align-items: center; gap: .5rem; }
+.market-close { min-width: 2.2rem; min-height: 2.2rem; padding: 0; font-size: 1.25rem; line-height: 1; color: var(--muted); background: transparent; border-color: transparent; }
+.market-close:hover { color: var(--ink); border-color: var(--line); }
 #switch-paper, #overview-risk:empty, #broker-status:empty { display: none; }
 #watch-manager { width: min(26rem, 94vw); overflow: visible; }
 #watch-edit { margin-top: 1rem; }

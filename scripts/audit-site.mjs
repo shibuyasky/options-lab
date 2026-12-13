@@ -264,6 +264,14 @@ try{
   await until("document.querySelector('#market-symbol').textContent==='MSFT' && !document.querySelector('#terminal-home').hidden");
   await evaluate("document.querySelector('#chart-zoom').value='3';document.querySelector('#chart-zoom').dispatchEvent(new Event('input'));document.querySelector('.brand').click()");
   assert.equal(await evaluate("document.querySelector('#terminal-home').hidden"),false);
+  // Market snapshot closes three ways: the active ticker again, Esc, and the close button.
+  const marketHidden = "document.querySelector('#market-card').hidden && document.querySelector('#terminal-home').hidden";
+  await evaluate("document.querySelector('.watch-item[aria-pressed=true]').click()");
+  assert.equal(await evaluate(marketHidden),true);
+  await evaluate("document.querySelector('.brand').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
+  assert.equal(await evaluate(marketHidden),true);
+  await evaluate("document.querySelector('.brand').click();document.querySelector('#market-close').click()");
+  assert.equal(await evaluate(marketHidden),true);
   report.checks.push(step);
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
