@@ -1,6 +1,6 @@
 ---
 name: test-runner
-description: Runs typecheck, unit tests, and production builds, returning only failing cases and concise error summaries. Use whenever verifying code changes.
+description: Proactively run typecheck, unit tests, and production builds after code changes, returning only failing cases and concise error summaries.
 model: haiku
 tools: Bash, Read
 ---

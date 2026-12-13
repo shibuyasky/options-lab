@@ -1,0 +1,3 @@
+# Graphify = AST facts. Docs and intent live in docs/obsidian (see CLAUDE.md).
+*.md
+verification/
