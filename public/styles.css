@@ -638,9 +638,6 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .overview-header .ticker-note { grid-column: 1 / -1; }
   .terminal-header { position: static; }
   :root { scroll-padding-top: calc(var(--stack-tabs-height, 0px) + .75rem); }
-  /* The header scrolls away on phones; the tab bar pins to the top on its own. */
-  .stack-tabs { top: 0; padding: .4rem .6rem; }
-  .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: .84rem; padding: .35rem .4rem; }
   .live-metrics-group { font-size: .83rem; }
   .watchlist, .account-summary, .workspace-tabs { scrollbar-width: none; }
   .brand { font-size: 1.09rem; gap: .4rem; }
@@ -757,6 +754,12 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 }
 .stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.6rem; white-space: nowrap; }
 .stack-tabs [role=tab]:hover { color: var(--ink); }
+/* Same breakpoint as the static header (515px): it scrolls away on phones, so the tab bar pins to the top on its own.
+   Declared after the base rule so it wins the cascade. */
+@media (max-width: 515px) {
+  .stack-tabs { top: 0; padding: .4rem .6rem; }
+  .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: .84rem; padding: .35rem .4rem; }
+}
 .stack-tabs [role=tab][aria-selected=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
 main[data-mode=live] .stack-tabs { display: none; }
 main:not([data-mode=live])[data-stack=paper] #option-lab-home,
