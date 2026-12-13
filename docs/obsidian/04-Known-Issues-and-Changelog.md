@@ -17,6 +17,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-12 · Astra · Preview paper discovery
+- Added the [Playwright report](research/03-paper-agent-ux-findings.md) and `npm run agent:paper-trade`. Fixed 401s from signed-out market lookups and isolated ranked rows from the roll comparator. See `e79ec78` and `40f6380`.
+- Two consecutive `qa_hunter` passes each completed typecheck, build, 264 passing tests, 0 failures, 1 Postgres skip, and 39 checks per viewport with zero errors. [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) and [raw Preview](https://options-p4on0albk-kevinmontoya459-5762.vercel.app) each passed six signed-out checks.
+- Preview showed $32,750 cash and $168,184.40 net. Each width screened 2,940 rows across five tickers. No eligible trades, alert pairs or journal writes. Only separate offline fixtures exercised successful fills. No broker login, live execution or production deployment.
+
 ## 2026-12-12 · Opus · R4 Wheel Radar
 - **Changed:** a Wheel Radar panel scans up to 20 tickers (2 at a time) with the same `scanWheelDates` + `wheelDecision` and ranks in-target puts by 30-day yield. Only a live match inside its 2-minute window is a pick; it re-ranks when that window closes. Stale, partial, failed and rate-limited tickers are "not ranked". A rate limit stops new tickers. Analysis only.
 - **Evidence:** typecheck and build pass; tests 259 pass, 0 fail, 1 skip (new `wheel-radar.test.ts`); audit:site and audit:mobile at 0 errors, with a fresh ticker as the pick and a 5-minute-old one not ranked.

@@ -18,6 +18,7 @@ This is the Tier-1 router: read this note plus [[05-Handoff-Queue]], then open *
 | Who does what next | [[05-Handoff-Queue]] |
 | Market research and feature roadmap | [[research/01-market-benchmark-roadmap]] |
 | Latest shadow audit (ranked fixes) | [[research/02-astra-shadow-audit]] |
+| Paper Mode discovery on Preview | [[research/03-paper-agent-ux-findings]] · `npm run agent:paper-trade` |
 | New research or audit note | copy [[templates/sprint-note]] |
 | Sprint end | run [[templates/compound-checklist]] |
 

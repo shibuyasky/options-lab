@@ -47,6 +47,8 @@ tags: [options-lab, architecture]
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).
 
 ## Integrations
+- Paper uses `paperWorkspace.js` and the local option model. In the signed-out shell, `tickerSuggest.js` accepts ticker symbols without protected lookups and `optionStrategyLab.js` skips the authenticated overview.
+- `scripts/agents/paper-trader-agent.mjs` uses isolated desktop and mobile Playwright sessions on the fixed alias. `paper-wheel.mjs` checks the request allowlist and exact quote eligibility. No HTTP writes are permitted. Run `npm run agent:paper-trade` to regenerate [[research/03-paper-agent-ux-findings]]. A completed discovery can still report blocked fills.
 - **SnapTrade:** brokerage data, read-only. Notes in [[02-Auth-and-Preview]].
 - **Robinhood:** quotes through a localhost OAuth connector. See `docs/ROBINHOOD-QUOTES.md`.
 - **Never enable live execution.**
