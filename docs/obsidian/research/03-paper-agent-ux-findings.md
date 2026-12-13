@@ -3,13 +3,13 @@ title: Paper agent UX findings
 updated: 2026-12-13
 owner: astra
 tags: [options-lab, research, audit]
-base: 3dda931
+base: 77cde7b
 ---
 
 # Paper Wheel discovery
 [[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]
 
-[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) · 2026-12-13T05:52:37.147Z · local runner base 3dda931 · npm run agent:paper-trade
+[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) · 2026-12-13T06:16:25.665Z · local runner base 77cde7b · npm run agent:paper-trade
 
 **Modeled practice trades exercised.** 4 verified paper fills, 4 rule pairs verified, 4 journal entries reconciled.
 
@@ -20,7 +20,7 @@ base: 3dda931
 
 ## Contract screening
 
-Each viewport starts fresh. Full Chain diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the seeded portfolio. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.
+Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the practice watchlist. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.
 
 | Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | Also 5–10% | Also covered or funded | Good filter | Missing quote time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -30,7 +30,7 @@ Each viewport starts fresh. Full Chain diagnostics below use rounded display val
 | 1440 | SPY | CALL | $594.36 | 294 | 294 | 76 | 0 | 0 | 0 | 0 |
 | 1440 | QQQ | PUT | $512.75 | 294 | 294 | 94 | 0 | 0 | 1 | 0 |
 | 1440 | QQQ | CALL | $512.75 | 294 | 294 | 87 | 0 | 0 | 0 | 0 |
-| 1440 | AAPL | PUT | $231.18 | 294 | 294 | 91 | 0 | 0 | 1 | 0 |
+| 1440 | AAPL | PUT | $231.18 | 294 | 294 | 90 | 0 | 0 | 1 | 0 |
 | 1440 | AAPL | CALL | $231.18 | 294 | 294 | 78 | 0 | 0 | 0 | 0 |
 | 1440 | AMD | PUT | $146.55 | 294 | 294 | 110 | 1 | 1 | 11 | 0 |
 | 1440 | AMD | CALL | $146.55 | 294 | 294 | 100 | 1 | 0 | 4 | 0 |
@@ -40,7 +40,7 @@ Each viewport starts fresh. Full Chain diagnostics below use rounded display val
 | 390 | SPY | CALL | $594.36 | 294 | 294 | 76 | 0 | 0 | 0 | 0 |
 | 390 | QQQ | PUT | $512.75 | 294 | 294 | 94 | 0 | 0 | 1 | 0 |
 | 390 | QQQ | CALL | $512.75 | 294 | 294 | 87 | 0 | 0 | 0 | 0 |
-| 390 | AAPL | PUT | $231.18 | 294 | 294 | 91 | 0 | 0 | 1 | 0 |
+| 390 | AAPL | PUT | $231.18 | 294 | 294 | 90 | 0 | 0 | 1 | 0 |
 | 390 | AAPL | CALL | $231.18 | 294 | 294 | 78 | 0 | 0 | 0 | 0 |
 | 390 | AMD | PUT | $146.55 | 294 | 294 | 110 | 1 | 1 | 11 | 0 |
 | 390 | AMD | CALL | $146.55 | 294 | 294 | 100 | 1 | 0 | 4 | 0 |
@@ -65,13 +65,13 @@ Each viewport starts fresh. Full Chain diagnostics below use rounded display val
 
 ## Run evidence
 
-- 1440 px after fills · cash $100,287.00 · reserved $29,500.00 · available $70,787.00.
-- 1440 px · 17 steps · slowest Open Paper 1142 ms, NVDA PUT 956 ms, SPY PUT 717 ms.
-- 1440 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $145.00 · 5.69% per 30 days · 5 DTE · modeled Δ -0.2538 · score 100 · reserve $15,300.00.
-- 1440 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2755 · score 100 · reserve $14,200.00.
-- 390 px after fills · cash $100,287.00 · reserved $29,500.00 · available $70,787.00.
-- 390 px · 17 steps · slowest Open Paper 911 ms, NVDA PUT 882 ms, AMD CALL 786 ms.
-- 390 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $145.00 · 5.69% per 30 days · 5 DTE · modeled Δ -0.2538 · score 100 · reserve $15,300.00.
-- 390 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2755 · score 100 · reserve $14,200.00.
+- 1440 px after fills · cash $100,286.00 · reserved $29,500.00 · available $70,786.00.
+- 1440 px · 17 steps · slowest Open Paper 2655 ms, SPY PUT 799 ms, NVDA PUT 747 ms.
+- 1440 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2535 · score 100 · reserve $15,300.00.
+- 1440 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2752 · score 100 · reserve $14,200.00.
+- 390 px after fills · cash $100,286.00 · reserved $29,500.00 · available $70,786.00.
+- 390 px · 17 steps · slowest Open Paper 840 ms, SPY PUT 599 ms, AAPL PUT 585 ms.
+- 390 px · P-1 · NVDA · PUT · 2026-12-18 · $153.00 · credit $144.00 · 5.65% per 30 days · 5 DTE · modeled Δ -0.2535 · score 100 · reserve $15,300.00.
+- 390 px · P-2 · AMD · PUT · 2026-12-18 · $142.00 · credit $142.00 · 6.00% per 30 days · 5 DTE · modeled Δ -0.2752 · score 100 · reserve $14,200.00.
 - Only allowlisted GET requests to Preview were permitted. Blocked non-font routes 0. No broker session, real orders or production access.
 - A skipped fill, management pair or journal check is unverified. Wheel history alone cannot verify a journal entry.

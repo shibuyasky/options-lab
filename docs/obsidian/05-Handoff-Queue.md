@@ -10,11 +10,16 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · 2026-12-12 night, user handed over from Astra to finish Paper Part 2 and the Preview deploy on top of Astra's staged work
 
+**Tonight's final state (2026-12-13):** branch `feat/astra-6-3-revamp` at `77cde7b`. The fixed Preview alias points to `options-nxu37vp0n-kevinmontoya459-5762.vercel.app`, which includes `cb64998` (roll tools, one finder view) and `77cde7b` (3 tabs). Typecheck, tests (274 pass, 1 skip), build, audit:site and audit:mobile all pass. The paper-trade agent passes at 1440 and 390 px: $100,000 start, 2 put fills, 2 alert pairs, 2 journal entries, 0 bugs. Opus stays code owner until the handover line changes.
+
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
+- [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
+- [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
 - [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]]
 - [ ] A8-fix · Neon `ep-hidden-boat` read: run `ALTER TABLE journal VALIDATE CONSTRAINT journal_source_shape;` after `db:migrate`.
 - [ ] R5 · Ex-dividend early-assignment guardrail for short calls · `coveredCallPlaybook.js`, `wheelTerminal.js` + test · [[research/01-market-benchmark-roadmap]]
