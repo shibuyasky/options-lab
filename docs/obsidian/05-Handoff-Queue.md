@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · since 2026-12-12 evening (user reassigned during the $100k paper / backtest sprint)
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-12 Paper implementation and Preview verification requested by user
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
