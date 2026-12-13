@@ -171,7 +171,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
       const reserved = positions.filter(other => other.accountId === p.accountId && other.ticker === p.ticker &&
         other.optionKind === 'CALL' && other.units < 0).reduce((total, call) => total - call.units * (call.size || Infinity), 0);
       const canCover = p.kind === 'equity' && p.currency === 'USD' && p.units - reserved >= 100;
-      const choices = valid ? ['Roll', 'Close', 'Hedge'] : canCover ? ['Sell CC', 'Hedge'] : ['Hedge'];
+      const choices = valid ? [...(p.units < 0 ? ['Manage'] : []), 'Roll', 'Close', 'Hedge'] : canCover ? ['Sell CC', 'Hedge'] : ['Hedge'];
       for (const action of choices) {
         const button = node('button', action);
         button.type = 'button';

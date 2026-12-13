@@ -17,6 +17,11 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
 
+## 2026-12-12 · Opus · R2 management alerts
+- **Changed:** short options in Portfolio get **Manage**, which prefills a 50% take-profit rule (entry = average cost per share; a value over 20x the current mark is left blank) and adds a server 21 DTE rule without duplicates. The take-profit check now needs a live chain and contract quote under 2 minutes old, judged after the fetch. Delayed or stale data reads as unavailable.
+- **Evidence:** typecheck and build pass; tests 253 pass, 0 fail, 1 skip (new `marketAlerts.test.ts`); audit:site and audit:mobile at 0 errors, with the Manage prefill and focus checked in the browser.
+- **Open:** the take-profit rule lives in browser storage while the 21 DTE rule is on the server (they don't sync across devices); whether SnapTrade's option `cost_basis` is per share or per contract is unconfirmed on live data.
+
 ## 2026-12-12 · Opus · R3 IV context strip
 - **Changed:** the Wheel card shows overview IV Rank, IV Percentile and IV30 vs HV30 with the source label (a short history is flagged), plus ATM IV term structure across the scanned 1–45 DTE chains with an SVG sparkline and an inversion flag (front > back × 1.05). Display only. Close reviews use the review clock and omit today's IV rank.
 - **Evidence:** typecheck and build pass; tests 250 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with the strip and term structure checked in the browser.

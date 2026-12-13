@@ -240,6 +240,7 @@ input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 input[type="range"], input[type="checkbox"] { accent-color: var(--accent); }
 input[type="range"] { width: 100%; min-height: 2.75rem; margin: 0; }
 input[type="checkbox"] { width: 1.1rem; height: 1.1rem; }
+.checkbox-label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
 .check-label { display: flex; align-items: center; gap: .35rem; }
 #trade-ticket-review .check-label { flex: 1 0 100%; }
 fieldset:disabled { opacity: .65; }

@@ -1,3 +1,5 @@
+import {CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS, quotesFresh} from './components/optionMath.js';
+
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
 export const marketConditions = {
   delta: {label: 'Absolute delta', min: 0, max: 1, initial: .3, unit: ''},
@@ -42,7 +44,7 @@ export function marketAlertStore() {
 const chainKey = rule => new URLSearchParams({symbol: rule.ticker, expiration: rule.expiration}).toString();
 const marketSource = source => source === 'live' || source === 'delayed';
 
-export async function checkMarketRules(rules, api, signal) {
+export async function checkMarketRules(rules, api, signal, now) {
   const active = rules.filter(rule => rule.enabled && !rule.triggeredAt);
   const symbols = [...new Set(active.filter(rule => rule.kind === 'iv-rank').map(rule => rule.ticker))];
   const chains = [...new Set(active.filter(rule => rule.kind !== 'iv-rank').map(chainKey))];
@@ -67,7 +69,8 @@ export async function checkMarketRules(rules, api, signal) {
   }
   if (signal.aborted) return readings;
 
-  const checkedAt = new Date().toISOString();
+  const at = now ?? Date.now();
+  const checkedAt = new Date(at).toISOString();
   for (const rule of active) {
     let value = quotes.get(rule.ticker);
     if (rule.kind !== 'iv-rank') {
@@ -77,7 +80,10 @@ export async function checkMarketRules(rules, api, signal) {
         value = Number.isFinite(contract?.delta) ? Math.abs(contract.delta) : null;
       } else {
         const close = rule.side === 'long' ? contract?.bid : contract?.ask;
-        const validMarket = Number.isFinite(close) && (rule.side === 'long' ? close >= 0 : close > 0) &&
+        // A take-profit signal acts on a price: only a live quote inside the 2-minute window counts, never a delayed one.
+        const quoteAge = at - Date.parse(contract?.quoteAt ?? '');
+        const fresh = chain?.dataSource === 'live' && quotesFresh(chain, at) && quoteAge >= -CLOCK_SKEW_MS && quoteAge <= QUOTE_MAX_AGE_MS;
+        const validMarket = fresh && Number.isFinite(close) && (rule.side === 'long' ? close >= 0 : close > 0) &&
           (contract.bid == null || contract.ask == null || contract.ask >= contract.bid);
         const direction = rule.side === 'long' ? 1 : -1;
         value = validMarket ? (close / rule.entryPrice - 1) * direction * 100 : null;

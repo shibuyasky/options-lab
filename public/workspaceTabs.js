@@ -170,10 +170,19 @@ function setupAlerts(api, table) {
     const {ticker, expiration, kind, daysBefore, optionType, strike, thresholdPercent} = form.elements;
     const local = Object.hasOwn(marketConditions, kind.value);
     void request.run('Adding rule…', async signal => {
+      let message = 'Rule added.';
       if (local) {
         const rule = readMarketRule(form);
+        const pairDte = kind.value === 'profit' && form.elements.alsoDte.checked && !serverRules.some(other =>
+          other.kind === 'expiration' && other.ticker === rule.ticker && other.expiration === rule.expiration && other.daysBefore === 21);
+        // Fail on unusable browser storage before writing the server rule, so neither half is left alone.
+        store.update(items => items);
+        if (pairDte) {
+          await api('alerts', 'POST', signal, {ticker: rule.ticker, expiration: rule.expiration, kind: 'expiration', daysBefore: 21});
+          message = 'Rules added: profit target and 21 DTE.';
+        }
         store.update(items => [...items, rule]);
-        render();
+        if (pairDte) await refresh(signal); else render();
       } else {
         const condition = kind.value === 'expiration' ? {daysBefore: daysBefore.valueAsNumber} :
           {optionType: optionType.value, strike: strike.valueAsNumber, thresholdPercent: thresholdPercent.valueAsNumber};
@@ -183,7 +192,7 @@ function setupAlerts(api, table) {
       if (signal.aborted) return;
       form.reset();
       toggleFields();
-      return 'Rule added.';
+      return message;
     });
   });
   byId('check-alerts').addEventListener('click', () => request.run('Checking alerts…', async signal => {
@@ -216,6 +225,24 @@ function setupAlerts(api, table) {
     return message.join(' ');
   }));
   return {
+    /** Prefill a 50% take-profit rule (plus 21 DTE) for a short option position; returns the control to focus. */
+    manage(position) {
+      const {kind, ticker, expiration, optionType, strike, positionSide, entryPrice, marketThreshold, alsoDte} = form.elements;
+      kind.value = 'profit';
+      toggleFields();
+      ticker.value = position.ticker;
+      expiration.value = position.expiry;
+      optionType.value = position.optionKind;
+      strike.value = String(position.strike);
+      positionSide.value = 'short';
+      const basis = Math.abs(position.basis), mark = Math.abs(position.value / (position.units * position.size));
+      // Brokers differ on per-share vs per-contract cost; leave a 20x outlier blank for the user to enter.
+      const plausible = basis > 0 && Number.isFinite(basis) && !(mark > 0 && basis > mark * 20);
+      entryPrice.value = plausible ? basis.toFixed(2) : '';
+      marketThreshold.value = '50';
+      alsoDte.checked = true;
+      return entryPrice.value ? form.querySelector('button[type="submit"]') : entryPrice;
+    },
     setUser: userId => store.setUser(userId),
     load: () => request.run('Loading alerts…', async signal => {
       render();
@@ -616,7 +643,7 @@ export function setupWorkspaceTabs(api, table) {
     setTabStop(index);
     if (load && panels[index].getBoundingClientRect().top < 0) window.scrollTo(0, 0);
     if (mobile.matches && load) tabs[index].scrollIntoView({block: 'nearest', inline: 'nearest'});
-    if (load) void tools.get(tabs[index].id)?.load?.();
+    if (load) return tools.get(tabs[index].id)?.load?.();
   }
 
   tabs.forEach((tab, index) => {
@@ -636,6 +663,13 @@ export function setupWorkspaceTabs(api, table) {
     if (!tablist.contains(event.relatedTarget)) setTabStop(selected);
   });
   return {
+    async manageAlerts(position) {
+      const loading = select(tabs.findIndex(tab => tab.id === 'tab-alerts'));
+      const target = tools.get('tab-alerts').manage(position);
+      // Loading disables the form; move focus only once it is usable again.
+      await loading;
+      target.focus();
+    },
     setUser: userId => tools.get('tab-alerts').setUser(userId),
     reset() { tools.forEach(tool => tool.reset()); select(0, false); },
   };

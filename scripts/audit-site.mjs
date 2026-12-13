@@ -413,6 +413,16 @@ try{
   await evaluate("document.querySelector('.position-drawer .button-primary').click()");
   await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-terminal-controls input[type=number]').value==='48'");
   report.checks.push(step);
+  step='Manage a short option: 50% take-profit and 21 DTE alerts prefilled';
+  await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Manage AMD\"]').click()");
+  await until("document.querySelector('.position-drawer').open && /50% of the opening credit/.test(document.querySelector('.position-drawer').textContent)");
+  await evaluate("document.querySelector('.position-drawer .button-primary').click()");
+  await until("!document.querySelector('#panel-alerts').hidden && document.querySelector('#alert-form').elements.kind.value==='profit' && !document.querySelector('#alert-fields').disabled");
+  assert.deepEqual(await evaluate("(({ticker,strike,optionType,positionSide,entryPrice,marketThreshold,alsoDte})=>[ticker.value,strike.value,optionType.value,positionSide.value,entryPrice.value,marketThreshold.value,alsoDte.checked,alsoDte.disabled])(document.querySelector('#alert-form').elements)"),
+    ['AMD','52','PUT','short','2.40','50',true,false],'prefilled short take-profit rule');
+  await until("document.activeElement===document.querySelector('#alert-form button[type=submit]')");
+  await renderCheck(step);
+  report.checks.push(step);
   step='Portfolio market shock toggle';
   await evaluate("document.querySelector('#tab-portfolio').click()");
   await until("document.querySelector('.stress-panel')?.textContent.includes('Short puts in the money')");

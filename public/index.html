@@ -493,7 +493,8 @@
               <fieldset id="alert-profit-fields" class="builder-fields" hidden disabled aria-label="Entry premium">
                 <label>Position side <select name="positionSide"><option value="short">Short</option><option value="long">Long</option></select></label>
                 <label>Entry premium per share (USD) <input name="entryPrice" type="number" min="0.01" max="1000000" step="0.01" required></label>
-                <p class="builder-note">Profit uses the bid to close a long and the ask to close a short, as a percentage of entry premium before fees.</p>
+                <label class="checkbox-label"><input name="alsoDte" type="checkbox" checked> Also alert at 21 DTE (fires at the next check if already inside 21 days)</label>
+                <p class="builder-note">Profit uses the bid to close a long and the ask to close a short, as a percentage of entry premium before fees, and only a live quote under 2 minutes old.</p>
               </fieldset>
               <div class="builder-actions">
                 <button class="button-primary" type="submit">Add rule</button>

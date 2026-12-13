@@ -977,10 +977,11 @@ function inspectPosition(action, position) {
   cancel.onclick = () => positionDrawer.close();
   const heading = node('div', undefined, 'drawer-heading');
   heading.append(title, cancel);
-  const run = node('button', action === 'Sell CC' ? 'Compare covered calls' : 'Analyze ' + action.toLowerCase(), 'button-primary');
+  const run = node('button', action === 'Sell CC' ? 'Compare covered calls' : action === 'Manage' ? 'Set up alerts' : 'Analyze ' + action.toLowerCase(), 'button-primary');
   run.onclick = () => {
     positionDrawer.close();
-    if (action === 'Sell CC') {
+    if (action === 'Manage') void workspaceTabs.manageAlerts(position);
+    else if (action === 'Sell CC') {
       terminal.selectSymbol(ticker);
       openOptionLab();
       optionLab.coveredCall(basis);
@@ -988,6 +989,7 @@ function inspectPosition(action, position) {
     else openAutopilotScan({position:{action:action.toLowerCase(),ticker,accountId,kind:optionKind,strike,expiration:expiry}}, action + ' ' + ticker);
   };
   const description = {
+    Manage: 'Alert at 50% of the opening credit (buy back at half the premium) and at 21 days to expiration. Alerts only; nothing is traded.',
     Roll: 'Compare closing this option and opening a replacement. Check the net credit and assignment exposure.',
     Close: 'Inspect the closing cash flow and spread before reviewing a paper ticket.',
     Hedge: 'Estimate a 5% reduction in portfolio delta across your holdings.',
