@@ -10,6 +10,7 @@
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "audit:site": "node scripts/audit-site.mjs",
     "audit:agent": "node scripts/audit-site.mjs --agent",
+    "agent:paper-trade": "node scripts/agents/paper-trader-agent.mjs",
     "audit:mobile": "node scripts/audit-site.mjs --mobile",
     "typecheck": "tsc --noEmit",
     "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
@@ -26,6 +27,7 @@
   "devDependencies": {
     "@types/node": "22.15.30",
     "@types/pg": "8.15.4",
+    "playwright": "1.62.1",
     "typescript": "5.8.3",
     "vercel": "69.1.0"
   }
