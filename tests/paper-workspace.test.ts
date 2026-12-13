@@ -38,18 +38,23 @@ test('paper calls reserve whole lots, credit cash once per sale, and reset indep
   for (const ticker of ['SPY', 'COIN']) {
     select(ticker);
     assert.equal(sell.disabled, true);
-    sell.fire('click');
+    assert.equal(vm.runInContext("paper.record({ticker:'"+ticker+"',kind:'CALL',strike:610,bid:3})",context),false);
     assert.equal(cash(), '100000');
   }
   select('NVDA');
   assert.equal(sell.disabled, false);
-  sell.fire('click');
+  const record = (id:number) => vm.runInContext("paper.record({id:"+id+",ticker:'NVDA',kind:'CALL',strike:165,bid:3.45,delta:.25,expiration:'2027-01-15'})",context);
+  assert.equal(record(1),true);
+  assert.equal(record(1),false);
   assert.equal(cash(), '100345');
   assert.match(ledger(), /Sold covered call/);
-  sell.fire('click');
+  assert.equal(record(2),true);
   assert.equal(sell.disabled, true);
-  sell.fire('click');
+  assert.equal(record(3),false);
   assert.equal(cash(), '100690');
+  assert.equal(vm.runInContext("paper.record({id:4,ticker:'NVDA',kind:'PUT',strike:150,bid:4,delta:-.25})",context),true);
+  assert.equal(vm.runInContext('paper.snapshot().power',context),86090);
+  assert.equal(vm.runInContext('paper.snapshot().net.toFixed(2)',context),'235434.40');
   vm.runInContext('paper.open()', context);
   assert.equal(cash(), '100000');
   assert.equal(filter.value, '');

@@ -342,8 +342,11 @@ const fullColumns = [
   col('volume', 'Volume', r => count(r.volume), r => finiteOrNull(r.volume)),
   col('actual', 'Contract return', r => percent(r.actual), r => finiteOrNull(r.actual)),
   col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
-  col('quoteAt', 'Quote time', r => quoteTimeLabel(r.quoteAt), r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null),
 ];
+// Beside the score so its freshness can be audited: feed · stock quote time / option quote time. Sorts on the option time.
+const feedCol = col('quoteAt', 'Feed · stock / option time',
+  r => (r.feed ?? '—') + ' · ' + quoteTimeLabel(r.stockAt) + ' / ' + quoteTimeLabel(r.quoteAt),
+  r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null, false);
 const scoreCol = col('score', 'Score', r => scorePill(r.score), r => finiteOrNull(r.score));
 // Number.isFinite first: null >= 0 is true in JS, and an unknown distance is never "inside".
 export const insideMove = r => Number.isFinite(r.sigma) && r.sigma >= 0 && r.sigma < 1;
@@ -353,7 +356,7 @@ moveCol.hint = 'Strike distance from spot in one-standard-deviation expected mov
   'Inside = the strike sits within the move options are pricing. Informational: it never changes the score.';
 
 /** Columns for a view, exported for tests: every sortable column has a value accessor. */
-export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), moveCol, scoreCol];
+export const rankedColumns = proMode => [...(proMode ? fullColumns : guideColumns), moveCol, feedCol, scoreCol];
 
 function rankedTable(rows, proMode, side, sort, onSort) {
   const columns = rankedColumns(proMode);
@@ -388,7 +391,7 @@ function rankedTable(rows, proMode, side, sort, onSort) {
       const content = column.display(row);
       if (typeof content === 'string') cell.textContent = content; else cell.append(content);
       if (column.numeric) cell.className = 'num';
-      if (column.key === 'quoteAt' && row.quoteAt) cell.title = row.quoteAt;
+      if (column.key === 'quoteAt') cell.title = 'Stock ' + (row.stockAt ?? 'time unavailable') + ' · option ' + (row.quoteAt ?? 'time unavailable');
     }
     const notes = notesCell(row, side, proMode);
     if (typeof notes === 'string') tr.insertCell().textContent = notes; else tr.insertCell().append(notes);
@@ -524,6 +527,12 @@ export function setupWheelTerminal(root, inspect) {
       if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(()=>render(snapshot),Math.max(1,nextExpiry-now));
     }
     const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
+    const chainFor = new Map(chains.map(c => [c.expiration, c]));
+    for (const row of rows) {
+      const source = chainFor.get(row.expiration) ?? chain;
+      row.feed = row.provider ?? source.provider;
+      row.stockAt = source.asOf;
+    }
     // Simulated earnings dates are only meaningful next to a simulated chain; never flag a real quote with one.
     const earnings = !manual && /^\d{4}-\d\d-\d\d$/.test(search?.earnings?.date ?? '') && (['estimated', 'confirmed'].includes(search.earnings.status) ||
       (search.earnings.status === 'simulated' && chain.dataSource === 'simulated')) ? search.earnings : null;

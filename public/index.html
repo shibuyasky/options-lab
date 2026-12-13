@@ -114,9 +114,23 @@
         <button type="button" id="leave-paper">Return to live workspace or sign-in</button>
       </header>
       <div id="paper-summary"></div>
+      <p id="paper-equity-note">Net equity includes $100,000 starting cash plus seeded shares minus short option liabilities. Premium increases cash and opening liabilities equally.</p>
+      <section id="paper-desk" class="result-stack">
+        <h2>Paper Wheel · one contract</h2>
+        <p>Practice uses simulated prices and modeled Greeks. Reported quotes require authorized market access. Fills and alerts stay in this session.</p>
+        <div class="section-heading">
+          <label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
+          <button type="button" id="paper-scan">Scan paper holdings</button>
+          <button type="button" id="paper-journal-toggle" aria-expanded="false">Trade Journal</button>
+        </div>
+        <p id="paper-notice" role="status"></p>
+        <div id="paper-candidates"></div>
+        <div id="paper-management"></div>
+        <div id="paper-journal" hidden></div>
+      </section>
       <div class="section-heading">
         <label>Filter by ticker <select id="paper-ticker"><option value="">All holdings</option></select></label>
-        <button type="button" id="paper-call" disabled>Simulate selling one covered call</button>
+        <button type="button" id="paper-call" disabled>Find eligible covered calls</button>
       </div>
       <p id="paper-status" class="feedback" role="status"></p>
       <div id="paper-results" class="result-stack"></div>

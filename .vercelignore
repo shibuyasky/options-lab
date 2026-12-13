@@ -16,3 +16,5 @@ verification/
 /*.png
 .gitattributes
 .mcp.json
+scripts/backtest/
+data/backtest-summary.json

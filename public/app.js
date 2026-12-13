@@ -10,6 +10,7 @@ import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
+import {setupPaperDesk} from './paperDesk.js';
 import {setupTerminal} from './terminal.js';
 import {setupCsp} from './cspWorkspace.js';
 import {cspSymbol,cspTarget} from './csp.js';
@@ -216,12 +217,15 @@ function resetWorkspace() {
 
 function openPaper() {
   liveMode.cancel();
+  if (!paperWorkspace.hidden) return;
+  const signedIn = !sessionControls.hidden;
   resetWorkspace();
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   paperWorkspace.hidden = false;
   terminal.setMode('paper');
   paper.open(terminal.selectedSymbol());
+  paperDesk.reset(signedIn);
   document.getElementById('paper-heading').focus();
 }
 
@@ -409,7 +413,8 @@ function showQuoteSource() {
   rhDisconnect.hidden = !robinhoodSelected();
   rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Local connector selected';
   const signedIn=!workspace.hidden;
-  document.getElementById('wheel-feed-status').textContent=!signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
+  document.getElementById('wheel-feed-status').textContent=!paperWorkspace.hidden ? 'Practice chain · modeled exercises in Radar only. No market picks.' :
+    !signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
     robinhoodSelected() ? 'Robinhood selected · Live during regular hours · Closing review after hours' :
     'Robinhood quotes not connected · Portfolio sync is separate.';
   wheelAccess.textContent=!signedIn ? 'Sign in for quotes' : robinhoodSelected() ? 'Manage Robinhood' : 'Connect Robinhood quotes';
@@ -1006,6 +1011,7 @@ const overview = setupPortfolioOverview(brokerTables, inspectPosition, updateLiv
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
 const paper = setupPaperWorkspace(account => terminal.setAccount(account));
+const paperDesk = setupPaperDesk(paper, brokerApi);
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');
 const stagedGuardrailRoot = document.getElementById('lab-staged');
@@ -1025,9 +1031,13 @@ function openOptionLab() {
 }
 
 const optionLab = setupOptionStrategyLab(optionLabRoot, {
+  paperDesk,
   api: brokerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
-  referenceSpot(symbol) { return terminal.quotePrice(symbol); },
+  referenceSpot(symbol) {
+    if (!paperWorkspace.hidden) return paper.snapshot().holdings.find(h => h.ticker === symbol)?.price;
+    return terminal.quotePrice(symbol);
+  },
   onStage(draft) {
     const signedIn = !workspace.hidden;
     const values = signedIn ? ticketValues(draft) : null;
@@ -1036,6 +1046,7 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
       document.getElementById('tab-ticket').click();
     }
     stagedGuardrail.show(draft, Boolean(values), signedIn);
+    if (!paperWorkspace.hidden) paperDesk.stage(draft, stagedGuardrailRoot);
   },
 });
 
@@ -1045,8 +1056,11 @@ document.getElementById('preview-option-lab').addEventListener('click', openOpti
 const terminal = setupTerminal({
   presets,
   onOptionLab: openOptionLab,
-  onReferencePrice: optionLab.updateReference,
+  onReferencePrice(symbol, price) {
+    if (paperWorkspace.hidden) optionLab.updateReference(symbol, price);
+  },
   onMode(mode) {
+    if (mode !== 'paper') paperDesk.reset();
     showQuoteSource();
     stagedGuardrail.clear();
     optionLab.setMode(mode);

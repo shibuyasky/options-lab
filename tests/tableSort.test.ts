@@ -58,7 +58,11 @@ test('ranked table columns: Delta stays at index 4 and every column sorts on its
   }
   const full = rankedColumns(true);
   assert.deepEqual(full.map((c: {title: string}) => c.title), ['Expiration', 'Strike', 'Bid', 'Ask', 'Delta', 'Gamma', 'Theta', 'Vega', 'IV',
-    'Spread', 'OI', 'Volume', 'Contract return', '30-day return', 'Quote time', 'Move (1σ)', 'Score']);
+    'Spread', 'OI', 'Volume', 'Contract return', '30-day return', 'Move (1σ)', 'Feed · stock / option time', 'Score']);
+  const feed = full.find((c: {key: string}) => c.key === 'quoteAt').display;
+  assert.equal(feed({feed: 'Robinhood', stockAt: '2026-12-14T20:58:00Z', quoteAt: '2026-12-14T20:59:00Z'}).replace(/[A-Z][a-z]{2} \d+, /g, ''),
+    'Robinhood · 3:58 PM ET / 3:59 PM ET', 'feed and both quote times sit beside the score');
+  assert.equal(feed({}), '— · — / —');
   const rows = [
     {strike: 1000, bid: 12.5, ask: 12.9, premium: 1250, delta: -0.2, gamma: 0.01, theta: -0.3, vega: 0.2, iv: 0.4, spread: 3, openInterest: 1200, volume: 40, actual: 1.25, monthly: 6, sigma: 1.4, score: 80, expiration: '2027-01-15', quoteAt: '2026-12-14T20:59:00Z'},
     {strike: 95, bid: null, ask: 1, premium: null, delta: null, gamma: null, theta: null, vega: null, iv: null, spread: null, openInterest: null, volume: null, actual: null, monthly: null, sigma: null, score: 30, expiration: '2026-12-18', quoteAt: null},

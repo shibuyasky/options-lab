@@ -8,25 +8,27 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Astra` · 2026-12-12 Paper implementation and Preview verification requested by user
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Opus` · 2026-12-12 night, user handed over from Astra to finish Paper Part 2 and the Preview deploy on top of Astra's staged work
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
-- [ ] Paper · Starting cash is now $100,000 (Opus). Re-run `npm run agent:paper-trade` on Preview to confirm the Opening balance check passes. Then connect reported quotes to a contract-specific practice ticket, local management rules and journal. See [[research/03-paper-agent-ux-findings]]. Keep simulated prices outside the live ranking gate.
-- [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]] · user or agent with DB access
-- [ ] R5 · **Next sprint.** Ex-dividend early-assignment guardrail for short calls (roadmap #5, size S) · `coveredCallPlaybook.js`, `wheelTerminal.js` + test · [[research/01-market-benchmark-roadmap]]
-- [ ] A1b · SnapTrade "Refresh from broker", **blocked:** the user must confirm the plan tier (Daily or Real-time) first · `src/services/snaptrade.ts`, `public/app.js` · [[02-Auth-and-Preview]]
+- [ ] A8-apply · Run `npm run db:migrate` (owner, direct URL, `ep-hidden-boat`), then confirm `journal.created_at` is NOT NULL · [[02-Auth-and-Preview]]
+- [ ] A8-fix · Neon `ep-hidden-boat` read: run `ALTER TABLE journal VALIDATE CONSTRAINT journal_source_shape;` after `db:migrate`.
+- [ ] R5 · Ex-dividend early-assignment guardrail for short calls · `coveredCallPlaybook.js`, `wheelTerminal.js` + test · [[research/01-market-benchmark-roadmap]]
 
-- [ ] A8-fix · Neon `ep-hidden-boat` read on 2026-12-12 shows `journal_source_shape` **convalidated = false**, despite the earlier Done entry. After `db:migrate`, run `ALTER TABLE journal VALIDATE CONSTRAINT journal_source_shape;` if it is still false · user or agent with DB access
-- [ ] B1 · **User decision:** is the 5–10% 30-day yield a target or a hard gate? The backtest finds it admits 9.8% of cycles, mostly high-IV · [[research/02-wheel-backtest-results]]
-
-## Ready for Opus Review
-- [ ] Check the latest Preview sign-in and compare USD net value, balance and position times to a signed-in broker account. Verify automatic live refresh during market hours. See [[04-Known-Issues-and-Changelog]].
+## Ready for Opus (math / backend / research)
+- [ ] B-decide · **User decision:** adopt the IVR 30–70 band gate, the adjusted-basis repair call, and "ITM runs to assignment at 21 DTE" in [[03-Wheel-Invariants]]? Backtest v3: best trading combination is +3.36% net (band + Core ETF 20%), still below the 4.5% T-bill hurdle · [[research/02-wheel-backtest-results]]
+- [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
+- [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
+- [x] 2026-12-12 · Backtest v3 (calibrated): 4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles. IVR 30–70 + Core ETF 20% = +3.36% net, nothing beats T-bills. Committed `d7dd616` (Opus)
+- [x] 2026-12-12 · Backtest v2: gates (a/a′/b/c) × B2 repair × 5 sleeves, 8 × 1M cycles, CRN, ruin + 20% friction; nothing net-profitable, IVR gate does not exclude crisis, Core ETF best sleeve (Opus)
+- [x] 2026-12-12 · **Strategy Expansion Memo:** Evaluated multi-sleeve reinvestment; identified B1 "Crisis Magnet" as a critical quant flaw (Opus/Head-of-Quant)
 - [x] 2026-12-12 · Paper starting cash $100,000 in Paper Mode and Autopilot; 1M-cycle Wheel Monte Carlo (`scripts/backtest/wheel_sim.py`); Preview sign-in pipeline probed: alias config, Auth0 callback and web origin, session exchange and DB all OK, no code change (Opus)
 - [x] 2026-12-12 · Paper discovery agent, strict quote and order identity checks, signed-out market lookup fixes (Astra)
 - [x] 2026-12-12 · R4 · Wheel Radar: a watchlist of up to 20 tickers ranked by in-target put (same `wheelDecision`); only live quotes under 2 minutes old rank, and a pick is re-ranked when its quote expires (Opus)

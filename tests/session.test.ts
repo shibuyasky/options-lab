@@ -309,7 +309,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
       element.textContent = text;
       element.state = state;
     },
-    paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
+    paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
     resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, csp: tool, strategyBuilder: tool,
     localQuotes: {async restore(){return false;}},
     portfolioInsights: tool, wheelTracker: tool, tradeTicket: tool, workspaceTabs: tool,
@@ -335,6 +335,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
   assert.equal(getElementById('retry').hidden, false);
   assert.equal(getElementById('workspace').hidden, true);
 
+  vm.runInContext('openPaper()', context);
   vm.runInContext('openPaper()', context);
   assert.equal(paperOpens, 1);
   assert.equal(getElementById('paper-workspace').hidden, false);

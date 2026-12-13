@@ -343,11 +343,11 @@ try{
     const list=await evaluate(strikes);
     assert.deepEqual(list,[...list].sort((a,b)=>dir==='asc'?a-b:b-a),'strike sorted '+dir);
   }
-  assert.match(await evaluate("document.querySelector('.wheel-full-table tbody td:nth-child(15)').textContent"),/^(—|.*\d:\d\d [AP]M ET)$/);
+  assert.match(await evaluate("document.querySelector('.wheel-full-table tbody td:nth-child(16)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET) \/ (—|.*\d:\d\d [AP]M ET)$/);
   // Expected-move column: every cell is a σ distance, ITM or unknown, and "inside" rows carry the text, not only the marker.
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(16)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody tr.wheel-inside-move')).every(r=>r.cells[15].textContent.endsWith('inside'))"),'inside marker matches text');
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(16)')).some(c=>/σ/.test(c.textContent))"),'fixture renders at least one σ distance');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(15)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody tr.wheel-inside-move')).every(r=>r.cells[14].textContent.endsWith('inside'))"),'inside marker matches text');
+  assert.ok(await evaluate("Array.from(document.querySelectorAll('.wheel-full-table tbody td:nth-child(15)')).some(c=>/σ/.test(c.textContent))"),'fixture renders at least one σ distance');
   // Re-render (same category) keeps the sort; the guide view keeps the ranked panel open across re-renders.
   await evaluate("document.querySelector('#wheel-cat-csp').click()");
   assert.equal(await evaluate("document.querySelector('.wheel-full-table [data-sort=\"strike\"]').closest('th').getAttribute('aria-sort')"),'descending');

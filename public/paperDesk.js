@@ -1,0 +1,214 @@
+import {dataTable, feedback, money, node} from './ui.js';
+import {loadChain} from './components/chainData.js';
+import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
+import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
+import {scanWheelDates, wheelDecision} from './components/wheelSearch.js';
+
+const identity = r => [r.ticker,r.kind,r.expiration,r.strike].join('/');
+const label = r => [r.ticker,r.kind,r.expiration,money(r.strike)].join(' · ');
+const credit = r => Math.round(r.bid * 100);
+const modeName = r => r.source === 'simulated' ? 'Practice model · modeled Δ' : r.provider + ' · reported Δ';
+
+// This sandbox never changes a contract's provenance or the market screener's eligibility.
+export function checkPaper(row, account, now = Date.now()) {
+  const h = account.holdings.find(item => item.ticker === row.ticker);
+  const call = row.kind === 'CALL';
+  const dte = calendarDays(row.expiration, now);
+  const monthly = return30dPct(row.bid, call ? row.spot : row.strike, dte);
+  const spread = spreadPct(row.bid, row.ask);
+  const {score} = wheelScore({absDelta:Math.abs(row.delta), return30dPct:monthly, spreadPct:spread,
+    openInterest:row.openInterest, volume:row.volume});
+  const model = row.source === 'simulated' && row.provider === 'Preview model' && row.deltaSource === 'modeled';
+  const reported = row.source === 'live' && row.deltaSource === 'reported' && row.freshUntil > now && !row.reasons?.length;
+  if (!h || (!model && !reported) || !['PUT','CALL'].includes(row.kind) || row.multiplier !== 100 ||
+      ![row.bid,row.ask,row.spot,row.strike,row.delta,row.volume,row.openInterest].every(Number.isFinite) ||
+      ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now >= Date.parse(t) && now - Date.parse(t) < QUOTE_MAX_AGE_MS) ||
+      !(row.bid > 0 && row.spot > 0 && row.strike > 0 && spread !== null && spread <= 20 && row.volume >= 1 && row.openInterest >= 10) ||
+      !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && monthly >= 5 && monthly <= 10 && score >= GOOD_SCORE) ||
+      Math.abs(row.delta) > .30 || (call ? row.delta < 0 : row.delta > 0) ||
+      (call ? !(h.available >= 1 && h.shares >= 100 && h.basis > 0 && row.strike >= Math.max(h.basis,row.spot)) :
+        !(row.strike <= row.spot && account.power >= row.strike * 100)) ||
+      account.trades.some(t => identity(t) === identity(row))) return null;
+  return {...row, dte, monthly, score};
+}
+
+export async function candidates(h, account, reported, api, signal, selected) {
+  const load = expiration => loadChain({api, signal, mode:reported ? 'live' : 'paper',
+    symbol:h.ticker, referenceSpot:h.price, expiration});
+  const first = await load(selected?.expiration);
+  if (first.dataSource !== (reported ? 'live' : 'simulated')) throw Error('Wrong source');
+  const {chains, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
+  const now = Date.now();
+  const rows = [];
+  for (const t of account.trades) {
+    if (signal.aborted || t.ticker !== h.ticker || (t.source === 'live') !== reported) continue;
+    const chain = chains.find(c => c.expiration === t.expiration && c.provider === t.provider);
+    const mark = chain?.[t.kind === 'PUT' ? 'puts' : 'calls'].find(r => r.strike === t.strike && r.kind === t.kind);
+    if (Number.isFinite(mark?.ask) && mark.ask >= 0 && mark.ask >= mark.bid &&
+        [mark.quoteAt,chain.asOf,chain.retrievedAt].every(v => now >= Date.parse(v) && now - Date.parse(v) < QUOTE_MAX_AGE_MS)) {
+      t.mark = mark.ask;
+      t.markAt = mark.quoteAt;
+    }
+  }
+  for (const kind of ['PUT','CALL']) {
+    const key = kind === 'PUT' ? 'puts' : 'calls';
+    const pool = reported ? wheelDecision(chains.map(c => ({...c,[key]:c[key].filter(r =>
+      r.kind === kind && r.expiration === c.expiration && r.deltaSource === 'reported')})),kind,now,h.basis).rows :
+      chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
+        provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
+    const best = pool.filter(r => !selected || (selected.kind === r.kind && selected.strike === r.strike && selected.bid === r.bid))
+      .map(r => checkPaper(r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
+    if (best) rows.push(best);
+  }
+  return {rows, partial:missing.length > 0};
+}
+
+export function ruleStatus(trade, ask, now = Date.now()) {
+  const days = calendarDays(trade.expiration, now);
+  return [trade.review && days <= 21 && (days < 0 ? 'Expired' : 'Review now'),
+    trade.profit && Number.isFinite(ask) && ask >= 0 && ask <= trade.bid / 2 && 'Profit target reached'].filter(Boolean).join(' · ');
+}
+
+function button(text, action) {
+  const b = node('button', text);
+  b.type = 'button';
+  b.addEventListener('click', action);
+  return b;
+}
+
+export function setupPaperDesk(paper, api) {
+  const el = name => document.getElementById('paper-' + name);
+  const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
+  const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
+  let controller;
+  const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
+  function render() {
+    const {trades} = paper.snapshot();
+    management.replaceChildren();
+    if (trades.length) management.append(node('h3','Manage open paper trades'));
+    for (const t of trades) {
+      const box = node('details');
+      box.dataset.trade = t.id;
+      box.append(node('summary','Manage ' + t.id + ' · ' + label(t) + ' · ' + rules(t)));
+      const checks = ['Review at 21 DTE','Take profit at 50%'].map((text,i) => {
+        const input = node('input'), field = node('label');
+        input.type = 'checkbox';
+        input.checked = Boolean(i ? t.profit : t.review);
+        field.append(input, ' ' + text);
+        box.append(field);
+        return input;
+      });
+      const currentMark = Date.now() - Date.parse(t.markAt) < QUOTE_MAX_AGE_MS ? t.mark : null;
+      box.append(button('Save rules', () => {
+        if (!active()) return;
+        t.review = checks[0].checked;
+        t.profit = checks[1].checked;
+        render();
+        feedback(notice, t.id + ' · ' + rules(t) + ' saved. Alerts only.');
+      }), node('p', 'Last ask ' + money(t.mark) + ' · buyback target ≤ ' + money(Math.floor(t.bid * 50 + 1e-8)/100) +
+        ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + t.markAt));
+      management.append(box);
+    }
+    journal.replaceChildren(trades.length ? dataTable('Paper Trade Journal',
+      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source'],trades.map(t =>
+        [t.id,t.opened,label(t),money(credit(t)),t.kind === 'PUT' ? money(t.strike*100) : '100 shares',rules(t),modeName(t)])) :
+      node('p','No paper fills this session.'));
+  }
+  async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
+    if (!active()) return;
+    controller?.abort();
+    controller = new AbortController();
+    const signal = controller.signal;
+    const reported = source.value === 'reported';
+    const account = paper.snapshot(), rows = [], unavailable = [];
+    const radar = document.getElementById('wheel-radar-results');
+    const other = target === radar ? el('candidates') : radar;
+    other.replaceChildren();
+    feedback(target === radar ? notice : document.getElementById('wheel-radar-status'),'');
+    target.replaceChildren();
+    feedback(status,'Scanning paper holdings…');
+    for (const ticker of tickers) {
+      try {
+        const h = account.holdings.find(item => item.ticker === ticker);
+        if (!h) { unavailable.push(ticker + ' outside practice portfolio'); continue; }
+        const result = await candidates(h,account,reported,api,signal,selected);
+        if (signal.aborted) return;
+        rows.push(...result.rows.filter(r => !onlyKind || r.kind === onlyKind));
+        if (result.partial) unavailable.push(ticker + ' partial');
+      } catch (error) {
+        if (signal.aborted) return;
+        if ([401,403,429].includes(error.status)) {
+          return feedback(status, error.status === 429 ? 'Quote limit reached. Wait before rescanning.' :
+            'Sign in with authorized market data access to scan reported quotes.', 'error');
+        }
+        unavailable.push(ticker + ' unavailable');
+      }
+    }
+    if (signal.aborted || !active()) return;
+    feedback(status,(reported ? 'Reported quotes' : 'Practice only · modeled prices and delta') + ' · ' +
+      rows.length + ' in-target put / call setups. ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
+    render();
+    if (!rows.length) return;
+    const table = dataTable('Paper tickets · 5–10% per 30 days · |Δ| ≤ 0.30',
+      ['Contract','Bid / ask','Credit','Reserve','DTE','30 days','Delta','Score','Feed · stock / option time','Action'],
+      rows.map(r => {
+        const sell = button(r.kind === 'PUT' ? 'Simulate cash-secured put' : 'Simulate covered call', () => {
+          if (!active() || signal.aborted) return;
+          const state = paper.snapshot();
+          const trade = checkPaper(r,state);
+          if (!trade) return feedback(status,'Ticket expired, already sold or no longer eligible. Rescan.', 'error');
+          trade.id = 'P-' + (state.trades.length + 1);
+          trade.opened = marketDay(Date.now());
+          trade.mark = trade.ask;
+          trade.markAt = trade.quoteAt;
+          if (!paper.record(trade)) return feedback(status,'Coverage changed. Rescan.', 'error');
+          sell.disabled = true;
+          sell.textContent = 'Filled ' + trade.id;
+          render();
+          feedback(status,trade.id + ' · ' + label(trade) + ' filled. Manage alerts in Paper Wheel.');
+        });
+        sell.dataset.ticket = JSON.stringify(r);
+        return [label(r),money(r.bid)+' / '+money(r.ask),money(credit(r)),r.kind === 'PUT' ? money(r.strike*100) : '100 shares',
+          r.dte,r.monthly.toFixed(2)+'%',r.delta.toFixed(3),r.score,modeName(r)+' · '+r.asOf+' / '+r.quoteAt,sell];
+      }));
+    target.append(table);
+  }
+  function reset(signedIn = false) {
+    controller?.abort();
+    source.value = 'paper';
+    const reported = source.querySelector('option[value="reported"]');
+    reported.disabled = !signedIn;
+    reported.textContent = signedIn ? 'Reported quotes · read only' : 'Reported quotes · sign in first';
+    for (const name of ['management','journal','candidates','notice']) el(name).replaceChildren();
+    journal.hidden = true;
+    el('journal-toggle').setAttribute('aria-expanded','false');
+  }
+  source.addEventListener('change', () => {
+    controller?.abort();
+    el('candidates').replaceChildren();
+    document.getElementById('wheel-radar-results').replaceChildren();
+    feedback(document.getElementById('wheel-radar-status'),'');
+    feedback(notice,'Source changed. Scan again.');
+  });
+  el('scan').addEventListener('click', () => scan(paper.snapshot().holdings.map(h => h.ticker)));
+  el('journal-toggle').addEventListener('click', () => {
+    journal.hidden = !journal.hidden;
+    el('journal-toggle').setAttribute('aria-expanded',String(!journal.hidden));
+    render();
+  });
+  function stage(draft, root) {
+    const [leg] = draft.legs;
+    if (draft.legs.length !== 1 || leg.side !== 'sell' || leg.qty !== 1) return;
+    root.querySelector('.lab-ticket-help').textContent = 'Check this exact contract against paper cash, available shares and Wheel limits. The paper sale uses the bid.';
+    root.querySelector('.lab-ticket-body').append(button('Review paper trade at bid · ' + money(leg.bid), () => {
+      if (!active()) return;
+      void scan([draft.symbol],el('candidates'),notice,leg);
+      el('desk').scrollIntoView();
+    }));
+  }
+  el('call').addEventListener('click', () => {
+    void scan([el('ticker').value],el('candidates'),notice,null,'CALL');
+    el('desk').scrollIntoView();
+  });
+  return {scan,reset,stage};
+}

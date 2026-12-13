@@ -27,3 +27,6 @@ graphify-out/
 # Local Gemini handoff bundle and review
 final-overnight-bundle.md
 final-gemini-review.md
+
+# Python bytecode (scripts/backtest)
+__pycache__/

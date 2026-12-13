@@ -16,7 +16,7 @@ const dayMs = 86_400_000;
 const quoteTtl = 30_000;
 const maxLegs = 20;
 
-export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot}) {
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
   const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
@@ -343,9 +343,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     stopRadar();
     radarResults.replaceChildren();
     radarResults.className = '';
-    if (mode !== 'live') return feedback(radarStatus, 'Sign in for live brokerage quotes to run the Radar.', 'error');
     const {tickers, invalid, dropped} = parseWatchlist(radarForm.elements.tickers.value);
     if (!tickers.length) return feedback(radarStatus, 'Enter at least one valid ticker.', 'error');
+    if (mode === 'paper') return paperDesk.scan(tickers, radarResults, radarStatus);
+    if (mode !== 'live') return feedback(radarStatus, 'Sign in for live brokerage quotes to run the Radar.', 'error');
     const controller = radarScan = new AbortController();
     const results = [];
     feedback(radarStatus, `Scanning 0 of ${tickers.length} tickers…`, 'loading');
@@ -369,10 +370,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (next === mode) return;
     const liveBoundary = mode === 'live' || next === 'live';
     mode = next;
+    stopRadar();
+    radarResults.replaceChildren();
+    feedback(radarStatus);
     if (liveBoundary) {
-      stopRadar();
-      radarResults.replaceChildren();
-      feedback(radarStatus);
       renderWheel.resetBasis();
       resetContext();
       drafts.clear();

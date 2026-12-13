@@ -36,7 +36,7 @@ export function setupPaperWorkspace(onAccount) {
   let outsideHolding;
 
   function availableCalls(holding, activity = sales) {
-    const open = (holding.ticker === 'COIN' ? 1 : 0) + activity.filter(row => row[1] === holding.ticker).length;
+    const open = (holding.ticker === 'COIN' ? 1 : 0) + activity.filter(row => row[1] === holding.ticker && row[5]?.kind !== 'PUT').length;
     return Math.floor(holding.shares / 100) - open;
   }
   function accountSummary(activity) {
@@ -46,14 +46,23 @@ export function setupPaperWorkspace(onAccount) {
     let liability = 0, pnl = 0, delta = 0, theta = 0;
     for (const holding of holdings) {
       const mark = riskMarks[holding.ticker];
-      const calls = Math.floor(holding.shares / 100) - availableCalls(holding, activity);
+      const calls = Math.floor(holding.shares / 100) - availableCalls(holding, activity.filter(row => !row[5]));
       liability += calls * holding.premium * 100;
       pnl += (holding.price - mark.close) * holding.shares;
       delta += (holding.shares - calls * mark.callDelta * 100) * mark.beta * holding.price / spyPrice;
       theta += calls * mark.callTheta * 100;
     }
     // Calls are held at their sample entry mark. Daily P&L only reflects the equity move.
-    return {cash, value, net: cash + value - liability, power: cash, pnl, delta, theta};
+    let reserved = 0;
+    for (const [,ticker,,,credit,trade] of activity) {
+      if (!trade) continue;
+      liability += credit;
+      if (trade.kind === 'PUT') reserved += trade.strike * 100;
+      const h = holdings.find(item => item.ticker === ticker);
+      delta -= trade.delta * 100 * riskMarks[ticker].beta * h.price / spyPrice;
+      if (Number.isFinite(trade.theta)) theta -= trade.theta * 100;
+    }
+    return {cash, value, net: cash + value - liability, power: cash - reserved, reserved, pnl, delta, theta};
   }
   function render() {
     const selected = holdings.find(h => h.ticker === filter.value);
@@ -61,6 +70,7 @@ export function setupPaperWorkspace(onAccount) {
     onAccount?.(summary);
     document.getElementById('paper-summary').replaceChildren(metricGrid([
       ['Equity holdings', money(summary.value)], ['Paper cash', money(summary.cash)], ['Holdings', number(holdings.length)],
+      ['Reserved cash', money(summary.reserved)], ['Available cash', money(summary.power)],
     ]));
     const rows = [...sales, ...history].filter(row => !filter.value || row[1] === filter.value);
     const results = document.getElementById('paper-results');
@@ -79,16 +89,10 @@ export function setupPaperWorkspace(onAccount) {
     call.disabled = !selected || availableCalls(selected) < 1;
     feedback(status, !selected ? 'Select a ticker to practice selling a covered call.' : call.disabled
       ? 'One contract requires 100 available shares.' :
-      `Jan 15, 2027 call · ${money(selected.strike)} strike · ${money(selected.premium * 100)} simulated premium per contract.`);
+      'Scan for a covered call at or above the original ' + money(selected.basis) + ' share cost.');
   }
   filter.addEventListener('change', render);
-  call.addEventListener('click', () => {
-    const h = holdings.find(item => item.ticker === filter.value);
-    if (!h || availableCalls(h) < 1) return;
-    sales.unshift(['2026-12-10', h.ticker, 'Sold covered call · Jan 15, 2027', h.strike, h.premium * 100]);
-    render();
-    feedback(status, `Added one ${h.ticker} call to Wheel history and ${money(h.premium * 100)} to paper cash.`, 'success');
-  });
+
   function setSymbol(symbol) {
     outsideHolding?.remove();
     if (symbol && !holdings.some(holding => holding.ticker === symbol)) {
@@ -100,6 +104,20 @@ export function setupPaperWorkspace(onAccount) {
   }
   return {
     open(symbol = '') { sales = []; setSymbol(symbol); },
+    snapshot() {
+      return {...accountSummary(sales), holdings: holdings.map(h => ({...h, available: availableCalls(h)})),
+        trades: sales.map(row => row[5]).filter(Boolean)};
+    },
+    record(trade) {
+      const h = holdings.find(item => item.ticker === trade.ticker);
+      if (!h || sales.some(row => row[5]?.id === trade.id) ||
+          (trade.kind === 'CALL' ? availableCalls(h) < 1 || trade.strike < h.basis :
+            trade.kind !== 'PUT' || accountSummary(sales).power < trade.strike * 100)) return false;
+      sales.unshift([trade.opened, trade.ticker, 'Sold ' + (trade.kind === 'PUT' ? 'cash-secured put' : 'covered call') + ' · ' + trade.expiration,
+        trade.strike, Math.round(trade.bid * 100), trade]);
+      render();
+      return true;
+    },
     preview() { onAccount?.(accountSummary([])); },
     coveredCallSymbol() { return holdings.find(holding => availableCalls(holding) > 0)?.ticker; },
     setSymbol,

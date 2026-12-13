@@ -3,7 +3,10 @@ import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {amount, assertPaper, holdings, paperCash, permitted, preview, qualify, ruleMatches, screenRows, start, tryFill, usd} from './paper-wheel.mjs';
+import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, usd} from './paper-wheel.mjs';
+import {calendarDays} from '../../public/components/optionMath.js';
+import {checkPaper} from '../../public/paperDesk.js';
+import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const report = 'docs/obsidian/research/03-paper-agent-ux-findings.md';
@@ -92,57 +95,85 @@ async function inspectBuilder(page, side) {
   await page.locator('#lab-clear').click();
 }
 
-async function manage(page, fill, canTrade) {
-  await assertPaper(page);
-  const desk=page.locator('#paper-workspace');
-  const action=desk.getByRole('button',{name:'Manage '+fill.ticker,exact:true});
-  if(!await action.isVisible())return false;
-  await action.click();
-  const drawer=page.locator('.position-drawer[open]');
-  if(await drawer.isVisible())await drawer.locator('.button-primary').click();
-  await assertPaper(page);
-  const form=page.locator('#alert-form:visible');
-  if(!await form.isVisible())return false;
-  for(const [name,value] of Object.entries({kind:'profit',ticker:fill.ticker,optionType:fill.kind,expiration:fill.expiration,positionSide:'short'})){
-    if(await form.locator('[name='+name+']').inputValue()!==value)return false;
+async function batch(page,result,canTrade) {
+  await page.locator('#paper-ticker').selectOption('');
+  const buttons = page.locator('#wheel-radar-results button[data-ticket]');
+  const rows = await buttons.evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
+  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
+  const account = {holdings:await holdings(page),power:result.cash,trades:result.fills};
+  const candidates = rows.map((r,i)=>({r,i})).filter(({r})=>checkPaper(r,account));
+  result.eligible=candidates.length;
+  let cash=result.cash, reserved=0;
+  for(const kind of ['PUT','CALL']){
+    const pick=candidates.find(({r})=>r.kind===kind && checkPaper(r,account));
+    assert.ok(pick,'No qualifying practice '+kind);
+    const {r,i}=pick, button=buttons.nth(i);
+    const h=account.holdings.find(p=>p.ticker===r.ticker);
+    const call=kind==='CALL', days=calendarDays(r.expiration,Date.now());
+    const pct=100*r.bid/(call?h.price:r.strike)*30/days;
+    assert.ok(r.source==='simulated' && r.deltaSource==='modeled' && r.spot===h.price &&
+      days>0 && days<=45 && r.dte===days && Math.abs(r.delta)<=.30 && r.score>=65 &&
+      pct>=5 && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
+      (call?h.available>=1 && r.strike>=h.basis:account.power>=100*r.strike));
+    const cells=await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts();
+    const contract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
+    const reserve=call?'100 shares':usd(r.strike*100);
+    assert.deepEqual(cells.slice(0,8),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,
+      String(days),pct.toFixed(2)+'%',r.delta.toFixed(3),String(r.score)]);
+    assert.ok(cells[8].includes(r.quoteAt) && cells[8].includes(r.asOf) && cells[8].includes('modeled'));
+    await assertPaper(page);
+    assert.ok(canTrade() && checkPaper(r,account));
+    await button.click();
+    const id='P-'+(result.fills.length+1);
+    assert.equal(await button.innerText(),'Filled '+id);
+    cash+=Math.round(100*r.bid);
+    if(!call)reserved+=100*r.strike;
+    assert.equal(await paperCash(page),cash);
+    assert.equal(await metric('Reserved cash'),reserved);
+    assert.equal(await metric('Available cash'),cash-reserved);
+    assert.equal(amount(await page.locator('#account-net').innerText()),result.net);
+    account.power=cash-reserved;
+    account.holdings=await holdings(page);
+    assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-Number(call));
+    result.fills.push({...r,id,contract,reserve});
+    const box=page.locator('#paper-management [data-trade="'+id+'"]');
+    assert.ok((await box.locator('summary').innerText()).includes(contract));
+    await box.locator('summary').click();
+    for(const name of ['Review at 21 DTE','Take profit at 50%'])await box.getByLabel(name).check();
+    await assertPaper(page);
+    assert.ok(canTrade());
+    await box.getByRole('button',{name:'Save rules'}).click();
+    assert.match(await box.locator('summary').innerText(),/21 DTE · 50% profit/);
+    result.managed++;
   }
-  if(amount(await form.locator('[name=strike]').inputValue())!==fill.strike ||
-     amount(await form.locator('[name=entryPrice]').inputValue())!==fill.bid)return false;
-  await form.locator('[name=marketThreshold]').fill('50');
-  await form.locator('[name=alsoDte]').check();
-  if(!/21 DTE|21 days/i.test(await form.innerText()))return false;
-  const readRules=()=>page.locator('#alert-rules article').evaluateAll(articles=>articles.map(el=>({
-    title:el.querySelector('h3')?.textContent,condition:el.querySelector('.builder-note')?.textContent,
-    active:el.querySelector('.badge')?.textContent==='Enabled'
-  })));
-  const before=await readRules();
-  await assertPaper(page);
-  if (!canTrade())return false;
-  await form.locator('button[type=submit]').click();
-  await page.locator('#alerts-status').filter({hasText:/rules added|failed|unavailable/i}).waitFor();
-  return ruleMatches(before,await readRules(),fill);
+  result.closing={cash,reserved,power:cash-reserved};
+  await page.locator('#paper-scan').click();
+  await page.locator('#paper-notice').filter({hasText:/in-target put/}).waitFor();
+  assert.equal(await paperCash(page),cash);
+  const rescanned=await page.locator('#paper-candidates button[data-ticket]').evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
+  for(const f of result.fills){
+    assert.ok(!rescanned.some(r=>r.ticker===f.ticker && r.kind===f.kind && r.expiration===f.expiration && r.strike===f.strike));
+    const box=page.locator('#paper-management [data-trade="'+f.id+'"]');
+    await box.locator('summary').click();
+    for(const name of ['Review at 21 DTE','Take profit at 50%'])assert.ok(await box.getByLabel(name).isChecked());
+    if(f.dte<=21)assert.match(await box.innerText(),/Review now/);
+  }
 }
 
-async function inspectJournal(page, result) {
-  const tab=page.getByRole('tab',{name:/^(Trade )?Journal$/i});
-  const link=page.locator('#paper-workspace').getByRole('button',{name:/^(Trade )?Journal$/i});
-  if(await tab.isVisible())await tab.click();
-  else if(await link.isVisible())await link.click();
-  else {
-    gap('Trade Journal','No visible Trade Journal entry in the Paper workspace. Wheel history is a different list.',
-      'Expose a paper-only journal with contract identity, opening credit and rules.');
-    return;
+async function inspectJournal(page,result) {
+  await page.locator('#paper-journal-toggle').click();
+  const journal=page.locator('#paper-journal');
+  await journal.waitFor();
+  const rows=journal.locator('tbody tr');
+  assert.equal(await rows.count(),result.fills.length);
+  for(const f of result.fills){
+    const cells=await rows.filter({hasText:f.id}).locator('td').allInnerTexts();
+    assert.equal(cells[0],f.id);
+    assert.deepEqual(cells.slice(2,6),[f.contract,usd(f.bid*100),f.reserve,'21 DTE · 50% profit']);
+    assert.match(cells[6],/modeled/);
+    result.logged++;
   }
-  await assertPaper(page);
-  await page.locator('#journal-entries').waitFor();
   result.journal=true;
-  for(const fill of result.fills){
-    const rows=page.locator('#journal-entries .journal-card').filter({hasText:fill.ticker});
-    const hits=(await rows.allInnerTexts()).filter(t=>t.includes(fill.expiration) && t.includes(usd(fill.strike)) &&
-      t.includes(usd(fill.bid*100)) && t.toUpperCase().includes(fill.kind) && /paper/i.test(t));
-    if(hits.length===1)result.logged++;
-    else bug('Trade Journal','Expected one matching paper record per fill, found '+hits.length+'.','Reconcile by unique fill ID.',0);
-  }
 }
 
 async function audit(browser,width) {
@@ -150,7 +181,7 @@ async function audit(browser,width) {
   runs.push(result);
   const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},locale:'en-US',
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:false});
-  const chains=new Map();
+
   await ctx.routeWebSocket('**/*',ws=>ws.close());
   await ctx.route('**/*',async route=>{
     const req=route.request(), url=new URL(req.url());
@@ -169,10 +200,7 @@ async function audit(browser,width) {
         bug('Access','Preview requested a redirect. No credentials were forwarded.','Check Vercel Preview protection.');
         return route.abort();
       }
-      if(url.pathname==='/api/market/chain' && response.ok()){
-        const chain=await response.json();
-        if(chain.symbol && chain.expiration)chains.set(chain.symbol+'|'+chain.expiration,chain);
-      }
+
       await route.fulfill({response});
     }catch{await route.abort().catch(()=>{});}
   });
@@ -221,23 +249,24 @@ async function audit(browser,width) {
       result.cash=await paperCash(page);
       if(result.cash!==start)bug('Opening balance','Expected '+usd(start)+' starting cash. Observed '+usd(result.cash)+' cash and '+usd(result.net)+' net equity.',
         'Provide a reproducible $100,000 paper balance before any fills.');
-      if(result.net!==start)idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
+      if(result.net!==start && !await page.locator('#paper-equity-note').isVisible())idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
         'Explain how starting cash and the preloaded portfolio combine, or offer a cash-only reset.');
     },true);
+    await page.locator('#paper-ticker').selectOption('');
     const positions=await holdings(page);
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker)])].slice(0,6);
     await step('Paper ticket',async()=>{
-      const desk=page.locator('#paper-workspace');
-      if(!await desk.getByRole('button',{name:/simulate.*cash.secured put/i}).count())
-        gap('Cash-secured put','No paper put sale control is available.','Add a strike-specific paper put ticket with reserved cash.');
+      assert.equal(await page.locator('#paper-source').inputValue(),'paper');
+      assert.ok(await page.locator('#paper-source option[value="reported"]').isDisabled());
+      await page.locator('#paper-scan').click();
+      await page.locator('#paper-candidates button[data-ticket]').first().waitFor();
       for(const p of positions){
         await page.locator('#paper-ticker').selectOption(p.ticker);
         const button=page.locator('#paper-call');
         if(await button.isEnabled()!==(p.available>0 && p.shares>=100))bug('Coverage','Call control disagrees with available lots on '+p.ticker+'.','Recheck shares and existing calls.',0);
       }
       await page.locator('#paper-ticker').selectOption('');
-      if(!await desk.getByRole('button',{name:/^Manage\b/i}).count())
-        gap('Manage','No Manage control on paper holdings or Wheel history.','Support local 21-DTE and 50% profit alerts per short option.');
+
     });
     await step('Wheel Radar',async()=>{
       await page.locator('#open-option-lab').click();
@@ -249,7 +278,7 @@ async function audit(browser,width) {
       result.radar=await page.locator('#wheel-radar-results tbody tr').count()>0;
       if(!result.radar)gap('Wheel Radar',clean(await status.innerText()),'Offer a read-only paper scan without switching workspaces.');
     });
-    const queue=[];
+
     for(const symbol of symbols) {
       const position=positions.find(h=>h.ticker===symbol);
       for(const side of ['PUT','CALL']){
@@ -264,43 +293,20 @@ async function audit(browser,width) {
           const stats=screenRows(rows,side,spot,position??{},result.cash);
           result.screens.push({symbol,side,spot,goodCount,simulated,...stats});
           if(stats.mathErrors)bug('Yield','Displayed yield does not reconcile with bid and collateral on '+symbol+' '+side+'.','Check precision and the stock value used for calls.');
-          if(simulated)gap('Quote quality','The practice chain uses simulated prices and modeled delta. It cannot supply a qualifying reported delta.',
-            'Offer an authorized read-only data source in Paper while keeping execution isolated.');
+          if(simulated && !await page.locator('#paper-source option[value="reported"]').count())
+            gap('Quote quality','Practice model only.','Offer authorized read-only market data.');
           if(stats.missingTimes)gap('Quote time','Rows omit a verifiable contract timestamp.','Show the feed, option quote time and stock quote time beside the score.');
-          if(!simulated && position && goodCount){
-            for(const chain of chains.values()){
-              if(chain.symbol!==symbol)continue;
-              for(const row of qualify(chain,side,position,result.cash)){
-                if(rows.some(r=>r.expiration===row.expiration && r.strike===row.strike && r.bid===row.bid))queue.push({chain,row});
-              }
-            }
-          }
+
         });
         if(symbol==='NVDA')await step('Strategy Builder '+side,()=>inspectBuilder(page,side));
       }
     }
-    result.eligible=queue.length;
-    await step('Paper batch',async()=>{
-      let unreserved=result.cash;
-      const canTrade=()=>result.cash===start && Number.isFinite(result.net) && !blocked.size && !result.errors &&
-        !result.runtime && ![...findings.values()].some(f=>f.level===0);
-      if(!canTrade())return;
-      const done=new Set();
-      for(const {chain,row} of queue.sort((a,b)=>b.row.score-a.row.score)){
-        if(result.fills.length===4 || !canTrade())break;
-        if(done.has(row.ticker) || !await tryFill(page,chain,row,unreserved,canTrade))continue;
-        done.add(row.ticker);
-        result.fills.push(row);
-        if(row.kind==='PUT')unreserved-=row.strike*100;
-        if(await manage(page,row,canTrade))result.managed++;
-        else gap('Manage','The new paper position has no verifiable pair of management rules.','Save both rules against the fill ID.');
-      }
-      if(queue.length && !result.fills.length)gap('Trade handoff','No qualifying contract matched an executable paper ticket.','Bind the exact symbol, strike, side, expiry and bid to the sale control.');
-    });
+    await step('Paper batch',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
+      !blocked.size && !result.errors && !result.runtime && ![...findings.values()].some(f=>f.level===0)));
     await step('Trade Journal',()=>inspectJournal(page,result));
     if(!result.fills.length)idea('Paper lifecycle','No eligible fills to reconcile with Journal or management rules.',
       'Keep a paper trade ID across screening, fill, alerts and the Trade Journal.',1);
-    console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',queue.length,'eligible',result.fills.length,'fills');
+    console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',result.eligible,'practice eligible',result.fills.length,'fills');
   }finally{await ctx.close();}
 }
 
@@ -313,14 +319,14 @@ async function save(){
     'tags: [options-lab, research, audit]','base: '+sha,'---','','# Paper Wheel discovery',
     '[[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]','',
     '[Preview]('+preview+') · '+stamp+' · local runner base '+sha+' · npm run agent:paper-trade','',
-    (fatal?'**Incomplete run.** ':n?'**Paper trades exercised.** ':'**Paper trading blocked.** ')+n+' verified paper fills, '+
+    (fatal?'**Incomplete run.** ':n?'**Modeled practice trades exercised.** ':'**Paper trading blocked.** ')+n+' verified paper fills, '+
       runs.reduce((s,r)=>s+r.managed,0)+' rule pairs verified, '+runs.reduce((s,r)=>s+r.logged,0)+' journal entries reconciled.',
-    '','| Width | Net equity | Cash | $100k cash | Radar results | Screened | Eligible | Fills | Manage pairs | Journal | Runtime errors | Failed steps |',
+    '','| Width | Net equity | Cash | $100k cash | Radar results | Chain rows | Practice tickets | Fills | Manage pairs | Journal | Runtime errors | Failed steps |',
     '|---|---:|---:|---|---|---:|---:|---:|---:|---|---:|---:|'];
   for(const r of runs)lines.push('| '+[r.width,usd(r.net),usd(r.cash),r.cash===start?'Pass':'Mismatch',r.radar?'Yes':'No',r.screens.reduce((s,x)=>s+x.seen,0),r.eligible??'unknown',
     r.fills.length,r.managed,r.journal?r.logged:'Unavailable',r.runtime,r.errors].join(' | ')+' |');
   lines.push('','## Contract screening','',
-    'Each viewport uses a fresh browser. The table counts displayed rows, including rejected rows. Rounded delta and yield are diagnostic only. A fill needs unrounded source values, reported delta, quality ≥65, an eligible 1–45 DTE contract, two-minute freshness, cash or shares, protected cost basis and a matching paper ticket. Same-day contracts cannot qualify.','',
+    'Each viewport starts fresh. Full Chain diagnostics below use rounded display values. Practice tickets come from a separate Radar scan of the seeded portfolio. They use the Preview pricing model and modeled delta, with generation times instead of exchange timestamps. Only the numeric strategy and simulated lifecycle are tested. Reported-delta market eligibility is unverified.','',
     '| Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | Also 5–10% | Also covered or funded | Good filter | Missing quote time |',
     '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|');
   for(const r of runs)for(const v of r.screens)lines.push('| '+[r.width,v.symbol,v.side,usd(v.spot),v.seen,v.inWindow,v.delta,v.target,v.ready,v.goodCount,v.missingTimes].join(' | ')+' |');
@@ -333,8 +339,9 @@ async function save(){
   lines.push('','## Run evidence','');
   for(const r of runs){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
+    if(r.closing)lines.push('- '+r.width+' px after fills · cash '+usd(r.closing.cash)+' · reserved '+usd(r.closing.reserved)+' · available '+usd(r.closing.power)+'.');
     lines.push('- '+r.width+' px · '+r.timings.length+' steps · slowest '+slow.map(([s,t])=>s+' '+t+' ms').join(', ')+'.');
-    for(const f of r.fills)lines.push('- '+r.width+' px · '+f.ticker+' '+f.kind+' '+usd(f.strike)+' '+f.expiration+' · credit '+usd(f.bid*100)+' · '+f.monthly.toFixed(2)+'% per 30 days.');
+    for(const f of r.fills)lines.push('- '+r.width+' px · '+f.id+' · '+f.contract+' · credit '+usd(f.bid*100)+' · '+f.monthly.toFixed(2)+'% per 30 days · '+f.dte+' DTE · modeled Δ '+f.delta.toFixed(4)+' · score '+f.score+' · reserve '+f.reserve+'.');
   }
   lines.push('- Only allowlisted GET requests to Preview were permitted. Blocked non-font routes '+blocked.size+'. No broker session, real orders or production access.',
     '- A skipped fill, management pair or journal check is unverified. Wheel history alone cannot verify a journal entry.','');
@@ -354,5 +361,5 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
 }

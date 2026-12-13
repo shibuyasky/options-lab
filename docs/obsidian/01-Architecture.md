@@ -6,6 +6,7 @@ tags: [options-lab, architecture]
 ---
 
 # Architecture
+The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, alerts and the journal. `paperWorkspace.js` accounts for cash, reserved collateral and share lots. Practice uses `chainData.js` with frozen portfolio spots. The optional reported source reads authorized chains through the existing GET path and rejects simulated fallback. Paper fills never call an order API. Rescan to evaluate local alerts. Leaving the workspace resets the session.
 [[00-Home]] · [[02-Auth-and-Preview]] · [[03-Wheel-Invariants]] · details in `docs/ARCHITECTURE.md`
 
 ## Request flow

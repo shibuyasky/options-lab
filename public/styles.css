@@ -992,3 +992,12 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
   .journal-card { grid-template-columns: minmax(0, 1fr); }
   .journal-filters input { margin-left: 0; width: 100%; }
 }
+#paper-desk, #paper-desk > *, #wheel-radar-results { min-width: 0; max-width: 100%; }
+#paper-desk { margin-block: 1.25rem; font-variant-numeric: tabular-nums; }
+#paper-desk .section-heading { flex-wrap: wrap; gap: .75rem; }
+#paper-management details { padding: .8rem; border-bottom: 1px solid #364558; }
+#paper-management summary { cursor: pointer; line-height: 1.6; }
+#paper-management label { display: inline-flex; gap: .5rem; align-items: center; margin: .8rem 1rem .8rem 0; }
+#paper-management input { width: 1.1rem; height: 1.1rem; }
+#paper-management p { overflow-wrap: anywhere; }
+#paper-desk td, #wheel-radar-results td { white-space: nowrap; }

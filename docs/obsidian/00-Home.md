@@ -57,4 +57,5 @@ Use `.codex/agents/qa_hunter.toml` to run these checks. See `dist/audit/site.jso
 | Second opinion | The Stop hook writes `gemini-review.md` (gitignored); review it with `gemini` | user |
 
 ## Current release
+Run `npm run agent:paper-trade` for the Preview practice workflow. [[research/03-paper-agent-ux-findings]] separates modeled practice fills from reported market quotes.
 Work on `feat/astra-6-3-revamp` and deploy only to [[02-Auth-and-Preview|Preview]]. Read [[04-Known-Issues-and-Changelog]] for the last verified state and [[05-Handoff-Queue]] for code ownership. Automatic live quote refresh requires a separate market-hours check.
