@@ -10,13 +10,14 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-14 · Phase 3 decision metrics and Portfolio Impact (took over from Codex mid-change).
 
-**Preview · Phase 3** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Local checks covered two widths, 4 fills, rule pairs and journal entries, and zero horizontal Radar overflow at 390×844. See [[04-Known-Issues-and-Changelog]] for verification scope.
+**Preview · Phase 3** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_kJEG6SH6vzKi1MNiDadQpMLpuDKz` (`a1c383d`). Local checks covered two widths, 4 fills, rolls, closes and Portfolio Impact math with 0 px overflow at 390×844. See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] P-qa · Add roll, close and Needs Attention steps to `npm run agent:paper-trade`; today they are verified only by ad-hoc Playwright runs · `scripts/agents/paper-trader-agent.mjs`
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
 - [ ] M-qa · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
