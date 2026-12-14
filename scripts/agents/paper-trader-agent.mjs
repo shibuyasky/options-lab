@@ -1,3 +1,4 @@
+import {checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
 import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
@@ -312,6 +313,8 @@ async function manageQueue(page,result) {
     if (total > 10) {
       await drawer.getByRole('button',{name:'Show all '+total+' rolls'}).click();
       assert.equal(await choices.evaluateAll(list => list.filter(a => !a.hidden).length),total);
+      await drawer.getByRole('button',{name:'Show top 10'}).click();
+      assert.equal(await drawer.locator('article.paper-alert:visible').count(),10);
     }
     await choices.first().getByRole('button',{name:'Review paper roll'}).click();
     await drawer.getByRole('button',{name:'Confirm paper roll'}).waitFor();
@@ -409,6 +412,10 @@ async function audit(browser,width) {
       await route.fulfill({response});
     }catch{await route.abort().catch(()=>{});}
   });
+  if(local){
+    phase='Local workspace regressions at '+width;
+    await checkWorkspace(ctx);
+  }
   const page=await ctx.newPage();
   if(local)await page.clock.install();
   page.setDefaultTimeout(5000);

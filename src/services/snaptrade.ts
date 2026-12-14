@@ -153,6 +153,13 @@ function staleSnapTradeUser(error:unknown) {
   return error instanceof BrokerUnavailable && error.status===401 &&
     (staleUserCodes.has(error.code ?? '') || /user not found|invalid user ?id or user ?secret/i.test(error.detail ?? ''));
 }
+// Resolve repair targets only from this tenant's authenticated broker session.
+async function disabledLink(client:ReturnType<typeof snaptradeClient>,auth:{userId:string;userSecret:string}) {
+  const {data}=await sdkCall('listBrokerageAuthorizations',()=>
+    client.connections.listBrokerageAuthorizations(auth,requestOptions),[auth.userSecret]);
+  if(!Array.isArray(data) || data.some(a=>!a?.id)) throw new BrokerUnavailable('Brokerage authorization status unavailable');
+  return data.find(a=>a.disabled===true)?.id;
+}
 export async function connectBroker(loadCredentials:(client:ReturnType<typeof snaptradeClient>,reset?:boolean) =>
   ReturnType<typeof credentials>,client=snaptradeClient()) {
   const origin=URL.parse(process.env.APP_ORIGIN ?? '');
@@ -162,8 +169,9 @@ export async function connectBroker(loadCredentials:(client:ReturnType<typeof sn
   const login=async(reset:boolean)=>{
     const auth=await loadCredentials(client,reset);
     if(!auth) throw new BrokerUnavailable('Broker registration failed');
+    const reconnect=await disabledLink(client,auth);
     return (await sdkCall('loginSnapTradeUser',()=>client.authentication.loginSnapTradeUser({
-      ...auth,connectionType:'read',customRedirect:new URL('/?broker=connected',origin).href,
+      ...auth,...(reconnect?{reconnect}:{}),connectionType:'read',customRedirect:new URL('/?broker=connected',origin).href,
     },requestOptions),[auth.userSecret])).data;
   };
   let data;
@@ -245,7 +253,10 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
   const auth=await credentials(c,tenantId,false,client);
   if(!auth) throw Object.assign(new BrokerUnavailable('Brokerage link not found. Reconnect your brokerage to resume syncing.'),{reconnect:true});
   let data;
-  try {({data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]));}
+  try {
+    if(await disabledLink(client,auth)) throw Object.assign(
+      new BrokerUnavailable('SnapTrade authorization disabled. Reconnect your brokerage to resume syncing.'),{reconnect:true});
+    ({data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]));}
   catch(error) {
     if(staleSnapTradeUser(error)) throw Object.assign(new BrokerUnavailable('SnapTrade no longer recognizes this brokerage link. Reconnect to resume syncing.'),{reconnect:true});
     throw error;
@@ -266,12 +277,14 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
     ]);
     const rawPositions=positions.data?.results;
     const positionsComplete=Array.isArray(rawPositions) && rawPositions.every(p=>p?.instrument);
+    if(!balances.data || !positionsComplete) throw new BrokerUnavailable('Broker balances or positions still pending. Try syncing again later.');
     snapshots.push({id:account.id,account:{id:account.id,name:account.display_name ?? '',number:account.masked_account_number ?? '',
       dataFreshness:{balancesAsOf:balances.data?.data_freshness?.as_of ?? null,
-        positionsAsOf:positionsComplete?positions.data.data_freshness?.as_of ?? null:null}},
+        positionsAsOf:positions.data.data_freshness?.as_of ?? null}},
       balances:normalizeBalances(balances.data),
-      positions:Array.isArray(rawPositions)?rawPositions.filter(p=>p?.instrument).map(p=>normalizePosition(p)):[]});
+      positions:rawPositions.map(p=>normalizePosition(p))});
   }
+  if(!snapshots.length) throw new BrokerUnavailable('No investment accounts returned by SnapTrade. Check the brokerage connection.');
   for(const s of snapshots) await c.query(`INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions)
     VALUES($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,account_id) DO UPDATE SET
     account=EXCLUDED.account,balances=EXCLUDED.balances,positions=EXCLUDED.positions,synced_at=EXCLUDED.synced_at`,

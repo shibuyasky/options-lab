@@ -5,6 +5,8 @@ import {readFileSync} from 'node:fs';
 import type {PoolClient} from 'pg';
 import {BrokerUnavailable,brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
 
+const connections={listBrokerageAuthorizations:async()=>({data:[]})};
+
 test('tenant-bound encrypted secrets and read-only portal never expose credentials',async t=>{
  t.mock.method(console,'error',()=>{});
  const previous=process.env.BROKER_ENCRYPTION_KEY, origin=process.env.APP_ORIGIN;
@@ -17,7 +19,7 @@ test('tenant-bound encrypted secrets and read-only portal never expose credentia
  }} as unknown as PoolClient;
  let registrations=0;
  let loginFails=true;
- const sdk={authentication:{
+ const sdk={connections,authentication:{
   registerSnapTradeUser:async({userId}:{userId:string})=>{registrations++;return {data:{userId,userSecret:'sensitive-secret'}};},
   loginSnapTradeUser:async(input:Record<string,unknown>)=>{
    assert.equal(input.connectionType,'read');
@@ -80,7 +82,7 @@ for (const cleanupFails of [false,true]) {
    if(sql.startsWith('INSERT INTO broker_users')){calls.push('save');throw persistenceError;}
    return {rows:[]};
   }} as unknown as PoolClient;
-  const sdk={authentication:{
+  const sdk={connections,authentication:{
    registerSnapTradeUser:async(input:{userId:string})=>{
     assert.equal(input.userId,brokerUserId('tenant-a'));
     calls.push('register');return {data:{userSecret:'sensitive-secret'}};
@@ -117,9 +119,11 @@ test('incomplete account discovery preserves the latest stored snapshots',async 
   if(/^(INSERT|UPDATE|DELETE)/.test(sql)) writes.push(sql);
   return {rows:[]};
  }} as unknown as PoolClient;
- const sdk={accountInformation:{listAllUserAccounts:async()=>({data:{results:null}})}} as unknown as
+ const sdk={connections,accountInformation:{listAllUserAccounts:async()=>({data:{results:null}})}} as unknown as
   ReturnType<typeof snaptradeClient>;
  await assert.rejects(syncBroker(c,'tenant-a',sdk),/account list is unavailable/);
+ const empty={connections,accountInformation:{listAllUserAccounts:async()=>({data:{results:[]}})}} as unknown as ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',empty),/No investment accounts/);
  assert.deepEqual(writes,[]);
 });
 
@@ -162,7 +166,7 @@ for(const pending of [true,false]){
    }
    return {rows:[]};
   }} as unknown as PoolClient;
-  const sdk={accountInformation:{
+  const sdk={connections,accountInformation:{
    listAllUserAccounts:async()=>({data:{results:[{id:'account',kind:'investment',display_name:null,masked_account_number:null}]}}),
    getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null,
     net_value:{currency:'USD',amount:'7315.50'},
@@ -171,19 +175,24 @@ for(const pending of [true,false]){
     data_freshness:{as_of:'2026-01-01T00:00:01Z'}}})
   }} as unknown as ReturnType<typeof snaptradeClient>;
   try{
+   if(pending){
+    await assert.rejects(syncBroker(c,'tenant-a',sdk),/still pending/);
+    assert.deepEqual(persisted,[]);
+    return;
+   }
    const snapshot=await syncBroker(c,'tenant-a',sdk);
    assert.ok('usd' in snapshot);
-   assert.equal(snapshot.usd?.netLiquidity,pending?null:7315.50);
+   assert.equal(snapshot.usd?.netLiquidity,7315.50);
    assert.equal(snapshot.usd?.syncedAt,'2026-01-01T00:00:05.000Z');
-   assert.equal(snapshot.usd?.balancesAsOf,pending?null:'2026-01-01T00:00:00.000Z');
-   assert.equal(snapshot.usd?.positionsAsOf,pending?null:'2026-01-01T00:00:01.000Z');
+   assert.equal(snapshot.usd?.balancesAsOf,'2026-01-01T00:00:00.000Z');
+   assert.equal(snapshot.usd?.positionsAsOf,'2026-01-01T00:00:01.000Z');
    assert.equal(persisted[0],'tenant-a');
    assert.deepEqual(JSON.parse(String(persisted[2])),{id:'account',name:'',number:'',
-    dataFreshness:{balancesAsOf:pending?null:'2026-01-01T00:00:00Z',positionsAsOf:pending?null:'2026-01-01T00:00:01Z'}});
+    dataFreshness:{balancesAsOf:'2026-01-01T00:00:00Z',positionsAsOf:'2026-01-01T00:00:01Z'}});
    const balances=JSON.parse(String(persisted[3])),positions=JSON.parse(String(persisted[4]));
-   assert.equal(balances.length,pending?0:1);
-   assert.equal(positions.length,pending?0:1);
-   if(!pending){assert.equal(balances[0].buyingPower,null);assert.equal(positions[0].marketValue,'20');}
+   assert.equal(balances.length,1);
+   assert.equal(positions.length,1);
+   assert.equal(balances[0].buyingPower,null);assert.equal(positions[0].marketValue,'20');
   }finally{if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;}
  });
 }
@@ -204,7 +213,7 @@ test('stale SnapTrade credentials are replaced once on connect, never on reads o
  }} as unknown as PoolClient;
  const registered:string[]=[], deleted:string[]=[];
  let loginResponse:{status:number;data?:object}|null=null;
- const sdk={authentication:{
+ const sdk={connections,authentication:{
   registerSnapTradeUser:async({userId}:{userId:string})=>{registered.push(userId);return {data:{userId,userSecret:'secret-'+registered.length}};},
   deleteSnapTradeUser:async({userId}:{userId:string})=>{deleted.push(userId);return {data:{}};},
   loginSnapTradeUser:async(input:{userSecret:string})=>{
@@ -256,7 +265,7 @@ test('a SnapTrade "user not found" 401 also replaces the saved user once',async 
   if(sql.startsWith('DELETE FROM broker_users'))rows.delete(String(args[0]));
   return {rows:[]};
  }} as unknown as PoolClient;
- const sdk={authentication:{
+ const sdk={connections,authentication:{
   registerSnapTradeUser:async({userId}:{userId:string})=>({data:{userId,userSecret:'new-secret'}}),
   deleteSnapTradeUser:async()=>({data:{}}),
   loginSnapTradeUser:async(input:{userSecret:string})=>{
@@ -289,7 +298,7 @@ for(const [name,data] of [
    return {rows:[]};
   }} as unknown as PoolClient;
   const calls:string[]=[];
-  const sdk={authentication:{
+  const sdk={connections,authentication:{
    registerSnapTradeUser:async()=>{calls.push('register');return {data:{userSecret:'replacement'}};},
    deleteSnapTradeUser:async()=>{calls.push('delete');return {data:{}};},
    loginSnapTradeUser:async()=>{calls.push('login');throw Object.assign(new Error('rejected'),{response:{status:401,data}});},
@@ -322,7 +331,7 @@ test('real SnaptradeError shape (status + responseBody) keeps code for stale rec
  assert.deepEqual(writes,[]);
  // Lost local row while SnapTrade still holds ol_<hash>: register retries once with a suffixed id.
  const registered:string[]=[];
- const sdk={authentication:{registerSnapTradeUser:async({userId}:{userId:string})=>{
+ const sdk={connections,authentication:{registerSnapTradeUser:async({userId}:{userId:string})=>{
   registered.push(userId);
   if(userId===brokerUserId('tenant-a'))throw sdkError(400,{detail:'User with the following userId already exist',status_code:400,code:'1010'});
   return {data:{userId,userSecret:'fresh'}};
@@ -333,8 +342,21 @@ test('real SnaptradeError shape (status + responseBody) keeps code for stale rec
  writes.length=0;
  await assert.rejects(syncBroker(c,'tenant-a',sdk),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true);
  assert.deepEqual(writes,[]);
+ // Disabled connections must use the tenant's existing authorization, without registration.
+ const repair={connections:{listBrokerageAuthorizations:async()=>({data:[{id:'active'},{id:'repair-me',disabled:true}]})},
+  authentication:{loginSnapTradeUser:async(input:{reconnect:string})=>{
+   assert.equal(input.reconnect,'repair-me');
+   return {data:{redirectURI:'https://portal.example/'}};
+  }}} as unknown as ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',repair),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true && /disabled/.test(e.message));
+ const origin=process.env.APP_ORIGIN;
+ try{
+  process.env.APP_ORIGIN='https://workspace.example';
+  await connectBroker((client,reset)=>credentials(c,'tenant-a',true,client,reset),repair);
+ }finally{if(origin===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=origin;}
+ assert.deepEqual(writes,[]);
  // Other failures surface status and code, never the detail.
- const failing={accountInformation:{listAllUserAccounts:async()=>{throw sdkError(500,{detail:'secret-ish detail',code:'5000'});}}} as unknown as ReturnType<typeof snaptradeClient>;
+ const failing={connections,accountInformation:{listAllUserAccounts:async()=>{throw sdkError(500,{detail:'secret-ish detail',code:'5000'});}}} as unknown as ReturnType<typeof snaptradeClient>;
  await assert.rejects(syncBroker(c,'tenant-a',failing),(e:unknown)=>e instanceof BrokerUnavailable &&
   e.message==='SnapTrade request failed (HTTP 500 · code 5000)' && !e.message.includes('secret-ish'));
 });

@@ -105,3 +105,31 @@ test('multi-lot covered call roll keeps both lots locked once, then a close rele
   assert.equal(s.realized,-50);
   assert.ok(ledger.record({...call,id:'C3'}));
 });
+
+test('rejected roll cannot disturb FIFO locks and closing releases the original lots in order',()=>{
+  const ledger=createPaperLedger();
+  for(const strike of [101,100,99]){
+    const id='P'+strike;
+    assert.ok(ledger.record({...put,strike,id}));
+    assert.ok(ledger.assign(id,day));
+  }
+  const call={...put,kind:'CALL',strike:110,id:'C1',contracts:2};
+  assert.ok(ledger.record(call));
+  const roll={...call,id:'C2',expiration:next.expiration};
+  const before=JSON.stringify(ledger.snapshot());
+  assert.equal(ledger.close('C1',2.1,day,{...roll,ask:1e12}),false);
+  assert.equal(JSON.stringify(ledger.snapshot()),before);
+  assert.ok(ledger.close('C1',2.1,day,roll));
+  assert.deepEqual(ledger.snapshot().trades[0].cover.map(({lot}:any)=>lot.entry),[10100,10000]);
+  assert.ok(ledger.close('C2',2.1,day));
+  assert.ok(ledger.record({...call,id:'C3',contracts:1}));
+  assert.equal(ledger.snapshot().trades[0].cover[0].lot.entry,10100);
+  assert.equal(ledger.snapshot().holdings[0].available,2);
+});
+
+test('a held review resurfaces at expiry even alongside a new stale alert',()=>{
+  const held=attention([put],now)[0].reason;
+  const alerts=attention([{...put,held,markAt:''},{...put,held,id:'due',expiration:day,markAt:''}],now);
+  assert.deepEqual(alerts.map(({priority}:any)=>priority),[0,2]);
+  assert.match(alerts[0].reason,/Expires today.*Stale quote/);
+});

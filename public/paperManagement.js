@@ -175,10 +175,10 @@ export function setupManagement(paper,api,active,render,changed) {
       const {chains,missing} = await scanWheelDates(first,load,signal);
       if (signal.aborted || !has(t)) return;
       const rows = rate(chains).filter(r=>usable(t,r));
-      // Most relevant first: nearest later expiration, then the strike closest to the current one.
+      // Most relevant first: closest to 30 DTE, then the strike closest to the current one.
       const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length).map(i=>i.row) :
         rows.filter(r=>r.expiration > t.expiration && !r.reasons.length && r.bid > 0))
-          .sort((a,b)=>a.dte-b.dte || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
+          .sort((a,b)=>Math.abs(a.dte-30)-Math.abs(b.dte-30) || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
       status.textContent = (choices.length ? 'Buyback ask '+money(current.ask)+' · Later expirations through 45 DTE' :
         'No later eligible contracts through 45 DTE.')+(missing.length ? ' Some dates unavailable.' : '');
       const items = choices.map((row,i) => {
@@ -192,10 +192,13 @@ export function setupManagement(paper,api,active,render,changed) {
       dialog.append(...items);
       if (items.length > ROLL_LIMIT) {
         const more = action('Show all '+items.length+' rolls',()=>{
-          for (const item of items) item.hidden = false;
-          more.remove();
-          items[ROLL_LIMIT].querySelector('button').focus();
+          const expand = items[ROLL_LIMIT].hidden;
+          for (const item of items.slice(ROLL_LIMIT)) item.hidden = !expand;
+          more.textContent = expand ? 'Show top 10' : 'Show all '+items.length+' rolls';
+          more.setAttribute('aria-expanded',String(expand));
+          if (expand) items[ROLL_LIMIT].querySelector('button').focus();
         });
+        more.setAttribute('aria-expanded','false');
         more.className = 'roll-show-all';
         dialog.append(more);
       }

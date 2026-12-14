@@ -232,7 +232,7 @@ function openPaper() {
   document.getElementById('paper-heading').focus();
 }
 
-async function renderSession(message) {
+async function renderSession(message, requestedView) {
   resetWorkspace();
   const {signal} = brokerageSession;
   paperWorkspace.hidden = true;
@@ -274,6 +274,8 @@ async function renderSession(message) {
   }
   document.getElementById('role').textContent = session.user.role;
   if (session.user.id) workspaceTabs.setUser(session.user.id);
+  sessionControls.hidden = false;
+  if (requestedView === 'paper' && location.hash === '#paper') return openPaper();
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
@@ -283,7 +285,6 @@ async function renderSession(message) {
   if (signal.aborted) return;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
-  sessionControls.hidden = false;
   workspace.hidden = false;
   terminal.setMode('live');
   if (connectionError) rhStatus.textContent=connectionError;
@@ -366,8 +367,8 @@ async function initialize() {
       try { sessionStorage.removeItem(transactionKey); } catch { /* Storage may be disabled. */ }
     }
   }
-  if (paperWorkspace.hidden) await renderSession(message);
-  if (initialHash) routeHash(initialHash);
+  if (paperWorkspace.hidden) await renderSession(message, initialHash);
+  if (initialHash && location.hash === '#' + initialHash) routeHash(initialHash);
 }
 
 
@@ -636,6 +637,7 @@ function resetBrokerage() {
   wheelHoldings.hidden=true;
   wheelHoldings.replaceChildren();
   portfolioConnected = false;
+  syncedAccounts = [];
   portfolioSyncAvailable = false;
   liveCash = null;
   brokerageSyncing = false;
@@ -729,6 +731,8 @@ async function syncBrokerage(afterConnection = false) {
   try {
     const snapshot = await brokerApi('brokers/sync', 'POST', signal);
     if (signal.aborted) return;
+    if (!snapshot.connected || !Array.isArray(snapshot.accounts) || !snapshot.accounts.length)
+      throw new Error('SnapTrade returned no investment accounts.');
     liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
     portfolioInsights.reset();
     overviewAutopilot.reset();
@@ -737,7 +741,7 @@ async function syncBrokerage(afterConnection = false) {
   } catch (error) {
     if (!signal.aborted) {
       liveBackoffMs = Math.min(liveBackoffMs * 2, 60 * 60 * 1000);
-      if (afterConnection) await loadBrokerage();
+      if (afterConnection && !syncedAccounts.length) await loadBrokerage();
       else scheduleLiveSyncLoop();
       // The last synced holdings stay on screen; only the status changes.
       if (!signal.aborted && error.data?.reconnect) {
@@ -745,7 +749,7 @@ async function syncBrokerage(afterConnection = false) {
         brokerConnection.dataset.tone = 'warning';
         connectBroker.hidden = false;
       }
-      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message + ' Showing your last synced holdings.', 'error');
+      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message + (syncedAccounts.length ? ' Showing your last synced holdings.' : ''), 'error');
     }
   } finally {
     if (!signal.aborted) {
@@ -1066,7 +1070,11 @@ for (const [i, tab] of stackTabs.entries()) {
 /** #paper opens the Paper workspace (and its mode toggle); #finder and #chain open the lab inside Live or the signed-out stack. */
 function routeHash(name) {
   if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
-  if ((name === 'finder' || name === 'chain') && !workspace.hidden) { openOptionLab(name); return true; }
+  if ((name === 'finder' || name === 'chain') && !workspace.hidden) {
+    showStack(name);
+    openOptionLab(name);
+    return true;
+  }
   return showStack(name);
 }
 window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
@@ -1182,7 +1190,7 @@ const terminal = setupTerminal({
 });
 const marketCard=document.getElementById('market-card');
 function showMarketHome(){
-  showStack('paper');
+  if (workspace.hidden) showStack('paper');
   marketCard.hidden=false;
   terminalHome.hidden=false;
   terminalHome.scrollIntoView({block:'start'});

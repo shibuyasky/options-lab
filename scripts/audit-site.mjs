@@ -1,4 +1,5 @@
 // Run from the repository root. Browser traffic stays on loopback with synthetic accounts.
+import {chromium} from 'playwright';
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -103,13 +104,19 @@ const server=createServer(async(req,res)=>{
   }catch(e){addError(u.pathname,e.message);res.writeHead(404);res.end();}
 });
 const profile=await mkdtemp(path.join(tmpdir(),'options-audit-'));
-let chrome,ws,step='Browser startup';
+let chrome,context,ws,step='Browser startup';
 try{
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const origin=preview?.origin ?? 'http://127.0.0.1:'+server.address().port;
   const executable=[process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Application/chrome.exe','/usr/bin/chromium','/usr/bin/google-chrome','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p=>p&&existsSync(p));
   if(!executable)throw Error('Set CHROME_PATH to a Chromium executable');
-  chrome=spawn(executable,['--headless','--no-first-run','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+profile,...(preview?[]:['--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']),'about:blank'],{windowsHide:true,stdio:'ignore'});
+  const args=['--disable-background-networking','--remote-debugging-port=0'];
+  if(preview){
+    chrome=spawn(executable,['--headless','--no-first-run','--user-data-dir='+profile,...args,'about:blank'],{windowsHide:true,stdio:'ignore'});
+  }else{
+    context=await chromium.launchPersistentContext(profile,{executablePath:executable,headless:true,
+      args:[...args,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+  }
   let port;for(let i=0;i<100&&!port;i++){await wait(80);try{port=(await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]}catch{}}
   const [page]=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   ws=new WebSocket(page.webSocketDebuggerUrl);await once(ws,'open');
@@ -580,7 +587,7 @@ try{
   }
 }catch(e){addError(step,e.message);}
 finally{
-  ws?.close();chrome?.kill();server.closeAllConnections();server.close();
+  ws?.close();chrome?.kill();await context?.close();server.closeAllConnections();server.close();
   await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});
 }
 await mkdir('dist/audit',{recursive:true});

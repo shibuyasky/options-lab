@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-13
+updated: 2026-12-14
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -27,7 +27,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Shell, portfolio and ladder styles | `styles.css`, `autopilot.css`, `components/optionStrategyLab.css` |
 
 ## UI routes under `/api/`
-- Sync now uses POST `brokers/sync` and applies its response immediately. GET `portfolio` reads the tenant snapshot. Both use `portfolioAnalytics.ts → syncedUsd`. GET `portfolio/telemetry` adds risk analytics. Keep market estimates separate from synced net equity.
+- Sync now uses POST `brokers/sync` and applies its response immediately. Disabled authorizations, empty investment lists and pending balances or positions fail before replacing snapshots. GET `portfolio` reads the tenant snapshot. Both use `portfolioAnalytics.ts → syncedUsd`. GET `portfolio/telemetry` adds risk analytics. Keep market estimates separate from synced net equity.
 - Use the oldest USD sync, balance and position timestamps. Flag provider lag after ten minutes or if unknown. Reserve short puts at strike × size × quantity within each account. Sum nonnegative unreserved cash.
 - GET `wheel` reads imported transactions, POST imports and PATCH changes tracking. Header metrics count tracked USD cycles and net premiums on cycles closed within 30 days. Hide them if open cycles disagree with positions.
 - Scanner and Research use GET `market/chain`, `market/overview` and `market/symbols`. Insights use POST `analysis/portfolio` and `analysis/autopilot`.

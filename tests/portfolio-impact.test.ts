@@ -66,3 +66,10 @@ test('existing covered calls deliver their shares in the assignment concentratio
   assert.ok([multi.remaining,multi.down10,multi.down20].every(Number.isFinite));
   assert.deepEqual(multi.warnings,['Insufficient cash']);
 });
+
+test('three proposed puts and two covered calls stress owned shares once at zero equity',()=>{
+  const call={...put,kind:'CALL',strike:110,mark:2,contracts:2};
+  const impact=portfolioImpact({...put,contracts:3},{net:0,power:30000,trades:[call],holdings:[{ticker:'XYZ',shares:200}]});
+  assert.deepEqual([impact.concentration,impact.allocation,impact.remaining],[null,null,300]);
+  assert.deepEqual([impact.down10,impact.down20],[-4300,-9300]);
+});

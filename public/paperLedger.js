@@ -79,6 +79,8 @@ export function createPaperLedger(start = 100000) {
     const price = n => Number.isFinite(n) && n > 0 && Number.isSafeInteger(cents(n)) && Math.abs(n*100-cents(n)) < 1e-7;
     if (!old || !price(ask) || (old.mark != null && old.mark !== ask)) return false;
     const debit = cents(ask)*units(old);
+    if (!Number.isSafeInteger(debit)) return false;
+    if (old.kind === 'CALL' && old.cover.some(({lot,count}) => lot.locked < count || lot.remaining < lot.locked)) return false;
     let next;
     if (replacement) {
       const r = replacement;
@@ -91,6 +93,7 @@ export function createPaperLedger(start = 100000) {
             t.strike === r.strike && t.expiration === r.expiration))) return false;
       next = {...r,contracts:old.contracts,opened:date,mark:r.ask,markAt:r.quoteAt,
         review:old.review,profit:old.profit,rolledFrom:id};
+      if (![credit(next),proceeds(next),cents(next.ask)*units(next)].every(Number.isSafeInteger)) return false;
       if (old.kind === 'CALL') next.cover = old.cover;
     }
     const after = cash - debit + (next ? credit(next) : 0);
@@ -98,6 +101,7 @@ export function createPaperLedger(start = 100000) {
       + (next?.kind === 'PUT' ? proceeds(next) : 0);
     if (!Number.isSafeInteger(after) || !Number.isSafeInteger(reserved) || after < reserved) return false;
     const pnl = credit(old)-debit;
+    if (!Number.isSafeInteger(realized+pnl)) return false;
     old.settlement = Object.freeze({type:next ? 'Rolled' : 'Closed',date,amount:dollars(debit),pnl:dollars(pnl),rolledTo:next?.id});
     if (next) journal.unshift(next);
     else if (old.kind === 'CALL') for (const {lot,count} of old.cover) lot.locked -= count;
