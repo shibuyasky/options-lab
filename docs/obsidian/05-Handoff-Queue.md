@@ -10,22 +10,24 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-14 · Phase 3 decision metrics and Portfolio Impact (took over from Codex mid-change).
 
-**Preview · Phase 3** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_kJEG6SH6vzKi1MNiDadQpMLpuDKz` (`a1c383d`). Local checks covered two widths, 4 fills, rolls, closes and Portfolio Impact math with 0 px overflow at 390×844. See [[04-Known-Issues-and-Changelog]].
+**Preview · Phase 3 fixes** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_7bAnaG2hTkLwG3YA2HecZWksk346` (`21f2915`). SnapTrade error parsing and reconnect, `#paper` routing, roll cap, and automated P-qa. See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
-- [ ] P-qa · Add roll, close and Needs Attention steps to `npm run agent:paper-trade`; today they are verified only by ad-hoc Playwright runs · `scripts/agents/paper-trader-agent.mjs`
+- [x] P-qa · `npm run agent:paper-trade -- --local` covers Needs Attention + Hold, atomic put and covered-call rolls, and closes with ledger and journal reconciliation at 1440 and 390 (2026-12-14, Claude)
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
-- [ ] M-qa · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
+- [x] M-qa · Automated in `audit:site`/`audit:mobile` (×, active ticker, double-click, Esc) at 1440×900 and 390×844 emulation; a physical phone is still untested · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
 - [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
 - [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
 - [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
 - [x] R5 · ITM short calls compare remaining time value with an upcoming per-share dividend. Missing inputs show a reminder. The roll drawer accepts manual scenarios.
 - [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
+
+- [ ] S-reconnect · Signed in on Preview, press Connect brokerage once. Registration now falls back to a fresh SnapTrade id, so the portal should open and Sync should restore holdings. Interactive OAuth, so it cannot be automated · `src/services/snaptrade.ts`
 
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
@@ -33,6 +35,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 Claude · SnapTrade `SnaptradeError` parsing (codes now reach stale recovery and the UI), re-register on 400 1010, failed sync keeps cached holdings with Reconnect. `#paper`/`#finder`/`#chain` hash routing, Compare rolls top 10 + Show all, concentration counts existing short calls. Robinhood connector was stopped (CORS/PNA OK).
 - [x] 2026-12-14 Claude · Phase 3 holding-period return, capital committed, liquidity confidence and Portfolio Impact (finished Codex's uncommitted work). Verify reported and last-close labels signed in on Preview.
 - [x] 2026-12-14 Codex · Phase 2 queue, exposure, close and two-leg paper rolls. Verify authorized reported quotes and R5 manually on Preview. Local 390×844 practice checks covered put and call rolls and inherited rules.
 - [x] 2026-12-14 Codex · Phase 1 polish D1-D4 and assignment eligibility. At 390×844 the first Practice review button was visible at y=209-253 after scanning, with 0 px overflow. Follow up with signed-in Live and Last close checks.
