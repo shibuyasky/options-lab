@@ -10,7 +10,7 @@ tags: [options-lab, handoff]
 
 **Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-14 · Phase 3 decision metrics and Portfolio Impact (took over from Codex mid-change).
 
-**Preview · Phase 3 fixes** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_7bAnaG2hTkLwG3YA2HecZWksk346` (`21f2915`). SnapTrade error parsing and reconnect, `#paper` routing, roll cap, and automated P-qa. See [[04-Known-Issues-and-Changelog]].
+**Preview · Market scan** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_5y2u4EHeCuiHnMRHda6du4RMaBth` (`e9696e2`). Wheel Radar Scan market (screener → IV gate → 10-ticker batches). See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -31,10 +31,12 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
+- [ ] IV-hist · Persist daily IV30 per ticker (Redis/Postgres) so IV Rank is known; today `observeIv` is in-memory per instance and real tickers show "unknown", so the 30–70 gate rarely applies · `src/services/marketDataEngine.ts`
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 Claude · Market-wide CSP scan: Nasdaq screener (small cap+, three rankings, cash-capped) → IV gate → Radar 10 at a time; Radar IV Rank lookup chunked by 10.
 - [x] 2026-12-14 Claude · SnapTrade `SnaptradeError` parsing (codes now reach stale recovery and the UI), re-register on 400 1010, failed sync keeps cached holdings with Reconnect. `#paper`/`#finder`/`#chain` hash routing, Compare rolls top 10 + Show all, concentration counts existing short calls. Robinhood connector was stopped (CORS/PNA OK).
 - [x] 2026-12-14 Claude · Phase 3 holding-period return, capital committed, liquidity confidence and Portfolio Impact (finished Codex's uncommitted work). Verify reported and last-close labels signed in on Preview.
 - [x] 2026-12-14 Codex · Phase 2 queue, exposure, close and two-leg paper rolls. Verify authorized reported quotes and R5 manually on Preview. Local 390×844 practice checks covered put and call rolls and inherited rules.
