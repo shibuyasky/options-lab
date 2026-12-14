@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {appOrigins} from '../src/services/robinhoodSession.ts';
-import {marketQuotes,connectBroker,credentials,syncBroker,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
+import {marketQuotes,connectBroker,credentials,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
 import {marketDataEngine} from '../src/services/marketDataEngine.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
@@ -17,11 +17,11 @@ import {orders} from '../src/services/orders.ts';
 import {portfolioAnalysis} from '../src/services/portfolioAnalysis.ts';
 import {autopilotInput,runAutopilot} from '../src/services/autopilot.ts';
 import {computePortfolioTelemetry,telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
-import {readWheelLedger,refreshWheelLedger,updateWheelTracking} from '../src/services/wheelLedger.ts';
+import {readWheelLedger,refreshWheelLedger,syncWithJournal,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
-import {edgeLimit,tenantLimit,Throttled,clientIP,failureLimit} from '../src/rate-limit.ts';
+import {edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -90,6 +90,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(route==='market/tape' && !usesAlpaca()){
    const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
    if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
+   await publicTapeLimit(req.headers);
    return send(200,await equityTape(symbols));
   }
   if (route === 'health') {
@@ -308,7 +309,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(path==='orders/submit')return send(409,{error:'Live order submission is unavailable.'});
   if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker((client,reset)=>
    tenant(sessionHash,c=>credentials(c,u.id,true,client,reset))));
-  if(path==='brokers/sync'&&method==='POST')return send(200,await tenant(sessionHash,c=>syncBroker(c,u.id)));
+  if(path==='brokers/sync'&&method==='POST'){
+   return send(200,await syncWithJournal(work=>tenant(sessionHash,work),u.id));
+  }
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
   if(path==='portfolio'&&method==='GET')return send(200,await tenant(sessionHash,c=>readPortfolio(c,u.id)));
   if(path==='portfolio/telemetry'){

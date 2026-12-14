@@ -243,9 +243,11 @@ test('a paper submission auto-creates one journal entry with advice and an empty
   assert.equal((await act('submit', {confirmationToken: submissionReview.data.confirmationToken, acknowledgeWarnings: true})).status, 200);
   assert.equal(journal.length, 1);
   const [{sql, values}] = journal;
-  assert.match(sql, /VALUES \(\$1, \$2, \$3, \$4, '', /, 'personal note starts empty');
+  assert.match(sql, /VALUES \(\$1, \$2, \$3, \$4, \$9, /);
+  assert.equal((values as unknown[])[8], '', 'personal note starts empty');
   assert.match(sql, /ON CONFLICT \(user_id, source_ref\)/);
-  assert.doesNotMatch(sql.split('DO UPDATE')[1], /note/, 'an existing note is never overwritten');
+  // A carried-over note may fill an empty note only; an existing note is never overwritten.
+  assert.match(sql.split('DO UPDATE')[1], /note=CASE WHEN journal\.note = '' THEN EXCLUDED\.note ELSE journal\.note END/);
   const [tenant, ticker, strategy, , source, sourceRef, trade, advice] = values as string[];
   assert.deepEqual([tenant, ticker, strategy, source, sourceRef], [tenantId, 'ABC', 'Cash-secured put', 'proposal', 'proposal:' + proposalId]);
   const snapshot = JSON.parse(trade), guidance = JSON.parse(advice);

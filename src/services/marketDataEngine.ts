@@ -5,7 +5,7 @@ import {ValidationError} from '../security.ts';
 import {blackScholes, normalCdf} from './blackScholes.ts';
 import {chainDte, expirationKind, marketState, simulatedExpirations, tapeSession} from './marketCalendar.ts';
 import type {MarketState} from './marketCalendar.ts';
-import {CHAIN_TTL, createMarketFeeds, marketDataFeeds, MarketCache, nonnegative, positive, withinDeadline} from './marketDataFeeds.ts';
+import {CHAIN_TTL, createMarketFeeds, liveTime, marketDataFeeds, MarketCache, nonnegative, positive, withinDeadline} from './marketDataFeeds.ts';
 import {searchSymbols} from './symbolSearch.ts';
 import type {DataSource, FeedContract, FeedQuote} from './marketDataFeeds.ts';
 import {createAlpacaMarketData, usesAlpaca, AlpacaDataError} from './alpacaMarketData.ts';
@@ -56,10 +56,17 @@ function noise(key: string) {
   return hash(key) / 2 ** 32 * 2 - 1;
 }
 
-function simulatedTape(symbol: string, now: number, state: MarketState) {
+/** A symbol with no seed profile is only simulated around a real delayed price (anchor); it never gets a hashed price. */
+export class MarketPriceUnavailable extends AlpacaDataError {}
+
+function simulatedTape(symbol: string, now: number, state: MarketState, anchor: number | null = null) {
   const seed = hash(symbol);
-  const [base, baseIv, averageVolume, etf] = profiles.get(symbol) ??
-    [30 + seed % 270, 0.25 + seed % 31 / 100, 1e6 + seed % 15e6, false];
+  const profile = profiles.get(symbol);
+  if (!profile && !(anchor !== null && anchor > 0)) {
+    throw new MarketPriceUnavailable(`No market price is available for ${symbol} right now. Try again shortly.`);
+  }
+  const [profileBase, baseIv, averageVolume, etf] = profile ?? [anchor!, 0.25 + seed % 31 / 100, 1e6 + seed % 15e6, false];
+  let base = profileBase;
   const today = marketDate(now);
   const day = Date.parse(today);
   const priceAt = (time: number) => {
@@ -72,6 +79,8 @@ function simulatedTape(symbol: string, now: number, state: MarketState) {
       0.00025 * noise(`${symbol}:tick:${tick}`));
     return cents(base * Math.exp(broadMove + assetMove + microMove));
   };
+  // Rescale so the simulated "now" equals the real delayed price.
+  if (!profile) base = anchor! / (priceAt(now) / base);
   const {open, close, previousClose: previousCloseTime} = tapeSession(now);
   const elapsed = clamp(now - open, 0, close - open);
   const start = now < open ? now - 90 * 60_000 : open;
@@ -240,13 +249,18 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       return {symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker,iv};
     }));
     const local = inputs.map(({symbol,iv}) => observeIv(symbol,date,iv));
-    const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs) : null;
-    const quotes = inputs.map(({symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker},index) => {
+    const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs.map(({symbol,iv,cboe})=>({symbol,iv,asOf:cboe?.quote?.asOf ?? null}))) : null;
+    const primaryOf = ({symbol,tradier,cboe,nasdaq,broker}: typeof inputs[number]) => tradier ?? broker?.find(item => item.symbol === symbol) ??
+      (nasdaq?.quote?.dataSource === 'live' ? nasdaq.quote : cboe?.quote ?? nasdaq?.quote);
+    // Unlisted in the seed profiles and no feed answered: anchor the simulation to Yahoo's delayed price, or report nothing.
+    const anchors = await Promise.all(inputs.map(input => !profiles.has(input.symbol) && !primaryOf(input) ? feeds.yahooSpot(input.symbol) : null));
+    const rows = inputs.map(({symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker},index) => {
       const snaptrade = broker?.find(item => item.symbol === symbol);
       const publicQuote = nasdaq?.quote?.dataSource === 'live' ? nasdaq.quote : cboe?.quote ?? nasdaq?.quote;
       const primary = tradier ?? snaptrade ?? publicQuote;
       if (!primary) {
-        const tape = simulatedTape(symbol, time, state);
+        if (!profiles.has(symbol) && !anchors[index]) return null;
+        const tape = simulatedTape(symbol, time, state, anchors[index]);
         const closes = Array.from({length: 22}, (_, i) => tape.priceAt(time - (21 - i) * DAY_MS));
         return {symbol, ...tape.quote, marketState: state, analyticsSource: 'simulated' as const, sparklineSource: 'simulated' as const,
           ...volatilityMetrics(tape.iv30, historicalVolatility(closes), tape.ivHistory),
@@ -265,7 +279,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       let chart = sparkline([...intraday]);
       const sparklineSource = chart.length ? 'delayed' as const : 'simulated' as const;
       if (!chart.length) {
-        const tape = simulatedTape(symbol, time, state);
+        const tape = simulatedTape(symbol, time, state, primary.price);
         chart = tape.series.map(price => cents(primary.price * price / tape.quote.price));
       }
       return {
@@ -277,6 +291,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         sparkline: chart, sparklineSource,
       };
     });
+    const quotes = rows.filter(row => row !== null);
     const dataSource = quotes.some(quote => quote.dataSource === 'simulated') ? 'simulated' :
       quotes.some(quote => quote.dataSource === 'delayed') ? 'delayed' : 'live';
     return {dataSource, marketState: state, retrievedAt: new Date(time).toISOString(), quotes};
@@ -300,7 +315,9 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       }
       return {symbol, expiration, expirations: expirations.map(date => ({
         date, type: expirationKind(date, time), dte: (Date.parse(date) - today) / DAY_MS,
-      })), dataSource: quote.dataSource, marketState: state, provider: quote.provider,
+      // A live underlying with no option quote inside the 2-minute live window is a delayed chain.
+      })), dataSource: quote.dataSource === 'live' && !contracts.some(contract => contract.quoteAt && liveTime(time, Date.parse(contract.quoteAt)))
+        ? 'delayed' as const : quote.dataSource, marketState: state, provider: quote.provider,
         spot: quote.price, asOf: quote.asOf, retrievedAt: new Date(time).toISOString(), calls, puts};
     };
 
@@ -336,7 +353,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     const expirations = available([...simulatedDates, ...listed, ...selected]);
     const expiration = requested ?? expirations[0];
     if (!expirations.includes(expiration)) throw new ValidationError('Expiration is unavailable for this symbol.');
-    const tape = simulatedTape(symbol, time, state);
+    const tape = simulatedTape(symbol, time, state, profiles.has(symbol) ? null : await feeds.yahooSpot(symbol));
     return format(tape.quote, expirations, expiration, simulatedContracts(symbol, expiration, state, time, tape));
   }
 
@@ -367,7 +384,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
   async function screener(rankParam: string | null, maxPriceParam: string | null) {
     const rank = (rankParam ?? 'active') as ScreenerRank;
     const maxPrice = maxPriceParam === null ? null : Number(maxPriceParam);
-    if (!SCREENER_RANKS.includes(rank) || (maxPrice !== null && !(maxPrice > 0))) throw new ValidationError('Choose a screener ranking and a positive price cap.');
+    if (!SCREENER_RANKS.includes(rank) || (maxPrice !== null && !(Number.isFinite(maxPrice) && maxPrice > 0))) throw new ValidationError('Choose a screener ranking and a positive price cap.');
     const rows = await feeds.screener();
     if (!rows) return {available: false, rank, universe: 0, stocks: [], reason: 'The stock screener is unavailable. Try again shortly.'};
     return {available: true, rank, universe: rows.length, stocks: screenStocks(rows, rank, maxPrice), retrievedAt: new Date(now()).toISOString()};

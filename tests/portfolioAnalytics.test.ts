@@ -14,7 +14,7 @@ test('USD snapshot uses only broker equity and reserves short puts per account',
     balances:[{currency:'USD',cash:'900',netValue:'1100',buyingPower:'150'}]};
   assert.deepEqual(syncedUsd([account,second,{...second,balances:[{currency:'CAD',cash:'50'}]}]),{
     netLiquidity:7182,buyingPower:195,putCollateral:2500,unreservedCash:900,
-    syncedAt:new Date(now-10000).toISOString(),balancesAsOf:null,positionsAsOf:null});
+    syncedAt:new Date(now-10000).toISOString(),balancesAsOf:null,positionsAsOf:null,partial:false,incompleteAccounts:[]});
   const current=new Date(now).toISOString(), old=new Date(now-86400000).toISOString();
   const timed=syncedUsd([{...account,account:{dataFreshness:{balancesAsOf:current,positionsAsOf:old}}},
     {...second,account:{dataFreshness:{balancesAsOf:current,positionsAsOf:current}}}]);
@@ -25,6 +25,21 @@ test('USD snapshot uses only broker equity and reserves short puts per account',
   assert.equal(computePortfolioTelemetry([pending],now).currencies[0].netLiquidity,null);
   assert.equal(syncedUsd([{...account,positions:[option('AAA',-1,-100,{putCall:'PUT'})]}]).unreservedCash,null);
   assert.equal(syncedUsd([]).putCollateral,null);
+});
+
+test('a crypto sub-account without USD balances or as-of times never blanks the equity account totals',()=>{
+  const fresh=new Date(now).toISOString();
+  const equityAccount={account_id:'rh',synced_at:new Date(now),account:{name:'Robinhood Individual',dataFreshness:{balancesAsOf:fresh,positionsAsOf:fresh}},
+    balances:[{currency:'USD',cash:'2000',netValue:'15000',buyingPower:'2000'}],positions:[equity('GEMI',300,8430)]};
+  const crypto={account_id:'rhc',synced_at:new Date(now),account:{name:'Robinhood Crypto',dataFreshness:{balancesAsOf:null,positionsAsOf:null}},
+    balances:[],positions:[{kind:'crypto',ticker:'BTC',quantity:'0.1',currency:'USD'} as BrokerPosition]};
+  const usd=syncedUsd([equityAccount,crypto]);
+  assert.deepEqual({net:usd.netLiquidity,power:usd.buyingPower,free:usd.unreservedCash,b:usd.balancesAsOf,p:usd.positionsAsOf},
+    {net:15000,power:2000,free:2000,b:fresh,p:fresh});
+  assert.equal(usd.partial,true);
+  assert.deepEqual(usd.incompleteAccounts,[{id:'rhc',name:'Robinhood Crypto'}]);
+  assert.equal(syncedUsd([crypto]).netLiquidity,null,'nothing to total without a USD balance');
+  assert.equal(syncedUsd([crypto]).partial,false);
 });
 const expiration = '2027-01-08';
 const equity = (ticker: string, quantity: number, marketValue: number, currency = 'USD'): BrokerPosition =>

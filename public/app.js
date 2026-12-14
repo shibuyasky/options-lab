@@ -700,7 +700,10 @@ async function loadBrokerage(snapshot) {
     overview.render(portfolio.accounts, empty, usd);
     applyMovedOnlyFilter();
     updateConnectionStatus(portfolioConnected, usd?.syncedAt, usd?.balancesAsOf, usd?.positionsAsOf);
-    feedback(brokerStatus, snapshot && portfolioConnected ? 'SnapTrade pull complete. Broker timestamps may lag.' : '');
+    // A sub-account without USD balances (e.g. a crypto wallet) is left out of the header totals; say which one.
+    const excluded = usd?.partial ? usd.incompleteAccounts.map(a => a.name || 'One account').join(', ') : '';
+    feedback(brokerStatus, [snapshot && portfolioConnected ? 'SnapTrade pull complete. Broker timestamps may lag.' : '',
+      excluded ? 'Totals exclude ' + excluded + ': no USD balances reported.' : ''].filter(Boolean).join(' '));
     if (portfolio.accounts.length) {
       try {
         const {data} = await brokerApi('portfolio/telemetry', 'GET', signal);
@@ -746,6 +749,10 @@ async function syncBrokerage(afterConnection = false) {
     overviewAutopilot.reset();
     scannerAutopilot.reset();
     await Promise.all([loadBrokerage(snapshot), wheelTracker.load()]);
+    if (signal.aborted) return;
+    workspaceTabs.journalChanged();
+    // Holdings synced but fills could not be imported: say so instead of leaving the journal silently stale.
+    if (snapshot.journal?.imported === false) feedback(brokerStatus, snapshot.journal.message, 'warning');
   } catch (error) {
     if (!signal.aborted) {
       liveBackoffMs = Math.min(liveBackoffMs * 2, 60 * 60 * 1000);

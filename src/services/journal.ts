@@ -141,8 +141,8 @@ export async function tradeJournal(c: PoolClient, userId: string, method: string
 // ---- Auto-tracked trades: a snapshot of the trade plus deterministic Options Lab advice. ----
 
 export interface TradeSnapshot {
-  ticker: string; strategy: string; side: 'PUT' | 'CALL'; action: string; strike: number; expiration: string;
-  contracts: number; price: number | null; credit: number | null; delta: number | null; monthlyYieldPct: number | null;
+  ticker: string; strategy: string; side: 'PUT' | 'CALL' | 'SHARES'; action: string; strike: number | null; expiration: string | null;
+  contracts: number | null; shares?: number | null; price: number | null; credit: number | null; delta: number | null; monthlyYieldPct: number | null;
   realizedPnl: number | null; quoteAt: string | null; currency: string;
 }
 export interface Advice {
@@ -152,7 +152,9 @@ export interface AutoJournalEntry {
   source: 'proposal' | 'broker'; sourceRef: string; tradedOn: string; trade: TradeSnapshot; advice: Advice;
 }
 
-const WHEEL = {maxDelta: 0.30, minMonthlyPct: 5, maxMonthlyPct: 10, maxDte: 45, rollDte: 21} as const;
+// Adopted Wheel gate (03-Wheel-Invariants): |Δ| ≤ 0.30, IV Rank 30–70, 1–45 DTE. Yield is reported, never a target.
+const WHEEL = {maxDelta: 0.30, maxDte: 45, rollDte: 21} as const;
+const WHEEL_RULES = '|Δ| ≤ 0.30, IV Rank 30–70 and 1–45 DTE';
 const cents = (value: number) => Math.round(value * 100) / 100;
 const usd = (value: number) => '$' + cents(value).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const strategyName = (side: 'PUT' | 'CALL') => side === 'PUT' ? 'Cash-secured put' : 'Covered call';
@@ -177,26 +179,25 @@ export function proposalJournalEntry(proposal: ProposalForJournal, now: number):
   const yieldPct = monthlyYield(ticket.limitPrice, ticket.strike, dte);
   const credit = cents(ticket.limitPrice * 100 * ticket.contracts);
   const warnings = proposal.risk_checks.checks.filter(check => check.status !== 'pass').map(check => check.message);
-  const inWindow = dte >= 0 && dte <= WHEEL.maxDte;
-  const inBand = yieldPct !== null && yieldPct >= WHEEL.minMonthlyPct && yieldPct <= WHEEL.maxMonthlyPct;
+  const inWindow = dte >= 1 && dte <= WHEEL.maxDte;
   const takeaways = [
     yieldPct === null ? 'Under one day to expiration: the 30-day yield is not scaled up.' :
-      `${yieldPct.toFixed(2)}% per 30 days on the strike (${inBand ? 'inside' : yieldPct < WHEEL.minMonthlyPct ? 'below' : 'above'} the 5–10% target).`,
-    inWindow ? `${Math.floor(dte)} days to expiration, inside the 0–45 day window.` : 'Expiration is outside the 0–45 day Wheel window.',
-    'Delta was not recorded on the ticket, so the |Δ| ≤ 0.30 rule could not be checked here.',
+      `${yieldPct.toFixed(2)}% per 30 days on the strike.`,
+    inWindow ? `${Math.floor(dte)} days to expiration, inside the 1–45 day window.` : 'Expiration is outside the 1–45 day Wheel window.',
+    'Delta and IV Rank were not recorded on the ticket, so the |Δ| ≤ 0.30 and IV Rank 30–70 rules could not be checked here.',
   ];
   const buyBack = usd(ticket.limitPrice / 2);
   const nextStep = side === 'PUT'
     ? `Take profit near 50% of the credit (buy back around ${buyBack}), or roll out at ${WHEEL.rollDte} DTE. If assigned, sell a covered call at or above ${usd(ticket.strike - ticket.limitPrice)}.`
     : `Take profit near 50% of the credit (buy back around ${buyBack}). If the stock nears ${usd(ticket.strike)}, roll up and out for a net credit; if called away, the shares sell at ${usd(ticket.strike)}.`;
   const verdict = warnings.length ? `Paper trade submitted with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` :
-    inBand && inWindow ? 'Meets the yield and DTE targets (delta not checked)' : 'Paper trade is outside the Wheel targets';
+    inWindow ? 'Inside the DTE window (delta and IV Rank not checked)' : 'Paper trade is outside the Wheel DTE window';
   return {
     source: 'proposal', sourceRef: 'proposal:' + proposal.id, tradedOn: marketDate(now),
     trade: {ticker: ticket.ticker, strategy: strategyName(side), side, action: 'Sold to open (paper)', strike: ticket.strike,
       expiration: ticket.expiration, contracts: ticket.contracts, price: ticket.limitPrice, credit, delta: null,
       monthlyYieldPct: yieldPct, realizedPnl: null, quoteAt: ticket.quoteAt ?? null, currency: 'USD'},
-    advice: {verdict, tone: warnings.length || !(inBand && inWindow) ? 'warn' : 'info', takeaways, warnings, nextStep},
+    advice: {verdict, tone: warnings.length || !inWindow ? 'warn' : 'info', takeaways, warnings, nextStep},
   };
 }
 
@@ -242,7 +243,7 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
     advice = {verdict: 'Position closed', tone: 'info', warnings: [], takeaways: [
       `Bought back for ${usd(Math.abs(event.netPremium))}.`,
       ...(cycle ? [`Cycle net premium so far: ${usd(cycle.netPremium)}.`] : [])],
-      nextStep: 'Re-enter only on a setup that fits |Δ| ≤ 0.30 and 5–10% per 30 days.'};
+      nextStep: `Re-enter only on a setup that fits ${WHEEL_RULES}.`};
   } else if (event.action === 'expire') {
     advice = {verdict: 'Expired worthless: full credit kept', tone: 'good', warnings: [], takeaways: [
       `${event.contracts} ${side.toLowerCase()} contract${event.contracts === 1 ? '' : 's'} at ${usd(strike)} expired.`],
@@ -268,12 +269,108 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
   };
 }
 
+export interface ShareJournalEvent {
+  id: string; ticker: string; currency: string; date: string; action: 'share_buy' | 'share_sell'; shares: number; price: number | null; amount: number | null;
+}
+const shareWord = (n: number) => n === 1 ? 'share' : 'shares';
+
+/** A share fill (e.g. BUY 300 GEMI). Shares are journaled for the record; they do not change Wheel cycle math. */
+export function shareJournalEntry(accountId: string, event: ShareJournalEvent, tradedOn: string): AutoJournalEntry {
+  const bought = event.action === 'share_buy';
+  const total = event.price !== null ? cents(event.price * event.shares) : event.amount !== null ? cents(Math.abs(event.amount)) : null;
+  return {
+    source: 'broker', sourceRef: `broker:${accountId}:${event.id}`, tradedOn,
+    trade: {ticker: event.ticker, strategy: 'Shares', side: 'SHARES', action: bought ? 'Bought shares' : 'Sold shares', strike: null,
+      expiration: null, contracts: null, shares: event.shares, price: event.price, credit: null, delta: null, monthlyYieldPct: null,
+      realizedPnl: null, quoteAt: null, currency: event.currency},
+    advice: bought
+      ? {verdict: `Bought ${event.shares} ${event.ticker} ${shareWord(event.shares)}`, tone: 'info', warnings: [], takeaways: [
+          (event.price !== null ? `${event.shares} ${shareWord(event.shares)} at ${usd(event.price)}` : `${event.shares} ${shareWord(event.shares)}`) +
+            (total !== null ? `, ${usd(total)} total.` : '.')],
+        nextStep: event.shares >= 100
+          ? `${Math.floor(event.shares / 100)} covered call${event.shares >= 200 ? 's are' : ' is'} possible: sell at or above your cost basis on a setup that fits ${WHEEL_RULES}.`
+          : 'Under 100 shares: no covered call is possible on this lot yet.'}
+      : {verdict: `Sold ${event.shares} ${event.ticker} ${shareWord(event.shares)}`, tone: 'info', warnings: [], takeaways: [
+          (event.price !== null ? `${event.shares} ${shareWord(event.shares)} at ${usd(event.price)}` : `${event.shares} ${shareWord(event.shares)}`) +
+            (total !== null ? `, ${usd(total)} total.` : '.')],
+        nextStep: 'Check that any covered calls on this ticker are still covered.'},
+  };
+}
+
+/** A stored broker_portfolios position (normalizePosition). Stored JSON, so every field is checked before use. */
+export interface SyncedPosition {
+  kind?: unknown; ticker?: unknown; quantity?: unknown; strike?: unknown; expiration?: unknown; putCall?: unknown; currency?: unknown;
+}
+const positionKey = (p: SyncedPosition) => p.kind === 'option'
+  ? ['option', p.ticker, p.putCall, Number(p.strike), p.expiration].join(':') : 'shares:' + p.ticker;
+/** Same-day evidence from two holdings snapshots. Provisional rows use this prefix and give way to the official fill. */
+export const provisionalRef = (accountId: string, ticker: string, tradedOn: string) => `position:${accountId}:${ticker}:${tradedOn}`;
+
+/**
+ * Holdings changes between the previous and the new synced snapshot of one account, as provisional journal rows.
+ * SnapTrade transaction history lags about a day, so these show today's trades now; the official fill replaces them.
+ */
+export function positionChangeEntries(accountId: string, before: readonly SyncedPosition[], after: readonly SyncedPosition[],
+  tradedOn: string): AutoJournalEntry[] {
+  const quantities = (list: readonly SyncedPosition[]) => {
+    const map = new Map<string, {position: SyncedPosition; quantity: number}>();
+    for (const position of list) {
+      const quantity = Number(position.quantity);
+      if (typeof position.ticker !== 'string' || !/^[A-Z][A-Z0-9.-]{0,14}$/.test(position.ticker) || !Number.isFinite(quantity)) continue;
+      if (position.kind === 'option' ? !(position.putCall === 'PUT' || position.putCall === 'CALL') : !['stock', 'etf', 'adr', 'cef', 'equity'].includes(String(position.kind))) continue;
+      const key = positionKey(position);
+      map.set(key, {position, quantity: (map.get(key)?.quantity ?? 0) + quantity});
+    }
+    return map;
+  };
+  const old = quantities(before), now = quantities(after);
+  const changes = new Map<string, {ticker: string; lines: string[]; position: SyncedPosition; delta: number}>();
+  for (const key of new Set([...old.keys(), ...now.keys()])) {
+    const position = (now.get(key) ?? old.get(key))!.position;
+    const delta = (now.get(key)?.quantity ?? 0) - (old.get(key)?.quantity ?? 0);
+    if (!delta || !Number.isFinite(delta)) continue;
+    const size = Math.abs(delta);
+    const line = position.kind === 'option'
+      ? `${delta < 0 ? 'Sold' : 'Bought'} ${size} ${String(position.putCall).toLowerCase()}${size === 1 ? '' : 's'} ${usd(Number(position.strike))} exp ${position.expiration}`
+      : `${delta > 0 ? 'Bought' : 'Sold'} ${size} ${shareWord(size)}`;
+    const ticker = position.ticker as string;
+    const change = changes.get(ticker) ?? {ticker, lines: [], position, delta};
+    change.lines.push(line);
+    changes.set(ticker, change);
+  }
+  return [...changes.values()].map(({ticker, lines, position, delta}) => {
+    const shares = position.kind !== 'option' && lines.length === 1;
+    return {
+      source: 'broker', sourceRef: provisionalRef(accountId, ticker, tradedOn), tradedOn,
+      trade: {ticker, strategy: shares ? 'Shares' : 'Holdings change', side: shares ? 'SHARES' : position.kind === 'option' ? position.putCall as 'PUT' | 'CALL' : 'SHARES',
+        action: lines.join(' · ') + ' (synced holdings)', strike: null, expiration: null, contracts: null,
+        shares: shares ? Math.abs(delta) : null, price: null, credit: null, delta: null, monthlyYieldPct: null, realizedPnl: null,
+        quoteAt: null, currency: typeof position.currency === 'string' ? position.currency : 'USD'},
+      advice: {verdict: 'Holdings changed since the last sync', tone: 'info', warnings: [],
+        takeaways: ['Seen in your synced holdings. Broker transaction history updates next day; this entry is then replaced by the exact fill.'],
+        nextStep: 'Add your thesis now; your note carries over to the official fill.'},
+    };
+  });
+}
+
+/**
+ * The official fill has arrived: drop the provisional holdings rows for that ticker and day, keeping any note the user wrote.
+ * Returns the note to carry over (empty when none).
+ */
+export async function settleProvisional(c: PoolClient, userId: string, accountId: string, ticker: string, tradedOn: string) {
+  const {rows} = await c.query<{note: string}>('DELETE FROM journal WHERE user_id=$1 AND source_ref=$2 RETURNING note',
+    [userId, provisionalRef(accountId, ticker, tradedOn)]);
+  return rows.map(row => row.note).filter(Boolean).join('\n');
+}
+
 /** Insert or refresh an auto-tracked row. The user's own note is never written here. */
-export async function upsertAutoJournal(c: PoolClient, userId: string, entry: AutoJournalEntry) {
+/** A carried-over note fills only an empty note, so an existing user note is never replaced. */
+export async function upsertAutoJournal(c: PoolClient, userId: string, entry: AutoJournalEntry, note = '') {
   await c.query(`INSERT INTO journal (user_id, ticker, strategy, traded_on, note, source, source_ref, trade_snapshot, advice)
-    VALUES ($1, $2, $3, $4, '', $5, $6, $7, $8)
+    VALUES ($1, $2, $3, $4, $9, $5, $6, $7, $8)
     ON CONFLICT (user_id, source_ref) WHERE source_ref IS NOT NULL
-    DO UPDATE SET trade_snapshot=EXCLUDED.trade_snapshot, advice=EXCLUDED.advice`,
+    DO UPDATE SET trade_snapshot=EXCLUDED.trade_snapshot, advice=EXCLUDED.advice,
+      note=CASE WHEN journal.note = '' THEN EXCLUDED.note ELSE journal.note END`,
   [userId, entry.trade.ticker, entry.trade.strategy, entry.tradedOn, entry.source, entry.sourceRef,
-    JSON.stringify(entry.trade), JSON.stringify(entry.advice)]);
+    JSON.stringify(entry.trade), JSON.stringify(entry.advice), note]);
 }

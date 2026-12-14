@@ -1,9 +1,9 @@
 import type {PoolClient} from 'pg';
 import type {Activity} from 'snaptrade-typescript-sdk';
 import {hash,ValidationError} from '../security.ts';
-import {BrokerUnavailable,credentials,lockBrokerSync,readAccountTransactions,readPortfolio,snaptradeClient} from './snaptrade.ts';
+import {BrokerUnavailable,credentials,lockBrokerSync,logBrokerError,readAccountTransactions,readPortfolio,snaptradeClient,syncBroker} from './snaptrade.ts';
 import {DAY_MS,marketDate} from '../market-date.ts';
-import {brokerJournalEntry,JOURNALED_ACTIONS,upsertAutoJournal} from './journal.ts';
+import {brokerJournalEntry,JOURNALED_ACTIONS,settleProvisional,shareJournalEntry,upsertAutoJournal,type ShareJournalEvent} from './journal.ts';
 
 const tickerPattern=/^[A-Z][A-Z0-9.-]{0,14}$/;
 const currencyPattern=/^[A-Z]{3}$/;
@@ -95,6 +95,36 @@ export function normalizeWheelTransactions(activities:readonly Activity[]):Wheel
   }
   return [...events.values()];
 }
+
+/** Share BUY/SELL fills (e.g. BUY 300 GEMI). Stored beside option fills for dedup, but never part of Wheel cycle math. */
+export function normalizeShareTransactions(activities:readonly Activity[]):ShareJournalEvent[] {
+  const events=new Map<string,ShareJournalEvent>(), occurrences=new Map<string,number>();
+  for(const activity of activities) {
+    const instrument=activity?.instrument;
+    if(!instrument||!equityKinds.has(instrument.kind)||(activity.type!=='BUY'&&activity.type!=='SELL')) continue;
+    if(activity.priced_in&&activity.priced_in.kind!=='cash') continue;
+    const ticker=String((instrument as {symbol?:unknown}).symbol??'').trim().toUpperCase();
+    const currency=activity.priced_in?.kind==='cash'?activity.priced_in.code:(instrument as {currency?:string|null}).currency;
+    const shares=Math.abs(numeric(activity.units)??0), date=Date.parse(activity.date);
+    if(!tickerPattern.test(ticker)||typeof currency!=='string'||!currencyPattern.test(currency)||!(shares>0)||
+      !Number.isFinite(shares)||!Number.isFinite(date)) continue;
+    const price=numeric(activity.price), amount=numeric(activity.amount);
+    const event={ticker,currency,date:new Date(date).toISOString(),action:activity.type==='BUY'?'share_buy' as const:'share_sell' as const,
+      shares,price:price!==null&&price>=0?price:null,amount};
+    let id:string;
+    if(activity.transaction_id) id='tx:'+activity.transaction_id;
+    else {
+      const fingerprint=hash(JSON.stringify(event));
+      const occurrence=(occurrences.get(fingerprint)??0)+1;
+      occurrences.set(fingerprint,occurrence);
+      id='share:'+fingerprint+':'+occurrence;
+    }
+    events.set(id,{id,...event});
+  }
+  return [...events.values()];
+}
+type LedgerEvent=WheelEvent|ShareJournalEvent;
+const optionFill=(event:LedgerEvent):event is WheelEvent=>'contract' in event;
 
 interface RollFill { cycle:BuildingCycle; key:string; kind:Contract['kind']; contracts:number }
 
@@ -350,9 +380,10 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
   const groups=new Map<string,WheelEvent[]>();
   if(tracked.size) {
     const {rows:transactions}=await c.query<{account_id:string;event:WheelEvent}>(`
-      SELECT account_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=ANY($2::text[])`,
+      SELECT account_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=ANY($2::text[]) AND event ? 'contract'`,
       [tenantId,[...tracked.keys()]]);
     for(const {account_id,event} of transactions) {
+      if(!optionFill(event)) continue;
       const history=groups.get(account_id)??[];
       history.push(event);
       groups.set(account_id,history);
@@ -366,16 +397,19 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
 
 // On an account's first import only trades from the last week are journaled, so history does not flood the journal.
 const FIRST_IMPORT_JOURNAL_MS=7*DAY_MS;
-async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:WheelEvent[],now=Date.now()) {
-  const known=new Set((await c.query<{source_id:string}>(
-    'SELECT source_id FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId])).rows.map(row=>row.source_id));
+async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:LedgerEvent[],now=Date.now()) {
+  const stored=(await c.query<{source_id:string;event?:LedgerEvent}>(
+    'SELECT source_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId])).rows;
+  const known=new Set(stored.map(row=>row.source_id));
+  // Shares arrived later than options: an account's first share import also journals only the last week.
+  const sharesKnown=stored.some(row=>row.event&&!optionFill(row.event));
   await c.query(`INSERT INTO wheel_transactions (tenant_id,account_id,source_id,event)
     SELECT $1,$2,event->>'id',event FROM jsonb_array_elements($3::jsonb) AS item(event)
     ON CONFLICT (tenant_id,account_id,source_id) DO UPDATE SET event=EXCLUDED.event
     WHERE wheel_transactions.event IS DISTINCT FROM EXCLUDED.event`,[tenantId,accountId,JSON.stringify(events)]);
   const {rows}=await c.query<{event:WheelEvent}>(
-    'SELECT event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId]);
-  const cycles=reconcileWheelCycles(rows.map(row=>row.event));
+    "SELECT event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2 AND event ? 'contract'",[tenantId,accountId]);
+  const cycles=reconcileWheelCycles(rows.map(row=>row.event).filter(optionFill));
   await c.query(`UPDATE wheel_ledger SET reconciled=false
     WHERE tenant_id=$1 AND account_id=$2 AND reconciled AND NOT (cycle_id=ANY($3::text[]))`,
     [tenantId,accountId,cycles.map(cycle=>cycle.id)]);
@@ -392,9 +426,14 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
       closed_at=EXCLUDED.closed_at,shares=EXCLUDED.shares,share_cost=EXCLUDED.share_cost,capital=EXCLUDED.capital,
       net_premium=EXCLUDED.net_premium,rolled_contracts=EXCLUDED.rolled_contracts,open_options=EXCLUDED.open_options,
       reconciled=true,reconciled_at=statement_timestamp()`,[tenantId,accountId,JSON.stringify(cycles)]);
-  const fresh=events.filter(event=>!known.has(event.id)&&JOURNALED_ACTIONS.has(event.action)&&
-    (known.size>0||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS));
-  const history=rows.map(row=>row.event);
+  const recent=(event:LedgerEvent,seen:boolean)=>!known.has(event.id)&&(seen||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS);
+  for(const event of events.filter(event=>!optionFill(event)&&recent(event,sharesKnown)) as ShareJournalEvent[]) {
+    const tradedOn=tradeDate(event.date);
+    await upsertAutoJournal(c,tenantId,shareJournalEntry(accountId,event,tradedOn),
+      await settleProvisional(c,tenantId,accountId,event.ticker,tradedOn));
+  }
+  const fresh=events.filter(optionFill).filter(event=>recent(event,stored.some(row=>!row.event||optionFill(row.event)))&&JOURNALED_ACTIONS.has(event.action));
+  const history=rows.map(row=>row.event).filter(optionFill);
   for(const event of fresh) {
     // Advice reflects the cycle as it stood right after this fill: replay fills up to its date plus this one, so a
     // later premium never leaks in. Same-date fills are included because SnapTrade often stamps them all midnight UTC.
@@ -403,7 +442,7 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
       Date.parse(other.date)<=at&&other.id!==event.id),event]).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
     const entry=brokerJournalEntry(accountId,event,cycle?{status:cycle.status,closedAt:cycle.closedAt,netPremium:cycle.netPremium,
       adjustedCostBasis:wheelMetrics(cycle,now).adjustedCostBasis}:null,tradeDate(event.date));
-    if(entry) await upsertAutoJournal(c,tenantId,entry);
+    if(entry) await upsertAutoJournal(c,tenantId,entry,await settleProvisional(c,tenantId,accountId,event.ticker,tradeDate(event.date)));
   }
 }
 
@@ -419,9 +458,25 @@ export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:Re
     let activities:Activity[];
     try { activities=await readAccountTransactions(client,auth,account_id); }
     catch { throw new BrokerUnavailable('Could not import SnapTrade transaction history'); }
-    await saveAccountCycles(c,tenantId,account_id,normalizeWheelTransactions(activities));
+    await saveAccountCycles(c,tenantId,account_id,[...normalizeWheelTransactions(activities),...normalizeShareTransactions(activities)]);
   }
   return readWheelLedger(c,tenantId);
+}
+
+/**
+ * POST brokers/sync: holdings first, then a best-effort fill import so the Trade Journal fills itself.
+ * Each step runs in its own transaction (`run`), so a transaction-history outage never undoes the holdings sync.
+ */
+export async function syncWithJournal(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<T>,tenantId:string,client=snaptradeClient()) {
+  const portfolio=await run(c=>syncBroker(c,tenantId,client));
+  try {
+    await run(c=>refreshWheelLedger(c,tenantId,client));
+    return {...portfolio,journal:{imported:true}};
+  } catch(error) {
+    logBrokerError('sync.journal',error);
+    return {...portfolio,journal:{imported:false,
+      message:'Holdings synced. Broker transaction history is unavailable right now; the journal catches up on the next sync.'}};
+  }
 }
 
 export async function updateWheelTracking(c:PoolClient,tenantId:string,body:Record<string,unknown>) {

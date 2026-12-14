@@ -50,7 +50,9 @@ export class MarketCache<T> {
   }
 }
 
-type HostLimit = {active: number; windowStart: number; requests: number; blockedUntil: number};
+type HostLimit = {active: number; windowStart: number; requests: number; blockedUntil: number; failures: number[]};
+// One slow response must not block a whole host: back off only after 3 timeouts/network errors within 10 s.
+const FAILURE_BURST = 3, FAILURE_WINDOW_MS = 10_000;
 
 export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeoutMs: number) {
   const limits = new Map<string, HostLimit>();
@@ -61,7 +63,7 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
     const cache = chain ? chains : standard;
     return await cache.get(url.href, ttl, async () => {
       const current = now();
-      const limit = limits.get(url.hostname) ?? {active: 0, windowStart: current, requests: 0, blockedUntil: 0};
+      const limit = limits.get(url.hostname) ?? {active: 0, windowStart: current, requests: 0, blockedUntil: 0, failures: []};
       limits.set(url.hostname, limit);
       if (current - limit.windowStart >= 60_000) {
         limit.windowStart = current;
@@ -83,10 +85,17 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
             void response.body?.cancel().catch(() => {});
             return null;
           }
-          return await response.json();
+          const body = await response.json();
+          limit.failures = [];
+          return body;
         });
       } catch {
-        limit.blockedUntil = Math.max(limit.blockedUntil, now() + 5_000);
+        const at = now();
+        limit.failures = [...limit.failures.filter(time => at - time < FAILURE_WINDOW_MS), at];
+        if (limit.failures.length >= FAILURE_BURST) {
+          limit.blockedUntil = Math.max(limit.blockedUntil, at + 5_000);
+          limit.failures = [];
+        }
         return null;
       } finally {
         limit.active--;
@@ -168,6 +177,12 @@ export interface DailyClose {date: string; close: number}
 
 // Live = trade time at most 2 minutes old, allowing 5 s of provider clock skew (the browser uses the same window).
 export const liveTime = (now: number, time: number) => now - time >= -5_000 && now - time <= 120_000;
+
+/** Provider timestamps arrive as Unix seconds or milliseconds; values below 1e11 are seconds. */
+export const epochMs = (time: number) => time < 1e11 ? time * 1000 : time;
+/** BRK.B, BRK/B and BRK-B name the same listing. */
+export const sameRoot = (root: unknown, symbol: string) =>
+  typeof root === 'string' && root.replace(/[./-]/g, '').toUpperCase() === symbol.replace(/[./-]/g, '').toUpperCase();
 
 function iso(time: number) {
   const date = new Date(time);
@@ -274,7 +289,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       const price = positive(quote?.last);
       if (!quote || price === null) return null;
       const tradeDate = positive(quote.trade_date);
-      const time = tradeDate === null ? NaN : tradeDate < 1e11 ? tradeDate * 1000 : tradeDate;
+      const time = tradeDate === null ? NaN : epochMs(tradeDate);
       return {price, bid: positive(quote.bid), ask: positive(quote.ask), previousClose: positive(quote.prevclose),
         netChange: finite(quote.change), pctChange: finite(quote.change_percentage), dayHigh: positive(quote.high),
         dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: iso(time),
@@ -296,9 +311,9 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
         if (typeof option?.symbol !== 'string' || !kind || strike === null ||
             (option.expiration_date && option.expiration_date !== expiration)) return [];
         const bidTime = positive(option.bid_date), askTime = positive(option.ask_date);
-        const quoteAt = bidTime && askTime ? iso(Math.min(bidTime, askTime)) : null;
+        const quoteAt = bidTime && askTime ? iso(Math.min(epochMs(bidTime), epochMs(askTime))) : null;
         return [{symbol: option.symbol, expiration, kind, strike, quoteAt,
-          multiplier: option.root_symbol === symbol ? positive(option.contract_size) : null,
+          multiplier: sameRoot(option.root_symbol, symbol) ? positive(option.contract_size) : null,
           ...prices(option, option.greeks, option.greeks?.mid_iv, option.last)}];
       });
     },
@@ -314,10 +329,25 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       const iv = positive(data?.iv30);
       return {quote: cboeQuote(data), iv30: iv === null ? null : iv / 100};
     },
+    /** Last delayed price from Yahoo, only to anchor a fallback simulation to the real level. */
+    async yahooSpot(symbol: string) {
+      const remote = symbol.replaceAll('.', '-');
+      const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(remote)}`);
+      url.search = 'interval=1d&range=1d';
+      const result = await get<{chart?: {result?: {meta?: {symbol?: string; regularMarketPrice?: number}}[]}}>(url, QUOTE_TTL,
+        {'User-Agent': 'Mozilla/5.0 (compatible; OptionsLab/1.0)'});
+      const meta = result?.chart?.result?.[0]?.meta;
+      return meta?.symbol === remote ? positive(meta.regularMarketPrice) : null;
+    },
     async nasdaq(symbol: string, etf: boolean, now: number) {
-      const url = new URL(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info`);
-      url.searchParams.set('assetclass', etf ? 'etf' : 'stocks');
-      const result = await get<{data?: NasdaqQuote}>(url, QUOTE_TTL);
+      const info = (assetClass: string) => {
+        const url = new URL(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info`);
+        url.searchParams.set('assetclass', assetClass);
+        return get<{data?: NasdaqQuote}>(url, QUOTE_TTL);
+      };
+      let result = await info(etf ? 'etf' : 'stocks');
+      // ETFs outside the seed list (TLT, VOO, GLD…) come back empty as "stocks": ask again as an ETF.
+      if (!etf && !result?.data?.primaryData) result = await info('etf') ?? result;
       const data = result?.data;
       const primary = data?.primaryData;
       const price = positive(exchangeNumber(primary?.lastSalePrice));

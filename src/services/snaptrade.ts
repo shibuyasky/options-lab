@@ -6,6 +6,8 @@ import type {AccountBalancesV2Response,Activity} from 'snaptrade-typescript-sdk'
 import type {PoolClient} from 'pg';
 import {hash,seal,token,unseal,ValidationError} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
+import {marketDate} from '../market-date.ts';
+import {positionChangeEntries,upsertAutoJournal,type SyncedPosition} from './journal.ts';
 
 export class BrokerUnavailable extends Error { status?: number; code?: string; detail?: string; reconnect?: boolean; }
 const requestOptions = {timeout: 8_000, maxRedirects: 0};
@@ -105,7 +107,8 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
     try {
       return {userId:String(saved.user_id),userSecret:unseal(saved.secret as CredentialEnvelope,tenantId,'snaptrade',{'1':key})};
     } catch {
-      if(!create) throw new BrokerUnavailable('Broker credentials could not be decrypted');
+      // Unreadable saved credentials (rotated key or corrupt row) can only be fixed by linking again.
+      if(!create) throw Object.assign(new BrokerUnavailable('Broker credentials could not be decrypted. Reconnect your brokerage to resume syncing.'),{reconnect:true});
     }
   }
   if(!create) return null;
@@ -256,12 +259,45 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
     return await pullAccounts(c,tenantId,client,auth);
   } catch(error) {
     if(staleSnapTradeUser(error)) throw Object.assign(new BrokerUnavailable('SnapTrade no longer recognizes this brokerage link. Reconnect to resume syncing.'),{reconnect:true});
-    if(error instanceof BrokerUnavailable && (error.status===401 || error.status===403 || /disabled/i.test(error.detail ?? ''))) {
+    if(error instanceof BrokerUnavailable && (error.status===401 || error.status===403 || /disabled/i.test(error.detail ?? '') || noAccounts(error))) {
       const disabled=await disabledLink(client,auth).catch(()=>null);
       if(disabled) throw Object.assign(
         new BrokerUnavailable('SnapTrade authorization disabled. Reconnect your brokerage to resume syncing.'),{reconnect:true});
     }
     throw error;
+  }
+}
+
+const NO_ACCOUNTS='No investment accounts returned by SnapTrade. Check the brokerage connection.';
+// A disabled link often surfaces as an empty account list rather than a 401.
+const noAccounts=(error:BrokerUnavailable)=>error.message===NO_ACCOUNTS;
+
+/**
+ * Provisional journal rows for holdings that changed since an earlier sync on the same New York trading date.
+ * SnapTrade transaction history lags about a day; the official fill later replaces each row (settleProvisional).
+ * Older snapshots are skipped: their changes may already have official fills, which would double-count.
+ * shortcut: a second change to one ticker on the same day replaces the first row's text; merge rows if users trade a ticker repeatedly intraday.
+ */
+async function journalHoldingChanges(c:PoolClient,tenantId:string,previous:Map<string,{positions:SyncedPosition[];synced_at:Date|string}>,
+  snapshots:{id:string;positions:SyncedPosition[]}[],now=Date.now()) {
+  const today=marketDate(now);
+  await c.query('SAVEPOINT holdings_journal');
+  try {
+    for(const s of snapshots) {
+      const before=previous.get(s.id);
+      if(!before||marketDate(new Date(before.synced_at).getTime())!==today) continue;
+      for(const entry of positionChangeEntries(s.id,before.positions,s.positions,today)) {
+        // The official fill already arrived (same-day history): never add a second row for it.
+        const {rows}=await c.query(`SELECT 1 FROM journal WHERE user_id=$1 AND ticker=$2 AND traded_on=$3 AND source='broker'
+          AND source_ref LIKE $4 LIMIT 1`,[tenantId,entry.trade.ticker,today,'broker:'+s.id.replace(/[%_\\]/g,'\\$&')+':%']);
+        if(!rows.length) await upsertAutoJournal(c,tenantId,entry);
+      }
+    }
+    await c.query('RELEASE SAVEPOINT holdings_journal');
+  } catch(error) {
+    // Journaling is best effort: the holdings sync itself must still commit.
+    await c.query('ROLLBACK TO SAVEPOINT holdings_journal');
+    logBrokerError('journal.holdings',error);
   }
 }
 
@@ -290,13 +326,16 @@ async function pullAccounts(c:PoolClient,tenantId:string,client:ReturnType<typeo
       balances:normalizeBalances(balances.data),
       positions:rawPositions.map(p=>normalizePosition(p))});
   }
-  if(!snapshots.length) throw new BrokerUnavailable('No investment accounts returned by SnapTrade. Check the brokerage connection.');
+  if(!snapshots.length) throw new BrokerUnavailable(NO_ACCOUNTS);
+  const previous=new Map((await c.query<{account_id:string;positions:SyncedPosition[];synced_at:Date|string}>(
+    'SELECT account_id,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1',[tenantId])).rows.map(row=>[row.account_id,row]));
   for(const s of snapshots) await c.query(`INSERT INTO broker_portfolios(tenant_id,account_id,account,balances,positions)
     VALUES($1,$2,$3,$4,$5) ON CONFLICT (tenant_id,account_id) DO UPDATE SET
     account=EXCLUDED.account,balances=EXCLUDED.balances,positions=EXCLUDED.positions,synced_at=EXCLUDED.synced_at`,
     [tenantId,s.id,JSON.stringify(s.account),JSON.stringify(s.balances),JSON.stringify(s.positions)]);
   await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1 AND NOT (account_id=ANY($2::text[]))',
     [tenantId,[...accountIds]]);
+  await journalHoldingChanges(c,tenantId,previous,snapshots);
   return readPortfolio(c,tenantId);
 }
 

@@ -142,7 +142,7 @@ test('Autopilot put scans rank by Wheel quality and carry both return figures', 
   const row = (strike: number, bid: number, ask: number, delta: number) => ({
     symbol: 'AAPL270108P' + String(strike * 1000).padStart(8, '0'), kind: 'PUT' as const, strike, expiration: '2027-01-08', iv: .3,
     bid, ask, mark: (bid + ask) / 2, openInterest: 150, volume: 75, last: bid, delta, deltaSource: 'reported', gamma: null, theta: null,
-    vega: null, rho: null, itm: false, otm: true, pop: null});
+    vega: null, rho: null, itm: false, otm: true, pop: null, quoteAt: asOf});
   const engine: typeof marketDataEngine = {...marketDataEngine, async chain(symbol) {
     assert.ok(symbol);
     return {symbol, expiration: '2027-01-08', dataSource: 'live', provider: 'Test', spot: 100, marketState: 'open', asOf, retrievedAt: asOf,

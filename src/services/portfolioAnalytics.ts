@@ -65,10 +65,14 @@ const currencyOf = (value?: string | null) => value?.trim().toUpperCase() || 'Un
 
 // Account balances are independent of mark-to-market analytics. Never present
 // cash plus a partial list of positions as the broker's reported net equity.
+// A sub-account with no USD balance at all (e.g. Robinhood Crypto: empty balances, no as-of time) cannot report USD equity.
+// It is left out of the totals and listed in incompleteAccounts instead of blanking every total. An account that does
+// report a USD balance but leaves a field empty still makes that total null.
 export function syncedUsd(accounts: BrokerPortfolio[]) {
-  const rows = accounts.filter(a => !a.balances?.length ||
-    a.balances.some(b => !b.currency || currencyOf(b.currency) === 'USD') ||
-    (a.positions ?? []).some(p => currencyOf(p.currency) === 'USD'));
+  const usdBalance = (a: BrokerPortfolio) => !!a.balances?.some(b => !b.currency || currencyOf(b.currency) === 'USD');
+  const rows = accounts.filter(usdBalance);
+  const incomplete = accounts.filter(a => !usdBalance(a) &&
+    (!a.balances?.length || (a.positions ?? []).some(p => currencyOf(p.currency) === 'USD')));
   const sum = (values: (number | null)[]) => {
     if (!values.length || values.includes(null)) return null;
     const total = values.reduce<number>((s, v) => s + (v ?? 0), 0);
@@ -100,6 +104,8 @@ export function syncedUsd(accounts: BrokerPortfolio[]) {
     syncedAt:oldest(rows.map(a=>new Date(a.synced_at ?? '').getTime())),
     balancesAsOf:oldest(rows.map(a=>Date.parse(a.account?.dataFreshness?.balancesAsOf ?? ''))),
     positionsAsOf:oldest(rows.map(a=>Date.parse(a.account?.dataFreshness?.positionsAsOf ?? ''))),
+    partial:incomplete.length > 0 && rows.length > 0,
+    incompleteAccounts:incomplete.map(a => ({id:a.account_id, name:a.account?.name ?? ''})),
   };
 }
 const tickerOf = (position: BrokerPosition) => position.ticker?.trim().toUpperCase();

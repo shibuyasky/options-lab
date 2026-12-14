@@ -20,9 +20,8 @@ export async function windowLimit(scope:string,key:string,max:number,ms:number){
 
 export function createTenantLimiter({
   max = 60, windowMs = 60_000, maxTenants = 10_000, now = () => performance.now(),
-  redisLimit = windowLimit,
+  redisLimit = windowLimit, scope = 'session-user',
 } = {}) {
-  const scope = 'session-user';
   const buckets = new Map<string, number[]>();
   let nextSweep = 0;
   let redisRetryAt = 0;
@@ -65,6 +64,13 @@ export function createTenantLimiter({
 }
 
 export const tenantLimit = createTenantLimiter();
+// Signed-out quote tape (Practice spot, market home): per client IP, Redis-backed with an in-memory fallback.
+const tapeLimiter = createTenantLimiter({max: 120, scope: 'public-tape'});
+export function publicTapeLimit(headers: Record<string, string | string[] | undefined>, limiter = tapeLimiter) {
+  let ip: string;
+  try { ip = clientIP(headers); } catch { ip = 'unverified'; } // Off Vercel (local dev) every caller shares one bucket.
+  return limiter('ip:' + ip);
+}
 export function emergencyLimit(){const raw=process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE??'10000';const n=Number(raw);if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(n)||n>1000000)throw Error('Invalid emergency limit');return n;}
 export function exchangeLimiterConfigured() {
   if (process.env.VERCEL !== '1' || !rateLimitKey() || !redisConfig()) return false;

@@ -4,6 +4,8 @@ import {token} from '../security.ts';
 import {appOrigins,authorization,localOrigin,QuoteConnectionError,redeem,resource} from './robinhoodSession.ts';
 import {quoteTools,type QuoteTool} from './robinhoodTools.ts';
 import {robinhoodChain} from './robinhoodChain.ts';
+/** "application/json; charset=utf-8" → "application/json". */
+export const mediaType=(value:string|string[]|undefined)=>typeof value==='string'?value.split(';')[0].trim().toLowerCase():'';
 
 const ticker=z.string().regex(/^[A-Z][A-Z0-9.-]{0,14}$/);
 const selection=z.strictObject({symbol:ticker,expiration:z.iso.date().nullable()});
@@ -99,7 +101,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       }
       const binding=req.headers['x-options-session'];
       if(req.method!=='POST' || typeof binding!=='string' || !/^[a-f0-9]{64}$/.test(binding) ||
-        req.headers['content-type']!=='application/json') return send(403,{error:'Invalid session'});
+        mediaType(req.headers['content-type'])!=='application/json') return send(403,{error:'Invalid session'});
       if(Date.now()>=windowEnd) {windowEnd=Date.now()+60000;count=0;}
       if(++count>120) return send(429,{error:'Retry in one minute.'});
       let body='';

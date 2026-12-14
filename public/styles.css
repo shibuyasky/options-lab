@@ -280,7 +280,7 @@ form fieldset > button, form.surface > button { justify-self: start; }
 @keyframes rotate { to { transform: rotate(360deg); } }
 [data-state="error"], [data-tone="negative"] { color: #fb8296; background: var(--negative-bg); border-color: #f43f5e55; }
 [data-state="success"], [data-tone="positive"] { color: var(--mint); background: var(--positive-bg); border-color: #10b98155; }
-[data-tone="warning"] { color: var(--warning); background: var(--warning-bg); border-color: #f59e0b55; }
+[data-state="warning"], [data-tone="warning"] { color: var(--warning); background: var(--warning-bg); border-color: #f59e0b55; }
 .badge {
   display: inline-block;
   width: fit-content;

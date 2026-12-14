@@ -23,9 +23,12 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
   const now=at??Date.now(),state=marketState(now), review=state!=='open';
   const clock=review?lastRegularClose(now):now;
   const asOf=q.venue_last_trade_time,spot=numeric(q.last_trade_price);
-  const fresh=(time:string)=>{
-    const age=(review?clock:at??Date.now())-Date.parse(time);
-    return age>=0 && age<=120_000;
+  // Up to 5 s of forward clock skew between Robinhood and this host is tolerated. After the close, the closing cross
+  // can stamp a few seconds past 4:00 PM ET, and options trade until 4:15 PM ET (SPY/QQQ/IWM and Cboe late sessions).
+  const SKEW=5_000,LATE_OPTIONS=15*60_000;
+  const fresh=(time:string,option=false)=>{
+    const age=clock-Date.parse(time);
+    return age>=-(SKEW+(review&&option?LATE_OPTIONS:0)) && age<=120_000;
   };
   if(!spot || spot<=0 || !Number.isFinite(Date.parse(asOf))) throw new QuoteConnectionError('Missing timestamped underlying price.');
   if(!fresh(asOf)) throw new QuoteConnectionError(review
@@ -57,7 +60,7 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
         const quotes=new Map(rows(data.results??[]).map(r=>[r.quote?.instrument_id,r.quote]));
         for(const i of batch) {
           const quote=quotes.get(i.id);
-          if (!quote || !fresh(quote.updated_at)) continue;
+          if (!quote || !fresh(quote.updated_at,true)) continue;
           const kind=i.type==='put'?'PUT':'CALL',strike=Number(i.strike_price);
           const occ=symbol+expiration.slice(2).replaceAll('-','')+kind[0]+String(Math.round(strike*1000)).padStart(8,'0');
           const row=contractDetails({symbol:occ,expiration,kind,strike,multiplier:100,quoteAt:quote.updated_at,bid:numeric(quote.bid_price),

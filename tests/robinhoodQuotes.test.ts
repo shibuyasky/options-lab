@@ -321,3 +321,21 @@ test('connector serves only the registered Preview and production sites and retu
   assert.equal(done.location,productionOrigin+'/?wheel=robinhood&symbol=AAPL');
   assert.equal((await call('/status',productionOrigin)).body,'{"connected":true}');
 });
+
+test('review keeps 4:15 PM ET option quotes (SPY 16:14:55) and a closing cross stamped seconds after 4:00; live tolerates 5 s skew',async()=>{
+  const evening=Date.parse('2026-12-11T22:00:00Z');
+  const tool=(stockAt:string,quotes:Record<string,string>)=>async(name:string,args:Record<string,unknown>)=>{
+    if(name==='get_equity_quotes') return {results:[{quote:{symbol:'SPY',has_traded:true,state:'active',venue_last_trade_time:stockAt,last_trade_price:'600'}}]};
+    if(name==='get_option_chains') return {chains:[{id:'spy',symbol:'SPY',can_open_position:true,trade_value_multiplier:'100',
+      underlying_instruments:[{symbol:'SPY'}],expiration_dates:[expiration]}]};
+    if(name==='get_option_instruments') return {instruments:Object.keys(quotes).map((id,i)=>({id,chain_id:'spy',chain_symbol:'SPY',underlying_type:'equity',
+      expiration_date:expiration,trade_value_multiplier:'100',state:'active',tradability:'tradable',strike_price:String(590-i),type:'put'}))};
+    return {results:(args.instrument_ids as string[]).map(id=>({quote:{instrument_id:id,updated_at:quotes[id],bid_price:'5',ask_price:'5.1',delta:'-.2'}}))};
+  };
+  const review=await robinhoodChain(tool('2026-12-11T21:00:03Z',{late:'2026-12-11T21:14:55Z',after:'2026-12-11T21:20:10Z'}),'SPY',expiration,evening);
+  assert.equal(review.dataSource,'close');
+  assert.deepEqual(review.puts.map(p=>p.strike),[590],'16:14:55 kept, 16:20:10 dropped');
+  const live=await robinhoodChain(tool(new Date(now+4_000).toISOString(),{ahead:new Date(now+4_000).toISOString(),far:new Date(now+6_000).toISOString()}),'SPY',expiration,now);
+  assert.equal(live.dataSource,'live');
+  assert.deepEqual(live.puts.map(p=>p.strike),[590],'4 s ahead accepted, 6 s ahead rejected');
+});

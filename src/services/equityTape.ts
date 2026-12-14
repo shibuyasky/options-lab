@@ -2,13 +2,18 @@ import {MarketCache, withinDeadline} from './marketDataFeeds.ts';
 import {alpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
 
 type Chart={chart:{result?:{meta:{regularMarketPrice:number;regularMarketTime:number;chartPreviousClose:number;regularMarketDayHigh:number;regularMarketDayLow:number;symbol:string},timestamp?:number[],indicators:{quote:{close:(number|null)[]}[]}}[]}};
+/** Yahoo writes share classes with a dash (BRK-B); the app and brokers use a dot (BRK.B). */
+export const yahooSymbol=(symbol:string)=>symbol.replaceAll('.','-');
+const headers={'User-Agent':'Mozilla/5.0 (compatible; OptionsLab/1.0)',Accept:'application/json'};
 async function load(symbol:string){
+  const remote=yahooSymbol(symbol);
   const response=await withinDeadline(5000,async signal=>{
-    const r=await fetch('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?interval=1m&range=1d&includePrePost=true',{signal,redirect:'error'});
+    const r=await fetch('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(remote)+'?interval=1m&range=1d&includePrePost=true',{signal,redirect:'error',headers});
     return r.ok?await r.json() as Chart:null;
   });
   const value=response?.chart.result?.[0];
-  if(!value||value.meta.symbol!==symbol)return null;
+  // Match Yahoo's own spelling, then answer with the caller's symbol.
+  if(!value||value.meta.symbol!==remote)return null;
   const {meta}=value;
   const bars=(value.timestamp??[]).flatMap((t,i)=>{
     const price=value.indicators.quote[0]?.close[i];

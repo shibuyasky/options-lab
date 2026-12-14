@@ -1,5 +1,5 @@
 import {DAY_MS, marketDate} from '../market-date.ts';
-import {withinDeadline, finite, positive, nonnegative} from './marketDataFeeds.ts';
+import {withinDeadline, finite, positive, nonnegative, sameRoot} from './marketDataFeeds.ts';
 import type {FeedQuote, FeedContract} from './marketDataFeeds.ts';
 
 export const usesAlpaca = (env = process.env) => env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() === 'alpaca';
@@ -118,13 +118,13 @@ export function createAlpacaMarketData(env=process.env, fetcher:typeof fetch=fet
       if(!c||c.underlying_symbol!==symbol||!['call','put'].includes(c.type)||!/^\d{4}-\d{2}-\d{2}$/.test(c.expiration_date))return [];
       const strike=Number(c.strike_price);if(!(strike>0&&Number.isFinite(strike)))return [];
       return [{symbol:occ,kind:c.type==='put'?'PUT':'CALL',strike,expiration:c.expiration_date,
-        multiplier:c.root_symbol===symbol&&c.size==='100'?100:null,
+        multiplier:sameRoot(c.root_symbol,symbol)&&c.size==='100'?100:null,
         quoteAt:timestamp(q?.t),bid:nonnegative(q?.bp),ask:nonnegative(q?.ap),last:positive(s.latestTrade?.p),
         volume:volumes.get(occ)??null,openInterest:c.open_interest!=null&&/^\d+$/.test(c.open_interest)?Number(c.open_interest):null,
         iv:positive(s.impliedVolatility),delta:finite(s.greeks?.delta),gamma:finite(s.greeks?.gamma),
         theta:finite(s.greeks?.theta),vega:finite(s.greeks?.vega),rho:finite(s.greeks?.rho)}];
     });
-    const calendar = [...metadata.values()].filter(c => c.underlying_symbol===symbol && c.root_symbol===symbol &&
+    const calendar = [...metadata.values()].filter(c => sameRoot(c.underlying_symbol,symbol) && sameRoot(c.root_symbol,symbol) &&
       c.size==='100' && /^\d{4}-\d{2}-\d{2}$/.test(c.expiration_date)).map(c => c.expiration_date);
     return {quote:quotes[0] as FeedQuote,contracts,calendar};
   }

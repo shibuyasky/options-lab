@@ -17,6 +17,7 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] J-qa · Signed in on Preview: Sync, then open Journal. Expect a provisional "Bought 300 shares (synced holdings)" for same-day GEMI changes, replaced next day by "Bought shares" with the note kept. Check the header note when a crypto sub-account exists · `wheelLedger.ts` `syncWithJournal`, `journal.ts`
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
 - [x] M-qa · Automated in `audit:site`/`audit:mobile` (×, active ticker, double-click, Esc) at 1440×900 and 390×844 emulation; a physical phone is still untested · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
@@ -33,6 +34,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 · Claude · Auto-journal on broker sync (share fills, same-day provisional rows deduped by the official fill) plus Gemini Part 1 backend fixes (Robinhood 4:15 PM/skew, partial USD totals, tape throttle and BRK.B, reconnect paths, market-data freshness/ETF/backoff, autopilot Wheel gate, IV baseline bound).
 - [x] 2026-12-14 · Claude · Practice chains anchored to the real delayed spot (no hashed prices). Paper keeps the signed-in session state. Shared ticker/company autocomplete via `public/symbols.json` plus server search on Finder, Overview, Chain, Watchlist and Ctrl+K.
 - [x] 2026-12-14 · Codex · IV-hist daily IV30 persistence with 252 dates per ticker, batched reads and local fallback. Radar retries 429s and warns on unknown IV Rank. Healthy sync skips the authorization lookup.
 - [x] 2026-12-14 · Codex · P-qa extended at 1440×900 and 390×844. Needs Attention, Hold, two-leg rolls, closes, journal reconciliation, 10-row toggle, signed-in Paper routing, four snapshot dismissals and failed-sync preservation passed locally.

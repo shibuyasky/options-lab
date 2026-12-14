@@ -7,6 +7,8 @@ import type {BrokerPortfolio} from './portfolioAnalytics.ts';
 import {isUsdEquity} from './strategyScanner.ts';
 import {accountSnapshot, evaluateTrade, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
+import {lastRegularClose, marketState} from './marketCalendar.ts';
+import {liveTime} from './marketDataFeeds.ts';
 import {contractReturnPct, GOOD_SCORE, IVR_BAND, ivrInBand, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
 import type {WheelFlag} from './wheelScore.ts';
 
@@ -177,6 +179,20 @@ async function nearestChain(engine: typeof marketDataEngine, symbol: string, day
   return hasMarket(chain) ? chain : null;
 }
 
+// Wheel invariants (03-Wheel-Invariants), the same gate the browser applies to a pick.
+const WHEEL_MAX_DELTA = 0.30, WHEEL_MAX_DTE = 45;
+/**
+ * Market open: the contract quote must be live (under 2 minutes, 5 s skew). Market closed: an explicit last-close
+ * review, so the quote must sit at the last regular close (2 minutes before, up to 4:15 PM ET late option sessions).
+ */
+export function wheelQuoteUsable(row: Pick<Contract, 'quoteAt'>, chain: Pick<Chain, 'dataSource'>, now: number) {
+  const at = Date.parse(row.quoteAt ?? '');
+  if (!Number.isFinite(at)) return false;
+  if (marketState(now) === 'open') return chain.dataSource === 'live' && liveTime(now, at);
+  const close = lastRegularClose(now);
+  return at >= close - 120_000 && at <= close + 15 * 60_000 + 5_000;
+}
+
 function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], now: number, ivRank: number | null,
     hedgeTarget: number | null): Proposal[] {
   const {symbol, spot, expiration, provider, dataSource: source, asOf} = chain;
@@ -190,6 +206,9 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
     row.delta !== null && Math.abs(row.delta) >= .12 && Math.abs(row.delta) <= .40);
   const calls = eligible(chain.calls, row => row.strike > spot && row.bid! > 0 && row.bid! < spot &&
     row.delta !== null && row.delta >= .12 && row.delta <= .40);
+  const wheelRow = (row: Contract) => row.delta !== null && row.deltaSource === 'reported' &&
+    Math.abs(row.delta) > 0 && Math.abs(row.delta) <= WHEEL_MAX_DELTA && wheelQuoteUsable(row, chain, now);
+  const wheelWindow = dte > 0 && dte <= WHEEL_MAX_DTE;
   for (const account of accounts) {
     const {account_id: accountId} = account;
     const snapshot = accountSnapshot(account, now);
@@ -230,10 +249,11 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
     } else if (plan.intent !== 'hedge') {
       // Wheel pick gate, same as the browser: a known IV Rank must be 30–70; unknown only warns.
       if (ivRank !== null && !ivrInBand(ivRank)) continue;
+      if (!wheelWindow) continue;
       const hasShares = equityShares(account, symbol);
       const scanCalls = hasShares && plan.intent !== 'puts';
       const scanPuts = plan.intent !== 'calls' && !(plan.intent === 'wheel' && hasShares);
-      for (const row of [...(scanCalls ? calls : []), ...(scanPuts ? puts : [])]) {
+      for (const row of [...(scanCalls ? calls : []), ...(scanPuts ? puts : [])].filter(wheelRow)) {
         const covered = row.kind === 'CALL';
         const strategy = covered ? 'covered-call' : 'cash-secured-put';
         const legs = [makeLeg(row, 'sell')];
@@ -246,12 +266,12 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
         const credit = legs[0].limit * 100, collateral = (covered ? spot : row.strike) * 100;
         const rated = wheelScore({absDelta: Math.abs(row.delta!), return30dPct: return30dPct(credit, collateral, expirationDays),
           spreadPct: spreadPct(row.bid, row.ask), openInterest: row.openInterest, volume: row.volume});
+        if (rated.score < GOOD_SCORE) continue;
         const wheel = {score: rated.score, flags: rated.flags,
           contractReturnPct: contractReturnPct(credit, collateral), return30dPct: return30dPct(credit, collateral, expirationDays)};
         checks.push(ivRank === null ? {code: 'iv_rank', status: 'warning', message: 'IV Rank unavailable (regime unverified).'} :
           check('iv_rank', true, `IV Rank ${ivRank} is within ${IVR_BAND.low}–${IVR_BAND.high}.`));
-        checks.push({code: 'wheel_quality', status: rated.score >= GOOD_SCORE ? 'pass' : 'warning',
-          message: `Wheel quality score ${rated.score}% (Good is ${GOOD_SCORE}% or higher).`});
+        checks.push(check('wheel_quality', true, `Wheel quality score ${rated.score}% (Good is ${GOOD_SCORE}% or higher), |Δ| ${Math.abs(row.delta!).toFixed(2)} ≤ ${WHEEL_MAX_DELTA}, ${expirationDays} DTE.`));
         result.push({...base, strategy, legs, lots: 1, capital, stockShares, checks, ticket, wheel,
           ...proposalMetrics(spot, dte, legs, stockShares, 1, capital)});
       }

@@ -409,7 +409,8 @@ function setupJournal(api) {
     header.append(badges);
     left.append(header);
     if (trade) {
-      const facts = [trade.action, trade.contracts && `${trade.contracts} × ${trade.side === 'PUT' ? 'put' : 'call'}`,
+      const facts = [trade.action, trade.side === 'SHARES' ? Number.isFinite(trade.shares) && `${trade.shares} shares` + (Number.isFinite(trade.price) ? ' @ ' + money(trade.price) : '') :
+        trade.contracts && `${trade.contracts} × ${trade.side === 'PUT' ? 'put' : 'call'}`,
         Number.isFinite(trade.strike) && 'strike ' + money(trade.strike), trade.expiration && 'exp ' + dateLabel(trade.expiration),
         Number.isFinite(trade.credit) && 'credit ' + money(trade.credit),
         Number.isFinite(trade.monthlyYieldPct) && trade.monthlyYieldPct.toFixed(2) + '% / 30d',
@@ -671,6 +672,8 @@ export function setupWorkspaceTabs(api, table) {
       target.focus();
     },
     setUser: userId => tools.get('tab-alerts').setUser(userId),
+    // A brokerage sync may have journaled new fills: reload the journal if it is on screen.
+    journalChanged() { if (tabs[selected]?.id === 'tab-journal') void tools.get('tab-journal').load(); },
     reset() { tools.forEach(tool => tool.reset()); select(0, false); },
   };
 }

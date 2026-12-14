@@ -1,7 +1,7 @@
 import {blackScholes} from './blackScholes.ts';
 import {DAY_MS as day, marketDate, optionDte} from '../market-date.ts';
 import {createAlpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
-import {tradierKey} from './marketDataFeeds.ts';
+import {epochMs, liveTime, tradierKey} from './marketDataFeeds.ts';
 
 export {optionDte} from '../market-date.ts';
 export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
@@ -159,7 +159,8 @@ class TradierOptionChainProvider implements OptionChainProvider {
       return {...metadata, available: false, underlying: null, expirations: [], contracts: [],
         reason: 'Tradier did not return an underlying price for this ticker.'};
     }
-    const timestamp = new Date(numberOrNull(quote?.trade_date) ?? NaN);
+    const tradeDate = numberOrNull(quote?.trade_date);
+    const timestamp = new Date(tradeDate === null ? NaN : epochMs(tradeDate));
     const underlying = {price, bid: numberOrNull(quote?.bid), ask: numberOrNull(quote?.ask), source: sourceLabel,
       asOf: Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : null};
     const dates = asArray(expirationResponse?.expirations?.date);
@@ -187,8 +188,8 @@ export function createOptionChainProvider(env = process.env, {
         underlying:{price:quote.price,bid:quote.bid,ask:quote.ask,asOf:quote.asOf,source:'Alpaca SIP'},
         expirations:[...new Set(contracts.map(c=>c.expiration))].sort(),contracts:contracts.map(c=>({
           symbol:c.symbol,kind:c.kind,strike:c.strike,expiration:c.expiration,contractSize:c.multiplier??null,
-          bid:c.quoteAt&&now-Date.parse(c.quoteAt)>=0&&now-Date.parse(c.quoteAt)<=120000?c.bid:null,
-          ask:c.quoteAt&&now-Date.parse(c.quoteAt)>=0&&now-Date.parse(c.quoteAt)<=120000?c.ask:null,
+          bid:c.quoteAt&&liveTime(now,Date.parse(c.quoteAt))?c.bid:null,
+          ask:c.quoteAt&&liveTime(now,Date.parse(c.quoteAt))?c.ask:null,
           volume:c.volume,openInterest:c.openInterest,estimatedPrice:null,impliedVolatility:c.iv,
           greeks:{delta:c.delta,gamma:c.gamma,theta:c.theta,vega:c.vega,rho:c.rho}}))};
     }};

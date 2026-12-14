@@ -19,18 +19,20 @@ function quote(symbol: string, kind: 'CALL' | 'PUT', strike: number, bid: number
   return {symbol: symbol + '270108' + kind[0] + String(strike * 1000).padStart(8, '0'),
     kind, strike, expiration: expiry, iv: .3, bid, ask, mark: (bid + ask) / 2,
     openInterest: 150, volume: 75, last: bid, delta, deltaSource:'reported', gamma: null, theta: null, vega: null, rho: null,
-    itm: false, otm: true, pop: null};
+    itm: false, otm: true, pop: null, quoteAt: asOf};
 }
 
-function market(dataSource: 'live' | 'simulated' = 'live', ivRank = 65): typeof marketDataEngine {
+// qualifying: premiums rich enough for the Wheel gate (score ≥ 65); the defaults stay for the hedge and spread math.
+function market(dataSource: 'live' | 'simulated' = 'live', ivRank = 65, qualifying = false): typeof marketDataEngine {
+  const [call, put] = qualifying ? [[3.40, 3.50], [3.40, 3.50]] : [[1.80, 1.90], [2.30, 2.45]];
   return {
     ...marketDataEngine,
     async chain(symbol) {
       assert.ok(symbol);
       return {symbol, expiration: expiry, dataSource, provider: 'Test market data', spot: 100,
         marketState: 'open', asOf, retrievedAt: asOf, expirations: [{date: expiry, dte: 29, type: 'weekly'}],
-        calls: [quote(symbol, 'CALL', 107, 1.80, 1.90, .25), quote(symbol, 'CALL', 112, 1.15, 1.20, .15)],
-        puts: [quote(symbol, 'PUT', 93, 2.30, 2.45, -.25), quote(symbol, 'PUT', 88, 1.01, 1.08, -.10)]};
+        calls: [quote(symbol, 'CALL', 107, call[0], call[1], .25), quote(symbol, 'CALL', 112, 1.15, 1.20, .15)],
+        puts: [quote(symbol, 'PUT', 93, put[0], put[1], -.25), quote(symbol, 'PUT', 88, 1.01, 1.08, -.10)]};
     },
     async overview() {
       return {marketState: 'open', dataSource: 'live', retrievedAt: asOf,
@@ -48,7 +50,7 @@ function market(dataSource: 'live' | 'simulated' = 'live', ivRank = 65): typeof 
 
 test('Autopilot ranks market-based tickets and enforces account and quote provenance', async () => {
   const input = autopilotInput.parse({preset: 'idle', symbols: ['AAPL']});
-  const result = await runAutopilot(input, [account], market(), now);
+  const result = await runAutopilot(input, [account], market('live', 65, true), now);
   assert.equal(result.source, 'preset');
   assert.deepEqual(result.proposals.map(proposal => proposal.strategy).sort(), ['cash-secured-put', 'covered-call']);
   assert.ok(result.proposals[0].ev! >= result.proposals[1].ev!);
@@ -58,24 +60,24 @@ test('Autopilot ranks market-based tickets and enforces account and quote proven
     assert.ok(proposal.checks.every(row => row.status !== 'blocked'));
     assert.equal(proposal.accountId, account.account_id);
   }
-  const stale = await runAutopilot(input, [{...account, synced_at: new Date(now - 3_600_000)}], market(), now);
+  const stale = await runAutopilot(input, [{...account, synced_at: new Date(now - 3_600_000)}], market('live', 65, true), now);
   assert.ok(stale.proposals.length > 0);
   assert.ok(stale.proposals.every(proposal => proposal.checks.some(row => row.code === 'account_snapshot' && row.status === 'blocked')));
-  const simulated = await runAutopilot(input, [account], market('simulated'), now);
+  const simulated = await runAutopilot(input, [account], market('simulated', 65, true), now);
   assert.deepEqual(simulated.proposals, []);
 });
 
 test('Autopilot Wheel proposals: known IV Rank must be 30–70 (same as the browser); unknown only warns', async () => {
   const input = autopilotInput.parse({preset: 'wheel', symbols: ['AAPL']});
-  const inBand = await runAutopilot(input, [account], market('live', 65), now);
+  const inBand = await runAutopilot(input, [account], market('live', 65, true), now);
   assert.ok(inBand.proposals.length > 0);
   assert.ok(inBand.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'pass')));
   for (const ivRank of [20, 85]) {
-    const out = await runAutopilot(input, [account], market('live', ivRank), now);
+    const out = await runAutopilot(input, [account], market('live', ivRank, true), now);
     assert.deepEqual(out.proposals, [], 'IV Rank ' + ivRank);
     assert.match(out.message, new RegExp('No Wheel pick outside IV Rank 30–70: AAPL \\(IV Rank ' + ivRank + '\\)'));
   }
-  const unknown = await runAutopilot(input, [account], market('live', null as unknown as number), now);
+  const unknown = await runAutopilot(input, [account], market('live', null as unknown as number, true), now);
   assert.ok(unknown.proposals.length > 0, 'unknown IV Rank warns, never blocks');
   assert.ok(unknown.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'warning' && /regime unverified/.test(c.message))));
 });
@@ -103,7 +105,7 @@ test('the configured model interprets commands while account data and quote sele
       content: JSON.stringify({intent: 'calls', symbols: ['AAPL', 'SPY'], days: 30}),
     }}]});
   };
-  const result = await runAutopilot({prompt}, [account], market(), now,
+  const result = await runAutopilot({prompt}, [account], market('live', 65, true), now,
     {OPENAI_API_KEY: 'test-key'}, reply);
   assert.equal(result.source, 'model');
   assert.deepEqual(result.proposals.map(row => row.ticker), ['AAPL']);
@@ -222,4 +224,26 @@ test('position hedges never sell more shares or call delta than the holding carr
   const result = await runAutopilot({preset: 'hedge'}, [wide], market(), now);
   assert.deepEqual(result.proposals.map(p => p.ticker), names.slice(0, 4));
   assert.match(result.message, /Showing the largest 4 of 5 long holdings by market value/);
+});
+test('Autopilot Wheel picks obey |Δ| ≤ 0.30, reported delta, 1–45 DTE, score ≥ 65 and live/last-close quotes', async () => {
+  const input = autopilotInput.parse({preset: 'puts', symbols: ['AAPL']});
+  const put = (strike: number, delta: number, extra: Record<string, unknown> = {}) => ({...quote('AAPL', 'PUT', strike, 3.40, 3.50, delta), ...extra});
+  const engine = (puts: unknown[], {expiration = expiry, dte = 29, at = now} = {}): typeof marketDataEngine => ({...market('live', 65, true),
+    async chain(symbol) {
+      return {symbol, expiration, dataSource: 'live', provider: 'Test', spot: 100, marketState: 'open', asOf: new Date(at).toISOString(),
+        retrievedAt: new Date(at).toISOString(), expirations: [{date: expiration, dte, type: 'weekly'}], calls: [], puts} as never;
+    }});
+  const strikes = async (puts: unknown[], options?: Parameters<typeof engine>[1], at = now) =>
+    (await runAutopilot(input, [account], engine(puts, options), at)).proposals.map(p => p.legs[0].strike);
+  assert.deepEqual(await strikes([put(93, -.25), put(95, -.35)]), [93], '|Δ| 0.35 is excluded');
+  assert.deepEqual(await strikes([put(93, -.25, {deltaSource: 'modeled'})]), [], 'modeled delta is excluded');
+  assert.deepEqual(await strikes([put(93, -.25, {bid: 2.30, ask: 2.45})]), [], 'score below 65 is excluded');
+  assert.deepEqual(await strikes([put(93, -.25, {quoteAt: new Date(now - 3 * 60_000).toISOString()})]), [], 'quote older than 2 minutes');
+  const far = '2027-02-12', farNow = Date.parse('2026-12-10T16:00:00Z');
+  assert.deepEqual(await strikes([put(93, -.25, {expiration: far, symbol: 'AAPL270212P00093000'})], {expiration: far, dte: 64}, farNow), [], 'DTE above 45');
+  // Market closed: only an explicit last-close quote (at the 4:00 PM ET close, or until 4:15 PM) is usable.
+  const evening = Date.parse('2026-12-10T23:30:00Z');
+  const closeQuote = {quoteAt: '2026-12-10T21:14:00Z', expiration: expiry};
+  assert.deepEqual(await strikes([put(93, -.25, closeQuote)], {at: evening}, evening), [93], 'last-close review quote');
+  assert.deepEqual(await strikes([put(93, -.25, {quoteAt: '2026-12-10T18:00:00Z'})], {at: evening}, evening), [], 'midday quote is not a close');
 });
