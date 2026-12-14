@@ -260,7 +260,7 @@ test('startup and callback returns never replay stored login intent', async () =
         URLSearchParams, location: {search, assign: unexpectedRedirect},
         localStorage: storage(stores[0]), sessionStorage: storage(stores[1]),
         transactionKey: 'options-lab.pkce', redirectUri: 'https://options.example/',
-        history: {replaceState() {}}, paperWorkspace: {hidden: true}, AuthRequestError: Error,
+        history: {replaceState() {}}, paperWorkspace: {hidden: true}, AuthRequestError: Error, initialHash: '',
         async completeLogin(params: URLSearchParams) {
           callbacks++;
           assert.equal(stores[1].has('options-lab.pkce'), params.has('code') || params.has('state'));

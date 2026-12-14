@@ -56,3 +56,13 @@ test('missing or nonpositive paper equity never fabricates allocation percentage
   assert.equal(impact.concentration,null);
   assert.ok(impact.warnings.includes('Insufficient cash'));
 });
+
+test('existing covered calls deliver their shares in the assignment concentration; zero equity stays finite',()=>{
+  const call={...put,kind:'CALL',strike:110,mark:2};
+  // 100 owned + 100 from the new put − 100 called away by the existing call = 100 shares · $100 on $100k.
+  assert.equal(portfolioImpact(put,{...account,trades:[call]}).concentration,10);
+  const multi=portfolioImpact({...put,contracts:3},{...account,net:-500,power:0,trades:[{...call,contracts:2}],holdings:[{ticker:'XYZ',shares:200}]});
+  assert.deepEqual([multi.allocation,multi.concentration,multi.assignment],[null,null,30000]);
+  assert.ok([multi.remaining,multi.down10,multi.down20].every(Number.isFinite));
+  assert.deepEqual(multi.warnings,['Insufficient cash']);
+});

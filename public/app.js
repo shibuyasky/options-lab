@@ -366,6 +366,7 @@ async function initialize() {
     }
   }
   if (paperWorkspace.hidden) await renderSession(message);
+  if (initialHash) routeHash(initialHash);
 }
 
 
@@ -735,7 +736,13 @@ async function syncBrokerage(afterConnection = false) {
       liveBackoffMs = Math.min(liveBackoffMs * 2, 60 * 60 * 1000);
       if (afterConnection) await loadBrokerage();
       else scheduleLiveSyncLoop();
-      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message, 'error');
+      // The last synced holdings stay on screen; only the status changes.
+      if (!signal.aborted && error.data?.reconnect) {
+        brokerConnection.textContent = 'Reconnect needed';
+        brokerConnection.dataset.tone = 'warning';
+        connectBroker.hidden = false;
+      }
+      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message + ' Showing your last synced holdings.', 'error');
     }
   } finally {
     if (!signal.aborted) {
@@ -1023,6 +1030,8 @@ const paper = setupPaperWorkspace(account => terminal.setAccount(account), (tick
   document.querySelector('#wheel-radar-form textarea').value = ticker;
   void paperDesk.scan([ticker],document.getElementById('wheel-radar-results'),document.getElementById('wheel-radar-status'),null,'CALL');
 });
+// Read before showStack's default rewrites the hash: only a hash the user opened should route on load.
+const initialHash = location.hash.slice(1);
 const mainContent = document.getElementById('main-content');
 const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
 /** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
@@ -1051,7 +1060,13 @@ for (const [i, tab] of stackTabs.entries()) {
     next.focus();
   });
 }
-window.addEventListener('hashchange', () => showStack(location.hash.slice(1)));
+/** #paper opens the Paper workspace (and its mode toggle); #finder and #chain open the lab inside Live or the signed-out stack. */
+function routeHash(name) {
+  if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
+  if ((name === 'finder' || name === 'chain') && !workspace.hidden) { openOptionLab(name); return true; }
+  return showStack(name);
+}
+window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
 // Scroll offsets include the pinned tab bar; 0 when it is hidden (signed in).
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
@@ -1126,6 +1141,7 @@ const terminal = setupTerminal({
     stagedGuardrail.clear();
     optionLab.setMode(mode);
     if (mode === 'live') {
+      if (location.hash === '#paper') history.replaceState(null, '', location.pathname + location.search);
       document.getElementById('live-option-lab').append(optionLabRoot);
       document.getElementById('live-lab-staged').append(stagedGuardrailRoot);
     } else {

@@ -59,6 +59,7 @@ function usable(t,r) {
     calendarDays(r.expiration,now) >= 0;
 }
 
+const ROLL_LIMIT = 10;
 export function setupManagement(paper,api,active,render,changed) {
   const queue = document.getElementById('paper-attention');
   const dialog = node('dialog',undefined,'contract-review');
@@ -174,17 +175,29 @@ export function setupManagement(paper,api,active,render,changed) {
       const {chains,missing} = await scanWheelDates(first,load,signal);
       if (signal.aborted || !has(t)) return;
       const rows = rate(chains).filter(r=>usable(t,r));
-      const choices = t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length).map(i=>i.row) :
-        rows.filter(r=>r.expiration > t.expiration && !r.reasons.length && r.bid > 0)
+      // Most relevant first: nearest later expiration, then the strike closest to the current one.
+      const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length).map(i=>i.row) :
+        rows.filter(r=>r.expiration > t.expiration && !r.reasons.length && r.bid > 0))
           .sort((a,b)=>a.dte-b.dte || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
       status.textContent = (choices.length ? 'Buyback ask '+money(current.ask)+' · Later expirations through 45 DTE' :
         'No later eligible contracts through 45 DTE.')+(missing.length ? ' Some dates unavailable.' : '');
-      for (const row of choices) {
+      const items = choices.map((row,i) => {
         const net = Math.round((row.bid-current.ask)*100*t.contracts);
         const item = node('article',undefined,'paper-alert');
+        item.hidden = i >= ROLL_LIMIT;
         item.append(node('strong',label(row)),node('p',(net >= 0 ? 'Credit ' : 'Debit ')+money(Math.abs(net))),
           action('Review paper roll',()=>ticket(t,current,row)));
-        dialog.append(item);
+        return item;
+      });
+      dialog.append(...items);
+      if (items.length > ROLL_LIMIT) {
+        const more = action('Show all '+items.length+' rolls',()=>{
+          for (const item of items) item.hidden = false;
+          more.remove();
+          items[ROLL_LIMIT].querySelector('button').focus();
+        });
+        more.className = 'roll-show-all';
+        dialog.append(more);
       }
     } catch {
       if (!signal.aborted) status.textContent = 'Could not refresh this contract. Check source, expiry and market hours.';

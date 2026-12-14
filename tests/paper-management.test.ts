@@ -61,3 +61,47 @@ test('covered debit roll keeps the exact lot locked through call-away',()=>{
   assert.equal(ledger.assign('C2',day).pnl,1800);
   assert.equal(ledger.snapshot().realized,1790);
 });
+
+test('a hold suppresses only its exact reason; a later R5, stale quote or expiry resurfaces the trade',()=>{
+  const held='21 DTE · Review now';
+  assert.equal(attention([{...put,held}],now).length,0);
+  const stale=attention([{...put,held,markAt:new Date(now-120000).toISOString()}],now);
+  assert.equal(stale.length,1);assert.match(stale[0].reason,/^Stale quote/);assert.equal(stale[0].priority,2);
+  const r5=attention([{...put,held,kind:'CALL',spot:99,intrinsic:0,latest:{spot:108,bid:8.1},mark:8.3,exDividend:{date:'2026-12-16',amount:1}}],now);
+  assert.equal(r5.length,1);assert.match(r5[0].reason,/^R5/);assert.equal(r5[0].priority,1);
+  const expiring=attention([{...put,held,expiration:day}],now);
+  assert.equal(expiring.length,1);assert.equal(expiring[0].priority,0);
+});
+
+test('multi-lot covered call roll keeps both lots locked once, then a close releases them exactly once',()=>{
+  const ledger=createPaperLedger();
+  assert.ok(ledger.record(put));
+  assert.ok(ledger.record({...put,id:'P1b',strike:104}));
+  assert.ok(ledger.assign(put.id,day));assert.ok(ledger.assign('P1b',day));
+  assert.deepEqual(ledger.snapshot().holdings.map(({shares,available}:any)=>[shares,available]),[[200,2]]);
+  const call={...put,id:'C1',kind:'CALL',strike:110,contracts:2};
+  assert.ok(ledger.record(call));
+  assert.equal(ledger.snapshot().trades[0].cover.length,2);
+  const extra={...call,id:'CX',contracts:1};
+  assert.equal(ledger.record(extra),false);
+  const before=JSON.stringify(ledger.snapshot());
+  const roll={...call,id:'C2',expiration:'2027-01-08',strike:115,bid:1,ask:1.15};
+  for(const bad of [{...roll,strike:109},{...roll,contracts:1},{...roll,expiration:call.expiration}]){
+    assert.equal(ledger.close(call.id,2.1,day,bad),false);
+    assert.equal(JSON.stringify(ledger.snapshot()),before);
+  }
+  assert.ok(ledger.close(call.id,2.1,day,roll));
+  let s=ledger.snapshot();
+  assert.equal(s.holdings[0].available,0);
+  assert.equal(s.trades[0].cover,s.journal[1].cover);
+  assert.equal(ledger.record(extra),false);
+  assert.equal(ledger.close(call.id,2.1,day),false);
+  assert.equal(ledger.close('C2',1.15,day).type,'Closed');
+  s=ledger.snapshot();
+  assert.deepEqual([s.holdings[0].shares,s.holdings[0].available,s.trades.length],[200,2,0]);
+  assert.equal(ledger.close('C2',1.15,day),false);
+  assert.equal(ledger.snapshot().holdings[0].available,2);
+  // Credits 400 + 200 − roll debit 420 − close debit 230 = −50 realized on the calls.
+  assert.equal(s.realized,-50);
+  assert.ok(ledger.record({...call,id:'C3'}));
+});

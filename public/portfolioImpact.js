@@ -25,7 +25,8 @@ export function portfolioImpact(r,account) {
   const put = r.kind === 'PUT';
   const reserve = put ? committed(r) : 0;
   const assignment = trades.reduce((sum,t)=>sum+(t.kind === 'PUT' ? committed(t) : 0),reserve);
-  const assignedShares = same.reduce((n,t)=>n+(t.kind === 'PUT' ? shares(t) : 0),owned+(put ? 1 : -1)*shares(r));
+  // Full assignment: puts add shares; every short call (each backed by owned lots) delivers its shares.
+  const assignedShares = same.reduce((n,t)=>n+(t.kind === 'PUT' ? 1 : -1)*shares(t),owned+(put ? 1 : -1)*shares(r));
   const pct = value => net > 0 ? 100*value/net : null;
   const concentration = pct(Math.max(0,assignedShares)*r.spot);
   const remaining = power-reserve+Math.round(r.bid*100)*(r.contracts ?? 1);

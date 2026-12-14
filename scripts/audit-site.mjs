@@ -16,7 +16,7 @@ const report={scope:preview ? preview.origin : 'Local Chromium, fixture market a
 const addError=(where,message)=>report.errors.push({where,message:String(message).slice(0,600)});
 const root=path.resolve('public');
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
-let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0;
+let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note.
 const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
   createdAt:'2026-12-11T15:00:00Z',updatedAt:'2026-12-11T15:00:00Z',
@@ -29,6 +29,8 @@ const api=(route,q)=>{
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
     case 'auth/session':return {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
     case 'brokers/sync':
+      if(syncFailure)return {status:503,body:{error:syncFailure,data:{reconnect:true}}};
+    // falls through
     case 'portfolio':{
       const pulled = route==='brokers/sync';
       if(pulled) syncCount++;
@@ -81,7 +83,11 @@ const api=(route,q)=>{
 const server=createServer(async(req,res)=>{
   const u=new URL(req.url,'http://localhost');
   try{
-    if(u.pathname.startsWith('/api/')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify(api(u.pathname.slice(5),u.searchParams)));return;}
+    if(u.pathname.startsWith('/api/')){
+      let out=api(u.pathname.slice(5),u.searchParams);
+      if(out?.status>=400){res.statusCode=out.status;out=out.body;}
+      res.setHeader('Content-Type','application/json');res.end(JSON.stringify(out));return;
+    }
     const filename=path.resolve(root,'.'+u.pathname+(u.pathname.endsWith('/')?'index.html':''));
     if(!filename.startsWith(root+path.sep))throw Error('Invalid asset');
     const data=await readFile(filename);res.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css'})[path.extname(filename)]||'application/octet-stream');res.end(data);
@@ -105,7 +111,7 @@ try{
     const p=m.params;
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
-    if(m.method==='Network.responseReceived'&&p.response.status>=400)addError(step,p.response.status+' '+new URL(p.response.url).pathname);
+    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
     if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
       const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
       headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
@@ -236,6 +242,20 @@ try{
   assert.match(await evaluate("document.querySelector('#account-age').textContent"),/Broker 1d ago/);
   assert.match(await evaluate("document.querySelector('#broker-snapshot').textContent"),/Positions 1d ago/);
   report.checks.push(step);
+  step='Failed sync keeps the last synced holdings and shows the reason';
+  syncFailure='Brokerage link not found. Reconnect your brokerage to resume syncing.';
+  await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('#sync-broker').click()");
+  await until("document.querySelector('#broker-status').textContent.startsWith('Sync failed. Brokerage link not found.')");
+  assert.equal(await evaluate("document.querySelector('#account-net').textContent"),'$7,315.50');
+  assert.equal(await evaluate("document.querySelector('#broker-connection').textContent"),'Reconnect needed');
+  assert.equal(await evaluate("document.querySelector('#connect-broker').hidden"),false);
+  assert.match(await evaluate("document.querySelector('#broker-tables').textContent"),/NVDA/);
+  assert.doesNotMatch(await evaluate("document.querySelector('#broker-tables').textContent"),/No synced holdings/);
+  await renderCheck(step);
+  syncFailure=null;
+  await evaluate("document.querySelector('#sync-broker').click()");
+  await until("document.querySelector('#broker-connection .live-badge') && !document.querySelector('#sync-broker').disabled");
+  report.checks.push(step);
   step='Synced time, Pause/Resume and Moved Only';
   await evaluate("document.querySelector('#tab-portfolio').click()");
   await until("document.querySelector('#broker-connection .live-badge .live-dot') && /^Synced /.test(document.querySelector('#broker-snapshot').textContent) && document.querySelector('#toggle-moved-only')");
@@ -271,6 +291,8 @@ try{
   await evaluate("document.querySelector('.brand').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
   assert.equal(await evaluate(marketHidden),true);
   await evaluate("document.querySelector('.brand').click();document.querySelector('#market-hide').click()");
+  assert.equal(await evaluate(marketHidden),true);
+  await evaluate("document.querySelector('.brand').click();document.querySelector('#market-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
   assert.equal(await evaluate(marketHidden),true);
   // Duplicate ids let a second element silently take another's updates (the old #market-close clash).
   assert.deepEqual(await evaluate("JSON.stringify([...document.querySelectorAll('[id]')].map(e=>e.id).filter((id,i,all)=>all.indexOf(id)!==i))"),'[]');
@@ -513,6 +535,17 @@ try{
   await evaluate("document.querySelector('#tab-strategy').click(); document.querySelector('#wheel-cat-csp').click();document.querySelector('#lab-symbol').value='MSFT';document.querySelector('#lab-symbol-form').requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for MSFT') && document.querySelector('#wheel-best-card').textContent.includes('older than two minutes')");
   quoteAge=0;
+  report.checks.push(step);
+  step='Direct #paper load opens the Paper workspace and mode';
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin+'/#paper'});
+  await until("document.querySelector('#paper-workspace')?.hidden===false && document.querySelector('#mode-paper').getAttribute('aria-pressed')==='true' && document.querySelector('#mode-live').getAttribute('aria-pressed')==='false' && location.hash==='#paper'");
+  assert.equal(await evaluate("document.querySelector('#workspace').hidden"),true);
+  await renderCheck(step);
+  await evaluate("location.hash='#chain'");
+  await until("document.querySelector('#stack-tab-chain').getAttribute('aria-selected')==='true' && document.querySelector('#main-content').dataset.stack==='chain'");
+  await evaluate("location.hash='#paper'");
+  await until("document.querySelector('#stack-tab-paper').getAttribute('aria-selected')==='true' && document.querySelector('#paper-workspace').hidden===false");
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';

@@ -7,7 +7,7 @@ import type {PoolClient} from 'pg';
 import {hash,seal,token,unseal,ValidationError} from '../security.ts';
 import type {CredentialEnvelope} from '../types.ts';
 
-export class BrokerUnavailable extends Error { status?: number; code?: string; detail?: string; }
+export class BrokerUnavailable extends Error { status?: number; code?: string; detail?: string; reconnect?: boolean; }
 const requestOptions = {timeout: 8_000, maxRedirects: 0};
 
 function safeMessage(value:unknown,secrets:readonly string[]=[]):string|undefined {
@@ -19,9 +19,12 @@ function safeMessage(value:unknown,secrets:readonly string[]=[]):string|undefine
   for(const secret of secrets) if(secret) message=message.split(secret).join('[redacted]');
   return message.replace(/((?:userSecret|consumerKey|authorization|password|token)["']?\s*[:=]\s*)[^,\s}]+/gi,'$1[redacted]').slice(0,1000);
 }
+type SdkError={message?:unknown;code?:unknown;status?:unknown;responseBody?:unknown;response?:{status?:unknown;data?:unknown}};
+// snaptrade-typescript-sdk throws SnaptradeError {status, responseBody}; raw axios errors carry {response:{status,data}}.
+const errorBody=(e:SdkError)=>e?.responseBody ?? e?.response?.data;
 export function logBrokerError(operation:string,error:unknown,secrets:readonly string[]=[] ) {
-  const e=error as {message?:unknown;code?:unknown;status?:unknown;response?:{status?:unknown;data?:unknown}};
-  const body=e?.response?.data;
+  const e=error as SdkError;
+  const body=errorBody(e);
   const response=body && typeof body==='object' ? body as Record<string,unknown> : {};
   console.error(JSON.stringify({
     event:'broker_operation_failed',operation,
@@ -35,12 +38,15 @@ async function sdkCall<T>(operation:string,call:()=>Promise<T>,secrets:readonly 
   try {return await call();}
   catch(error){
     logBrokerError(operation,error,secrets);
-    const e=error as {status?:unknown;response?:{status?:unknown;data?:{code?:unknown;detail?:unknown}}};
+    const e=error as SdkError;
     const status=Number(e?.response?.status ?? e?.status);
-    const {code,detail}=e?.response?.data ?? {};
-    // SnapTrade's own error code and detail (never logged or returned) let callers tell user errors from platform errors.
-    throw Object.assign(new BrokerUnavailable('SnapTrade request failed'),Number.isInteger(status)?{status}:{},
-      typeof code==='string'?{code}:Number.isInteger(code)?{code:String(code).padStart(4,'0')}:{},typeof detail==='string'?{detail}:{});
+    const body=errorBody(e);
+    const {code,detail}=(body && typeof body==='object' ? body : {}) as {code?:unknown;detail?:unknown};
+    const sdkCode=typeof code==='string'?code:Number.isInteger(code)?String(code).padStart(4,'0'):undefined;
+    // SnapTrade's detail (never logged or returned) lets callers tell user errors from platform errors; status and code are safe to show.
+    const reason=[Number.isInteger(status)?'HTTP '+status:'',sdkCode?'code '+sdkCode:''].filter(Boolean).join(' · ');
+    throw Object.assign(new BrokerUnavailable('SnapTrade request failed'+(reason?' ('+reason+')':'')),Number.isInteger(status)?{status}:{},
+      sdkCode?{code:sdkCode}:{},typeof detail==='string'?{detail}:{});
   }
 }
 function configurationFailure(message:string,diagnostic:string):never {
@@ -114,8 +120,17 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
     }
   }
   // A replacement gets a new id, so it never collides with a SnapTrade user still being deleted.
-  const userId=saved ? brokerUserId(tenantId)+'_'+token().slice(0,12) : brokerUserId(tenantId);
-  const {data}=await sdkCall('registerSnapTradeUser',()=>client.authentication.registerSnapTradeUser({userId},requestOptions));
+  let userId=saved ? brokerUserId(tenantId)+'_'+token().slice(0,12) : brokerUserId(tenantId);
+  const register=()=>sdkCall('registerSnapTradeUser',()=>client.authentication.registerSnapTradeUser({userId},requestOptions));
+  let data;
+  try {({data}=await register());}
+  catch(error) {
+    // SnapTrade 400 1010 "already exist": this tenant's local identity row was lost but its SnapTrade user remains.
+    if(saved || !(error instanceof BrokerUnavailable) || error.status!==400 ||
+      !(error.code==='1010' || /already exist/i.test(error.detail ?? ''))) throw error;
+    userId=brokerUserId(tenantId)+'_'+token().slice(0,12);
+    ({data}=await register());
+  }
   if(!data.userSecret) throw new BrokerUnavailable('Broker registration failed');
   const secret=seal(data.userSecret,tenantId,'snaptrade','1',key);
   try {
@@ -228,8 +243,13 @@ function normalizeBalances(data: AccountBalancesV2Response | null | undefined) {
 export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeClient()) {
   await lockBrokerSync(c,tenantId);
   const auth=await credentials(c,tenantId,false,client);
-  if(!auth) return {connected:false,accounts:[]};
-  const {data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]);
+  if(!auth) throw Object.assign(new BrokerUnavailable('Brokerage link not found. Reconnect your brokerage to resume syncing.'),{reconnect:true});
+  let data;
+  try {({data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]));}
+  catch(error) {
+    if(staleSnapTradeUser(error)) throw Object.assign(new BrokerUnavailable('SnapTrade no longer recognizes this brokerage link. Reconnect to resume syncing.'),{reconnect:true});
+    throw error;
+  }
   if(!Array.isArray(data?.results) || data.results.some(account=>!account?.kind)) {
     throw new BrokerUnavailable('Brokerage account list is unavailable');
   }

@@ -319,7 +319,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
  } catch (error) {
   if (error instanceof AlpacaDataError) return send(503,{error:error.message,code:error.code},error.code);
   if (error instanceof InvalidBody) return send(error.status,{error:error.message}, 'invalid_body');
-  if (error instanceof BrokerUnavailable) return send(503,{error:error.message}, 'broker_unavailable');
+  if (error instanceof BrokerUnavailable) return send(503,{error:error.message,...(error.reconnect?{data:{reconnect:true}}:{})}, 'broker_unavailable');
   if (error instanceof Throttled) {
    res.setHeader('Retry-After',String(error.retryAfter));
    return send(429,{error:'Too many requests',retryAfter:error.retryAfter}, 'rate_limited:' + error.scope);

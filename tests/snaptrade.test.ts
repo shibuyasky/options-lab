@@ -301,3 +301,40 @@ for(const [name,data] of [
   assert.deepEqual(writes,[],'broker_users and broker_authorizations are untouched');
  });
 }
+
+test('real SnaptradeError shape (status + responseBody) keeps code for stale recovery and the visible reason',async t=>{
+ t.mock.method(console,'error',()=>{});
+ const previous=process.env.BROKER_ENCRYPTION_KEY;
+ process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
+ t.after(()=>{if(previous===undefined)delete process.env.BROKER_ENCRYPTION_KEY;else process.env.BROKER_ENCRYPTION_KEY=previous;});
+ const rows=new Map<string,{user_id:string;secret:unknown}>();
+ const writes:string[]=[];
+ const c={query:async(sql:string,args:unknown[])=>{
+  if(sql.startsWith('SELECT user_id'))return {rows:rows.has(String(args[0]))?[rows.get(String(args[0]))]:[]};
+  if(sql.startsWith('INSERT INTO broker_users'))rows.set(String(args[0]),{user_id:String(args[1]),secret:JSON.parse(String(args[2]))});
+  if(/^(INSERT|UPDATE|DELETE)/.test(sql))writes.push(sql);
+  return {rows:[]};
+ }} as unknown as PoolClient;
+ const sdkError=(status:number,body:object)=>Object.assign(new Error('Request failed with status code '+status),{name:'SnaptradeError',status,responseBody:body});
+ // No local identity: sync keeps the cache (no writes) and asks to reconnect.
+ await assert.rejects(syncBroker(c,'tenant-a',{} as ReturnType<typeof snaptradeClient>),
+  (e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true);
+ assert.deepEqual(writes,[]);
+ // Lost local row while SnapTrade still holds ol_<hash>: register retries once with a suffixed id.
+ const registered:string[]=[];
+ const sdk={authentication:{registerSnapTradeUser:async({userId}:{userId:string})=>{
+  registered.push(userId);
+  if(userId===brokerUserId('tenant-a'))throw sdkError(400,{detail:'User with the following userId already exist',status_code:400,code:'1010'});
+  return {data:{userId,userSecret:'fresh'}};
+ }},accountInformation:{listAllUserAccounts:async()=>{throw sdkError(401,{detail:'Invalid userID or userSecret provided',code:'1083'});}}} as unknown as ReturnType<typeof snaptradeClient>;
+ assert.deepEqual(await credentials(c,'tenant-a',true,sdk),{userId:registered[1],userSecret:'fresh'});
+ assert.ok(registered[1].startsWith(brokerUserId('tenant-a')+'_'));
+ // A stale-user 401 on sync is recognized from responseBody and keeps the stored snapshot.
+ writes.length=0;
+ await assert.rejects(syncBroker(c,'tenant-a',sdk),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true);
+ assert.deepEqual(writes,[]);
+ // Other failures surface status and code, never the detail.
+ const failing={accountInformation:{listAllUserAccounts:async()=>{throw sdkError(500,{detail:'secret-ish detail',code:'5000'});}}} as unknown as ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',failing),(e:unknown)=>e instanceof BrokerUnavailable &&
+  e.message==='SnapTrade request failed (HTTP 500 · code 5000)' && !e.message.includes('secret-ish'));
+});

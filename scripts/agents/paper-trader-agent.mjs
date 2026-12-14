@@ -253,6 +253,106 @@ async function batch(page,result,canTrade) {
   }
 }
 
+// Local only: the installed browser clock jumps past the 2-minute quote life, so every open trade raises a Stale quote alert.
+async function manageQueue(page,result) {
+  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
+  const ledger = async () => ({cash:await paperCash(page),reserved:await metric('Reserved cash'),realized:await metric('Realized Wheel P&L')});
+  const box = id => page.locator('#paper-management details[data-trade="'+id+'"]');
+  const expand = async id => {
+    await tab(page,'paper');
+    const b = box(id);
+    if (!await b.evaluate(d => d.open)) await b.locator(':scope > summary').click();
+    return b;
+  };
+  const queue = page.locator('#paper-attention'), drawer = page.locator('dialog.contract-review[open]');
+  const outcome = page.locator('#paper-outcome');
+  const cents = n => Math.round(n*100);
+  async function fill(kind,ticker) {
+    await tab(page,'paper');
+    await page.locator('#paper-ticker').selectOption('');
+    await page.locator('#paper-scan').click();
+    const tickets = page.locator('#paper-candidates button[data-ticket]');
+    await tickets.first().waitFor();
+    const account = {holdings:await holdings(page),power:await metric('Available cash'),trades:[]};
+    const rows = await tickets.evaluateAll(list => list.map(b => JSON.parse(b.dataset.ticket)));
+    // Nearest expiry leaves later expirations inside 45 DTE to roll into.
+    const picks = rows.map((r,i) => ({r,i})).filter(({r}) => r.kind===kind && (!ticker || r.ticker===ticker) && checkPaper(r,account))
+      .sort((a,b) => a.r.dte-b.r.dte);
+    assert.ok(picks.length,'No practice '+kind+(ticker ? ' on '+ticker : ''));
+    const {r,i} = picks[0];
+    await tickets.nth(i).click();
+    await drawer.getByRole('button',{name:'Confirm paper trade'}).click();
+    await tickets.nth(i).filter({hasText:/^Filled P-\d+$/}).waitFor();
+    return {r,id:(await tickets.nth(i).innerText()).replace('Filled ',''),credit:cents(r.bid)*100*(r.contracts ?? 1)};
+  }
+  const seed = await fill('PUT');
+  await (await expand(seed.id)).getByRole('button',{name:'Simulate Assignment',exact:true}).click();
+  const call = await fill('CALL',seed.r.ticker);
+  const put = await fill('PUT');
+  const lot = async () => (await holdings(page)).find(h => h.ticker===seed.r.ticker).available;
+  assert.equal(await lot(),0);
+
+  await page.clock.fastForward('03:00');
+  await queue.locator('h2').filter({hasText:/Needs Attention · 2$/}).waitFor();
+  const cards = queue.locator('article.paper-alert');
+  for (const text of await cards.allInnerTexts()) assert.match(text,/Stale quote/);
+  await cards.filter({hasText:put.r.ticker+' · PUT · '}).getByRole('button',{name:'Hold',exact:true}).click();
+  await queue.locator('h2').filter({hasText:/Needs Attention · 1$/}).waitFor();
+  assert.match(await outcome.innerText(),new RegExp(put.id+' held'));
+  result.queue = true;
+
+  // Each roll is one atomic buy-to-close + sell-to-open, then the new leg is closed. Every step reconciles the ledger.
+  for (const leg of [put,call]) {
+    const before = await ledger();
+    await (await expand(leg.id)).getByRole('button',{name:'Compare rolls',exact:true}).click();
+    await drawer.getByRole('button',{name:'Review paper roll'}).first().waitFor({timeout:15000});
+    const choices = drawer.locator('article.paper-alert');
+    const total = await choices.count();
+    assert.equal(await choices.evaluateAll(list => list.filter(a => !a.hidden).length),Math.min(total,10));
+    if (total > 10) {
+      await drawer.getByRole('button',{name:'Show all '+total+' rolls'}).click();
+      assert.equal(await choices.evaluateAll(list => list.filter(a => !a.hidden).length),total);
+    }
+    await choices.first().getByRole('button',{name:'Review paper roll'}).click();
+    await drawer.getByRole('button',{name:'Confirm paper roll'}).waitFor();
+    const text = await drawer.innerText();
+    const debit = cents(amount(text.match(/Est\. debit (\$[\d,.]+)/)[1]));
+    const [,strike,,credit] = text.match(new RegExp(leg.r.kind+' · (\\$[\\d,.]+) · (\\d{4}-\\d{2}-\\d{2}) · Est\\. credit (\\$[\\d,.]+)'));
+    const next = {strike:amount(strike),credit:cents(amount(credit))};
+    await drawer.getByRole('button',{name:'Confirm paper roll'}).click();
+    await outcome.filter({hasText:new RegExp('^'+leg.id+' Rolled → P-\\d+')}).waitFor();
+    const rolled = (await outcome.innerText()).match(/→ (P-\d+)/)[1];
+    const put = leg.r.kind==='PUT';
+    let after = await ledger();
+    assert.deepEqual([cents(after.cash),cents(after.reserved),cents(after.realized)],
+      [cents(before.cash)-debit+next.credit,cents(before.reserved)+(put ? cents(next.strike-leg.r.strike)*100 : 0),cents(before.realized)+leg.credit-debit]);
+    if (!put) assert.equal(await lot(),0);
+    await (await expand(rolled)).getByRole('button',{name:'Close',exact:true}).click();
+    await drawer.getByRole('button',{name:'Confirm paper close'}).waitFor({timeout:15000});
+    const close = cents(amount((await drawer.innerText()).match(/Est\. debit (\$[\d,.]+)/)[1]));
+    await drawer.getByRole('button',{name:'Confirm paper close'}).click();
+    await outcome.filter({hasText:new RegExp('^'+rolled+' Closed')}).waitFor();
+    const closed = await ledger();
+    assert.deepEqual([cents(closed.cash),cents(closed.reserved),cents(closed.realized)],
+      [cents(after.cash)-close,cents(after.reserved)-(put ? cents(next.strike)*100 : 0),cents(after.realized)+next.credit-close]);
+    if (!put) assert.equal(await lot(),1);
+    result.rolls.push({from:leg.id,to:rolled,kind:leg.r.kind,choices:total,debit,credit:next.credit,close});
+  }
+  await queue.locator('h2').filter({hasText:/Needs Attention · 0$/}).waitFor();
+
+  // The journal links each roll in both directions and settles every leg exactly once.
+  await tab(page,'paper');
+  const journal = page.locator('#paper-journal');
+  if (await journal.isHidden()) await page.locator('#paper-journal-toggle').click();
+  for (const r of result.rolls) {
+    const from = await journal.locator('tbody tr').filter({has:page.locator('td:first-child',{hasText:new RegExp('^'+r.from+'$')})}).locator('td').allInnerTexts();
+    assert.match(from[7],new RegExp('^Rolled · .* → '+r.to+' · Debit '+usd(r.debit/100).replace('$','\\$')));
+    const to = await journal.locator('tbody tr').filter({has:page.locator('td:first-child',{hasText:r.to+' ← '+r.from})}).locator('td').allInnerTexts();
+    assert.equal(to[3],usd(r.credit/100));
+    assert.match(to[7],new RegExp('^Closed · .* · Debit '+usd(r.close/100).replace('$','\\$')));
+  }
+}
+
 async function inspectJournal(page,result) {
   await tab(page,'paper');
   await page.locator('#paper-journal-toggle').click();
@@ -277,7 +377,7 @@ async function inspectJournal(page,result) {
 }
 
 async function audit(browser,width) {
-  const result={width,net:null,cash:null,radar:false,journal:false,managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
+  const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
   runs.push(result);
   const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},locale:'en-US',
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:false});
@@ -310,6 +410,7 @@ async function audit(browser,width) {
     }catch{await route.abort().catch(()=>{});}
   });
   const page=await ctx.newPage();
+  if(local)await page.clock.install();
   page.setDefaultTimeout(5000);
   const problem=msg=>{result.runtime++;bug(phase,msg,'Inspect this step in a clean Paper session.');};
   page.on('pageerror',e=>problem('Browser exception '+e.name));
@@ -424,6 +525,7 @@ async function audit(browser,width) {
     await step('Paper Wheel lifecycle',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
       !blocked.size && !result.errors && !result.runtime && ![...findings.values()].some(f=>f.level===0)));
     await step('Trade Journal',()=>inspectJournal(page,result));
+    if(local)await step('Needs Attention, atomic rolls and close',()=>manageQueue(page,result));
     await step('R5 dividend reminder',async()=>{
       await tab(page,'finder');
       const drawer=page.locator('.wheel-roll-compare');
@@ -480,6 +582,7 @@ async function save(){
   for(const r of runs){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
     if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
+    for(const x of r.rolls)lines.push('- '+r.width+' px · Needs Attention showed both stale legs and Hold cleared only the held one · '+x.kind+' roll '+x.from+' → '+x.to+' ('+x.choices+' choices, top 10 shown) · debit '+usd(x.debit/100)+' · credit '+usd(x.credit/100)+' · closed for '+usd(x.close/100)+' · cash, reserve, realized and journal reconciled.');
     if(r.dividend)lines.push('- '+r.width+' px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.');
     if(r.assignment)lines.push('- '+r.width+' px · Put assigned → 100 shares at '+usd(r.assignment.basis)+' effective basis · cash '+usd(r.assignment.cash)+' · equity '+usd(r.assignment.equity)+' · net '+usd(r.assignment.net)+'.');
     if(r.closing)lines.push('- '+r.width+' px · Called away → stock '+usd(r.closing.stock)+' + combined premiums '+usd(r.closing.premium)+' = realized '+usd(r.closing.pnl)+'.');
@@ -505,5 +608,5 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||r.rolls.length!==2))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
 }
