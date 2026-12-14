@@ -444,7 +444,7 @@ function rankedTable(rows, sort, onSort) {
   return table;
 }
 
-export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
+export function setupWheelTerminal(root, inspect, shortCalls = () => [], review) {
   const find = id => root.querySelector('#wheel-' + id);
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
   let side = 'PUT', goodOnly = true, snapshot;
@@ -641,11 +641,17 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => []) {
       };
       duel.firstElementChild.append(copy, note);
     }
-    if (preview && !manual && !history) {
+    if (preview && !manual) {
       const button = node('button', 'Inspect payoff ↗', 'inspect-wheel');
       button.type = 'button';
       button.onclick = () => inspect(preview, side, costBasis);
-      duel.firstElementChild.append(button);
+      if (!history) duel.firstElementChild.append(button);
+      if (review && preview.bid > 0) {
+        const trade = node('button', 'Review trade', 'inspect-wheel');
+        trade.type = 'button';
+        trade.onclick = () => review(preview);
+        duel.firstElementChild.append(trade);
+      }
     }
     if (!worst) duel.classList.add('no-trap');
     card.append(duel);

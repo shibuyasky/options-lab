@@ -55,6 +55,8 @@ export function optionValue(kind, spot, strike, years, iv) {
   return {
     price: Math.max(0, direction * (spot * nd1 - discounted * nd2)), delta: direction * nd1,
     theta: (-spot * density(d1) * iv / (2 * rootTime) - direction * rate * discounted * nd2) / 365,
+    gamma: density(d1) / (spot * iv * rootTime),
     vega: spot * density(d1) * rootTime / 100,
+    rho: direction * years * discounted * nd2 / 100,
   };
 }

@@ -1,3 +1,4 @@
+import {createReview, cardDetails} from './contractReview.js';
 import {dataTable, feedback, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
 import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
@@ -62,7 +63,7 @@ export async function candidates(h, account, reported, api, signal, selected) {
     const pool = closed ? closingComparison(own,kind,h.basis).rows : reported ? wheelDecision(own,kind,now,h.basis).rows :
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
-    const best = pool.filter(r => !selected || (selected.kind === r.kind && selected.strike === r.strike && selected.bid === r.bid))
+    const best = pool.filter(r => !selected || (identity({...selected,ticker:h.ticker}) === identity(r) && selected.bid === r.bid && selected.source === r.source))
       .map(r => checkPaper(r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
     if (best) rows.push(best);
   }
@@ -90,11 +91,39 @@ function button(text, action) {
   return b;
 }
 
-export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}) {
+export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}, selectTicker, inspect) {
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
   let controller;
+  const eligible = row => active() && (source.value === 'reported') === (row.source !== 'simulated') &&
+    checkPaper(row,paper.snapshot());
+  const review = createReview({selectTicker, inspect, eligible, fill(row, origin) {
+    const trade = eligible(row);
+    if (!trade || origin?.signal.aborted) return false;
+    trade.id = 'P-' + (paper.snapshot().journal.length + 1);
+    trade.opened = marketDay(Date.now());
+    trade.mark = trade.ask;
+    trade.markAt = trade.quoteAt;
+    if (!paper.record(trade)) return false;
+    onPositionChange(trade.ticker);
+    if (origin) {
+      origin.sell.disabled = true;
+      origin.sell.textContent = 'Filled ' + trade.id;
+    }
+    render();
+    selectedButton.hidden = true;
+    showPaper();
+    feedback(notice,trade.id + ' · ' + label(trade) + ' filled. Manage alerts in Paper Wheel.');
+    return true;
+  }});
+  const selectedButton = document.getElementById('selected-contract');
+  function openReview(row, origin) {
+    review.open(row,active() ? paper.snapshot() : {holdings:[]},origin);
+    selectedButton.hidden = !active();
+    selectedButton.textContent = 'Review · '+label(row);
+    selectedButton.onclick = () => openReview(review.selectedContract,origin);
+  }
   const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
   function render() {
     const {trades,journal:entries} = paper.snapshot();
@@ -143,6 +172,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
     if (!active()) return;
+    review.clear();
     controller?.abort();
     controller = new AbortController();
     const signal = controller.signal;
@@ -179,29 +209,26 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     const table = dataTable('Paper tickets · 5–10% per 30 days · |Δ| ≤ 0.30',
       ['Contract','Bid / ask','Credit','Reserve','DTE','30 days','Delta','Score','Feed · stock / option time','Action'],
       rows.map(r => {
-        const sell = button(r.kind === 'PUT' ? 'Simulate cash-secured put' : 'Simulate covered call', () => {
-          if (!active() || signal.aborted) return;
-          const state = paper.snapshot();
-          const trade = checkPaper(r,state);
-          if (!trade) return feedback(status,'Ticket expired, already sold or no longer eligible. Rescan.', 'error');
-          trade.id = 'P-' + (state.journal.length + 1);
-          trade.opened = marketDay(Date.now());
-          trade.mark = trade.ask;
-          trade.markAt = trade.quoteAt;
-          if (!paper.record(trade)) return feedback(status,'Coverage changed. Rescan.', 'error');
-          onPositionChange(trade.ticker);
-          sell.disabled = true;
-          sell.textContent = 'Filled ' + trade.id;
-          render();
-          feedback(status,trade.id + ' · ' + label(trade) + ' filled. Manage alerts in Paper Wheel.');
+        const sell = button('Review trade', () => {
+          if (active() && !signal.aborted) openReview(r,{sell,signal});
         });
+        sell.className = 'button-primary';
         sell.dataset.ticket = JSON.stringify(r);
         return [label(r),money(r.bid)+' / '+money(r.ask),money(credit(r)),r.kind === 'PUT' ? money(r.strike*100) : '100 shares',
           r.dte,r.monthly.toFixed(2)+'%',r.delta.toFixed(3),r.score,modeName(r)+' · '+r.asOf+' / '+r.quoteAt,sell];
       }));
+    table.classList.add('review-radar');
+    table.querySelectorAll('tbody tr').forEach((tr,i) => {
+      const r = rows[i];
+      tr.cells[0].append(node('span',' · '+r.dte+' DTE','review-mobile'));
+      tr.cells[1].append(node('span','Spread '+money(r.ask-r.bid),'review-mobile'));
+      tr.cells[9].prepend(cardDetails(r));
+    });
     target.append(table);
+    if (selected) openReview(rows[0],{signal,sell:table.querySelector('[data-ticket]')});
   }
   function reset(signedIn = false) {
+    review.clear();
     controller?.abort();
     source.value = 'paper';
     const reported = source.querySelector('option[value="reported"]');
@@ -212,6 +239,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     el('journal-toggle').setAttribute('aria-expanded','false');
   }
   source.addEventListener('change', () => {
+    review.clear();
     controller?.abort();
     el('candidates').replaceChildren();
     document.getElementById('wheel-radar-results').replaceChildren();
@@ -239,5 +267,5 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     void scan([el('ticker').value],el('candidates'),notice,null,'CALL');
     el('desk').scrollIntoView();
   });
-  return {scan,reset,stage};
+  return {scan,reset,stage,openReview,review};
 }

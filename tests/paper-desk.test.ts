@@ -46,3 +46,59 @@ test('21-day review and take-profit evaluate independently on the close ask',()=
   assert.equal(ruleStatus(t,2.50,now),'Profit target reached');
   assert.equal(ruleStatus(t,null,now+9*86400000),'Review now');
 });
+
+// @ts-ignore Browser module
+import {contractSelection,reviewValues} from '../public/contractReview.js';
+// @ts-ignore Browser module
+import {createPaperLedger} from '../public/paperLedger.js';
+// @ts-ignore Browser module
+import {optionValue} from '../public/components/optionMath.js';
+
+test('practice detail Greeks use daily theta and per-point rate sensitivity',()=>{
+  const put=optionValue('PUT',100,100,1,.2), call=optionValue('CALL',100,100,1,.2);
+  assert.ok(Math.abs(put.gamma-.01907)<.0001);
+  assert.equal(call.gamma,put.gamma);
+  assert.ok(put.rho<0 && call.rho>0);
+  assert.ok(Math.abs(call.rho-put.rho-Math.exp(-.04))<1e-6);
+});
+
+test('dismissed and superseded drawers cannot confirm a different selection',()=>{
+  const selection=contractSelection();
+  const first=selection.select(put);
+  selection.close();
+  assert.equal(selection.selectedContract,first);
+  assert.equal(selection.confirm(first,()=>assert.fail()),false);
+  const next=selection.select({...put,ticker:'OTHER'});
+  assert.equal(selection.confirm(first,()=>assert.fail()),false);
+  assert.equal(selection.selectedContract,next);
+  assert.ok(Object.isFrozen(next));
+  selection.clear();
+  assert.equal(selection.selectedContract,null);
+  assert.equal(selection.confirm(next,()=>assert.fail()),false);
+});
+
+test('review revalidates at confirm, hands one exact position to Paper and matches its cash',()=>{
+  const ledger=createPaperLedger();
+  const selection=contractSelection();
+  const selected=selection.select(put);
+  const preview=reviewValues(selected,ledger.snapshot());
+  assert.equal(preview.allocation,10);
+  assert.equal(preview.payoff(99),400);
+  const fill=(row:typeof put,at:number)=>{
+    const trade=checkPaper(row,ledger.snapshot(),at);
+    return !!trade && ledger.record({...trade,id:'P-1'});
+  };
+  assert.equal(selection.confirm(selected,(r:typeof put)=>fill(r,now+120000)),false);
+  assert.equal(ledger.snapshot().journal.length,0);
+  const fresh=selection.select(put);
+  assert.equal(selection.confirm(fresh,(r:typeof put)=>fill(r,now)),true);
+  assert.equal(selection.confirm(fresh,()=>assert.fail()),false);
+  const account=ledger.snapshot();
+  assert.equal(account.power,preview.remaining);
+  assert.equal(account.journal.length,1);
+  for(const key of ['ticker','expiration','kind','strike','bid'] as const)
+    assert.equal(account.trades[0][key],put[key]);
+  const covered=reviewValues(call,{...a,net:20000});
+  assert.equal(covered.remaining,11100);
+  assert.equal(covered.payoff(140),1200);
+});

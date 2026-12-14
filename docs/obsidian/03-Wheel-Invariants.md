@@ -1,6 +1,6 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-13
+updated: 2026-12-14
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
@@ -20,7 +20,7 @@ tags: [options-lab, wheel, invariants]
 | Cost basis | Never rank or offer a call strike below the original share cost basis, **except a repair call**: shares under water (spot < basis) and strike ≥ adjusted break-even (basis − net premium collected per share, entered in the Builder). Labelled "Repair call". Adopted 2026-12-13. Ceilings and rolls still use the original basis. | `wheelSearch.js` `wheelDecision`, `wheelTerminal.js`, `wheelLadder.js` |
 | Freshness | Live ranking needs stock and option times **≤ 2 minutes** old. A failed refresh never extends that. | `optionMath.js:11`, `optionChainProvider.ts:190`, `robinhoodChain.ts:28`, `tradeGuardrails.ts:11` |
 | Feeds | Never promote simulated, stale or mixed-feed data to **live** picks; the 2-minute freshness gate applies to Live Mode only. **Market closed:** a real-feed chain (Robinhood close, or Tradier/public with `marketState: closed`) is scored on its last-close clock and its match is the pick, badged "Market Closed · Last Close · time". Never a simulated chain. Broker staging stays blocked on close quotes. | `wheelSearch.js` `sameFeed`, `isLastClose`, `closingComparison` |
-| Paper only | Tickets are paper. There is no live order path. | `tradeTicket.js`, `tradeGuardrails.ts` |
+| Paper only | Radar, Finder and single short legs share a review drawer. Full chain resolves the selected ticker, kind, strike and expiry. Dismissing retains the selection across tabs. Confirm checks the current source, quote age, duplicates and coverage again before one session-only paper fill. No live order path. | `contractReview.js`, `paperDesk.js`, `optionStrategyLab.js` |
 | R5 | For an ITM short call, compare per-share time value with the next cash dividend when the ex-date is after today and through expiration. Warn if the dividend exceeds time value. Missing data prompts a check. | `coveredCallPlaybook.js`, `wheelTerminal.js` |
 | Practice exercises | A fresh paper account is **$100,000 cash and no positions** (practice puts on any ticker; covered calls need shares). Simulated chains skip the reported-quote checks but keep |Δ| ≤ 0.30 and 1–45 DTE, badged "Practice · Simulated Quote". Paper Put Tickets may fill from last-close reported quotes after hours. Modeled prices and delta may exercise the local simulator only. Show model generation times explicitly. Count these separately from reported-delta picks. Apply the same numeric gates and collateral checks at click time. Signed-out practice cannot read IV Rank, so it keeps the **5–10% yield practice gate**, labelled as such. | `paperDesk.js`, `paper-trader-agent.mjs` |
 | Expected move | "Move (1σ)" = strike distance from spot ÷ (spot × ATM IV × √(DTE/365)). **Display only**: never in the score, pick or eligibility. 0 DTE or no IV shows "—". | `wheelSearch.js` `moveSigma`, `wheelTerminal.js` `moveCol` |

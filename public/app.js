@@ -1059,7 +1059,7 @@ showStack(location.hash.slice(1)) || showStack('paper');
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
-});
+}, ticker => optionLab.selectTicker(ticker), (row,basis) => optionLab.inspectWheel(row,row.kind,basis));
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');
 const stagedGuardrailRoot = document.getElementById('lab-staged');

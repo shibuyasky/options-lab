@@ -10,10 +10,11 @@ import {checkPaper, PRACTICE_WATCHLIST} from '../../public/paperDesk.js';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
-const report = 'docs/obsidian/research/03-paper-agent-ux-findings.md';
+const local = process.argv.includes('--local');
+const report = local ? 'dist/audit/paper-local.md' : 'docs/obsidian/research/03-paper-agent-ux-findings.md';
 process.chdir(root);
 // Get deployment protection access through the existing Vercel project. Never import a user browser profile.
-if (!process.env.VERCEL_OIDC_TOKEN && !process.argv.includes('--protected') && existsSync('.vercel/project.json')) {
+if (!local && !process.env.VERCEL_OIDC_TOKEN && !process.argv.includes('--protected') && existsSync('.vercel/project.json')) {
   const run = spawnSync(process.execPath, ['node_modules/vercel/dist/vc.js','env','run','--',
     process.execPath,fileURLToPath(import.meta.url),'--protected'], {stdio:'inherit'});
   if (run.status===0 || run.status===1) process.exit(run.status);
@@ -172,12 +173,28 @@ async function batch(page,result,canTrade) {
     const cells=await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts();
     const contract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
     const reserve=call?'100 shares':usd(r.strike*100);
-    assert.deepEqual(cells.slice(0,8),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,
+    if (result.width===390) {
+      const overflow=await page.locator('#wheel-radar-results, #wheel-radar-results .table-scroll').evaluateAll(
+        nodes=>Math.max(...nodes.map(n=>n.scrollWidth-n.clientWidth)));
+      assert.equal(overflow,0,'Radar horizontal overflow');
+      console.log('390x844 Radar overflow',overflow,'px');
+      assert.ok(cells[0].includes(contract) && cells[1].includes(usd(r.ask-r.bid)));
+      assert.equal(cells[2],usd(r.bid*100));
+      assert.equal(cells[3],reserve);
+    } else assert.deepEqual(cells.slice(0,8),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,
       String(days),pct.toFixed(2)+'%',r.delta.toFixed(3),String(r.score)]);
-    assert.ok(cells[8].includes(r.quoteAt) && cells[8].includes(r.asOf) && cells[8].includes('modeled'));
+    if(result.width!==390) assert.ok(cells[8].includes(r.quoteAt) && cells[8].includes(r.asOf) && cells[8].includes('modeled'));
     await assertPaper(page);
     assert.ok(canTrade() && checkPaper(r,account));
     await button.click();
+    const drawer=page.locator('dialog.contract-review[open]');
+    await drawer.waitFor();
+    assert.equal(await page.locator('#lab-symbol-label').innerText(),r.ticker);
+    assert.ok((await drawer.innerText()).includes(r.expiration));
+    assert.ok((await drawer.locator('h2').innerText()).includes(usd(r.strike)));
+    assert.equal(await paperCash(page),cash);
+    await drawer.getByRole('button',{name:'Confirm paper trade'}).click();
+    await tab(page,'finder');
     const id='P-'+(result.fills.length+1);
     assert.equal(await button.innerText(),'Filled '+id);
     cash+=Math.round(100*r.bid);
@@ -276,6 +293,11 @@ async function audit(browser,width) {
       return route.abort('blockedbyclient');
     }
     try{
+      if (local) {
+        if (url.pathname.startsWith('/api/')) return route.fulfill({json:{authenticated:false,mode:'demo',
+          workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}});
+        return route.fulfill({path:'public'+(url.pathname==='/'?'/index.html':url.pathname)});
+      }
       const headers=token?{'x-vercel-trusted-oidc-idp-token':token}:{};
       const response=await route.fetch({headers,maxRedirects:0,timeout:15000});
       if(response.status()>=300 && response.status()<400){
@@ -435,7 +457,7 @@ async function save(){
   const lines=['---','title: Paper agent UX findings','updated: '+date,'owner: astra',
     'tags: [options-lab, research, audit]','base: '+sha,'---','','# Paper Wheel discovery',
     '[[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]','',
-    '[Preview]('+preview+') · '+stamp+' · local runner base '+sha+' · npm run agent:paper-trade','',
+    (local?'Local frontend · ':'[Preview]('+preview+') · ')+stamp+' · local runner base '+sha+' · npm run agent:paper-trade','',
     (fatal?'**Incomplete run.** ':n?'**Modeled practice trades exercised.** ':'**Paper trading blocked.** ')+n+' verified paper fills, '+
       runs.reduce((s,r)=>s+r.managed,0)+' rule pairs verified, '+runs.reduce((s,r)=>s+r.logged,0)+' journal entries reconciled.',
     '','| Width | Net equity | Cash | $100k cash | Radar results | Chain rows | Practice tickets | Fills | Manage pairs | Journal | Runtime errors | Failed steps |',
@@ -466,7 +488,7 @@ async function save(){
   }
   lines.push('- Only allowlisted GET requests to Preview were permitted. Blocked non-font routes '+blocked.size+'. No broker session, real orders or production access.',
     '- A skipped fill, management pair or journal check is unverified. Wheel history alone cannot verify a journal entry.','');
-  await mkdir('docs/obsidian/research',{recursive:true});
+  await mkdir(local?'dist/audit':'docs/obsidian/research',{recursive:true});
   await writeFile(report,lines.join('\n'));
   console.log(report);
 }

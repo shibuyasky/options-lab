@@ -1015,3 +1015,69 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
 #paper-management input { width: 1.1rem; height: 1.1rem; }
 #paper-management p { overflow-wrap: anywhere; }
 #paper-desk td, #wheel-radar-results td { white-space: nowrap; }
+
+/* One ticket and one tab stop per candidate, including at phone widths. */
+.review-mobile, .review-details { display: none; }
+#selected-contract { justify-self: start; color: var(--mint); white-space: normal; }
+.contract-review {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+  width: min(29rem, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh;
+  padding: 1.35rem 1.35rem 0; margin: 0 0 0 auto; overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums; overscroll-behavior: contain;
+  box-shadow: -16px 0 64px #0004;
+}
+.contract-review::backdrop { background: #020810b8; }
+body:has(.contract-review[open]) { overflow: hidden; }
+.contract-review h2 { font-size: 1.35rem; margin: 1rem 0 .35rem; }
+.contract-review p, .contract-review small { color: var(--muted); margin: .45rem 0; }
+.review-close { float: right; font-size: 1.4rem; min-width: 44px; }
+.review-source { display: inline-block; padding: .35rem .65rem; border-radius: 1rem;
+  background: var(--nav-active); color: var(--mint); font-size: .8rem; font-weight: 650; }
+.review-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; margin: 1rem 0; }
+.review-metrics dt { font-size: .78rem; color: var(--muted); }
+.review-metrics dd { margin: .2rem 0 0; font-size: .94rem; font-weight: 650; }
+.review-payoff { background: var(--inset); border-radius: var(--radius); padding: 1rem; margin-bottom: .85rem; }
+.review-payoff output { display: block; color: var(--mint); margin-top: .4rem; }
+.review-payoff svg { display: block; width: 100%; margin-top: .45rem; }
+.review-payoff input { width: 100%; accent-color: var(--mint); padding: 0; }
+.review-payoff dl { margin: 0; }
+.contract-review footer { display: flex; gap: .6rem; position: sticky; bottom: 0; background: var(--surface);
+  padding: .85rem 0 max(.85rem,env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+.contract-review button, .review-radar button { min-height: 44px; white-space: normal; }
+.contract-review footer .button-primary { flex: 1; }
+@media (prefers-reduced-motion:no-preference) {
+  .contract-review[open] { animation: review-in .18s ease-out; }
+  @keyframes review-in { from { transform: translate(var(--enter-x,100%),var(--enter-y,0)); } }
+}
+@media (width < 640px) {
+  .contract-review { --enter-x: 0; --enter-y: 100%; margin: auto 0 0; height: auto; max-height: 94dvh;
+    width: 100%; border-radius: 1.2rem 1.2rem 0 0; padding: 1rem 1rem 0; }
+  .review-mobile, .review-details { display: block; }
+  .review-details { margin-bottom: .45rem; }
+  .review-details summary { cursor: pointer; color: var(--mint); }
+  .wheel-radar[open] .review-details:not([open]) summary::after { content: '+'; }
+  :is(#wheel-radar-results,#paper-candidates) :is(.data-card,.table-scroll,table,tbody) {
+    display: block; width: 100%; min-width: 0; max-width: 100%; }
+  :is(#wheel-radar-results,#paper-candidates) thead { display: none; }
+  :is(#wheel-radar-results,#paper-candidates) tbody tr {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .6rem;
+    background: var(--surface); border: 1px solid var(--control); border-radius: var(--radius);
+    padding: .85rem; margin-top: .7rem; }
+  :is(#wheel-radar-results,#paper-candidates) tr > :is(td,th) {
+    display: block; text-align: left; white-space: normal; overflow-wrap: anywhere;
+    font-size: .9rem; padding: 0; border: 0; }
+  :is(#wheel-radar-results,#paper-candidates) tr > :is(:first-child,:last-child) { grid-column: 1/-1; }
+  :is(#wheel-radar-results,#paper-candidates) tr > :first-child { font-weight: 700; }
+  :is(#wheel-radar-results,#paper-candidates) tr button { width: 100%; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr td:is(:nth-child(5),:nth-child(6),:nth-child(8),:nth-child(9)) { display: none; }
+  .review-radar td:first-child .review-mobile { display: inline; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar td:nth-child(2) { font-size: 0; }
+  .review-radar td:nth-child(2) span { font-size: .9rem; }
+  .review-radar td:nth-child(3)::before { content: 'Credit '; }
+  .review-radar td:nth-child(4)::before { content: 'Reserve '; }
+  .review-radar td:nth-child(7)::before { content: 'Delta '; }
+  #wheel-radar-results tr[data-status] td:nth-child(2)::before { content: 'Put '; }
+  #wheel-radar-results tr[data-status] td:nth-child(4)::before { content: '30d '; }
+  #wheel-radar-results tr[data-status] td:nth-child(5)::before { content: '|Δ| '; }
+  #wheel-radar-results tr[data-status] td:nth-child(6)::before { content: 'Score '; }
+}

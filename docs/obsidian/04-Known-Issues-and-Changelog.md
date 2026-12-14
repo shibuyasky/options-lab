@@ -1,6 +1,6 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-13
+updated: 2026-12-14
 owner: shared
 tags: [options-lab, changelog]
 ---
@@ -9,12 +9,10 @@ tags: [options-lab, changelog]
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
-
 ## 2026-12-13 · Astra · Paper assignment and R5
 - Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits.
 - `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]].
 - Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
-
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
 - Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
 - `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].
@@ -24,11 +22,12 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
-- **A8 not applied yet:** `journal.created_at SET NOT NULL` is in `migrate_all.sql`; run `npm run db:migrate` against Neon. Its NULL backfill runs under FORCE RLS, so the migrating role needs BYPASSRLS if legacy NULLs exist (Neon owner roles normally have it).
 - **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
-- **`journal_source_shape` not validated** on `ep-hidden-boat` (`convalidated = false`), contrary to the `c8971ad` entry below. See A8-fix in [[05-Handoff-Queue]].
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
-
+## 2026-12-14 · Codex · Phase 1 contract review
+- Changed — Radar, Finder and Chain share one paper review drawer with a payoff slider. Radar switches to cards below 640 px.
+- Evidence — Typecheck and build passed, 285 tests passed, 0 failed, 1 skipped. Local Chrome via Playwright passed 39 checks per width after direct launch timeouts. Four paper fills reconciled and 390×844 Radar had 0 px overflow.
+- Open — Verify authorized live and last-close handoffs on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) and test a physical phone.
 ## 2026-12-13 · Opus · Sticky tab bar and dismissible Market Snapshot
 - The tab bar pins directly under the sticky header (at the top on phones, where the header scrolls away), and switching tabs returns to the top. A phone override declared before the base rule lost the cascade; it now comes after it.
 - Market Snapshot starts closed and opens from a Watchlist ticker or the logo. It closes with ×, the active ticker again, a double-click, or Esc.

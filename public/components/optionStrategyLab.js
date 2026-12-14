@@ -1,5 +1,6 @@
+import {cardDetails} from '../contractReview.js';
 import {setupWheelTerminal} from './wheelTerminal.js';
-import {finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
+import {wheelDecision, closingComparison, isLastClose, finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
 import {parseWatchlist, radarRank, scanRadar} from './wheelRadar.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
@@ -25,7 +26,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
-  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls);
+  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, row => paperDesk.openReview(row));
   const horizonField = root.querySelector('#wheel-horizon');
   const horizonBadge = root.querySelector('#wheel-horizon-badge');
   const main = root.closest('main');
@@ -74,7 +75,23 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     drawChart(analytics, chain?.spot, move, elapsed, shift);
   }
 
+  function singleSell() {
+    const [leg] = draft.legs;
+    return draft.legs.length === 1 && leg.side === 'sell' && leg.qty === 1 && !draft.pending.size &&
+      leg.bid > 0 && draft.chains.has(leg.expiration) ? leg : null;
+  }
+  read('review').onclick = () => {
+    const leg = singleSell();
+    if (!leg) return;
+    const snapshot = draft.chains.get(leg.expiration);
+    const decision = isLastClose(snapshot) ? closingComparison([snapshot],leg.kind) : wheelDecision([snapshot],leg.kind);
+    const row = decision.rows.find(r => contractKey(r) === contractKey(leg));
+    if (row && row.bid > 0) paperDesk.openReview(row);
+    else feedback(strategyStatus,'This quote is unavailable. Refresh the chain.', 'error');
+  };
+
   function updateAnalytics() {
+    read('review').hidden = !singleSell();
     const first = [...draft.legs].sort((a, b) => a.days - b.days)[0];
     const firstChain = draft.chains.get(first?.expiration) ?? chain;
     analytics = chain && analyzeStrategy(draft.legs, draft.stock, chain.spot, firstChain && chainIv(firstChain));
@@ -186,7 +203,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (session.inFlight.has(key)) return session.inFlight.get(key);
     const current = draft;
     const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(30_000)]);
-    const pending = loadChain({api, mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
+    const pending = loadChain({api, mode:session.reported ? 'live' : mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
       if (!session.controller.signal.aborted) {
         current.chains.set(data.expiration, data);
         session.cache ??= new Map();
@@ -297,7 +314,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         refreshError = true;
         feedback(status, 'Background refresh failed: ' + error.message + ' Quotes shown were fetched at ' + timeLabel(chain.retrievedAt) + '.', 'error');
       } else if (call === request) {
-        if (mode === 'live') {
+        if (mode === 'live' || context.reported) {
           chain=null;
           context.discovery=null;
           context.wheelScan={failure:error.message};
@@ -336,6 +353,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (opened && !root.dataset.loading) read('refresh').click();
       return;
     }
+    paperDesk.review.clear();
     resetContext();
     renderWheel.resetBasis();
     symbol = next;
@@ -382,6 +400,13 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         if (i >= 3 && i <= 5) cell.dataset.align = 'number';
         tr.append(cell);
       });
+      if (row) {
+        const action = node('button','Review trade','button-primary');
+        action.type = 'button';
+        action.onclick = () => paperDesk.openReview(row);
+        tr.lastElementChild.append(node('span',row.dte+' DTE · Credit '+usd(row.bid*100)+' · Reserve '+usd(row.strike*100)+
+          ' · Δ '+row.delta.toFixed(3)+' · Spread '+usd(row.ask-row.bid),'review-mobile'),cardDetails(row),action);
+      }
       table.tBodies[0].append(tr);
     }
     radarResults.className = 'table-scroll';
@@ -433,7 +458,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     stopRadar();
     radarResults.replaceChildren();
     feedback(radarStatus);
-    if (liveBoundary) {
+    if (liveBoundary || context?.reported) {
       renderWheel.resetBasis();
       resetContext();
       drafts.clear();
@@ -456,6 +481,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
 
   async function inspectWheel(row, side, basis) {
+    if (row.ticker !== symbol) return;
     const session = context;
     if ((draft.legs.length || draft.stock.shares) && !await confirmAction({
       title: 'Replace the current strategy?',
@@ -463,9 +489,22 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       label: 'Load contract',
     })) return;
     if (session !== context) return;
+    // Keep the reported feed separate from cached practice expirations.
+    const reported = mode === 'paper' && row.source !== 'simulated';
+    if (Boolean(context.reported) !== reported) {
+      resetContext();
+      context.reported = reported;
+      draft.chains.clear();
+      renderMarket();
+    }
+    const inspection = context;
     onInspect();
     await pickExpiration(row.expiration);
-    if (session !== context || chain?.expiration !== row.expiration) return;
+    if (inspection !== context || chain?.symbol !== row.ticker || chain.expiration !== row.expiration) return;
+    if (chain.provider !== row.provider || (!row.lastClose && chain.dataSource !== row.source)) {
+      feedback(status,'The quote source changed. Select the matching feed and review again.', 'error');
+      return;
+    }
     const contract = findContract(chain, side, row.strike);
     if (!contract || quotedPrice(contract, 'sell') === null) {
       feedback(status, 'The bid is no longer available. Refresh the chain.', 'error');
@@ -550,6 +589,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const strike = key === 'strike' ? Number(value) : leg.strike;
     const token = Symbol();
     current.pending.set(id, token);
+    read('review').hidden = true;
     stage.disabled = true;
     try {
       const snapshot = current.chains.get(expiration) ?? await getChain(expiration);
@@ -669,5 +709,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     renderWheel.resetRoll();
     setHoldingBasis(basis);
   }
-  return {open, setMode, setSymbol, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
+  function selectTicker(ticker) {
+    if (ticker !== symbol) onSymbol(ticker);
+  }
+  return {open, setMode, setSymbol, selectTicker, inspectWheel, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
 }

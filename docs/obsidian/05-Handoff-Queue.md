@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-13
+updated: 2026-12-14
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,15 +8,16 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-13 · Market Snapshot polish and housekeeping.
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Codex` · 2026-12-14 · Phase 1 contract review and mobile Radar.
 
-**Preview · 2026-12-13** · Paper Wheel release `7ffb1c4` on `feat/astra-6-3-revamp`. The [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-p4n5w6zvf-kevinmontoya459-5762.vercel.app`. Desktop and mobile completed the modeled NVDA put → assignment → covered call → called-away cycle with $101,379 ending cash and no remaining collateral. The agent verified R5 with a manual dividend scenario. IV Rank remained unverified. See [[research/03-paper-agent-ux-findings]].
+**Preview · Phase 1** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Local checks covered two widths, 4 fills, rule pairs and journal entries, and zero horizontal Radar overflow at 390×844. See [[04-Known-Issues-and-Changelog]] for verification scope.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
 - [ ] M-qa · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
 - [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
@@ -31,6 +32,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 · Codex · Phase 1 shared contract review, exact Chain handoff and mobile Radar cards. Local paper checks use `npm run agent:paper-trade -- --local` without replacing hosted findings.
 - [x] 2026-12-13 · A8-apply · `db:migrate` on `ep-hidden-boat`; `journal.created_at` `is_nullable = 'NO'`. A8-fix · `journal_source_shape` `convalidated = true` (Claude)
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)
 - [x] 2026-12-13 · Signed-out stack split into Paper / Finder / Chain tabs with hash state; Guide/Chain & Greeks toggle removed (Opus)
