@@ -8,9 +8,9 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** `Codex` · 2026-12-14 · Preview pre-merge fixes.
+**Code owner:** `Claude` · 2026-12-14 · IV-hist handback.
 
-**Preview · Market scan** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_5y2u4EHeCuiHnMRHda6du4RMaBth` (`e9696e2`). Wheel Radar Scan market (screener → IV gate → 10-ticker batches). See [[04-Known-Issues-and-Changelog]].
+**Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -29,11 +29,11 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
-- [ ] IV-hist · Persist daily IV30 per ticker (Redis/Postgres) so IV Rank is known; today `observeIv` is in-memory per instance and real tickers show "unknown", so the 30–70 gate rarely applies · `src/services/marketDataEngine.ts`
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 · Codex · IV-hist daily IV30 persistence with 252 dates per ticker, batched reads and local fallback. Radar retries 429s and warns on unknown IV Rank. Healthy sync skips the authorization lookup.
 - [x] 2026-12-14 · Codex · P-qa extended at 1440×900 and 390×844. Needs Attention, Hold, two-leg rolls, closes, journal reconciliation, 10-row toggle, signed-in Paper routing, four snapshot dismissals and failed-sync preservation passed locally.
 - [x] 2026-12-14 · Codex · S-reconnect handles disabled authorizations with the existing ID. Preview logs showed five successful syncs after the duplicate registration error. Disabled-link repair verified with SDK fixtures only.
 - [x] 2026-12-14 · Codex · FIFO lock reuse, Hold escalation and multi-contract zero-equity stress covered. The running local quotes connector passed the fixed-origin PNA preflight.
