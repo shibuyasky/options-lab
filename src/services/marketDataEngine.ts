@@ -1,3 +1,4 @@
+import {SCREENER_RANKS,screenStocks,type ScreenerRank} from './marketScreener.ts';
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {ValidationError} from '../security.ts';
 import {blackScholes, normalCdf} from './blackScholes.ts';
@@ -357,7 +358,16 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
   /** Resolves a ticker, company name or typo to listed symbols. */
   const symbols = (query: string | null, typeahead = false) => searchSymbols(query, feeds, {typeahead});
 
-  return {overview, chain, portfolioMarketData, symbols};
+  async function screener(rankParam: string | null, maxPriceParam: string | null) {
+    const rank = (rankParam ?? 'active') as ScreenerRank;
+    const maxPrice = maxPriceParam === null ? null : Number(maxPriceParam);
+    if (!SCREENER_RANKS.includes(rank) || (maxPrice !== null && !(maxPrice > 0))) throw new ValidationError('Choose a screener ranking and a positive price cap.');
+    const rows = await feeds.screener();
+    if (!rows) return {available: false, rank, universe: 0, stocks: [], reason: 'The stock screener is unavailable. Try again shortly.'};
+    return {available: true, rank, universe: rows.length, stocks: screenStocks(rows, rank, maxPrice), retrievedAt: new Date(now()).toISOString()};
+  }
+
+  return {overview, chain, portfolioMarketData, symbols, screener};
 }
 
 export const marketDataEngine = createMarketDataEngine();

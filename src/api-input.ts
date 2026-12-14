@@ -92,6 +92,7 @@ const routes = new Map<string, Methods>([
   ['analytics/payoff', {POST: scenarioPayoffSchema}],
   ['market/quotes', {GET: null}],
   ['market/symbols', {GET: null}],
+  ['market/screener', {GET: null}],
   ['market/overview', {GET: null}],
   ['market/chain', {GET: null}],
   ['quotes/robinhood/connect', {POST:empty}],

@@ -16,7 +16,7 @@ const report={scope:preview ? preview.origin : 'Local Chromium, fixture market a
 const addError=(where,message)=>report.errors.push({where,message:String(message).slice(0,600)});
 const root=path.resolve('public');
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
-let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null;
+let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note.
 const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
   createdAt:'2026-12-11T15:00:00Z',updatedAt:'2026-12-11T15:00:00Z',
@@ -60,8 +60,17 @@ const api=(route,q)=>{
       return {data:{entries:rows.slice(start,start+1),hasMore,nextCursor:hasMore?String(start+1):null,
         summary:{total:2,auto:1,manual:1,closed:1,wins:1,netCents:12500}}};
     }
-    case 'market/tape':case 'market/overview':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
-      analyticsSource:'delayed',ivRank:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
+    case 'market/screener':
+      screenerQuery=Object.fromEntries(q);
+      // 12 notable names: one outside IV Rank 30–70, so 11 pass and the Radar takes 10 then 1.
+      return {available:true,rank:q.get('rank'),universe:3541,retrievedAt:new Date().toISOString(),
+        stocks:['AAA','BBB','CCC','DDD','EEE','FFF','GGG','HHH','III','JJJ','LOWIV','KKK'].map((symbol,i)=>({symbol,name:symbol+' Inc',price:50,marketCap:1e10-i,dollarVolume:1e8-i,pctChange:1}))};
+    case 'market/overview':
+      // Same limit as the server: one call carries at most 10 symbols.
+      if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
+    // falls through
+    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+      analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
@@ -348,6 +357,18 @@ try{
   assert.match(await evaluate("document.querySelector('#wheel-radar-results tbody tr[data-status=stale]').textContent"),/Not ranked · needs live quotes under 2 minutes old/);
   await renderCheck('Wheel Radar');
   report.checks.push('Wheel Radar ranks live picks and marks stale tickers not ranked');
+  // Market scan: screener capped by unreserved cash ($10,000 → $100/share), IV Rank gate in 10-symbol calls, then 10 + 1 chains.
+  await evaluate("document.querySelector('#wheel-radar-rank').value='movers';document.querySelector('#wheel-radar-market').click()");
+  await until("/10 of 10 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
+  assert.deepEqual(screenerQuery,{rank:'movers',maxPrice:'100'});
+  assert.match(await evaluate("document.querySelector('#wheel-radar-status').textContent"),/Screened 3,541 stocks · top 12 biggest movers priced ≤ \$100\.00 · 11 in IV Rank 30–70\. 1 more passed the screen\./);
+  assert.equal(await evaluate("document.querySelectorAll('#wheel-radar-results tbody tr[data-status=pick]').length"),10);
+  assert.equal(await evaluate("document.querySelector('#wheel-radar-more').textContent"),'Scan next 1');
+  await renderCheck('Wheel Radar market scan');
+  await evaluate("document.querySelector('#wheel-radar-more').click()");
+  await until("/1 of 1 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent) && document.querySelector('#wheel-radar-more').hidden");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody th')).map(c=>c.textContent)"),['KKK']);
+  report.checks.push('Wheel Radar market scan: screener, IV Rank gate and batches of 10');
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
     await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");

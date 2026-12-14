@@ -19,6 +19,7 @@ import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 import {tickerForm} from './tickerSuggest.js';
 let portfolioConnected=false;
+let liveCash = null;
 let syncedAccounts=[];
 let portfolioSyncAvailable=false;
 let brokerageSyncing=false;
@@ -636,6 +637,7 @@ function resetBrokerage() {
   wheelHoldings.replaceChildren();
   portfolioConnected = false;
   portfolioSyncAvailable = false;
+  liveCash = null;
   brokerageSyncing = false;
   // A new session must not compare its values with the previous one's.
   positionDrawer.close();
@@ -680,6 +682,7 @@ async function loadBrokerage(snapshot) {
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
     const usd = portfolio.usd;
     const header = {net:usd?.netLiquidity, power:usd?.buyingPower, collateral:usd?.putCollateral, free:usd?.unreservedCash};
+    liveCash = Number.isFinite(usd?.unreservedCash) ? usd.unreservedCash : null;
     terminal.setAccount(header);
     liveNet = null;
     const previousTheta = prevDailyTheta;
@@ -1096,6 +1099,8 @@ function openOptionLab(stack = 'chain') {
 
 const optionLab = setupOptionStrategyLab(optionLabRoot, {
   paperDesk,
+  // Cash that can still secure a new put: the synced account's unreserved cash, or Paper buying power.
+  availableCash: () => paperWorkspace.hidden ? liveCash : paper.snapshot().power,
   api: brokerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
   onInspect() { if (workspace.hidden) showStack('chain'); },

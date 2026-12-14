@@ -302,6 +302,13 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
           ...prices(option, option.greeks, option.greeks?.mid_iv, option.last)}];
       });
     },
+    // Every listed small-cap-and-up US stock in one ~1 MB response; the list barely moves intraday.
+    async screener() {
+      const url = new URL('https://api.nasdaq.com/api/screener/stocks');
+      url.search = new URLSearchParams({tableonly: 'false', download: 'true', marketcap: 'mega|large|mid|small'}).toString();
+      const result = await get<{data?: {rows?: unknown}}>(url, 10 * 60_000);
+      return Array.isArray(result?.data?.rows) ? result.data.rows : null;
+    },
     async publicQuote(symbol: string) {
       const {data} = await cboe<CboeQuote>('quotes', symbol, QUOTE_TTL) ?? {};
       const iv = positive(data?.iv30);

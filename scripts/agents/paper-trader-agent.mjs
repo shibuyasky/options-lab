@@ -490,7 +490,7 @@ async function audit(browser,width) {
       await tab(page,'finder');
       await page.locator('#wheel-radar > summary').click();
       await page.locator('#wheel-radar-form textarea').fill(symbols.join(' '));
-      await page.locator('#wheel-radar-form button').click();
+      await page.locator('#wheel-radar-form button[type=submit]').click();
       const status=page.locator('#wheel-radar-status');
       await status.filter({hasText:/sign in|in-target put|failed|unavailable|requires/i}).waitFor();
       result.radar=await page.locator('#wheel-radar-results tbody tr').count()>0;

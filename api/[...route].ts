@@ -98,7 +98,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     const chain=await marketDataEngine.chain('INTC',null,true);
     const calls=chain.dataSource==='simulated'?[]:chain.calls.filter(c=>c.bid!==null && c.bid>0 && c.ask!==null && c.ask>=c.bid && c.deltaSource==='reported' && c.delta!==null);
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
-    return send(200,{...diagnostics,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
+    const screen=await marketDataEngine.screener('active',null);
+    return send(200,{...diagnostics,screenerUniverse:screen.universe,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
      verifiedStandardWithTimestamp:quoted.filter(p=>p.multiplier===100 && p.quoteAt).length}});
    }
    return send(200, diagnostics);
@@ -257,6 +258,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
      (await tenant(sessionHash,c=>marketQuotes(c,u.id,symbols.join(','),undefined,signal))).quotes,
    } : undefined;
    return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage,url.searchParams.get('includeClosed')==='true'));
+  }
+  if(path==='market/screener'&&method==='GET'){
+   return send(200,await marketDataEngine.screener(url.searchParams.get('rank'),url.searchParams.get('maxPrice')));
   }
   if(path==='market/symbols'&&method==='GET'){
    return send(200,await marketDataEngine.symbols(url.searchParams.get('q'),url.searchParams.get('mode')==='typeahead'));
