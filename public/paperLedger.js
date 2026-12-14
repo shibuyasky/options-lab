@@ -11,7 +11,7 @@ export function createPaperLedger(start = 100000) {
   function snapshot() {
     const trades = journal.filter(t => !t.settlement);
     const positions = new Map();
-    let reserved = 0, liability = 0, value = 0, theta = 0;
+    let reserved = 0, optionPnl = 0, liability = 0, value = 0, theta = 0;
     for (const lot of lots) {
       const {ticker, remaining, locked, basis} = lot;
       if (!remaining) continue;
@@ -28,13 +28,15 @@ export function createPaperLedger(start = 100000) {
     });
     const missingBeta = new Set(positions.keys());
     for (const trade of trades) {
-      liability += credit(trade);
+      const debit = Number.isFinite(trade.mark) ? cents(trade.mark) * units(trade) : credit(trade);
+      liability += debit;
+      optionPnl += credit(trade) - debit;
       if (trade.kind === 'PUT') reserved += proceeds(trade);
       if (Number.isFinite(trade.theta)) theta -= trade.theta * units(trade);
       missingBeta.add(trade.ticker);
     }
     return {cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
-      net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized),
+      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
       holdings, trades, journal:[...journal]};
   }
@@ -71,6 +73,39 @@ export function createPaperLedger(start = 100000) {
     return true;
   }
 
+  // Validate the entire exchange before writing cash, lots or either journal entry.
+  function close(id, ask, date, replacement) {
+    const old = journal.find(t => t.id === id && !t.settlement);
+    const price = n => Number.isFinite(n) && n > 0 && Number.isSafeInteger(cents(n)) && Math.abs(n*100-cents(n)) < 1e-7;
+    if (!old || !price(ask) || (old.mark != null && old.mark !== ask)) return false;
+    const debit = cents(ask)*units(old);
+    let next;
+    if (replacement) {
+      const r = replacement;
+      if (!r.id || r.ticker !== old.ticker || r.kind !== old.kind || r.settlement ||
+          (r.contracts ?? old.contracts) !== old.contracts || (r.multiplier ?? 100) !== 100 ||
+          !price(r.strike) || !price(r.bid) || !price(r.ask) || r.ask < r.bid ||
+          !(Date.parse(r.expiration) > Date.parse(old.expiration)) ||
+          (r.kind === 'CALL' ? r.strike < old.strike : r.bid >= r.strike) ||
+          journal.some(t => t.id === r.id || (!t.settlement && t.ticker === r.ticker && t.kind === r.kind &&
+            t.strike === r.strike && t.expiration === r.expiration))) return false;
+      next = {...r,contracts:old.contracts,opened:date,mark:r.ask,markAt:r.quoteAt,
+        review:old.review,profit:old.profit,rolledFrom:id};
+      if (old.kind === 'CALL') next.cover = old.cover;
+    }
+    const after = cash - debit + (next ? credit(next) : 0);
+    const reserved = cents(snapshot().reserved) - (old.kind === 'PUT' ? proceeds(old) : 0)
+      + (next?.kind === 'PUT' ? proceeds(next) : 0);
+    if (!Number.isSafeInteger(after) || !Number.isSafeInteger(reserved) || after < reserved) return false;
+    const pnl = credit(old)-debit;
+    old.settlement = Object.freeze({type:next ? 'Rolled' : 'Closed',date,amount:dollars(debit),pnl:dollars(pnl),rolledTo:next?.id});
+    if (next) journal.unshift(next);
+    else if (old.kind === 'CALL') for (const {lot,count} of old.cover) lot.locked -= count;
+    cash = after;
+    realized += pnl;
+    return old.settlement;
+  }
+
   function assign(id, date) {
     const t = journal.find(entry => entry.id === id && !entry.settlement);
     if (!t) return false;
@@ -104,5 +139,5 @@ export function createPaperLedger(start = 100000) {
     t.settlement = Object.freeze(event);
     return t.settlement;
   }
-  return {record,assign,snapshot,coverLots};
+  return {record,assign,snapshot,coverLots,close};
 }

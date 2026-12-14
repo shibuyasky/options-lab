@@ -17,7 +17,7 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
     document.getElementById('paper-summary').replaceChildren(metricGrid([
       ['Equity holdings', money(summary.value)], ['Paper cash', money(summary.cash)], ['Holdings', number(holdings.length)],
       ['Reserved cash', money(summary.reserved)], ['Available cash', money(summary.power)],
-      ['Net liquidity', money(summary.net)], ['Realized Wheel P&L', money(summary.realized)],
+      ['Net liquidity', money(summary.net)], ['Open option P&L', money(summary.optionPnl)], ['Realized Wheel P&L', money(summary.realized)],
     ]));
     const results = document.getElementById('paper-results');
     const visible = holdings.filter(h => !filter.value || h.ticker === filter.value);
@@ -56,6 +56,12 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
       if (!ledger.record(trade)) return false;
       render();
       return true;
+    },
+    render,
+    close(id,ask,date,replacement) {
+      const event = ledger.close(id,ask,date,replacement);
+      if (event) render();
+      return event;
     },
     assign(id,date) {
       const event = ledger.assign(id,date);

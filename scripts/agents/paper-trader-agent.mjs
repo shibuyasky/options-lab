@@ -199,6 +199,7 @@ async function batch(page,result,canTrade) {
     assert.equal(await button.innerText(),'Filled '+id);
     cash+=Math.round(100*r.bid);
     if(!call)reserved+=100*r.strike;
+    net=cash+equity-Math.round(100*r.ask);
     await reconcile();
     if(call)assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-1);
     result.fills.push({...r,id,contract,reserve});

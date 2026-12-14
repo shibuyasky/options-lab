@@ -1006,6 +1006,20 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
   .journal-card { grid-template-columns: minmax(0, 1fr); }
   .journal-filters input { margin-left: 0; width: 100%; }
 }
+#paper-attention { font-variant-numeric: tabular-nums; margin-bottom: 1.2rem; }
+#paper-attention h2, #paper-attention h3 { margin: .6rem 0; }
+#paper-attention .payoff-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: .6rem; }
+#paper-attention dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.paper-alert { margin: .6rem 0; padding: .85rem; background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; overflow-wrap: anywhere; }
+#paper-attention .paper-alert { border-inline-start: 3px solid var(--amber, #e9b459); }
+.paper-alert p { margin: .55rem 0; }
+.paper-actions { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .5rem; }
+.paper-actions button { min-height: 44px; padding-inline: .7rem; }
+.contract-review label { display: grid; gap: .4rem; margin-block: .8rem; }
+@media (width < 640px) {
+  #paper-attention .payoff-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .paper-actions button { flex: 1 1 auto; }
+}
 #paper-desk, #paper-desk > *, #wheel-radar-results { min-width: 0; max-width: 100%; }
 #paper-desk { margin-block: 1.25rem; font-variant-numeric: tabular-nums; }
 #paper-desk .section-heading { flex-wrap: wrap; gap: .75rem; }

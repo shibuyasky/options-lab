@@ -23,6 +23,9 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
 - **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
+## 2026-12-14 · Codex · Phase 2 paper management
+- Added triggered alerts, exposure, buybacks and linked atomic rolls. Open option P&L uses the last ask.
+- Typecheck and build passed, 290 tests passed and 1 skipped. Local 390×844 put and call rolls reconciled. Playwright startup recovered both audits with 39 checks each and the paper agent verified 4 fills. Check authorized quotes and manual dividend inputs on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper).
 ## 2026-12-14 · Codex · Phase 1 polish D1-D4
 - Changed FIFO payoff basis, live expiry, mobile scan focus, source tags and post-assignment guidance.
 - Typecheck and build passed, 287 tests passed, 1 skipped. Playwright launch recovered Chrome startup timeouts, 39 checks per width passed and 4 local fills reconciled. Verify signed-in feeds on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper).
@@ -46,17 +49,14 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - The ITM guardrail list and the roll comparator now share one accordion. It opens only when the user holds a short call on the ticker.
 - The 6-row red warning wall and the per-row guardrail notes are replaced by one info tip; the red badge appears only for the selected call. The default is the held call, else the highest strike at or below spot.
 - A one-sentence takeaway sits above a 5-column table ("FOMO point" is renamed Max Profit Price, with tooltips). Raw bid/ask, upside and annualized are behind "Show advanced numbers".
-
 ## 2026-12-13 · Opus · Paper empty start, last-close picks, IV Rank warning
 - A fresh Paper account starts with $100,000 cash and no positions (no seeded shares or history). Practice puts work on any ticker; the Paper Scan covers SPY QQQ NVDA AAPL AMD.
 - When the market is closed, a real-feed chain is scored at its last close and can be the pick or a Paper Put Ticket ("Market Closed · Last Close"). Simulated Paper rows skip the reported-quote checks ("Practice · Simulated Quote").
 - An unknown IV Rank now warns ("regime unverified") instead of blocking, in the Builder, Radar and autopilot. The filter bar shows IV Rank 30–70; the trap copy drops "5% floor".
-
 ## 2026-12-13 · Opus · IV Rank 30–70 pick gate + repair call
 - The Wheel pick now needs IV Rank 30–70, with score ≥ 65, |Δ| ≤ 0.30 and 1–45 DTE, in the Builder, Radar and server autopilot. When IV Rank is unknown or out of band, there is no pick and the reason is shown. The 30-day yield only feeds the score.
 - Repair call: while shares are under water, a call strike may sit below the original basis down to basis − net premium (new Builder input). Paper practice keeps the 5–10% gate, labelled as such. The CSP scanner is unchanged.
 - The autopilot now fetches the overview for every non-hedge intent so it gets IV Rank, and its message names the gated tickers.
-
 ## 2026-12-12 · Opus · Backtest v3 + Paper Wheel ship to Preview
 - **Changed:** `d7dd616` calibrated `wheel_sim.py` (4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles) → [[research/02-wheel-backtest-results]]. Took over from Astra and shipped Astra's Paper ledger; the live Wheel ranked table now shows "Feed · stock / option time" beside Score in both views (`wheelTerminal.js`, `tableSort.test.ts`, `audit-site.mjs`).
 - **Evidence:** see the commit message and [[research/03-paper-agent-ux-findings]] for test, build and Preview paper-trade results. Backtest: IVR 30–70 + Core ETF 20% = +3.36% net CAGR; no trading combination beats 4.5% T-bills.

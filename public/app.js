@@ -1032,7 +1032,7 @@ function showStack(name) {
   mainContent.dataset.stack = name;
   if (changed) mainContent.dispatchEvent(new Event('stackchange'));
   // A new tab opens at the top, just below the pinned header and tab bar.
-  if (changed) window.scrollTo({top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'});
+  if (changed) window.scrollTo({top: 0, behavior: name === 'paper' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
   for (const tab of stackTabs) {
     const on = tab.dataset.stack === name;
     tab.setAttribute('aria-selected', String(on));
@@ -1089,7 +1089,9 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
     const broker = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'option' && p.ticker === symbol &&
       p.putCall?.toUpperCase() === 'CALL' && Number(p.quantity) < 0).map(p => ({strike: Number(p.strike), expiration: p.expiration}));
     const practice = paperWorkspace.hidden ? [] : paper.snapshot().trades.filter(t => t.kind === 'CALL' && t.ticker === symbol);
-    return paperWorkspace.hidden ? broker : practice.map(t => ({strike: t.strike, expiration: t.expiration}));
+    return paperWorkspace.hidden ? broker : practice.map(t => ({strike:t.strike, expiration:t.expiration, provider:t.provider, source:t.source,
+      checkDividend:(current,dividend)=>paperDesk.checkDividend(t,current,dividend),
+      reviewRoll:(current,row)=>paperDesk.reviewRoll(t,current,row)}));
   },
   referenceSpot(symbol) {
     if (!paperWorkspace.hidden) return paper.snapshot().holdings.find(h => h.ticker === symbol)?.price;

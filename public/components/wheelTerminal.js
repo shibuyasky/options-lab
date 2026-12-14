@@ -254,6 +254,12 @@ const th = (title, tip) => { const cell = node('th', title); if (tip) cell.title
 function rollComparator(rows, chain, state, onChange, held) {
   const spot = Number.isFinite(chain.spot) ? chain.spot : null;
   const sources = rollSources(rows, spot);
+  // An actual paper position is reviewable even outside the near-the-money shortlist.
+  for (const h of held) {
+    const row = rows.find(r => h.reviewRoll && h.strike === r.strike && h.expiration === r.expiration &&
+      h.provider === r.provider && h.source === r.source && r.ask > 0);
+    if (row && !sources.includes(row)) sources.push(row);
+  }
   const drawer = node('details', undefined, 'wheel-roll-compare');
   drawer.open = state.open ?? held.length > 0;
   drawer.addEventListener('toggle', () => { state.open = drawer.open; });
@@ -264,6 +270,8 @@ function rollComparator(rows, chain, state, onChange, held) {
     return drawer;
   }
   const current = sources.find(row => sourceKey(row) === state.key) ?? defaultRollSource(sources, spot, held);
+  const position = held.find(h => h.reviewRoll && h.strike === current.strike && h.expiration === current.expiration &&
+    h.provider === current.provider && h.source === current.source);
   const {candidates, warnings} = rollCandidates(current, rows, {spot});
   drawer.append(node('p', rollTakeaway(candidates), 'wheel-roll-takeaway'));
   const select = node('select');
@@ -308,12 +316,13 @@ function rollComparator(rows, chain, state, onChange, held) {
   form.onsubmit = event => {
     event.preventDefault();
     state.dividend = {date:exDate.value,amount:amount.valueAsNumber};
+    position?.checkDividend(current,state.dividend);
     onChange();
   };
   if (state.dividend) {
     const clear = node('button','Clear manual dividend');
     clear.type = 'button';
-    clear.onclick = () => { state.dividend = null; onChange(); };
+    clear.onclick = () => { state.dividend = null; position?.checkDividend(current,null); onChange(); };
     form.append(clear);
   }
   drawer.append(form);
@@ -340,6 +349,12 @@ function rollComparator(rows, chain, state, onChange, held) {
       signedUsd(item.netContract) + ' ' + (item.kind === 'credit' ? 'credit' : 'cost'), '+' + usd(item.strikeGain),
       item.fomo === null ? '—' : usd(item.fomo), rollStatus(item)]) tr.insertCell().textContent = value;
     if (item.issues.length) tr.cells[4].title = item.issues.join('. ');
+    if (position && !item.issues.length && ['simulated','live'].includes(current.source)) {
+      const review = node('button','Review paper roll');
+      review.type = 'button';
+      review.onclick = () => position.reviewRoll(current,item.row);
+      tr.cells[4].append(review);
+    }
   }
   const scroll = node('div', undefined, 'wheel-table-scroll');
   scroll.append(table);
@@ -543,13 +558,15 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
     card.replaceChildren();
     delete card.dataset.ivRank;
     queueMicrotask(() => {
-      if (Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
+      // A paper roll can switch tabs before this refresh finishes.
+      const visible = card.getClientRects().length > 0;
+      if (visible && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
       const slider = card.querySelector('.wheel-scenarios input');
       if (slider && shock && slider.value !== shock) {
         slider.value = shock;
         slider.dispatchEvent(new Event('input'));
       }
-      if (focused && document.activeElement === document.body) {
+      if (visible && focused && document.activeElement === document.body) {
         const control = selector && card.querySelector(selector);
         (control || filter).focus({preventScroll: true});
       }

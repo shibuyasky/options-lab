@@ -1,0 +1,63 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+// @ts-ignore Browser module
+import {createPaperLedger} from '../public/paperLedger.js';
+// @ts-ignore Browser module
+import {attention} from '../public/paperManagement.js';
+
+const day='2026-12-14', now=Date.parse(day+'T16:00:00Z');
+const put={id:'P1',ticker:'TEST',kind:'PUT',expiration:'2026-12-18',strike:100,spot:108,
+  bid:2,ask:2.1,mark:2.1,markAt:new Date(now).toISOString(),review:true,profit:true};
+const next={...put,id:'P2',expiration:'2027-01-08',strike:105,bid:3,ask:3.25};
+
+test('only triggered rules enter attention and stale asks cannot trigger profit',()=>{
+  const passive={...put,id:'passive',expiration:'2027-01-22'};
+  const profit={...passive,id:'profit',mark:1};
+  const stale={...profit,id:'stale',markAt:new Date(now-120000).toISOString()};
+  const call={...put,id:'call',kind:'CALL',spot:99,intrinsic:0,latest:{spot:108,bid:8.1},mark:8.3,exDividend:{date:'2026-12-16',amount:1}};
+  const list=attention([put,passive,stale,profit,call],now);
+  assert.deepEqual(list.map(({t}:any)=>t.id),['call','stale','profit','P1']);
+  assert.match(list[0].reason,/R5.*early-assignment/);
+  assert.doesNotMatch(list[1].reason,/profit/i);
+  assert.match(list[2].reason,/Target \$1.00 · Ask \$1.00/);
+  assert.match(list[3].reason,/21 DTE · Review now/);
+  assert.equal(attention([{...put,held:list[3].reason}],now).length,0);
+});
+
+test('put roll books the spread, replaces reserves and links both journal legs exactly once',()=>{
+  const ledger=createPaperLedger(11000);
+  assert.ok(ledger.record(put));
+  const before=JSON.stringify(ledger.snapshot());
+  for(const r of [{...next,strike:120},{...next,kind:'CALL'},{...next,id:put.id},{...next,ask:2}]){
+    assert.equal(ledger.close(put.id,2.1,day,r),false);
+    assert.equal(JSON.stringify(ledger.snapshot()),before);
+  }
+  assert.ok(ledger.close(put.id,2.1,day,{...next,profit:false,review:false}));
+  assert.equal(ledger.close(put.id,2.1,day,next),false);
+  const s=ledger.snapshot();
+  assert.deepEqual([s.cash,s.reserved,s.power,s.realized,s.optionPnl,s.net],[11290,10500,790,-10,-25,10965]);
+  assert.equal(s.journal[1].settlement.rolledTo,next.id);
+  assert.equal(s.trades[0].rolledFrom,put.id);
+  assert.ok(s.trades[0].review && s.trades[0].profit);
+  assert.ok(ledger.close(next.id,3.25,day));
+  assert.equal(ledger.snapshot().reserved,0);
+  assert.equal(ledger.snapshot().realized,-35);
+});
+
+test('covered debit roll keeps the exact lot locked through call-away',()=>{
+  const ledger=createPaperLedger();
+  ledger.record(put);
+  ledger.assign(put.id,day);
+  const call={...put,id:'C1',kind:'CALL',strike:110};
+  ledger.record(call);
+  const replacement={...next,id:'C2',kind:'CALL',strike:115,bid:1,ask:1.15};
+  assert.equal(ledger.close(call.id,2.1,day,{...replacement,strike:109}),false);
+  assert.ok(ledger.close(call.id,2.1,day,replacement));
+  const s=ledger.snapshot();
+  assert.equal(s.holdings[0].available,0);
+  assert.equal(s.journal[1].cover,s.trades[0].cover);
+  assert.deepEqual([s.realized,s.optionPnl,s.cash],[-10,-15,90290]);
+  assert.equal(ledger.record({...call,id:'C3'}),false);
+  assert.equal(ledger.assign('C2',day).pnl,1800);
+  assert.equal(ledger.snapshot().realized,1790);
+});
