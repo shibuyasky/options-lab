@@ -131,3 +131,26 @@ test('live review expires at its deadline without a confirm click',t=>{
   assert.equal(confirm.disabled,true);
   assert.match(message.textContent,/Rescan/);
 });
+
+test('paper journal sorts match the Live journal: six modes, NULLS LAST for open trades, creation order breaks ties', async () => {
+  // @ts-ignore Browser module
+  const {sortPaperJournal} = await import('../public/paperDesk.js');
+  // @ts-ignore Browser module
+  const {JOURNAL_SORTS} = await import('../public/ui.js');
+  // Newest first, as the ledger stores them.
+  const entries = [
+    {id: 'P-5', ticker: 'gemi', kind: 'PUT', opened: '2026-12-11'},                                        // open: no P&L
+    {id: 'P-4', ticker: 'AAPL', kind: 'CALL', opened: '2026-12-10', settlement: {type: 'Closed', pnl: -40}},
+    {id: 'P-3', ticker: 'aapl', kind: 'PUT', opened: '2026-12-10', settlement: {type: 'Assigned'}},        // assigned: no P&L
+    {id: 'P-2', ticker: 'BULL', kind: 'PUT', opened: '2026-12-09', settlement: {type: 'Closed', pnl: 120}},
+    {id: 'P-1', ticker: 'AAPL', kind: 'PUT', opened: '2026-12-09', settlement: {type: 'Closed', pnl: 120}}];
+  const ids = (sort?: string) => sortPaperJournal(entries, sort).map((t: {id: string}) => t.id);
+  assert.deepEqual(JOURNAL_SORTS.map(([value]: string[]) => value), ['date_desc', 'date_asc', 'pnl_desc', 'pnl_asc', 'ticker_asc', 'strategy_asc']);
+  assert.deepEqual(ids(), ['P-5', 'P-4', 'P-3', 'P-2', 'P-1']);
+  assert.deepEqual(ids('date_asc'), ['P-1', 'P-2', 'P-3', 'P-4', 'P-5']);
+  assert.deepEqual(ids('pnl_desc'), ['P-2', 'P-1', 'P-4', 'P-5', 'P-3'], 'ties newest first; open and assigned last');
+  assert.deepEqual(ids('pnl_asc'), ['P-4', 'P-2', 'P-1', 'P-5', 'P-3']);
+  assert.deepEqual(ids('ticker_asc'), ['P-4', 'P-3', 'P-1', 'P-2', 'P-5'], 'case-insensitive');
+  assert.deepEqual(ids('strategy_asc'), ['P-5', 'P-3', 'P-2', 'P-1', 'P-4'], 'cash-secured put before covered call');
+  assert.equal(entries[0].id, 'P-5', 'the ledger order is untouched');
+});

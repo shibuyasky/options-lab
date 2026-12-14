@@ -1,6 +1,6 @@
 import {setupManagement, markTrade, freshMark} from './paperManagement.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
-import {dataTable, feedback, money, node} from './ui.js';
+import {dataTable, feedback, journalSortSelect, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
 import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
@@ -76,6 +76,21 @@ export function ruleStatus(trade, ask, now = Date.now()) {
     trade.profit && Number.isFinite(ask) && ask >= 0 && ask <= trade.bid / 2 && 'Profit target reached'].filter(Boolean).join(' · ');
 }
 
+const PAPER_STRATEGY = {PUT:'Cash-secured put', CALL:'Covered call'};
+/**
+ * The Live journal's six sorts for paper fills (newest first in `entries`): the key with NULLS LAST, then creation order.
+ * Open trades and assignments have no realized P&L, so they sort last by profit.
+ */
+export function sortPaperJournal(entries, sort = 'date_desc') {
+  const pnl = t => Number.isFinite(t.settlement?.pnl) ? t.settlement.pnl : null;
+  const [key, dir] = {date_desc:[t => t.opened,-1], date_asc:[t => t.opened,1], pnl_desc:[pnl,-1], pnl_asc:[pnl,1],
+    ticker_asc:[t => t.ticker?.toUpperCase() ?? null,1], strategy_asc:[t => PAPER_STRATEGY[t.kind]?.toLowerCase() ?? null,1]}[sort];
+  const newerFirst = sort === 'date_asc' ? -1 : 1; // Index 0 is the newest fill.
+  return entries.map((t,i) => ({t,i,k:key(t) ?? null})).sort((a,b) =>
+    (a.k === null || b.k === null ? (a.k === null) - (b.k === null) : a.k < b.k ? -dir : a.k > b.k ? dir : 0) ||
+    newerFirst * (a.i - b.i)).map(({t}) => t);
+}
+
 function settlementText(event) {
   if (event.type === 'Closed' || event.type === 'Rolled') return event.type+' · '+event.date+
     (event.rolledTo ? ' → '+event.rolledTo : '')+' · Debit '+money(event.amount)+' · Realized '+money(event.pnl);
@@ -96,6 +111,8 @@ function button(text, action) {
 export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}, selectTicker, inspect) {
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
+  const journalSort = journalSortSelect(), journalBody = node('div');
+  journalSort.addEventListener('change', render);
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
   let controller, refreshDecisions;
   const eligible = row => active() && (source.value === 'reported') === (row.source !== 'simulated') &&
@@ -179,8 +196,11 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       }));
       management.append(box);
     }
-    journal.replaceChildren(entries.length ? dataTable('Paper Trade Journal',
-      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source','Settlement'],entries.map(t =>
+    // The sort control stays attached across renders so it keeps focus.
+    if (journal.firstChild !== journalSort) journal.replaceChildren(journalSort, journalBody);
+    journalSort.hidden = !entries.length;
+    journalBody.replaceChildren(entries.length ? dataTable('Paper Trade Journal',
+      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source','Settlement'],sortPaperJournal(entries,journalSort.value).map(t =>
         [t.rolledFrom ? t.id+' ← '+t.rolledFrom : t.id,t.opened,label(t),money(credit(t)),t.settlement ? 'Released' : t.kind === 'PUT' ? money(t.strike*100*t.contracts) : t.contracts*100+' shares',
           rules(t),modeName(t),t.settlement ? settlementText(t.settlement) : 'Open'])) :
       node('p','No paper fills this session.'));

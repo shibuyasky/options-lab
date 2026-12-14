@@ -34,6 +34,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 · Claude · Journal sorting: six server sorts with a sort-bound keyset cursor, and a Sort select in the Live and Paper journals.
 - [x] 2026-12-14 · Claude · Auto-journal on broker sync (share fills, same-day provisional rows deduped by the official fill) plus Gemini Part 1 backend fixes (Robinhood 4:15 PM/skew, partial USD totals, tape throttle and BRK.B, reconnect paths, market-data freshness/ETF/backoff, autopilot Wheel gate, IV baseline bound).
 - [x] 2026-12-14 · Claude · Practice chains anchored to the real delayed spot (no hashed prices). Paper keeps the signed-in session state. Shared ticker/company autocomplete via `public/symbols.json` plus server search on Finder, Overview, Chain, Watchlist and Ctrl+K.
 - [x] 2026-12-14 · Codex · IV-hist daily IV30 persistence with 252 dates per ticker, batched reads and local fallback. Radar retries 429s and warns on unknown IV Rank. Healthy sync skips the authorization lookup.

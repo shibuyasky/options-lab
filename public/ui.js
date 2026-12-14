@@ -111,3 +111,14 @@ export async function confirmAction({title, description, label}) {
   await closed;
   return dialog.returnValue === 'confirm';
 }
+
+/** The journal sort control, shared by the Live and Paper journals. */
+export const JOURNAL_SORTS = [['date_desc', 'Date: Newest'], ['date_asc', 'Date: Oldest'], ['pnl_desc', 'Profit: Highest'],
+  ['pnl_asc', 'Profit: Lowest'], ['ticker_asc', 'Ticker: A–Z'], ['strategy_asc', 'Strategy: A–Z']];
+export function journalSortSelect() {
+  const select = document.createElement('select');
+  select.className = 'journal-sort';
+  select.setAttribute('aria-label', 'Sort journal entries');
+  select.append(...JOURNAL_SORTS.map(([value, label]) => new Option(label, value)));
+  return select;
+}

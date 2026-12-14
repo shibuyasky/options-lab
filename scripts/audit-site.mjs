@@ -18,7 +18,8 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
 let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null;
-// Journal: one auto-tracked paper trade with advice and an empty note, one manual note.
+// Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
+const journalQueries=[];
 const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
   createdAt:'2026-12-11T15:00:00Z',updatedAt:'2026-12-11T15:00:00Z',
   trade:{ticker:'NVDA',strategy:'Cash-secured put',side:'PUT',action:'Sold to open (paper)',strike:50,expiration:'2027-01-15',contracts:1,price:1.2,credit:120,delta:null,monthlyYieldPct:1.6,realizedPnl:null,quoteAt:'2026-12-11T15:00:00Z',currency:'USD'},
@@ -58,7 +59,9 @@ const api=(route,q)=>{
     case 'journal':{
       // Server-side source filter and one entry per page, so the audit exercises Load more.
       const source=q.get('source')??'all',start=Number(q.get('cursor')??0);
+      journalQueries.push(Object.fromEntries(q));
       const rows=journalFixture.filter(e=>source==='all'||(source==='manual')===(e.source==='manual'));
+      if(q.get('sort')==='date_asc'||q.get('sort')==='ticker_asc')rows.reverse(); // AAPL (12-10) before NVDA (12-11)
       const hasMore=start+1<rows.length;
       return {data:{entries:rows.slice(start,start+1),hasMore,nextCursor:hasMore?String(start+1):null,
         summary:{total:2,auto:1,manual:1,closed:1,wins:1,netCents:12500}}};
@@ -554,6 +557,25 @@ try{
   await evaluate("{const a=document.querySelector('#journal-entries .journal-card textarea');a.value='My thesis';[...document.querySelectorAll('#journal-entries .journal-card button')].find(b=>b.textContent==='Save note').click()}");
   await until("document.querySelector('#journal-entries .journal-card textarea').value==='Saved by audit' && /Note saved/.test(document.getElementById('journal-status').textContent)");
   assert.match(await evaluate("document.querySelector('#journal-entries .journal-card').textContent"),/Options Lab Advice/,'advice stays after saving the note');
+  await renderCheck(step);report.checks.push(step);
+  step='Trade journal sort resets to page 1, keeps the source filter and survives a note save';
+  await evaluate("{const s=document.querySelector('.journal-filters input');s.value='';s.dispatchEvent(new Event('input'))}");
+  assert.deepEqual(await evaluate("[...document.querySelector('.journal-filters select.journal-sort').options].map(o=>o.textContent)"),
+    ['Date: Newest','Date: Oldest','Profit: Highest','Profit: Lowest','Ticker: A–Z','Strategy: A–Z']);
+  journalQueries.length=0;
+  await evaluate("{const s=document.querySelector('.journal-filters select.journal-sort');s.value='date_asc';s.dispatchEvent(new Event('change'))}");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===1 && !document.querySelector('.journal-load-more').hidden && document.querySelector('#journal-entries .journal-card textarea').value==='Manual thesis note.' && !document.getElementById('journal-fields').disabled");
+  assert.deepEqual(journalQueries.at(-1),{source:'all',sort:'date_asc',limit:'50'},'page 1, no cursor');
+  assert.match(await evaluate("document.getElementById('journal-status').textContent"),/Sorted by Date: Oldest/);
+  await evaluate("document.querySelector('.journal-load-more').click()");
+  await until("document.querySelectorAll('#journal-entries .journal-card').length===2 && document.querySelector('.journal-load-more').hidden && !document.getElementById('journal-fields').disabled");
+  assert.equal(journalQueries.at(-1).sort,'date_asc','Load more keeps the sort');
+  await evaluate("[...document.querySelectorAll('#journal-entries .journal-card button')].find(b=>b.textContent==='Save note').click()");
+  await until("/Note saved/.test(document.getElementById('journal-status').textContent) && !document.getElementById('journal-fields').disabled");
+  assert.equal(journalQueries.at(-1).sort,'date_asc','the active sort stays after a note save');
+  assert.equal(await evaluate("document.querySelector('.journal-filters select.journal-sort').value"),'date_asc');
+  const sortBox=await evaluate("(()=>{const r=document.querySelector('.journal-filters select.journal-sort').getBoundingClientRect();return [r.left>=0&&r.right<=innerWidth,r.height>=36]})()");
+  assert.deepEqual(sortBox,[true,true],'sort control fits the viewport with a usable tap target');
   await renderCheck(step);report.checks.push(step);
   step='Expire the displayed Wheel pick without a reload and keep keyboard focus';
   quoteAge=118000;

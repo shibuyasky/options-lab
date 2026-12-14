@@ -50,8 +50,6 @@ const entryFields = {
 };
 
 const sourceFilters = {all: '', auto: ` AND source <> 'manual'`, manual: ` AND source = 'manual'`};
-// Cursor = the last row's created_at (UTC, microseconds) and id, matching ORDER BY created_at DESC, id.
-const cursorFormat = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z)_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
 // Realized P&L in cents, as the workspace reads it: the first `options-lab:pnl:v1:<cents>` tag, else an auto-tracked fill's
 // realizedPnl rounded like JavaScript's Math.round(x * 100). Kept numeric so no stored value can overflow the sum.
 const realizedCents = `COALESCE(
@@ -60,28 +58,82 @@ const realizedCents = `COALESCE(
   CASE WHEN jsonb_typeof(trade_snapshot->'realizedPnl') = 'number'
     THEN floor((trade_snapshot->>'realizedPnl')::float8 * 100 + 0.5)::numeric END)`;
 
+// Sort modes. Each orders by its key, then created_at, then id ASC, so every row has one fixed position.
+type SortKey = {expr: string; type: 'date' | 'numeric' | 'text'; desc: boolean; nullsLast: boolean};
+const tradeDate = `COALESCE(traded_on, (created_at AT TIME ZONE 'America/New_York')::date)`;
+const key = (expr: string, type: SortKey['type'], desc: boolean, nullsLast = false): SortKey => ({expr, type, desc, nullsLast});
+const journalSorts: Record<string, [SortKey, boolean]> = {
+  date_desc: [key(tradeDate, 'date', true), true],
+  date_asc: [key(tradeDate, 'date', false), false],
+  pnl_desc: [key(realizedCents, 'numeric', true, true), true],
+  pnl_asc: [key(realizedCents, 'numeric', false, true), true],
+  ticker_asc: [key('UPPER(ticker)', 'text', false, true), true],
+  strategy_asc: [key('LOWER(strategy)', 'text', false, true), true],
+};
+const createdFormat = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+const uuidFormat = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const keyFormats = {date: /^\d{4}-\d{2}-\d{2}$/, numeric: /^-?\d{1,400}$/, text: /^[^\0]{0,4000}$/};
+// A well-formed but impossible date (month 13, Feb 30) is a bad request, not a database error.
+const realDate = (value: string) => {
+  const at = new Date(value.length === 10 ? value + 'T00:00:00Z' : value);
+  return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, value.length === 10 ? 10 : 23) === value.slice(0, value.length === 10 ? 10 : 23);
+};
+
+/** Cursor = base64url JSON {s: sort, k: [sort key as text or null, created_at (UTC, µs), id]} of the last row sent. */
+function readCursor(cursor: unknown, sort: string, type: SortKey['type'], nullable: boolean) {
+  const bad = () => new ValidationError('Reload the journal and try again.');
+  if (typeof cursor !== 'string' || cursor.length > 6000 || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw bad();
+  let parsed: unknown;
+  try { parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8')); } catch { throw bad(); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw bad();
+  const {s, k, ...extra} = parsed as {s?: unknown; k?: unknown};
+  if (Object.keys(extra).length || s !== sort || !Array.isArray(k) || k.length !== 3) throw bad();
+  const [value, created, id] = k as unknown[];
+  if (value === null ? !nullable : typeof value !== 'string' || !keyFormats[type].test(value) || (type === 'date' && !realDate(value))) throw bad();
+  if (typeof created !== 'string' || !createdFormat.test(created) || !realDate(created)) throw bad();
+  if (typeof id !== 'string' || !uuidFormat.test(id)) throw bad();
+  return [value as string | null, created, id] as const;
+}
+
+/** Rows strictly after the cursor in ORDER BY order (key, created_at, id ASC), NULLS LAST included. */
+function afterCursor(keys: {expr: string; type: string; desc: boolean; nullsLast: boolean}[], values: readonly (string | null)[],
+  param: (value: string) => string) {
+  const branches: string[] = [], equal: string[] = [];
+  keys.forEach(({expr, type, desc, nullsLast}, i) => {
+    const value = values[i];
+    if (value !== null) {
+      const at = param(value) + '::' + type;
+      branches.push([...equal, `(${expr} ${desc ? '<' : '>'} ${at}${nullsLast ? ` OR ${expr} IS NULL` : ''})`].join(' AND '));
+      equal.push(`${expr} = ${at}`);
+    } else equal.push(`${expr} IS NULL`); // Nothing sorts after NULL within this key (NULLS LAST).
+  });
+  return '(' + branches.map(branch => '(' + branch + ')').join(' OR ') + ')';
+}
+
 /** One page of the journal plus summary metrics over every row the tenant owns, whatever the page or filter. */
 async function journalPage(c: PoolClient, userId: string, query: Record<string, unknown>) {
-  const {limit = '50', source = 'all', cursor, ...unknown} = query;
-  if (Object.keys(unknown).length) throw new ValidationError('Use only limit, cursor and source.');
+  const {limit = '50', source = 'all', sort = 'date_desc', cursor, ...unknown} = query;
+  if (Object.keys(unknown).length) throw new ValidationError('Use only limit, cursor, source and sort.');
   if (typeof limit !== 'string' || !/^[1-9]\d{0,2}$/.test(limit) || Number(limit) > 100) throw new ValidationError('Enter a limit from 1 to 100.');
   if (typeof source !== 'string' || !Object.hasOwn(sourceFilters, source)) throw new ValidationError('Filter by all, auto or manual.');
-  const after = cursor === undefined ? null : cursorFormat.exec(String(cursor));
-  // A well-formed but impossible date (month 13, Feb 30) is a bad request, not a database error.
-  const at = after ? new Date(after[1]) : null;
-  if (cursor !== undefined && (!after || Number.isNaN(at!.getTime()) || at!.toISOString().slice(0, 23) !== after[1].slice(0, 23))) {
-    throw new ValidationError('Reload the journal and try again.');
-  }
+  if (typeof sort !== 'string' || !Object.hasOwn(journalSorts, sort)) throw new ValidationError('Choose a valid sort.');
+  const [sortKey, createdDesc] = journalSorts[sort];
+  const keys = [{...sortKey, expr: '(' + sortKey.expr + ')'}, {expr: 'created_at', type: 'timestamptz', desc: createdDesc, nullsLast: false},
+    {expr: 'id', type: 'uuid', desc: false, nullsLast: false}];
+  const after = cursor === undefined ? null : readCursor(cursor, sort, sortKey.type, sortKey.nullsLast);
   const size = Number(limit);
-  const {rows} = await c.query(`SELECT ${fields},
+  const values: unknown[] = [userId, size + 1];
+  const where = after ? ' AND ' + afterCursor(keys, after, value => '$' + values.push(value)) : '';
+  const {rows} = await c.query(`SELECT ${fields}, ${keys[0].expr}::text AS "sortKey",
       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "cursorAt"
-    FROM journal WHERE user_id=$1${sourceFilters[source as keyof typeof sourceFilters]}
-    ${after ? 'AND (created_at < $3::timestamptz OR (created_at = $3::timestamptz AND id > $4::uuid))' : ''}
-    ORDER BY created_at DESC, id LIMIT $2`, [userId, size + 1, ...(after ? [after[1], after[2]] : [])]);
+    FROM journal WHERE user_id=$1${sourceFilters[source as keyof typeof sourceFilters]}${where}
+    ORDER BY ${keys.map(({expr, desc, nullsLast}) => `${expr} ${desc ? 'DESC' : 'ASC'}${nullsLast ? ' NULLS LAST' : ''}`).join(', ')}
+    LIMIT $2`, values);
   const hasMore = rows.length > size;
   const entries = rows.slice(0, size);
-  const nextCursor = hasMore ? `${entries[size - 1].cursorAt}_${entries[size - 1].id}` : null;
-  for (const entry of entries) delete entry.cursorAt;
+  const last = entries[size - 1];
+  const nextCursor = hasMore ? Buffer.from(JSON.stringify({s: sort, k: [last.sortKey ?? null, last.cursorAt, last.id]})).toString('base64url') : null;
+  for (const entry of entries) { delete entry.cursorAt; delete entry.sortKey; }
   // Load more never reads the summary, so only the first page pays for the full-history aggregate.
   if (after) return {entries, hasMore, nextCursor};
   const {rows: [totals]} = await c.query(`SELECT count(*)::int AS total,

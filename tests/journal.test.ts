@@ -33,7 +33,7 @@ function fixture() {
     }
     assert.match(sql, /WHERE user_id=\$1/);
     if (sql.includes('count(*)')) return {rows: [{total: saved ? 1 : 0, netCents: '0'}]};
-    if (sql.includes('ORDER BY created_at')) return row();
+    if (sql.includes('ORDER BY (COALESCE(traded_on')) return row();
     if (args.length && args[0] !== id) return {rows: []};
     if (sql.startsWith('SELECT') || !saved) return row();
     if (sql.startsWith('DELETE')) {
@@ -196,13 +196,15 @@ test('journal listing pages with a keyset cursor, filters by source, and keeps t
       summaries.push({sql, values});
       return {rows: [{total: 130, auto: 127, manual: 3, closed: 40, wins: 30, netCents: '-123456'}]};
     }
-    const [, limit, at, after] = values as [string, number, string?, string?];
-    if (at !== undefined) assert.match(sql, /AND \(created_at < \$3::timestamptz OR \(created_at = \$3::timestamptz AND id > \$4::uuid\)\)\s+ORDER BY created_at DESC, id LIMIT \$2/);
+    // Default sort: trade date (here the created date), created_at DESC, id. Params: $3 date, $4 created_at, $5 id.
+    const [, limit, , at, after] = values as [string, number, string?, string?, string?];
+    assert.match(sql, /ORDER BY \(COALESCE\(traded_on, \(created_at AT TIME ZONE 'America\/New_York'\)::date\)\) DESC, created_at DESC, id ASC\s+LIMIT \$2/);
+    if (at !== undefined) assert.match(sql, /created_at < \$4::timestamptz/);
     const source = /user_id=\$1 AND source <> 'manual'/.test(sql) ? 'auto' : /user_id=\$1 AND source = 'manual'/.test(sql) ? 'manual' : 'all';
     return {rows: rows.filter(row => source === 'all' || (source === 'manual') === (row.source === 'manual'))
       .filter(row => at === undefined || row.cursorAt < at || (row.cursorAt === at && row.id > after!))
       .sort((a, b) => b.cursorAt.localeCompare(a.cursorAt) || a.id.localeCompare(b.id))
-      .slice(0, limit).map(row => ({...row}))};
+      .slice(0, limit).map(row => ({...row, sortKey: row.cursorAt.slice(0, 10)}))};
   }} as unknown as PoolClient;
   const list = (query: Record<string, string>) => tradeJournal(c, tenant, 'GET', undefined, query);
   async function walk(query: Record<string, string>) {
@@ -210,8 +212,8 @@ test('journal listing pages with a keyset cursor, filters by source, and keeps t
     for (let cursor: string | null = null; ;) {
       const page = await list(cursor ? {...query, cursor} : query);
       sizes.push(page.entries.length);
-      ids.push(...page.entries.map((entry: {id: string; cursorAt?: string}) => {
-        assert.equal(entry.cursorAt, undefined, 'the cursor column never reaches the client');
+      ids.push(...page.entries.map((entry: {id: string; cursorAt?: string; sortKey?: string}) => {
+        assert.equal(entry.cursorAt ?? entry.sortKey, undefined, 'cursor columns never reach the client');
         return entry.id;
       }));
       assert.equal(page.nextCursor === null, !page.hasMore);
@@ -299,6 +301,115 @@ test('journal SQL on Postgres: full-history P&L over >100 rows, keyset pages and
     assert.equal(auto.entries.length, 100);
     assert.equal(auto.hasMore, true);
     assert.equal((await list({source: 'auto', limit: '100', cursor: auto.nextCursor})).entries.length, 27);
+  } finally {
+    await client.query('ROLLBACK').catch(() => {});
+    await client.end();
+  }
+});
+
+test('journal sort: six whitelisted modes with deterministic ORDER BY; unknown sorts and malformed cursors are 400s', async () => {
+  const tenant = '11111111-1111-4111-8111-111111111111';
+  const sqls: string[] = [];
+  const row = {id: '00000000-0000-4000-8000-000000000001', cursorAt: '2026-12-01T00:00:00.123456Z'};
+  const c = {async query(sql: string) {
+    sqls.push(sql);
+    if (sql.includes('count(*)')) return {rows: [{total: 2, netCents: '0'}]};
+    // Two rows for limit 1: the sort key of the last row sent is NULL (an open trade / a note without ticker).
+    return {rows: [{...row, sortKey: null}, {...row, id: '00000000-0000-4000-8000-000000000002', sortKey: null}]};
+  }} as unknown as PoolClient;
+  const list = (query: Record<string, string>) => tradeJournal(c, tenant, 'GET', undefined, query);
+  const orders = {
+    date_desc: /ORDER BY \(COALESCE\(traded_on, \(created_at AT TIME ZONE 'America\/New_York'\)::date\)\) DESC, created_at DESC, id ASC/,
+    date_asc: /ORDER BY \(COALESCE\(traded_on, \(created_at AT TIME ZONE 'America\/New_York'\)::date\)\) ASC, created_at ASC, id ASC/,
+    pnl_desc: /ORDER BY \(COALESCE\([\s\S]+END\)\) DESC NULLS LAST, created_at DESC, id ASC/,
+    pnl_asc: /ORDER BY \(COALESCE\([\s\S]+END\)\) ASC NULLS LAST, created_at DESC, id ASC/,
+    ticker_asc: /ORDER BY \(UPPER\(ticker\)\) ASC NULLS LAST, created_at DESC, id ASC/,
+    strategy_asc: /ORDER BY \(LOWER\(strategy\)\) ASC NULLS LAST, created_at DESC, id ASC/,
+  };
+  for (const [sort, order] of Object.entries(orders)) {
+    sqls.length = 0;
+    const page = await list({sort, limit: '1'});
+    assert.match(sqls[0], order, sort);
+    assert.deepEqual(Object.keys(page.entries[0]).sort(), ['id'], 'sort and cursor columns stay on the server');
+    const decoded = JSON.parse(Buffer.from(page.nextCursor, 'base64url').toString());
+    assert.deepEqual(decoded, {s: sort, k: [null, row.cursorAt, row.id]});
+    if (sort.startsWith('date')) continue; // A date key is never NULL, so a NULL date cursor is rejected below.
+    sqls.length = 0;
+    await list({sort, limit: '1', cursor: page.nextCursor});
+    // After a NULL key only NULL-key rows remain, ordered by created_at then id.
+    assert.match(sqls[0], /\) IS NULL AND \(created_at < \$3::timestamptz\)\) OR \([\s\S]+\) IS NULL AND created_at = \$3::timestamptz AND \(id > \$4::uuid\)\)\)/, sort);
+    assert.doesNotMatch(sqls[0].split('ORDER BY')[0], /[<>] \$\d+::(numeric|text)/, 'nothing compares against a NULL key');
+    assert.equal(sqls.length, 1, 'Load more skips the summary');
+  }
+  const cursor = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const k = [row.cursorAt, row.id];
+  for (const query of [{sort: 'price_desc'}, {sort: '__proto__'}, {sort: 'DATE_DESC'},
+    {cursor: 'garbage!'}, {cursor: 'Z2FyYmFnZQ'}, {cursor: `${row.cursorAt}_${row.id}`},
+    {cursor: cursor({s: 'date_asc', k: ['2026-12-01', ...k]})},                // cursor from another sort
+    {cursor: cursor({s: 'date_desc', k: [null, ...k]})},                       // date key is never null
+    {cursor: cursor({s: 'date_desc', k: ['2026-02-30', ...k]})},
+    {cursor: cursor({s: 'date_desc', k: ['2026-12-01', '2026-12-01T00:00:00.123Z', row.id]})},
+    {cursor: cursor({s: 'date_desc', k: ['2026-12-01', row.cursorAt, 'not-a-uuid']})},
+    {cursor: cursor({s: 'date_desc', k: ['2026-12-01', ...k], x: 1})},
+    {cursor: cursor({s: 'date_desc', k: ['2026-12-01', ...k, 'extra']})},
+    {sort: 'pnl_desc', cursor: cursor({s: 'pnl_desc', k: ['12.5', ...k]})},    // cents are integers
+    {sort: 'pnl_desc', cursor: cursor({s: 'pnl_desc', k: [12, ...k]})},
+    {sort: 'ticker_asc', cursor: cursor({s: 'ticker_asc', k: ['A\0', ...k]})}] as Record<string, string>[]) {
+    await assert.rejects(list(query), ValidationError, JSON.stringify(query));
+  }
+});
+
+// Real SQL for every mode: walks pages of 2 and compares with the ORDER BY written out here.
+test('journal sort on Postgres: all six modes page without skips or repeats across ties and NULL boundaries',
+  {skip: process.env.TEST_DATABASE_URL ? false : 'set TEST_DATABASE_URL to run against Postgres'}, async () => {
+  const {default: pg} = await import('pg');
+  const client = new pg.Client({connectionString: process.env.TEST_DATABASE_URL});
+  await client.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SET LOCAL search_path = pg_temp');
+    await client.query(`CREATE TEMP TABLE journal (id uuid PRIMARY KEY, user_id uuid NOT NULL,
+      account_id uuid, note text NOT NULL DEFAULT '', created_at timestamptz, ticker text, strategy text,
+      traded_on date, tags varchar(32)[] NOT NULL DEFAULT '{}', updated_at timestamptz, source text NOT NULL DEFAULT 'manual',
+      source_ref text, trade_snapshot jsonb, advice jsonb) ON COMMIT DROP`);
+    const tenant = '11111111-1111-4111-8111-111111111111';
+    const tag = 'options-lab:pnl:v1:';
+    // 23 rows: shared timestamps, shared keys, NULL tickers/strategies/P&L, a 03:30Z created_at that is the prior NY day,
+    // and a traded_on that overrides the created date.
+    const rows = Array.from({length: 23}, (_, i) => ({
+      id: `00000000-0000-4000-8000-${String((i * 7) % 23).padStart(12, '0')}`, user_id: tenant,
+      created_at: `2026-12-${String(1 + (i % 4)).padStart(2, '0')}T${i % 5 === 0 ? '03:30' : '15:00'}:00.000001Z`,
+      ticker: [null, 'aapl', 'AAPL', 'gemi', null, 'brk.b'][i % 6], strategy: [null, 'Wheel', 'wheel', 'Collar'][i % 4],
+      traded_on: i % 7 === 0 ? '2026-11-15' : null, source: i % 3 ? 'broker' : 'manual', source_ref: i % 3 ? 'broker:x:' + i : null,
+      tags: i % 5 === 1 ? [tag + (i % 2 ? '2500' : '-700')] : [],
+      trade_snapshot: i % 4 === 2 ? {realizedPnl: [12.34, 25, -7][i % 3]} : null}));
+    rows.push({...rows[0], id: '00000000-0000-4000-8000-999999999999', user_id: '22222222-2222-4222-8222-222222222222'});
+    await client.query(`INSERT INTO journal (id, user_id, created_at, ticker, strategy, traded_on, source, source_ref, tags, trade_snapshot)
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(id uuid, user_id uuid, created_at timestamptz, ticker text, strategy text,
+        traded_on date, source text, source_ref text, tags varchar(32)[], trade_snapshot jsonb)`, [JSON.stringify(rows)]);
+    const pnl = `COALESCE((SELECT substring(t FROM '-?[0-9]+$')::numeric FROM unnest(tags) t LIMIT 1),
+      floor((trade_snapshot->>'realizedPnl')::float8 * 100 + 0.5)::numeric)`;
+    const day = `COALESCE(traded_on, (created_at AT TIME ZONE 'America/New_York')::date)`;
+    const reference: Record<string, string> = {
+      date_desc: `${day} DESC, created_at DESC, id`, date_asc: `${day} ASC, created_at ASC, id`,
+      pnl_desc: `${pnl} DESC NULLS LAST, created_at DESC, id`, pnl_asc: `${pnl} ASC NULLS LAST, created_at DESC, id`,
+      ticker_asc: `UPPER(ticker) NULLS LAST, created_at DESC, id`, strategy_asc: `LOWER(strategy) NULLS LAST, created_at DESC, id`};
+    const c = client as unknown as PoolClient;
+    for (const [sort, order] of Object.entries(reference)) for (const source of ['all', 'auto', 'manual']) {
+      const filter = source === 'all' ? '' : source === 'auto' ? ` AND source <> 'manual'` : ` AND source = 'manual'`;
+      const expected = (await client.query(`SELECT id FROM journal WHERE user_id=$1${filter} ORDER BY ${order}`, [tenant])).rows.map(r => r.id);
+      const ids: string[] = [];
+      for (let cursor: string | undefined; ;) {
+        const page = await tradeJournal(c, tenant, 'GET', undefined, {sort, source, limit: '2', ...(cursor ? {cursor} : {})});
+        ids.push(...page.entries.map((entry: {id: string}) => entry.id));
+        if (!page.hasMore) break;
+        cursor = page.nextCursor;
+      }
+      assert.deepEqual(ids, expected, `${sort} / ${source}`);
+    }
+    const first = await tradeJournal(c, tenant, 'GET', undefined, {sort: 'pnl_desc'});
+    assert.equal(first.summary.total, 23, 'the summary covers the full history whatever the sort');
+    assert.equal(first.entries.at(-1).trade_snapshot ?? null, null, 'open trades without P&L sort last');
   } finally {
     await client.query('ROLLBACK').catch(() => {});
     await client.end();

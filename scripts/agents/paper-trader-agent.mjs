@@ -378,6 +378,18 @@ async function inspectJournal(page,result) {
     }
     result.logged++;
   }
+  // Sorts mirror the Live journal: the assigned put has no realized P&L, so it sorts last by profit.
+  const sort=journal.locator('select.journal-sort');
+  const order=async value=>{await sort.selectOption(value);return (await rows.locator('td:first-child').allInnerTexts()).map(id=>id.split(' ')[0]);};
+  const put=result.fills.find(f=>f.kind==='PUT')?.id, call=result.fills.find(f=>f.kind==='CALL')?.id;
+  if(put&&call){
+    assert.deepEqual(await order('pnl_desc'),[call,put],'open/assigned trades sort last by profit');
+    assert.deepEqual(await order('pnl_asc'),[call,put],'NULLS LAST in both directions');
+    assert.deepEqual(await order('strategy_asc'),[put,call],'Cash-secured put before Covered call');
+  }
+  const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
+  assert.ok(overflow<=1,'journal sort overflow '+overflow+' px');
+  await sort.selectOption('date_desc');
   result.journal=true;
 }
 

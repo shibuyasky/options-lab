@@ -1,4 +1,4 @@
-import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {badge, busy, confirmAction, dateLabel, emptyState, feedback, journalSortSelect, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {checkMarketRules, describeMarketRule, marketAlertStore, marketConditions, readMarketRule} from './marketAlerts.js';
 import {backtestChart} from './backtestChart.js';
 
@@ -307,7 +307,7 @@ function setupJournal(api) {
   }
 
   // Source filters and paging run on the server; the ticker search filters the entries loaded so far.
-  let entriesData = [], view = 'all', nextCursor = null;
+  let entriesData = [], view = 'all', sort = 'date_desc', nextCursor = null;
   const viewLabels = {all: 'All', auto: 'Auto-tracked', manual: 'Manual'};
   const heading = node('h2', 'Recent notes');
   heading.tabIndex = -1;
@@ -335,7 +335,17 @@ function setupJournal(api) {
   search.maxLength = 15;
   search.setAttribute('aria-label', 'Filter loaded entries by ticker');
   search.addEventListener('input', renderEntries);
-  filterBar.append(...viewButtons, search);
+  const sortSelect = journalSortSelect();
+  sortSelect.addEventListener('change', () => {
+    if (fields.disabled) return;
+    const chosen = sortSelect.value;
+    void request.run('Sorting entries…', async signal => {
+      await refresh(signal, view, 50, chosen);
+      return `Sorted by ${sortSelect.selectedOptions[0].textContent}.`;
+    }).finally(() => { sortSelect.value = sort; }); // A failed load keeps the previous sort selected.
+  });
+  busyControls.push(sortSelect);
+  filterBar.append(...viewButtons, sortSelect, search);
   const loadMore = action('Load more', () => void request.run('Loading more entries…', async signal => {
     const page = await journalPage(signal, nextCursor);
     if (signal.aborted) return;
@@ -348,8 +358,8 @@ function setupJournal(api) {
   }), 'journal-load-more');
   busyControls.push(loadMore);
 
-  async function journalPage(signal, cursor, source = view, limit = 50) {
-    const query = new URLSearchParams({source, limit: String(limit)});
+  async function journalPage(signal, cursor, source = view, limit = 50, order = sort) {
+    const query = new URLSearchParams({source, sort: order, limit: String(limit)});
     if (cursor) query.set('cursor', cursor);
     return (await api('journal?' + query, 'GET', signal)).data;
   }
@@ -358,11 +368,13 @@ function setupJournal(api) {
   // shortcut: a save or delete keeps at most 100 loaded entries (the API page cap); Load more fetches the rest.
   const keptLimit = () => Math.min(100, Math.max(50, entriesData.length));
 
-  async function refresh(signal, source = view, limit = 50) {
-    const page = await journalPage(signal, undefined, source, limit);
+  async function refresh(signal, source = view, limit = 50, order = sort) {
+    const page = await journalPage(signal, undefined, source, limit, order);
     if (signal.aborted) return;
     const restoreFocus = list.contains(document.activeElement);
     view = source;
+    sort = order;
+    sortSelect.value = sort;
     for (const button of viewButtons) button.setAttribute('aria-pressed', String(button.dataset.view === view));
     // Summary metrics come from the server and cover every journal row, not just the loaded page.
     const {total, auto, manual, closed, wins, netCents} = page.summary;
