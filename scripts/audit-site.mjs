@@ -70,7 +70,7 @@ const api=(route,q)=>{
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
     case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
-      analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
+      analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
     case 'market/chain':{
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
@@ -361,7 +361,7 @@ try{
   await evaluate("document.querySelector('#wheel-radar-rank').value='movers';document.querySelector('#wheel-radar-market').click()");
   await until("/10 of 10 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
   assert.deepEqual(screenerQuery,{rank:'movers',maxPrice:'100'});
-  assert.match(await evaluate("document.querySelector('#wheel-radar-status').textContent"),/Screened 3,541 stocks · top 12 biggest movers priced ≤ \$100\.00 · 11 in IV Rank 30–70\. 1 more passed the screen\./);
+  assert.match(await evaluate("document.querySelector('#wheel-radar-status').textContent"),/Screened 3,541 stocks · top 12 biggest movers priced ≤ \$100\.00 · 11 with IV Rank 30–70 or unknown\. 1 more passed the screen\./);
   assert.equal(await evaluate("document.querySelectorAll('#wheel-radar-results tbody tr[data-status=pick]').length"),10);
   assert.equal(await evaluate("document.querySelector('#wheel-radar-more').textContent"),'Scan next 1');
   await renderCheck('Wheel Radar market scan');

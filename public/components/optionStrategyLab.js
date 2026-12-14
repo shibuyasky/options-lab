@@ -503,10 +503,11 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (mode === 'live') {
         feedback(radarStatus, `Checking IV Rank for ${tickers.length} notable stocks…`, 'loading');
         const ivRanks = await readIvRanks(tickers, controller.signal);
-        survivors = tickers.filter(ticker => ivRanks.get(ticker) >= 30 && ivRanks.get(ticker) <= 70);
+        // Same gate as the Radar: a known IV Rank outside 30–70 is out; unknown stays in and is flagged on its row.
+        survivors = tickers.filter(ticker => !Number.isFinite(ivRanks.get(ticker)) || (ivRanks.get(ticker) >= 30 && ivRanks.get(ticker) <= 70));
       }
       marketNote = `Screened ${screen.universe.toLocaleString('en-US')} stocks · top ${tickers.length} ${rankName}` +
-        (cash > 0 ? ` priced ≤ ${usd(Math.floor(cash / 100))}` : '') + (mode === 'live' ? ` · ${survivors.length} in IV Rank 30–70.` : '.');
+        (cash > 0 ? ` priced ≤ ${usd(Math.floor(cash / 100))}` : '') + (mode === 'live' ? ` · ${survivors.length} with IV Rank 30–70 or unknown.` : '.');
       if (!survivors.length) return feedback(radarStatus, marketNote + ' No chains to scan.', 'error');
       marketQueue = survivors;
       await scanMarketBatch();
