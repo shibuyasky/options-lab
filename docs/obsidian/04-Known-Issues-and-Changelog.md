@@ -17,13 +17,15 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
 - `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].
 - The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
-
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
 - **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
+## 2026-12-14 · Codex · Phase 1 polish D1-D4
+- Changed FIFO payoff basis, live expiry, mobile scan focus, source tags and post-assignment guidance.
+- Typecheck and build passed, 287 tests passed, 1 skipped. Playwright launch recovered Chrome startup timeouts, 39 checks per width passed and 4 local fills reconciled. Verify signed-in feeds on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper).
 ## 2026-12-14 · Codex · Phase 1 contract review
 - Changed — Radar, Finder and Chain share one paper review drawer with a payoff slider. Radar switches to cards below 640 px.
 - Evidence — Typecheck and build passed, 285 tests passed, 0 failed, 1 skipped. Local Chrome via Playwright passed 39 checks per width after direct launch timeouts. Four paper fills reconciled and 390×844 Radar had 0 px overflow.
@@ -32,17 +34,14 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - The tab bar pins directly under the sticky header (at the top on phones, where the header scrolls away), and switching tabs returns to the top. A phone override declared before the base rule lost the cascade; it now comes after it.
 - Market Snapshot starts closed and opens from a Watchlist ticker or the logo. It closes with ×, the active ticker again, a double-click, or Esc.
 - The first × button reused the id `market-close` (already Prev. close), so the button showed the price. It is now `market-hide`, and audit:site fails on any duplicate id.
-
 ## 2026-12-13 · Opus · Paper / Finder / Chain tabs
 - The signed-out stack is now 3 tabs (Paper Workspace, Wheel Finder, Chain & Builder), kept in the URL hash (#paper, #finder, #chain) so a refresh stays on the same tab.
 - Option Chain and Inspect payoff go to Chain & Builder; ticker searches go to Wheel Finder; "Review paper trade" goes to Paper. Signed in, nothing changes.
 - The paper agent switches tabs as it works. Its paper boundary check now tests that Paper is launched, not that it is visible.
-
 ## 2026-12-13 · Opus · One Wheel Finder view
 - Removed the Guide / Chain & Greeks toggle and the full Greeks table from the Wheel Finder. The Option Chain view is the single place for the full chain and Greeks.
 - Removed the remaining yield-target copy ("5–10% monthly target", "inside the 5–10% target") from the Best/Closest and Trap explanations.
 - A roll's "Check quote" status now counts only quote and data problems, not the selling rules (delta, ITM, DTE, basis).
-
 ## 2026-12-13 · Opus · Beginner roll tools
 - The ITM guardrail list and the roll comparator now share one accordion. It opens only when the user holds a short call on the ticker.
 - The 6-row red warning wall and the per-row guardrail notes are replaced by one info tip; the red badge appears only for the selected call. The default is the held call, else the highest strike at or below spot.

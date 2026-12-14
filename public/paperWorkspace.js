@@ -51,6 +51,7 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
   return {
     open(symbol = '') { ledger = createPaperLedger(PAPER_STARTING_CASH); setSymbol(symbol); },
     snapshot() { return ledger.snapshot(); },
+    coverLots(ticker, strike, contracts) { return ledger.coverLots(ticker, strike, contracts); },
     record(trade) {
       if (!ledger.record(trade)) return false;
       render();

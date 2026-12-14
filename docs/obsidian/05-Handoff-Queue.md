@@ -32,6 +32,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 Codex · Phase 1 polish D1-D4 and assignment eligibility. At 390×844 the first Practice review button was visible at y=209-253 after scanning, with 0 px overflow. Follow up with signed-in Live and Last close checks.
 - [x] 2026-12-14 · Codex · Phase 1 shared contract review, exact Chain handoff and mobile Radar cards. Local paper checks use `npm run agent:paper-trade -- --local` without replacing hosted findings.
 - [x] 2026-12-13 · A8-apply · `db:migrate` on `ep-hidden-boat`; `journal.created_at` `is_nullable = 'NO'`. A8-fix · `journal_source_shape` `convalidated = true` (Claude)
 - [x] 2026-12-12 · Paper Wheel ledger: Radar and Builder feed session-only paper fills with reserved collateral, per-trade 21-DTE / 50% alerts and a Trade Journal; verified at both widths on Preview (Astra)

@@ -119,7 +119,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   }});
   const selectedButton = document.getElementById('selected-contract');
   function openReview(row, origin) {
-    review.open(row,active() ? paper.snapshot() : {holdings:[]},origin);
+    review.open(row,active() ? {...paper.snapshot(),coverLots:paper.coverLots} : {holdings:[]},origin);
     selectedButton.hidden = !active();
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
@@ -220,7 +220,8 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     table.classList.add('review-radar');
     table.querySelectorAll('tbody tr').forEach((tr,i) => {
       const r = rows[i];
-      tr.cells[0].append(node('span',' · '+r.dte+' DTE','review-mobile'));
+      const tag = r.source === 'simulated' ? 'Practice' : r.lastClose ? 'Last close' : 'Live';
+      tr.cells[0].append(node('span',' · '+tag+' · '+r.dte+' DTE','review-mobile'));
       tr.cells[1].append(node('span','Spread '+money(r.ask-r.bid),'review-mobile'));
       tr.cells[9].prepend(cardDetails(r));
     });

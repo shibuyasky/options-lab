@@ -48,7 +48,7 @@ test('21-day review and take-profit evaluate independently on the close ask',()=
 });
 
 // @ts-ignore Browser module
-import {contractSelection,reviewValues} from '../public/contractReview.js';
+import {contractSelection,reviewValues,watchQuote} from '../public/contractReview.js';
 // @ts-ignore Browser module
 import {createPaperLedger} from '../public/paperLedger.js';
 // @ts-ignore Browser module
@@ -98,7 +98,36 @@ test('review revalidates at confirm, hands one exact position to Paper and match
   assert.equal(account.journal.length,1);
   for(const key of ['ticker','expiration','kind','strike','bid'] as const)
     assert.equal(account.trades[0][key],put[key]);
-  const covered=reviewValues(call,{...a,net:20000});
+  const covered=reviewValues(call,{...a,net:20000,coverLots:()=>[{lot:{basis:11400},count:1}]});
   assert.equal(covered.remaining,11100);
   assert.equal(covered.payoff(140),1200);
+});
+
+test('review uses the same unlocked FIFO shares as call settlement',()=>{
+  const ledger=createPaperLedger();
+  for(const strike of [130,100,105,110]){
+    const id='put-'+strike;
+    assert.ok(ledger.record({...put,id,strike}));
+    assert.ok(ledger.assign(id,time));
+  }
+  assert.ok(ledger.record({...call,id:'locked'}));
+  const row={...call,id:'next',contracts:2};
+  const preview=reviewValues(row,{...ledger.snapshot(),coverLots:ledger.coverLots});
+  assert.equal(preview.basis,102.5);
+  assert.equal(preview.payoff(99),1500);
+  assert.ok(ledger.record(row));
+  assert.equal(ledger.assign(row.id,time).pnl,preview.payoff(130));
+});
+
+test('live review expires at its deadline without a confirm click',t=>{
+  t.mock.timers.enable({apis:['Date','setTimeout'],now});
+  const badge={textContent:''}, confirm={disabled:false}, message={textContent:''};
+  watchQuote({...put,source:'live',freshUntil:now+500},badge,confirm,message);
+  t.mock.timers.tick(499);
+  assert.equal(badge.textContent,'Live quote');
+  assert.equal(confirm.disabled,false);
+  t.mock.timers.tick(1);
+  assert.equal(badge.textContent,'Stale quote');
+  assert.equal(confirm.disabled,true);
+  assert.match(message.textContent,/Rescan/);
 });

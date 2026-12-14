@@ -404,7 +404,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         const action = node('button','Review trade','button-primary');
         action.type = 'button';
         action.onclick = () => paperDesk.openReview(row);
-        tr.lastElementChild.append(node('span',row.dte+' DTE · Credit '+usd(row.bid*100)+' · Reserve '+usd(row.strike*100)+
+        tr.lastElementChild.append(node('span','Live · '+row.dte+' DTE · Credit '+usd(row.bid*100)+' · Reserve '+usd(row.strike*100)+
           ' · Δ '+row.delta.toFixed(3)+' · Spread '+usd(row.ask-row.bid),'review-mobile'),cardDetails(row),action);
       }
       table.tBodies[0].append(tr);
@@ -417,6 +417,9 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const expires = Math.min(...ranked.filter(item => item.status === 'pick').map(item => item.row.freshUntil));
     if (Number.isFinite(expires)) radarTimer = setTimeout(() => renderRadar(results), Math.max(0, expires - now) + 50);
   }
+  function revealRadar() {
+    if (matchMedia('(width < 640px)').matches) radarResults.querySelector('button')?.closest('tr')?.scrollIntoView({block:'start'});
+  }
   radarForm.addEventListener('submit', async event => {
     event.preventDefault();
     stopRadar();
@@ -424,7 +427,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     radarResults.className = '';
     const {tickers, invalid, dropped} = parseWatchlist(radarForm.elements.tickers.value);
     if (!tickers.length) return feedback(radarStatus, 'Enter at least one valid ticker.', 'error');
-    if (mode === 'paper') return paperDesk.scan(tickers, radarResults, radarStatus);
+    if (mode === 'paper') {
+      await paperDesk.scan(tickers, radarResults, radarStatus);
+      return revealRadar();
+    }
     if (mode !== 'live') return feedback(radarStatus, 'Sign in for live brokerage quotes to run the Radar.', 'error');
     const controller = radarScan = new AbortController();
     const results = [];
@@ -449,6 +455,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (invalid.length) notes.push('Skipped invalid: ' + invalid.join(', ') + '.');
     if (dropped) notes.push('Only the first 20 tickers were scanned.');
     renderRadar(results);
+    revealRadar();
   });
 
   function setMode(next) {

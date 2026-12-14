@@ -39,6 +39,18 @@ export function createPaperLedger(start = 100000) {
       holdings, trades, journal:[...journal]};
   }
 
+  function coverLots(ticker, strike, contracts) {
+    const cover = [];
+    for (const lot of lots) {
+      if (lot.ticker !== ticker || lot.basis > cents(strike)) continue;
+      const count = Math.min(contracts,lot.remaining-lot.locked);
+      if (count) cover.push({lot,count});
+      contracts -= count;
+      if (!contracts) return cover;
+    }
+    return null;
+  }
+
   function record(input) {
     const t = {...input,contracts:input.contracts ?? 1};
     if (!t.id || !t.ticker || t.settlement || journal.some(x => x.id === t.id) ||
@@ -50,16 +62,8 @@ export function createPaperLedger(start = 100000) {
       if (t.bid >= t.strike || cents(snapshot().power) < proceeds(t)) return false;
     } else if (t.kind === 'CALL') {
       // Reserve specific shares now, so a later assignment cannot change their cost.
-      let needed = t.contracts;
-      t.cover = [];
-      for (const lot of lots) {
-        if (lot.ticker !== t.ticker || lot.basis > cents(t.strike)) continue;
-        const count = Math.min(needed,lot.remaining-lot.locked);
-        if (count) t.cover.push({lot,count});
-        needed -= count;
-        if (!needed) break;
-      }
-      if (needed) return false;
+      t.cover = coverLots(t.ticker,t.strike,t.contracts);
+      if (!t.cover) return false;
       for (const {lot,count} of t.cover) lot.locked += count;
     } else return false;
     cash += credit(t);
@@ -100,5 +104,5 @@ export function createPaperLedger(start = 100000) {
     t.settlement = Object.freeze(event);
     return t.settlement;
   }
-  return {record,assign,snapshot};
+  return {record,assign,snapshot,coverLots};
 }

@@ -1,5 +1,5 @@
 import {node, money} from './ui.js';
-import {calendarDays} from './components/optionMath.js';
+import {calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
@@ -29,11 +29,13 @@ export function cardDetails(r) {
 
 export function reviewValues(r, account) {
   const put = r.kind === 'PUT';
-  const basis = account.holdings.find(h => h.ticker === r.ticker)?.basis;
-  const credit = Math.round(r.bid * 100);
-  const reserve = put ? r.strike * 100 : 0;
-  const allocation = (put ? reserve : r.spot * 100) / account.net * 100;
-  const payoff = price => credit + 100 * (put ? Math.min(0,price-r.strike) : Math.min(price,r.strike)-(basis ?? r.spot));
+  const contracts = r.contracts ?? 1;
+  const cover = !put && account.coverLots?.(r.ticker,r.strike,contracts);
+  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(100*contracts) : undefined;
+  const credit = Math.round(r.bid * 100) * contracts;
+  const reserve = put ? r.strike * 100 * contracts : 0;
+  const allocation = (put ? reserve : r.spot * 100 * contracts) / account.net * 100;
+  const payoff = price => credit + 100 * contracts * (put ? Math.min(0,price-r.strike) : Math.min(price,r.strike)-(basis ?? r.spot));
   return {credit, allocation, reserve, remaining:account.power + credit - reserve, payoff, basis};
 }
 
@@ -80,31 +82,54 @@ function payoffPlot(spot, payoff) {
   }};
 }
 
+export function watchQuote(r, badge, confirm, message) {
+  if (r.source !== 'live' || r.lastClose) return;
+  const deadline = Math.min(r.freshUntil ?? Infinity,
+    ...[r.quoteAt,r.asOf,r.retrievedAt].map(Date.parse).filter(Number.isFinite).map(t => t + QUOTE_MAX_AGE_MS));
+  function expire() {
+    badge.textContent = 'Stale quote';
+    confirm.disabled = true;
+    message.textContent = 'Quote, eligibility or coverage changed. Rescan before trading.';
+  }
+  const delay = deadline - Date.now();
+  if (!(delay > 0 && Number.isFinite(delay))) return expire();
+  badge.textContent = 'Live quote';
+  return setTimeout(expire,delay);
+}
+
 export function createReview({selectTicker, inspect, eligible, fill}) {
   const dialog = node('dialog', undefined, 'contract-review');
   dialog.setAttribute('aria-labelledby','review-title');
   document.body.append(dialog);
   const selection = contractSelection();
-  dialog.oncancel = () => selection.close();
+  let expiry;
+  function dismiss() {
+    clearTimeout(expiry);
+    selection.close();
+    dialog.close();
+  }
+  dialog.oncancel = dismiss;
   function clear() {
     selection.clear();
     document.getElementById('selected-contract').hidden = true;
-    dialog.close();
+    dismiss();
   }
   function open(row, account, origin) {
+    clearTimeout(expiry);
     selectTicker(row.ticker);
     const r = selection.select(row);
     const put = r.kind === 'PUT', dte = calendarDays(r.expiration, Date.now());
     const {credit, allocation, reserve, remaining, payoff, basis} = reviewValues(r,account);
+    const contracts = r.contracts ?? 1, shares = contracts*100+' shares';
     const title = node('h2',r.ticker+' · '+(put ? 'Sell Put' : 'Covered Call')+' '+money(r.strike));
     title.id = 'review-title';
     const close = node('button','×','review-close');
     close.setAttribute('aria-label','Close review');
-    close.onclick = () => { selection.close(); dialog.close(); };
-    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' :
-      r.source === 'live' && r.freshUntil > Date.now() ? 'Live quote' : 'Quote unavailable';
+    close.onclick = dismiss;
+    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : 'Quote unavailable';
     const header = node('header');
-    header.append(close,node('span',source,'review-source'),title,node('p',r.expiration+' · '+dte+' DTE · '+r.provider));
+    const badge = node('span',source,'review-source');
+    header.append(close,badge,title,node('p',r.expiration+' · '+dte+' DTE · '+r.provider));
     const preview = node('section',undefined,'review-payoff');
     const slider = node('input');
     slider.type = 'range';
@@ -122,21 +147,22 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     };
     slider.oninput();
     preview.append(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
-      metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',put ? 'Buy 100 shares' : 'Sell 100 shares'],
+      metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',(put ? 'Buy ' : 'Sell ')+shares],
         ['Remaining available cash',Number.isFinite(remaining) ? money(remaining) : 'Paper only'],['Spot',money(r.spot)]]));
+    if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-r.bid)));
     const message = node('p');
     message.setAttribute('role','status');
     const full = node('button','Full chain'), confirm = node('button','Confirm paper trade','button-primary');
     full.onclick = () => {
       if (selection.selectedContract !== r) return;
-      selection.close();
-      dialog.close();
+      dismiss();
       inspect(r,basis);
     };
     if (!eligible(r)) {
       confirm.disabled = true;
       message.textContent = 'Paper fill unavailable. Check Paper mode, quote age, coverage and Wheel limits.';
     }
+    expiry = watchQuote(r,badge,confirm,message);
     confirm.onclick = () => {
       if (!dialog.open) return;
       if (!selection.confirm(r, row => fill(row,origin))) {
@@ -144,12 +170,12 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
         message.textContent = 'Quote, eligibility or coverage changed. Rescan before trading.';
         return;
       }
-      dialog.close();
+      dismiss();
     };
     const actions = node('footer');
     actions.append(full,confirm);
     dialog.replaceChildren(header,metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit',money(credit)],
-      ['Collateral',put ? money(reserve) : '100 shares'],['Portfolio allocation',account.net > 0 ? format(allocation,1)+'%' : 'Paper only'],
+      ['Collateral',put ? money(reserve) : shares],['Portfolio allocation',account.net > 0 ? format(allocation,1)+'%' : 'Paper only'],
       [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*r.bid)],
       ['Spread',money(r.ask-r.bid)], ...greeks(r)]),preview,node('small','Stock · '+(r.asOf ?? '—')+' / Option · '+(r.quoteAt ?? '—')),message,actions);
     dialog.showModal();
