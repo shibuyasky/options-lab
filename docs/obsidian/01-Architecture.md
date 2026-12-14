@@ -40,7 +40,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
   - `GET /api/journal` takes `limit`, `cursor` and `source=all|auto|manual`, and returns `hasMore`, `nextCursor` and a full-history `summary`.
 - **Services:**
   - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
-  - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `optionChainProvider.ts`, `robinhoodChain.ts`.
+  - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `ivHistory.ts` (one Upstash batch per overview with IV30, local fallback), `optionChainProvider.ts`, `robinhoodChain.ts`.
   - Wheel and trades: `wheelLedger.ts`, `journal.ts`, `alerts.ts`, `tradeProposals.ts`, `tradeGuardrails.ts`.
 
 ## Database (Neon Postgres)

@@ -1,7 +1,7 @@
 import {cardDetails, decisionPanel} from '../contractReview.js';
 import {setupWheelTerminal} from './wheelTerminal.js';
 import {wheelDecision, closingComparison, isLastClose, finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
-import {parseWatchlist, radarRank, scanRadar} from './wheelRadar.js';
+import {parseWatchlist, radarRank, radarRequests, scanRadar} from './wheelRadar.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
@@ -415,18 +415,19 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     feedback(radarStatus, [`${picks} of ${ranked.length} tickers have an in-target put.`, ...notes].join(' '), 'success');
     // Re-rank when the earliest pick's quote leaves the 2-minute window, so a stale pick never stays on screen.
     const expires = Math.min(...ranked.filter(item => item.status === 'pick').map(item => item.row.freshUntil));
-    if (Number.isFinite(expires)) radarTimer = setTimeout(() => renderRadar(results), Math.max(0, expires - now) + 50);
+    if (Number.isFinite(expires)) radarTimer = setTimeout(() => renderRadar(results), Math.max(0, expires - Date.now()));
   }
   function revealRadar() {
     if (matchMedia('(width < 640px)').matches) radarResults.querySelector('button')?.closest('tr')?.scrollIntoView({block:'start'});
   }
   // The overview endpoint accepts 10 symbols per call; a longer list used to fail as a whole and leave every IV Rank unknown.
   async function readIvRanks(tickers, signal) {
+    const request = radarRequests(signal);
     const ivRanks = new Map();
     for (let i = 0; i < tickers.length; i += 10) {
       try {
-        const quotes = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(tickers.slice(i, i + 10).join(',')), 'GET', signal)).quotes ?? [];
-        for (const quote of quotes) ivRanks.set(quote.symbol, quote.ivRank);
+        const quotes = (await request(() => api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(tickers.slice(i, i + 10).join(',')), 'GET', signal))).quotes ?? [];
+        for (const quote of quotes) if (quote.analyticsSource !== "simulated") ivRanks.set(quote.symbol, quote.ivRank);
       } catch { signal.throwIfAborted(); }
     }
     return ivRanks;
@@ -437,7 +438,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     radarMore.hidden = true;
     void runRadar(radarForm.elements.tickers.value);
   });
-  async function runRadar(text, extraNotes = []) {
+  async function runRadar(text, extraNotes = [], screenedRanks) {
     stopRadar();
     radarResults.replaceChildren();
     radarResults.className = '';
@@ -452,8 +453,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const results = [];
     feedback(radarStatus, `Scanning 0 of ${tickers.length} tickers…`, 'loading');
     try {
-      // The Wheel picks only at IV Rank 30–70, and unknown means no pick.
-      const ivRanks = await readIvRanks(tickers, controller.signal);
+      // The Wheel picks only at IV Rank 30–70, and flags unknown values.
+      const ivRanks = screenedRanks ?? await readIvRanks(tickers, controller.signal);
       await scanRadar(tickers, (ticker, expiration) => loadChain({api, mode: 'live', symbol: ticker, expiration,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])}), controller.signal, result => {
         results.push(result);
@@ -476,12 +477,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const marketRank = root.querySelector('#wheel-radar-rank'), radarMarket = root.querySelector('#wheel-radar-market');
   const radarMore = root.querySelector('#wheel-radar-more');
   let marketQueue = [], marketNote = '';
-  async function scanMarketBatch() {
+  async function scanMarketBatch(marketRanks) {
     const batch = marketQueue.splice(0, MARKET_BATCH);
     radarMore.hidden = !marketQueue.length;
     radarMore.textContent = 'Scan next ' + Math.min(MARKET_BATCH, marketQueue.length);
     radarForm.elements.tickers.value = batch.join(' ');
-    await runRadar(batch.join(' '), [marketNote, marketQueue.length ? marketQueue.length + ' more passed the screen.' : '']);
+    await runRadar(batch.join(' '), [marketNote, marketQueue.length ? marketQueue.length + ' more passed the screen.' : ''],marketRanks);
   }
   radarMarket.addEventListener('click', async () => {
     stopRadar();
@@ -495,22 +496,25 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     try {
       const params = new URLSearchParams({rank: marketRank.value});
       if (cash > 0) params.set('maxPrice', String(Math.floor(cash / 100)));
-      const screen = await api('market/screener?' + params, 'GET', controller.signal);
+      const screen = await radarRequests(controller.signal)(() => api('market/screener?' + params, 'GET', controller.signal));
       if (!screen.available) return feedback(radarStatus, screen.reason, 'error');
       if (!screen.stocks.length) return feedback(radarStatus, 'No notable stock fits ' + (cash > 0 ? 'your available cash of ' + usd(cash) : 'the screen') + '.', 'error');
       const tickers = screen.stocks.map(stock => stock.symbol);
       let survivors = tickers;
+      let marketRanks;
       if (mode === 'live') {
         feedback(radarStatus, `Checking IV Rank for ${tickers.length} notable stocks…`, 'loading');
         const ivRanks = await readIvRanks(tickers, controller.signal);
+        marketRanks = ivRanks;
         // Same gate as the Radar: a known IV Rank outside 30–70 is out; unknown stays in and is flagged on its row.
         survivors = tickers.filter(ticker => !Number.isFinite(ivRanks.get(ticker)) || (ivRanks.get(ticker) >= 30 && ivRanks.get(ticker) <= 70));
       }
       marketNote = `Screened ${screen.universe.toLocaleString('en-US')} stocks · top ${tickers.length} ${rankName}` +
         (cash > 0 ? ` priced ≤ ${usd(Math.floor(cash / 100))}` : '') + (mode === 'live' ? ` · ${survivors.length} with IV Rank 30–70 or unknown.` : '.');
       if (!survivors.length) return feedback(radarStatus, marketNote + ' No chains to scan.', 'error');
+      controller.signal.throwIfAborted();
       marketQueue = survivors;
-      await scanMarketBatch();
+      await scanMarketBatch(marketRanks);
     } catch {
       if (!controller.signal.aborted) feedback(radarStatus, 'Market scan failed. Try again.', 'error');
     }
@@ -521,6 +525,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (next === mode) return;
     const liveBoundary = mode === 'live' || next === 'live';
     mode = next;
+    marketQueue = [];
+    radarMore.hidden = true;
     stopRadar();
     radarResults.replaceChildren();
     feedback(radarStatus);

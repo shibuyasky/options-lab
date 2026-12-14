@@ -37,12 +37,12 @@ export function withFreshChain(scan, fresh) {
   return {...scan, chains: scan.chains.map(item => item.expiration === fresh.expiration ? fresh : item)};
 }
 
-export async function scanWheelDates(first, load, signal, horizon = 45) {
+export async function scanWheelDates(first, load, signal, horizon = 45, continueOnLimit = false) {
   const dates = [...new Set(first.expirations.filter(e => e.dte >= 0 && e.dte <= finderHorizon(horizon)).map(e => e.date))].sort();
   const chains = [], missing = [];
   let index = 0, limited = false;
   async function worker() {
-    while (!limited && index < dates.length) {
+    while ((!limited || continueOnLimit) && index < dates.length) {
       signal.throwIfAborted();
       const date = dates[index++];
       try {

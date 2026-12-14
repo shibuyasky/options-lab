@@ -166,7 +166,8 @@ for(const pending of [true,false]){
    }
    return {rows:[]};
   }} as unknown as PoolClient;
-  const sdk={connections,accountInformation:{
+  let checks=0;
+  const sdk={connections:{listBrokerageAuthorizations:async()=>{checks++;return {data:[]};}},accountInformation:{
    listAllUserAccounts:async()=>({data:{results:[{id:'account',kind:'investment',display_name:null,masked_account_number:null}]}}),
    getAccountBalancesV2:async()=>({data:pending?null:{cash:[{currency:'USD',amount:'42'}],buying_power:null,
     net_value:{currency:'USD',amount:'7315.50'},
@@ -181,6 +182,7 @@ for(const pending of [true,false]){
     return;
    }
    const snapshot=await syncBroker(c,'tenant-a',sdk);
+   assert.equal(checks,0,'healthy sync skips the authorization lookup');
    assert.ok('usd' in snapshot);
    assert.equal(snapshot.usd?.netLiquidity,7315.50);
    assert.equal(snapshot.usd?.syncedAt,'2026-01-01T00:00:05.000Z');
@@ -343,7 +345,7 @@ test('real SnaptradeError shape (status + responseBody) keeps code for stale rec
  await assert.rejects(syncBroker(c,'tenant-a',sdk),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true);
  assert.deepEqual(writes,[]);
  // Disabled connections must use the tenant's existing authorization, without registration.
- const repair={connections:{listBrokerageAuthorizations:async()=>({data:[{id:'active'},{id:'repair-me',disabled:true}]})},
+ const repair={accountInformation:{listAllUserAccounts:async()=>{throw sdkError(403,{detail:'Forbidden'});}},connections:{listBrokerageAuthorizations:async()=>({data:[{id:'active'},{id:'repair-me',disabled:true}]})},
   authentication:{loginSnapTradeUser:async(input:{reconnect:string})=>{
    assert.equal(input.reconnect,'repair-me');
    return {data:{redirectURI:'https://portal.example/'}};

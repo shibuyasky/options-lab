@@ -71,8 +71,9 @@ const api=(route,q)=>{
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
     case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
-      analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:180}))};
+      analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
+      assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
       return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
@@ -375,6 +376,8 @@ try{
   await evaluate("document.querySelector('#wheel-radar-more').click()");
   await until("/1 of 1 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent) && document.querySelector('#wheel-radar-more').hidden");
   assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody th')).map(c=>c.textContent)"),['KKK']);
+  assert.match(await evaluate("document.querySelector('#wheel-radar-results tbody tr[data-status=pick]').textContent"),/IV Rank unavailable .regime unverified./);
+  report.checks.push('Stored IV Rank 12 excluded before chain lookup, unknown KKK retained with warning');
   report.checks.push('Wheel Radar market scan: screener, IV Rank gate and batches of 10');
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){

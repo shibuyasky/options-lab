@@ -24,7 +24,7 @@ tags: [options-lab, auth, deploy, snaptrade]
 This sprint authorizes Preview only. Never merge `main`. Market-hours quote refresh, production origins, callbacks and migration status need independent verification.
 
 ## SnapTrade (read-only brokerage)
-- Sync and Connect check the tenant’s SnapTrade authorizations. Connect passes the first disabled authorization ID as `reconnect` for read-only repair. A disabled link keeps the same user and cached portfolio.
+- Connect checks the tenant’s SnapTrade authorizations. Sync checks only after a non-stale 401, 403 or disabled-link error. Connect passes the first disabled authorization ID as `reconnect` for read-only repair. A disabled link keeps the same user and cached portfolio.
 - **Auto-reset:** replace `broker_users` only when the stored secret can't be decrypted, or on a 401 with code `1083` or `0000` (`0000` is unconfirmed). A partner 401 (`1076`) keeps the user and returns a retryable error.
 - **Cached data:** the Daily plan refreshes balances and holdings once a day, so a sync re-reads that cache. Show the broker as-of time on every balance. A manual refresh needs `refreshBrokerageAuthorization`, which may be charged. See [[research/02-astra-shadow-audit]] A1.
 

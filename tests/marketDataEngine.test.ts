@@ -71,7 +71,7 @@ test('Cboe daily IV samples produce an empirical percentile and Nasdaq supplies 
       primaryData: {lastSalePrice: '$201', lastTradeTimestamp: 'Oct 19, 2026 11:00 AM ET', isRealTime: true},
       notifications: [{eventTypes: [{eventName: 'Earnings Date', message: 'Earnings Date : Dec 3, 2026'}]}],
     }});
-    if (url.pathname.includes('/quotes/')) return json({data: {...quote, iv30: iv}});
+    if (url.pathname.includes('/quotes/')) return json({data: {...quote, iv30: iv,last_trade_time:new Date(time).toISOString()}});
     return missing();
   }});
   const initial = (await engine.overview('AAPL')).quotes[0];
@@ -290,4 +290,59 @@ test('provider quotes are live only within 2 minutes back and 5 s of clock skew 
     assert.equal(liveTime(now, now + offset), live, `trade time ${offset} ms from now`);
   }
   assert.equal(liveTime(now, NaN), false, 'an unknown trade time is never live');
+});
+
+test('IV history batches across cold engines, overwrites today and never records stale or undated trades',async t=>{
+  const env={UPSTASH_REDIS_REST_URL:'https://redis.example',UPSTASH_REDIS_REST_TOKEN:'fixture'};
+  const store=new Map<string,Map<string,number>>();
+  let calls=0,down=false;
+  t.mock.method(globalThis,'fetch',async (_:unknown,init:RequestInit)=>{
+    calls++;
+    if(down)return new Response(null,{status:503});
+    const [cmd,script,n,...args]=JSON.parse(String(init.body));
+    assert.equal(cmd,'EVAL');
+    assert.match(script,/ZREMRANGEBYRANK',key,0,-253/);
+    assert.match(script,/EXPIRE/);
+    const day=args[n];
+    const result=args.slice(0,n).map((key:string,i:number)=>{
+      const rows=store.get(key) ?? new Map<string,number>();
+      store.set(key,rows);
+      const value=args[n+1+i];
+      if(value!=='')rows.set(day,value);
+      while(rows.size>252)rows.delete([...rows.keys()].sort()[0]);
+      return [...rows].filter(([d])=>d<day).map(([d,v])=>d+':'+v);
+    });
+    return json({result});
+  });
+  let time=open,iv=20,stamp:string|undefined;
+  const engine=()=>createMarketDataEngine({env,now:()=>time,fetcher:async input=>
+    String(input).includes('/quotes/')?json({data:{...quote,iv30:iv,last_trade_time:stamp}}):missing()});
+  const read=async()=> (await engine().overview('AAPL,MSFT')).quotes[0];
+  await read();
+  stamp='2026-10-16T15:00:00Z';
+  await read();
+  assert.equal(store.get('iv30:{daily}:AAPL')?.size,0);
+  stamp=new Date(time).toISOString();
+  await read();iv=25;await read();
+  assert.equal(calls,4);
+  for(const ticker of ['AAPL','MSFT'])assert.deepEqual([...store.get('iv30:{daily}:'+ticker)!],[['20261019',.25]]);
+  const rows=store.get('iv30:{daily}:AAPL')!;
+  for(let i=1;i<=18;i++)rows.set(String(20260900+i),i===1?.1:.3);
+  time+=86400000;stamp=new Date(time).toISOString();iv=15;
+  const early=await read();
+  assert.deepEqual([early.ivHistoryDays,early.ivRank],[19,null]);
+  time+=86400000;stamp=new Date(time).toISOString();
+  const ranked=await read();
+  // (15 - 10) / (30 - 10) = 25%. Only one prior day was below 15.
+  assert.deepEqual([ranked.ivHistoryDays,ranked.ivRank,ranked.ivPercentile],[20,25,5]);
+  for(let i=0;i<252;i++)rows.set(new Date(open-(i+60)*86400000).toISOString().slice(0,10).replaceAll('-',''),.4);
+  assert.equal((await read()).ivHistoryDays,251);
+  assert.equal(rows.size,252);
+  down=true;
+  const warm=engine();
+  const first=(await warm.overview('AAPL')).quotes[0];
+  assert.deepEqual([first.ivHistoryDays,first.ivRank],[0,null]);
+  time+=86400000;stamp=new Date(time).toISOString();
+  const second=(await warm.overview('AAPL')).quotes[0];
+  assert.deepEqual([second.ivHistoryDays,second.ivRank],[1,null]);
 });

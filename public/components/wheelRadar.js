@@ -34,31 +34,60 @@ export function radarRank(results, now) {
   return [...picks, ...rated.filter(r => r.status !== 'pick').sort((a, b) => a.order - b.order)];
 }
 
-/** Scan each ticker's 0–45 DTE puts, two tickers at a time (each scan loads two expirations at a time).
- * A rate limit stops new tickers; the rest are reported as limited instead of each failing in turn. */
+// All workers share the longest server cooldown. Abort also cancels pending sleeps.
+export function radarRequests(signal) {
+  let resumeAt = 0;
+  async function ready() {
+    signal.throwIfAborted();
+    while (resumeAt > Date.now()) {
+      await new Promise((resolve,reject) => {
+        const abort = () => { clearTimeout(timer); reject(signal.reason); };
+        const timer = setTimeout(() => {
+          signal.removeEventListener('abort',abort);
+          resolve();
+        },resumeAt - Date.now());
+        signal.addEventListener('abort',abort,{once:true});
+      });
+      signal.throwIfAborted();
+    }
+  }
+  return async load => {
+    for (let attempt=0; ; attempt++) {
+      await ready();
+      signal.throwIfAborted();
+      try { return await load(); }
+      catch (error) {
+        if (!rateLimited(error)) throw error;
+        const seconds = Number(error.retryAfter);
+        const wait = Number.isFinite(seconds) && seconds > 0 ? seconds : 60;
+        resumeAt = Math.max(resumeAt,Date.now()+Math.ceil(wait*1000));
+        if (attempt >= 1) throw error;
+      }
+    }
+  };
+}
+
+/** Two tickers at a time. A repeated throttle affects only that request. */
 export async function scanRadar(tickers, load, signal, onResult, ivRanks = new Map()) {
-  let index = 0, limited = false;
-  const report = result => { signal.throwIfAborted(); onResult(result); };
+  const request = radarRequests(signal);
+  let index = 0;
   async function worker() {
-    while (index < tickers.length && !limited) {
+    while (index < tickers.length) {
       signal.throwIfAborted();
       const ticker = tickers[index++];
       let result;
       try {
-        let throttled = false;
-        const loadOne = date => load(ticker, date).catch(error => { throttled ||= rateLimited(error); throw error; });
+        const loadOne = date => request(() => load(ticker,date));
         const first = await loadOne(null);
-        const scan = await scanWheelDates(first, loadOne, signal);
-        limited ||= throttled;
-        result = {ticker, decision: wheelDecision(scan.chains, 'PUT', Date.now(), null, {ivRank: ivRanks.get(ticker) ?? null}), missing: scan.missing.length};
+        const scan = await scanWheelDates(first, loadOne, signal, 45, true);
+        result = {ticker, decision: wheelDecision(scan.chains, 'PUT', Date.now(), null, {ivRank: ivRanks.get(ticker) ?? null}), limited: scan.limited, missing: scan.missing.length};
       } catch (error) {
         signal.throwIfAborted();
-        limited ||= rateLimited(error);
-        result = {ticker, error: true};
+        result = {ticker, error:true, limited:rateLimited(error)};
       }
-      report(result);
+      signal.throwIfAborted();
+      onResult(result);
     }
   }
   await Promise.all([worker(), worker()]);
-  for (const ticker of tickers.slice(index)) report({ticker, limited: true});
 }

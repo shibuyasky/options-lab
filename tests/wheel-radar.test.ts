@@ -65,16 +65,47 @@ test('rank: a partial scan is never a pick or "none"; errors and rate limits kee
   assert.deepEqual(ranked.map((r: {ticker: string; status: string}) => r.ticker + ':' + r.status), ['G:pick', 'P:partial', 'L:limited']);
 });
 
-test('scan: a rate limit stops new tickers and reports the rest as limited', async () => {
-  const load = async (ticker: string, date: string | null) => {
-    await new Promise(resolve => setTimeout(resolve, 5));
-    if (ticker === 'B') throw Object.assign(new Error('Too many requests.'), {status: 429});
-    return {symbol: ticker, dataSource: 'live', provider: 'X', expiration: date ?? '2026-12-31', calls: [], puts: [{}], expirations: [{date: '2026-12-31', dte: 17}]};
+test('429 pauses workers, retries the ticker and continues the queue', async () => {
+  const calls:string[]=[];
+  let resume=0;
+  const load=async (ticker:string) => {
+    calls.push(ticker);
+    if(ticker==='B' && !resume){
+      resume=Date.now()+25;
+      throw Object.assign(new Error('Limited'),{status:429,retryAfter:.025});
+    }
+    if(resume) assert.ok(Date.now()>=resume);
+    return {symbol:ticker,dataSource:'live',provider:'X',expiration:'2026-12-31',calls:[],puts:[{}],expirations:[{date:'2026-12-31',dte:17}]};
   };
-  const results: {ticker: string; error?: boolean; limited?: boolean}[] = [];
-  await scanRadar(['A', 'B', 'C', 'D', 'E'], load, new AbortController().signal, (r: {ticker: string}) => results.push(r));
-  const by = Object.fromEntries(results.map(r => [r.ticker, r]));
-  assert.equal(by.B.error, true);
-  assert.equal(results.length, 5, 'every ticker is reported once');
-  assert.ok(['D', 'E'].every(t => by[t].limited), 'tickers after the rate limit are not loaded');
+  const results:{ticker:string;decision?:unknown}[]=[];
+  await scanRadar(['A','B','C','D','E'],load,new AbortController().signal,(r:{ticker:string})=>results.push(r));
+  assert.deepEqual(calls.sort(),['A','B','B','C','D','E']);
+  assert.deepEqual(results.filter(r=>r.decision).map(r=>r.ticker).sort(),['A','B','C','D','E']);
+});
+
+test('aborting Radar cancels a 429 wait without loading more chains',async()=>{
+  const controller=new AbortController();
+  let calls=0;
+  const scan=scanRadar(['A','B','C'],async()=>{
+    calls++;
+    throw Object.assign(new Error('Limited'),{status:429,retryAfter:60});
+  },controller.signal,()=>assert.fail('aborted scan reported a result'));
+  setTimeout(()=>controller.abort(),10);
+  await assert.rejects(scan,{name:'AbortError'});
+  assert.equal(calls,2);
+});
+
+test('persistent expiration throttle marks only the affected ticker limited',async()=>{
+  const dates=['2026-12-15','2026-12-16','2026-12-17','2026-12-18'];
+  const seen:string[]=[];
+  const limited:string[]=[];
+  await scanRadar(['A','B'],async(symbol:string,date:string|null)=>{
+    seen.push(symbol+(date??''));
+    if(symbol==='A' && date===dates[1]) throw Object.assign(Error(),{status:429,retryAfter:.005});
+    return {symbol,dataSource:'live',provider:'X',expiration:date??dates[0],calls:[],puts:[{}],expirations:dates.map(date=>({date,dte:2}))};
+  },new AbortController().signal,(result:{ticker:string;limited?:boolean})=>{
+    if(result.limited) limited.push(result.ticker);
+  });
+  assert.deepEqual(limited,['A']);
+  assert.ok(seen.includes('A'+dates[3]));
 });

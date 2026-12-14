@@ -386,6 +386,7 @@ async function brokerApi(path, method = 'GET', signal, body = {}) {
     const error = new Error(message || 'Could not complete the request. Try again.');
     error.data = payload?.data;
     error.status = response.status;
+    if (response.status === 429) error.retryAfter = Number(payload?.retryAfter ?? response.headers.get('Retry-After'));
     throw error;
   }
   return payload;

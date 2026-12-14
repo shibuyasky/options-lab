@@ -252,15 +252,21 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
   await lockBrokerSync(c,tenantId);
   const auth=await credentials(c,tenantId,false,client);
   if(!auth) throw Object.assign(new BrokerUnavailable('Brokerage link not found. Reconnect your brokerage to resume syncing.'),{reconnect:true});
-  let data;
   try {
-    if(await disabledLink(client,auth)) throw Object.assign(
-      new BrokerUnavailable('SnapTrade authorization disabled. Reconnect your brokerage to resume syncing.'),{reconnect:true});
-    ({data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]));}
-  catch(error) {
+    return await pullAccounts(c,tenantId,client,auth);
+  } catch(error) {
     if(staleSnapTradeUser(error)) throw Object.assign(new BrokerUnavailable('SnapTrade no longer recognizes this brokerage link. Reconnect to resume syncing.'),{reconnect:true});
+    if(error instanceof BrokerUnavailable && (error.status===401 || error.status===403 || /disabled/i.test(error.detail ?? ''))) {
+      const disabled=await disabledLink(client,auth).catch(()=>null);
+      if(disabled) throw Object.assign(
+        new BrokerUnavailable('SnapTrade authorization disabled. Reconnect your brokerage to resume syncing.'),{reconnect:true});
+    }
     throw error;
   }
+}
+
+async function pullAccounts(c:PoolClient,tenantId:string,client:ReturnType<typeof snaptradeClient>,auth:{userId:string;userSecret:string}) {
+  const {data}=await sdkCall('listAllUserAccounts',()=>client.accountInformation.listAllUserAccounts(auth,requestOptions),[auth.userSecret]);
   if(!Array.isArray(data?.results) || data.results.some(account=>!account?.kind)) {
     throw new BrokerUnavailable('Brokerage account list is unavailable');
   }

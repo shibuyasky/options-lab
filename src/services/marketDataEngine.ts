@@ -1,3 +1,4 @@
+import {ivHistory} from './ivHistory.ts';
 import {SCREENER_RANKS,screenStocks,type ScreenerRank} from './marketScreener.ts';
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {ValidationError} from '../security.ts';
@@ -228,12 +229,19 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         sparklineSource:'unavailable',ivRank:null,ivPercentile:null,iv30:null,ivHistoryDays:0,expectedMove:null,earnings:{date:null,status:'unavailable'}}))};
     const time = now(), state = marketState(time), date = marketDate(time);
     const fromBrokerage = state === 'closed' ? null : brokerQuotes(context, symbols);
-    const quotes = await Promise.all(symbols.map(async symbol => {
+    const inputs = await Promise.all(symbols.map(async symbol => {
       const etf = profiles.get(symbol)?.[3] ?? false;
       const [tradier, cboe, nasdaq, intraday, daily, range, broker] = state === 'closed' && !includeClosed ?
         [null, null, null, [], [], null, null] as const :
         await Promise.all([feeds.tradierQuote(symbol, time), feeds.publicQuote(symbol), feeds.nasdaq(symbol, etf, time),
           feeds.intraday(symbol), feeds.daily(symbol), feeds.ivRange(symbol), fromBrokerage]);
+      const asOf = cboe?.quote?.asOf;
+      const iv = asOf && marketDate(Date.parse(asOf)) === date ? cboe?.iv30 ?? null : null;
+      return {symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker,iv};
+    }));
+    const local = inputs.map(({symbol,iv}) => observeIv(symbol,date,iv));
+    const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs) : null;
+    const quotes = inputs.map(({symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker},index) => {
       const snaptrade = broker?.find(item => item.symbol === symbol);
       const publicQuote = nasdaq?.quote?.dataSource === 'live' ? nasdaq.quote : cboe?.quote ?? nasdaq?.quote;
       const primary = tradier ?? snaptrade ?? publicQuote;
@@ -250,9 +258,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       const netChange = previousClose === null ? primary.netChange ?? null : cents(primary.price - previousClose);
       const pctChange = previousClose === null ? primary.pctChange ?? null : cents((primary.price / previousClose - 1) * 100);
       const iv30 = cboe?.iv30 ?? null;
-      const cboeAsOf = cboe?.quote?.asOf;
-      const ivTradeDate = cboeAsOf ? marketDate(Date.parse(cboeAsOf)) : date;
-      const history = observeIv(symbol, date, ivTradeDate === date ? iv30 : null);
+      const history = histories?.[index] ?? local[index];
       const earningsDate = nasdaq?.earningsDate;
       const earnings: EarningsBadge = etf ? {date: null, status: 'not-applicable'} :
         earningsDate && earningsDate >= date ? {date: earningsDate, status: 'estimated'} : {date: null, status: 'unavailable'};
@@ -270,7 +276,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         expectedMove: iv30 === null ? null : expectedMove(primary.price, iv30), earnings,
         sparkline: chart, sparklineSource,
       };
-    }));
+    });
     const dataSource = quotes.some(quote => quote.dataSource === 'simulated') ? 'simulated' :
       quotes.some(quote => quote.dataSource === 'delayed') ? 'delayed' : 'live';
     return {dataSource, marketState: state, retrievedAt: new Date(time).toISOString(), quotes};
