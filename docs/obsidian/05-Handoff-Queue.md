@@ -33,6 +33,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 · Claude · Practice chains anchored to the real delayed spot (no hashed prices). Paper keeps the signed-in session state. Shared ticker/company autocomplete via `public/symbols.json` plus server search on Finder, Overview, Chain, Watchlist and Ctrl+K.
 - [x] 2026-12-14 · Codex · IV-hist daily IV30 persistence with 252 dates per ticker, batched reads and local fallback. Radar retries 429s and warns on unknown IV Rank. Healthy sync skips the authorization lookup.
 - [x] 2026-12-14 · Codex · P-qa extended at 1440×900 and 390×844. Needs Attention, Hold, two-leg rolls, closes, journal reconciliation, 10-row toggle, signed-in Paper routing, four snapshot dismissals and failed-sync preservation passed locally.
 - [x] 2026-12-14 · Codex · S-reconnect handles disabled authorizations with the existing ID. Preview logs showed five successful syncs after the duplicate registration error. Disabled-link repair verified with SDK fixtures only.
