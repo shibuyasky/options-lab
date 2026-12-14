@@ -1,3 +1,4 @@
+import {committed, decisionMetrics, portfolioImpact} from './portfolioImpact.js';
 import {node, money} from './ui.js';
 import {calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
@@ -14,6 +15,35 @@ function metrics(items) {
     list.append(pair);
   }
   return list;
+}
+
+const percent = value => Number.isFinite(value) ? format(value,2)+'%' : '—';
+
+export function decisionPanel(r,account,dte = r.dte) {
+  const {term,monthly,spread,confidence,score} = decisionMetrics(r,dte);
+  const impact = portfolioImpact(r,account);
+  const panel = node('div',undefined,'decision-panel');
+  const source = r.source === 'simulated' ? 'Practice model · simulated ' : r.lastClose ? 'Last close · ' : '';
+  panel.append(node('strong',percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),
+    node('span','Score '+score+'/100 · Capital committed '+(impact ? percent(impact.allocation) : 'Paper only')),
+    node('span','Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' · '+percent(spread)+' of mid')),
+    node('span',source+'Liquidity confidence · '+confidence));
+  const details = node('details');
+  details.append(node('summary','Portfolio Impact'));
+  if (impact) {
+    const {concentration,assignment,down10,down20,warnings} = impact;
+    const change = n => money(n)+(account.net > 0 ? ' ('+percent(100*n/account.net)+')' : '');
+    if (warnings.length) panel.append(node('strong',warnings.join(' · '),'impact-warning'));
+    details.append(metrics([[r.ticker+' after assignment',percent(concentration)],
+      ['All put assignments',money(assignment)],['−10% '+r.ticker,change(down10)],['−20% '+r.ticker,change(down20)]]),
+      node('small','Shares at spot after all '+r.ticker+' puts assign'+(r.kind === 'CALL' ? ' and this call delivers shares' : '')+
+        ', divided by current equity. All puts use gross strike cost. Stress uses intrinsic value at expiry for this ticker only, including shares and open options.'),
+      node('small','Warnings at 25% concentration or under 10% equity in free cash after the trade.'));
+  } else details.append(node('small','Open Paper to estimate assignment and downside against your simulated account.'));
+  details.append(node('small','Volume '+(r.volume ?? '—')+' · OI '+(r.openInterest ?? '—')+
+    (r.source === 'simulated' ? ' · Modeled inputs cannot verify market liquidity.' : ' · Liquidity estimates do not guarantee a fill.')));
+  panel.append(details);
+  return panel;
 }
 
 export function cardDetails(r) {
@@ -34,7 +64,7 @@ export function reviewValues(r, account) {
   const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(100*contracts) : undefined;
   const credit = Math.round(r.bid * 100) * contracts;
   const reserve = put ? r.strike * 100 * contracts : 0;
-  const allocation = (put ? reserve : r.spot * 100 * contracts) / account.net * 100;
+  const allocation = account.net > 0 ? committed(r) / account.net * 100 : null;
   const payoff = price => credit + 100 * contracts * (put ? Math.min(0,price-r.strike) : Math.min(price,r.strike)-(basis ?? r.spot));
   return {credit, allocation, reserve, remaining:account.power + credit - reserve, payoff, basis};
 }
@@ -119,7 +149,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     selectTicker(row.ticker);
     const r = selection.select(row);
     const put = r.kind === 'PUT', dte = calendarDays(r.expiration, Date.now());
-    const {credit, allocation, reserve, remaining, payoff, basis} = reviewValues(r,account);
+    const {credit, reserve, remaining, payoff, basis} = reviewValues(r,account);
     const contracts = r.contracts ?? 1, shares = contracts*100+' shares';
     const title = node('h2',r.ticker+' · '+(put ? 'Sell Put' : 'Covered Call')+' '+money(r.strike));
     title.id = 'review-title';
@@ -175,9 +205,9 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const actions = node('footer');
     actions.append(full,confirm);
     dialog.replaceChildren(header,metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit',money(credit)],
-      ['Collateral',put ? money(reserve) : shares],['Portfolio allocation',account.net > 0 ? format(allocation,1)+'%' : 'Paper only'],
+      ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
       [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*r.bid)],
-      ['Spread',money(r.ask-r.bid)], ...greeks(r)]),preview,node('small','Stock · '+(r.asOf ?? '—')+' / Option · '+(r.quoteAt ?? '—')),message,actions);
+      ...greeks(r)]),decisionPanel(r,account,dte),preview,node('small','Stock · '+(r.asOf ?? '—')+' / Option · '+(r.quoteAt ?? '—')),message,actions);
     dialog.showModal();
     dialog.scrollTop = 0;
   }

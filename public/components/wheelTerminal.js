@@ -41,7 +41,9 @@ function verdictPanel(kind, title, row, side, chain) {
   const grid = node('div', undefined, 'wheel-best-grid');
   grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
     stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
-  const rationale = row.lastClose && kind === 'best'
+  const rationale = row.practice && kind === 'best'
+    ? 'Practice model · Simulated volume, open interest and spread cannot verify market liquidity.'
+    : row.lastClose && kind === 'best'
     ? 'At the last close this bid scored ' + row.score + '% with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
     : kind === 'best' ? explainBest(row, side) : explainWorst(row, side);
   const badges = [row.lastClose && {label: 'Market Closed · Last Close · ' + closeTime(row.closeAt), tone: 'warn'},

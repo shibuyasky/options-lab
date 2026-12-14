@@ -1031,6 +1031,21 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
 #paper-desk td, #wheel-radar-results td { white-space: nowrap; }
 
 /* One ticket and one tab stop per candidate, including at phone widths. */
+.decision-panel {
+  display: grid; gap: .32rem; margin: .5rem 0; padding: .65rem .75rem; text-align: left;
+  color: var(--ink); font: 500 .84rem/1.4 system-ui,sans-serif; font-variant-numeric: tabular-nums;
+  white-space: normal; overflow-wrap: anywhere; background: var(--nav-active); border-radius: .7rem;
+}
+.decision-panel > strong, .decision-panel summary { color: var(--mint); }
+.decision-panel > .impact-warning { color: var(--amber, #eab957); }
+.decision-panel summary { cursor: pointer; padding-block: .35rem; }
+.decision-panel small { display: block; margin: .45rem 0; font-size: .8rem; color: var(--muted); }
+.decision-panel .review-metrics { margin: .5rem 0; }
+.wheel-radar[open] .decision-panel details:not([open]) summary::after { content: '+'; }
+@media (width >= 640px) {
+  td .decision-panel { width: 19rem; }
+  .review-radar td:nth-child(9) { max-width: 16rem; white-space: normal !important; overflow-wrap: anywhere; }
+}
 .review-mobile, .review-details { display: none; }
 #selected-contract { justify-self: start; color: var(--mint); white-space: normal; }
 .contract-review {

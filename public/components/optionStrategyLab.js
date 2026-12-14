@@ -1,4 +1,4 @@
-import {cardDetails} from '../contractReview.js';
+import {cardDetails, decisionPanel} from '../contractReview.js';
 import {setupWheelTerminal} from './wheelTerminal.js';
 import {wheelDecision, closingComparison, isLastClose, finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
 import {parseWatchlist, radarRank, scanRadar} from './wheelRadar.js';
@@ -405,7 +405,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         action.type = 'button';
         action.onclick = () => paperDesk.openReview(row);
         tr.lastElementChild.append(node('span','Live · '+row.dte+' DTE · Credit '+usd(row.bid*100)+' · Reserve '+usd(row.strike*100)+
-          ' · Δ '+row.delta.toFixed(3)+' · Spread '+usd(row.ask-row.bid),'review-mobile'),cardDetails(row),action);
+          ' · Δ '+row.delta.toFixed(3),'review-mobile'),decisionPanel(row),cardDetails(row),action);
       }
       table.tBodies[0].append(tr);
     }

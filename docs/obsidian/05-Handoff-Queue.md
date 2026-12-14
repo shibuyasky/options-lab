@@ -8,9 +8,9 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner (only this agent edits app source, tests, config or `database/`):** `Codex` · 2026-12-14 · Phase 2 paper management and rolls.
+**Code owner (only this agent edits app source, tests, config or `database/`):** `Claude` · 2026-12-14 · Phase 3 decision metrics and Portfolio Impact (took over from Codex mid-change).
 
-**Preview · Phase 2** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Local checks covered two widths, 4 fills, rule pairs and journal entries, and zero horizontal Radar overflow at 390×844. See [[04-Known-Issues-and-Changelog]] for verification scope.
+**Preview · Phase 3** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Local checks covered two widths, 4 fills, rule pairs and journal entries, and zero horizontal Radar overflow at 390×844. See [[04-Known-Issues-and-Changelog]] for verification scope.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -32,6 +32,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-14 Claude · Phase 3 holding-period return, capital committed, liquidity confidence and Portfolio Impact (finished Codex's uncommitted work). Verify reported and last-close labels signed in on Preview.
 - [x] 2026-12-14 Codex · Phase 2 queue, exposure, close and two-leg paper rolls. Verify authorized reported quotes and R5 manually on Preview. Local 390×844 practice checks covered put and call rolls and inherited rules.
 - [x] 2026-12-14 Codex · Phase 1 polish D1-D4 and assignment eligibility. At 390×844 the first Practice review button was visible at y=209-253 after scanning, with 0 px overflow. Follow up with signed-in Live and Last close checks.
 - [x] 2026-12-14 · Codex · Phase 1 shared contract review, exact Chain handoff and mobile Radar cards. Local paper checks use `npm run agent:paper-trade -- --local` without replacing hosted findings.

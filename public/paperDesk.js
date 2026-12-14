@@ -1,5 +1,5 @@
 import {setupManagement, markTrade, freshMark} from './paperManagement.js';
-import {createReview, cardDetails} from './contractReview.js';
+import {createReview, cardDetails, decisionPanel} from './contractReview.js';
 import {dataTable, feedback, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
 import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
@@ -11,7 +11,7 @@ export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
 const identity = r => [r.ticker,r.kind,r.expiration,r.strike].join('/');
 const label = r => [r.ticker,r.kind,r.expiration,money(r.strike)].join(' · ');
 const credit = r => Math.round(r.bid * 100) * (r.contracts ?? 1);
-const modeName = r => r.source === 'simulated' ? 'Practice · Simulated Quote · modeled Δ' :
+const modeName = r => r.source === 'simulated' ? 'Practice model · Simulated Quote · modeled Δ' :
   r.lastClose ? 'Market Closed · Last Close ' + r.closeAt + ' · ' + r.provider + ' · reported Δ' : r.provider + ' · reported Δ';
 
 // This sandbox never changes a contract's provenance or the market screener's eligibility.
@@ -97,7 +97,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
-  let controller;
+  let controller, refreshDecisions;
   const eligible = row => active() && (source.value === 'reported') === (row.source !== 'simulated') &&
     checkPaper(row,paper.snapshot());
   const review = createReview({selectTicker, inspect, eligible, fill(row, origin) {
@@ -136,7 +136,9 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   }
   const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
   function render() {
-    const {trades,journal:entries} = paper.snapshot();
+    const account = paper.snapshot();
+    refreshDecisions?.(account);
+    const {trades,journal:entries} = account;
     cockpit.refresh();
     management.replaceChildren();
     if (trades.length) management.append(node('h3','Manage open paper trades'));
@@ -187,6 +189,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     if (!active()) return;
     review.clear();
     controller?.abort();
+    refreshDecisions = null;
     controller = new AbortController();
     const signal = controller.signal;
     const reported = source.value === 'reported';
@@ -234,15 +237,33 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     table.classList.add('review-radar');
     table.querySelectorAll('tbody tr').forEach((tr,i) => {
       const r = rows[i];
-      const tag = r.source === 'simulated' ? 'Practice' : r.lastClose ? 'Last close' : 'Live';
+      const tag = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : 'Live';
       tr.cells[0].append(node('span',' · '+tag+' · '+r.dte+' DTE','review-mobile'));
       tr.cells[1].append(node('span','Spread '+money(r.ask-r.bid),'review-mobile'));
       tr.cells[9].prepend(cardDetails(r));
     });
     target.append(table);
+    refreshDecisions = snapshot => {
+      if (!table.isConnected) return;
+      table.querySelectorAll('tbody tr').forEach((tr,i)=>{
+        const cell = tr.cells[9], row = rows[i];
+        const previous = cell.querySelector('.decision-panel');
+        if (snapshot.trades.some(t=>identity(t) === identity(row))) {
+          previous?.remove();
+          return;
+        }
+        const panel = decisionPanel(row,snapshot);
+        if (previous) {
+          panel.querySelector('details').open = previous.querySelector('details').open;
+          previous.replaceWith(panel);
+        } else cell.prepend(panel);
+      });
+    };
+    refreshDecisions(paper.snapshot());
     if (selected) openReview(rows[0],{signal,sell:table.querySelector('[data-ticket]')});
   }
   function reset(signedIn = false) {
+    refreshDecisions = null;
     cockpit.reset();
     el('outcome').textContent = '';
     if (active()) cockpit.refresh();
