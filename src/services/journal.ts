@@ -271,6 +271,8 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
 
 export interface ShareJournalEvent {
   id: string; ticker: string; currency: string; date: string; action: 'share_buy' | 'share_sell'; shares: number; price: number | null; amount: number | null;
+  /** Share backfill version this fill was stored under (see SHARE_BACKFILL in wheelLedger.ts). */
+  backfill?: number;
 }
 const shareWord = (n: number) => n === 1 ? 'share' : 'shares';
 

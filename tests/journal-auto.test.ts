@@ -80,7 +80,7 @@ function sdk(holdings: {positions: unknown[]}, history: {activities: unknown[]; 
 
 test('share fills are journaled as Bought/Sold shares and never enter Wheel cycles', () => {
   const [buy] = normalizeShareTransactions([shareFill('g1', 'BUY', 'GEMI', '300', '28.10', '2026-12-12T15:30:00Z')] as never);
-  assert.deepEqual({...buy, id: buy.id}, {id: 'tx:g1', ticker: 'GEMI', currency: 'USD', date: '2026-12-12T15:30:00.000Z', action: 'share_buy', shares: 300, price: 28.1, amount: null});
+  assert.deepEqual({...buy, id: buy.id}, {id: 'tx:g1', ticker: 'GEMI', currency: 'USD', date: '2026-12-12T15:30:00.000Z', action: 'share_buy', shares: 300, price: 28.1, amount: null, backfill: 2});
   const entry = shareJournalEntry('acct', buy, '2026-12-12');
   assert.equal(entry.sourceRef, 'broker:acct:tx:g1');
   assert.equal(entry.trade.action, 'Bought shares');
@@ -137,16 +137,28 @@ test('sync still succeeds when transaction history is unavailable', async t => {
   assert.match(String(result.journal.message), /Holdings synced/);
 });
 
-test('first share import journals only the last week, even for accounts with option history', async t => {
+test('share backfill: a year of fills, any-age buys of held tickers (GEMI), and a one-time re-run for fills already stored', async t => {
   withKey(t);
   const db = fakeDb('tenant-a');
   db.transactions.set('tx:opt', {id: 'tx:opt', ticker: 'BULL', currency: 'USD', date: iso(60 * DAY), action: 'open',
     contract: {kind: 'PUT', strike: 5, expiration: '2026-11-20', multiplier: 100}, contracts: 1, netPremium: 50});
-  const result = await syncWithJournal(work => work(db.c), 'tenant-a', sdk({positions: []}, {activities: [
-    shareFill('old', 'BUY', 'BULL', '100', '12', iso(40 * DAY)), shareFill('new', 'SELL', 'FWDI', '50', '2.6', iso(2 * DAY))]}));
+  // Stored by the earlier 7-day import (no backfill marker): must not count as already backfilled.
+  db.transactions.set('tx:gemi', {id: 'tx:gemi', ticker: 'GEMI', currency: 'USD', date: iso(500 * DAY), action: 'share_buy', shares: 300, price: 28.1, amount: null});
+  const holdings = {positions: [{instrument: {kind: 'stock', symbol: 'GEMI'}, units: '300', price: '1.15', currency: 'USD'}]};
+  const history = {activities: [
+    shareFill('gemi', 'BUY', 'GEMI', '300', '28.10', iso(500 * DAY)),   // held: any age
+    shareFill('old', 'BUY', 'BULL', '100', '12', iso(40 * DAY)),        // within a year
+    shareFill('ancient', 'BUY', 'AAPL', '10', '150', iso(600 * DAY)),   // not held, older than a year
+    shareFill('new', 'SELL', 'FWDI', '50', '2.6', iso(2 * DAY))]};
+  const result = await syncWithJournal(work => work(db.c), 'tenant-a', sdk(holdings, history));
   assert.equal(result.journal.imported, true);
-  assert.deepEqual([...db.journal.keys()], ['broker:acct:tx:new']);
-  assert.equal(db.journal.get('broker:acct:tx:new')!.trade.action, 'Sold shares');
+  assert.deepEqual([...db.journal.keys()].sort(), ['broker:acct:tx:gemi', 'broker:acct:tx:new', 'broker:acct:tx:old']);
+  assert.equal(db.journal.get('broker:acct:tx:gemi')!.trade.action, 'Bought shares');
+  assert.equal(db.journal.get('broker:acct:tx:gemi')!.trade.shares, 300);
+  // Backfill runs once: a row the user deletes afterwards is not recreated by later syncs.
+  db.journal.delete('broker:acct:tx:old');
+  await syncWithJournal(work => work(db.c), 'tenant-a', sdk(holdings, history));
+  assert.deepEqual([...db.journal.keys()].sort(), ['broker:acct:tx:gemi', 'broker:acct:tx:new']);
 });
 
 test('holdings deltas cover shares and short options; unchanged and non-equity positions are ignored', () => {

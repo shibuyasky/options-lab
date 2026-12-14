@@ -96,6 +96,13 @@ export function normalizeWheelTransactions(activities:readonly Activity[]):Wheel
   return [...events.values()];
 }
 
+/**
+ * Share backfill version. Raising it re-runs the share backfill once per account, even for fills already stored.
+ * v2: a year of share fills, plus every fill (any age) for tickers still held, so an older buy like GEMI appears.
+ */
+const SHARE_BACKFILL=2;
+const SHARE_BACKFILL_MS=365*DAY_MS;
+
 /** Share BUY/SELL fills (e.g. BUY 300 GEMI). Stored beside option fills for dedup, but never part of Wheel cycle math. */
 export function normalizeShareTransactions(activities:readonly Activity[]):ShareJournalEvent[] {
   const events=new Map<string,ShareJournalEvent>(), occurrences=new Map<string,number>();
@@ -119,7 +126,8 @@ export function normalizeShareTransactions(activities:readonly Activity[]):Share
       occurrences.set(fingerprint,occurrence);
       id='share:'+fingerprint+':'+occurrence;
     }
-    events.set(id,{id,...event});
+    // The backfill marker is added after the fingerprint, so it never changes a fill's id.
+    events.set(id,{id,...event,backfill:SHARE_BACKFILL});
   }
   return [...events.values()];
 }
@@ -397,12 +405,14 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
 
 // On an account's first import only trades from the last week are journaled, so history does not flood the journal.
 const FIRST_IMPORT_JOURNAL_MS=7*DAY_MS;
-async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:LedgerEvent[],now=Date.now()) {
+async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:LedgerEvent[],now=Date.now(),
+  held:ReadonlySet<string>=new Set()) {
   const stored=(await c.query<{source_id:string;event?:LedgerEvent}>(
     'SELECT source_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId])).rows;
   const known=new Set(stored.map(row=>row.source_id));
   // Shares arrived later than options: an account's first share import also journals only the last week.
-  const sharesKnown=stored.some(row=>row.event&&!optionFill(row.event));
+  // Backfilled already: some share fill was stored under the current backfill version.
+  const sharesKnown=stored.some(row=>row.event&&!optionFill(row.event)&&(row.event as ShareJournalEvent).backfill===SHARE_BACKFILL);
   await c.query(`INSERT INTO wheel_transactions (tenant_id,account_id,source_id,event)
     SELECT $1,$2,event->>'id',event FROM jsonb_array_elements($3::jsonb) AS item(event)
     ON CONFLICT (tenant_id,account_id,source_id) DO UPDATE SET event=EXCLUDED.event
@@ -427,7 +437,11 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
       net_premium=EXCLUDED.net_premium,rolled_contracts=EXCLUDED.rolled_contracts,open_options=EXCLUDED.open_options,
       reconciled=true,reconciled_at=statement_timestamp()`,[tenantId,accountId,JSON.stringify(cycles)]);
   const recent=(event:LedgerEvent,seen:boolean)=>!known.has(event.id)&&(seen||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS);
-  for(const event of events.filter(event=>!optionFill(event)&&recent(event,sharesKnown)) as ShareJournalEvent[]) {
+  // Backfill journals by window, not by "already stored", so fills imported before the wider window are picked up.
+  // Re-journaling a fill only refreshes its own row (same source_ref); notes are kept.
+  const shareDue=(event:ShareJournalEvent)=>sharesKnown ? !known.has(event.id) :
+    held.has(event.ticker)||now-Date.parse(event.date)<=SHARE_BACKFILL_MS;
+  for(const event of (events.filter(event=>!optionFill(event)) as ShareJournalEvent[]).filter(shareDue)) {
     const tradedOn=tradeDate(event.date);
     await upsertAutoJournal(c,tenantId,shareJournalEntry(accountId,event,tradedOn),
       await settleProvisional(c,tenantId,accountId,event.ticker,tradedOn));
@@ -454,11 +468,13 @@ export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:Re
   client??=snaptradeClient();
   const auth=await credentials(c,tenantId,false,client);
   if(!auth) return null;
-  for(const {account_id} of accounts) {
+  for(const {account_id,positions} of accounts) {
     let activities:Activity[];
     try { activities=await readAccountTransactions(client,auth,account_id); }
     catch { throw new BrokerUnavailable('Could not import SnapTrade transaction history'); }
-    await saveAccountCycles(c,tenantId,account_id,[...normalizeWheelTransactions(activities),...normalizeShareTransactions(activities)]);
+    // Tickers still held as shares: their buys are journaled whatever their age.
+    const held=new Set((positions??[]).filter(p=>p.kind!=='option'&&Number(p.quantity)>0).map(p=>String(p.ticker??'').toUpperCase()));
+    await saveAccountCycles(c,tenantId,account_id,[...normalizeWheelTransactions(activities),...normalizeShareTransactions(activities)],Date.now(),held);
   }
   return readWheelLedger(c,tenantId);
 }
