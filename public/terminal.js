@@ -1,5 +1,5 @@
 import {money} from './ui.js';
-import {tickerForm} from './tickerSuggest.js';
+import {loadDirectory, localMatches, lookupSymbols, rankMatches, symbolName, tickerForm} from './tickerSuggest.js';
 
 const byId = id => document.getElementById(id);
 const symbols = new Map([
@@ -151,7 +151,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     byId('active-symbol').title = symbol;
     byId('active-symbol').hidden = !chosen;
     byId('market-symbol').textContent = symbol;
-    byId('market-name').textContent = symbols.get(symbol)?.[0] ?? '';
+    byId('market-name').textContent = symbols.get(symbol)?.[0] ?? symbolName(symbol);
     byId('market-price').textContent = usd(quote?.price);
     const change = byId('market-change');
     change.textContent = pct(quote?.pctChange);
@@ -285,11 +285,31 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     else void poll();
   });
 
+  // Ticker and company matches (local directory now, server results after the pause) lead the palette.
+  let remote = {query: '', matches: []}, remoteTimer, remoteRequest;
+  function scheduleRemote() {
+    clearTimeout(remoteTimer);
+    remoteRequest?.abort();
+    const query = input.value.trim();
+    if (query.length < 2) return;
+    remoteTimer = setTimeout(async () => {
+      remoteRequest = new AbortController();
+      try {
+        const result = await lookupSymbols(query, remoteRequest.signal, {typeahead: true});
+        if (!result?.available || !palette.open || input.value.trim() !== query) return;
+        remote = {query, matches: result.suggestions};
+        renderCommands();
+      } catch { /* A newer keystroke aborted this lookup. */ }
+    }, 130);
+  }
   function matchingCommands() {
     const query = input.value.trim();
-    const commands = [...symbols].map(([ticker, [name]]) => ({
-      label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker),
-    }));
+    const found = query ? rankMatches(query, [...localMatches(query, 20), ...(remote.query === query ? remote.matches : [])], 6) : [];
+    const commands = found.map(match => ({label: match.symbol, detail: [match.name, match.type === 'etf' ? 'ETF' : ''].filter(Boolean).join(' · '),
+      symbol: true, run: () => selectSymbol(match.symbol)}));
+    for (const [ticker, [name]] of symbols) {
+      if (!found.some(match => match.symbol === ticker)) commands.push({label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker)});
+    }
     commands.push({label: 'Option Chain', detail: 'Workspace', run: onOptionLab});
     for (const [key, label] of presets) {
       commands.push({label, detail: 'Strategy Builder preset', run: () => onPreset(key)});
@@ -304,9 +324,9 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
       commands.push({label: 'Launch paper workspace', detail: 'Workspace', run: () => byId('launch-paper').click()});
     }
     if (mode !== 'live') commands.push({label: 'Covered call', detail: 'Paper strategy preset', run: onPaperPreset});
-    const matches = commands.filter(command => [command.label, command.detail, command.terms].join(' ').toLowerCase().includes(query.toLowerCase()));
+    const matches = commands.filter(command => command.symbol || [command.label, command.detail, command.terms].join(' ').toLowerCase().includes(query.toLowerCase()));
     const ticker = query.toUpperCase();
-    if (validTicker.test(ticker) && !symbols.has(ticker)) {
+    if (validTicker.test(ticker) && !symbols.has(ticker) && !found.some(match => match.symbol === ticker)) {
       matches.push({label: 'Load ' + ticker, detail: 'Symbol', run: () => selectSymbol(ticker)});
     }
     return matches;
@@ -358,6 +378,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     renderCommands();
     palette.showModal();
     input.focus();
+    void loadDirectory().then(() => { if (palette.open && input.value.trim()) renderCommands(); });
   }
 
   commandTrigger.addEventListener('click', openPalette);
@@ -366,7 +387,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     event.preventDefault();
     closePalette();
   });
-  input.addEventListener('input', renderCommands);
+  input.addEventListener('input', () => { renderCommands(); scheduleRemote(); });
   palette.addEventListener('keydown', event => {
     if (event.target === input && event.key === 'Enter') {
       event.preventDefault();

@@ -913,7 +913,7 @@ main:not([data-mode=live])[data-stack=chain] :is(#terminal-home, #paper-workspac
 /* Ticker autocomplete and "did you mean" */
 .ticker-suggest-host { position: relative; }
 .ticker-suggest {
-  position: absolute; top: 100%; left: 0; z-index: 40; min-width: 16rem; max-width: 26rem; max-height: 18rem; overflow-y: auto;
+  position: absolute; top: 100%; left: 0; z-index: 40; min-width: min(16rem, calc(100vw - 2rem)); max-width: min(26rem, calc(100vw - 2rem)); max-height: 18rem; overflow-y: auto;
   margin: .25rem 0 0; padding: .25rem; list-style: none; text-align: left;
   background: var(--elevated); color: var(--ink); border: 1px solid var(--control);
   border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
@@ -922,6 +922,9 @@ main:not([data-mode=live])[data-stack=chain] :is(#terminal-home, #paper-workspac
 .ticker-suggest [role="option"] strong { min-width: 3.5rem; }
 .ticker-suggest [role="option"] span { opacity: .75; font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ticker-suggest [role="option"]:hover, .ticker-suggest [aria-selected="true"] { background: var(--positive-bg); outline: 1px solid var(--accent); }
+.ticker-suggest [role="option"] span { flex: 1; min-width: 0; }
+.ticker-suggest-tag { margin-left: auto; padding: 0 .35rem; border: 1px solid var(--control); border-radius: 4px; font-size: .72em; color: var(--muted); white-space: nowrap; }
+.lab-company { margin: 0 .5rem 0 .3rem; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
 .ticker-suggest-heading { padding: .3rem .55rem; font-size: .8em; color: var(--muted); }
 .ticker-note { display: block; margin-top: .35rem; font-size: .85em; opacity: .8; }
 .ticker-note:empty { display: none; }

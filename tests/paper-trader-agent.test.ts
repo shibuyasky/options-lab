@@ -57,13 +57,18 @@ test('rounding, modeled or old quotes, wrong kind and invalid DTE cannot authori
 });
 
 test('signed-out ticker entry and typeahead skip the protected symbol API',async t=>{
-  const fetch=t.mock.method(globalThis,'fetch',async()=>{throw Error('Unexpected network call');});
+  const fetch=t.mock.method(globalThis,'fetch',async(url:string)=>{
+    if(url!=='/symbols.json')throw Error('Unexpected network call');
+    return new Response(JSON.stringify([['NVDA','NVIDIA Corporation'],['OSCR','Oscar Health Inc.']]));
+  });
   const old=Object.getOwnPropertyDescriptor(globalThis,'document');
   Object.defineProperty(globalThis,'document',{configurable:true,value:{getElementById:()=>({hidden:true})}});
   try{
     assert.equal(await lookupSymbols('NV',undefined,{typeahead:true}),null);
     assert.equal((await resolveTicker('nvda')).symbol,'NVDA');
-    assert.equal(fetch.mock.callCount(),0);
+    // A company name still resolves signed out, from the static directory.
+    assert.deepEqual(await resolveTicker('oscar'),{symbol:'OSCR',name:'Oscar Health Inc.',corrected:true});
+    assert.ok(fetch.mock.calls.every(call=>call.arguments[0]==='/symbols.json'),'only the public directory is fetched');
   }finally{
     if(old)Object.defineProperty(globalThis,'document',old);
     else Reflect.deleteProperty(globalThis,'document');

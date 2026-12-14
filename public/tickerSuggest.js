@@ -6,9 +6,52 @@ const plainTicker = /^[A-Z]{1,5}(?:[.-][A-Z])?$/;
 const cache = new Map();
 let listCount = 0;
 
+// Instant symbol directory (public/symbols.json, rebuilt by scripts/build-symbol-directory.mjs), loaded on first use.
+let directory = null, directoryRows = [];
+const names = new Map();
+export function loadDirectory() {
+  directory ??= fetch('/symbols.json', {cache: 'force-cache'})
+    .then(response => response.ok ? response.json() : [])
+    .then(rows => {
+      directoryRows = (Array.isArray(rows) ? rows : []).map(([symbol, name, type]) => ({symbol, name, type: type ?? 'stock'}));
+      return directoryRows;
+    })
+    .catch(() => { directory = null; return []; });
+  return directory;
+}
+/** Company name for a ticker from the directory or any search answer seen this session; '' when unknown. */
+export function symbolName(symbol) {
+  if (names.has(symbol)) return names.get(symbol);
+  return directoryRows.find(row => row.symbol === symbol)?.name ?? '';
+}
+const remember = matches => { for (const match of matches) if (match?.symbol && match.name && !names.has(match.symbol)) names.set(match.symbol, match.name); };
+
+/**
+ * Typeahead order: exact ticker, then ticker prefix, then company name starting with the text, then a later word in the name.
+ * Case-insensitive. Ties keep input order (the directory lists larger companies first). One row per ticker.
+ */
+export function rankMatches(query, entries, limit = 8) {
+  const text = String(query ?? '').trim().replace(/\s+/g, ' ');
+  if (!text) return [];
+  const upper = text.toUpperCase(), lower = text.toLowerCase();
+  const seen = new Set(), scored = [];
+  entries.forEach((entry, order) => {
+    if (!entry?.symbol || seen.has(entry.symbol)) return;
+    const name = String(entry.name ?? '').toLowerCase();
+    const score = entry.symbol === upper ? 0 : entry.symbol.startsWith(upper) ? 1 :
+      name.startsWith(lower) ? 2 : (' ' + name.replace(/[^a-z0-9& ]/g, ' ')).includes(' ' + lower) ? 3 : -1;
+    if (score < 0) return;
+    seen.add(entry.symbol);
+    scored.push({entry, score, order});
+  });
+  return scored.sort((a, b) => a.score - b.score || a.order - b.order).slice(0, limit).map(item => item.entry);
+}
+/** Directory matches available right now (empty until the directory has loaded). */
+export const localMatches = (query, limit) => rankMatches(query, directoryRows, limit);
+
 export async function lookupSymbols(query, signal, {typeahead = false} = {}) {
-  // The search API requires a signed-in workspace. Paper accepts ticker symbols locally.
-  if (globalThis.document?.getElementById('workspace')?.hidden) return null;
+  // The search API requires sign-in. Paper hides the Live workspace, so read the session controls instead.
+  if (globalThis.document && globalThis.document.getElementById('session-controls')?.hidden !== false) return null;
   const q = String(query ?? '').trim().replace(/\s+/g, ' ');
   if (!q) return null;
   const key = (typeahead ? 't:' : 's:') + q.toUpperCase();
@@ -21,6 +64,8 @@ export async function lookupSymbols(query, signal, {typeahead = false} = {}) {
   if (!data || !Array.isArray(data.suggestions)) return null;
   // Only cache answers from a working search, so a brief outage is not remembered.
   if (data.available) {
+    remember(data.suggestions);
+    if (data.best) remember([data.best]);
     if (cache.size > 200) cache.delete(cache.keys().next().value);
     cache.set(key, data);
   }
@@ -39,8 +84,16 @@ export async function resolveTicker(text, signal) {
   let result = null;
   try { result = await lookupSymbols(raw, signal); } catch (error) { if (signal?.aborted) throw error; }
   if (!result?.available) {
-    return tickerPattern.test(typed) ? {symbol: typed, name: null, corrected: false}
-      : {error: 'Symbol search is unavailable. Enter a stock ticker, such as NVDA.'};
+    // Signed out or search down: the local directory still resolves tickers and company names.
+    const local = rankMatches(raw, await loadDirectory(), 5);
+    if (local[0]?.symbol === typed) return {symbol: typed, name: local[0].name, corrected: false};
+    // "oscar" names a company; "NVD" is only a ticker prefix, so a ticker-shaped entry without name hits is used as typed.
+    const named = local.filter(match => !match.symbol.startsWith(typed));
+    if (named.length === 1) return {symbol: named[0].symbol, name: named[0].name, corrected: true};
+    if (named.length) return {suggestions: named};
+    if (tickerPattern.test(typed) && !/\s/.test(raw)) return {symbol: typed, name: null, corrected: false};
+    if (local.length) return {suggestions: local};
+    return {error: 'No listed stock or ETF matches “' + raw + '”.'};
   }
   if (result.best) return {symbol: result.best.symbol, name: result.best.name, corrected: result.best.symbol !== typed};
   if (result.suggestions.length) return {suggestions: result.suggestions};
@@ -96,6 +149,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     cancel();
     input.value = match.symbol;
     input.setCustomValidity('');
+    remember([match]);
     close();
     onPick?.(match.symbol, match);
   }
@@ -118,8 +172,11 @@ export function attachTickerSuggest(input, {onPick} = {}) {
       const symbol = document.createElement('strong');
       symbol.textContent = match.symbol;
       const name = document.createElement('span');
-      name.textContent = match.name + (match.type === 'etf' ? ' · ETF' : '');
-      option.append(symbol, name);
+      name.textContent = match.name;
+      const tag = document.createElement('small');
+      tag.className = 'ticker-suggest-tag';
+      tag.textContent = match.exchange ?? (match.type === 'etf' ? 'ETF' : 'Stock');
+      option.append(symbol, name, tag);
       // Keep focus in the input so the list does not close before the click lands.
       option.addEventListener('mousedown', event => event.preventDefault());
       option.addEventListener('click', () => pick(match));
@@ -131,21 +188,32 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     highlight(-1);
   }
 
+  input.addEventListener('focus', () => void loadDirectory());
   input.addEventListener('input', () => {
     cancel();
     const text = input.value.trim();
-    // One letter matches too much to be useful and would spend the shared quote-feed rate limit.
-    if (text.length < 2) { close(); return; }
+    if (!text) { close(); return; }
+    // Instant: the local directory answers every keystroke, one letter included.
+    const local = localMatches(text);
+    if (local.length) show(local);
+    else if (!directoryRows.length) void loadDirectory().then(() => {
+      if (input.value.trim() === text && document.activeElement === input) show(localMatches(text));
+    });
+    else close();
+    // The server covers listings newer than the directory. One letter is left to the directory to spare the shared rate limit.
+    if (text.length < 2) return;
     timer = setTimeout(async () => {
       request = new AbortController();
       try {
         const result = await lookupSymbols(text, request.signal, {typeahead: true});
         // Drop late answers: the user kept typing, submitted, or left the field.
         if (input.value.trim() !== text || document.activeElement !== input) return;
-        if (result?.available) show(result.suggestions);
-        else close();
+        if (result?.available) {
+          const merged = rankMatches(text, [...localMatches(text, 20), ...result.suggestions]);
+          if (merged.length) show(merged); else close();
+        }
       } catch { /* Typing again aborts the previous lookup. */ }
-    }, 350);
+    }, 130);
   });
   input.addEventListener('keydown', event => {
     if (list.hidden) return;
@@ -177,7 +245,7 @@ export function tickerForm(form, input, onTicker, {note} = {}) {
     noted = Boolean(text);
     note?.(text);
   };
-  const suggest = attachTickerSuggest(input, {onPick: symbol => { request?.abort(); form.removeAttribute('aria-busy'); say(''); onTicker(symbol); }});
+  const suggest = attachTickerSuggest(input, {onPick: (symbol, match) => { request?.abort(); form.removeAttribute('aria-busy'); say(''); onTicker(symbol, match); }});
   input.addEventListener('input', () => input.setCustomValidity(''));
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -196,7 +264,8 @@ export function tickerForm(form, input, onTicker, {note} = {}) {
       suggest.close();
       input.value = resolved.symbol;
       say(resolved.corrected ? 'Showing ' + resolved.symbol + (resolved.name ? ' · ' + resolved.name : '') + ' for “' + typed + '”.' : '');
-      onTicker(resolved.symbol);
+      if (resolved.name) remember([resolved]);
+      onTicker(resolved.symbol, resolved);
     } else if (resolved.suggestions) {
       // The submit button may hold focus; return it to the field so arrow keys work in the list.
       input.focus();

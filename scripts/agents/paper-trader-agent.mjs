@@ -12,6 +12,8 @@ import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
 const local = process.argv.includes('--local');
+// Fixed spot prices for --local practice chains (the app no longer invents a spot for any ticker).
+const localSpots = {SPY:594.36, QQQ:512.75, NVDA:158.75, AAPL:231.18, TSLA:335.72, COIN:238.40, AMD:146.55, OSCR:23.56};
 const report = local ? 'dist/audit/paper-local.md' : 'docs/obsidian/research/03-paper-agent-ux-findings.md';
 process.chdir(root);
 // Get deployment protection access through the existing Vercel project. Never import a user browser profile.
@@ -398,6 +400,9 @@ async function audit(browser,width) {
     }
     try{
       if (local) {
+        // Practice chains anchor to a delayed quote; local runs answer it with fixed fixture prices.
+        if (url.pathname === '/api/market/tape') return route.fulfill({json:{dataSource:'delayed',quotes:url.searchParams.get('symbols').split(',')
+          .map(symbol=>({symbol,price:localSpots[symbol] ?? 100,dataSource:'delayed',asOf:new Date().toISOString()}))}});
         if (url.pathname.startsWith('/api/')) return route.fulfill({json:{authenticated:false,mode:'demo',
           workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}});
         return route.fulfill({path:'public'+(url.pathname==='/'?'/index.html':url.pathname)});

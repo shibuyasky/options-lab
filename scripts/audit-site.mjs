@@ -48,6 +48,8 @@ const api=(route,q)=>{
       balances:[{currency:'USD',cash:3000,buyingPower:3000}]}]};}
     case 'market/symbols': {
       const symbol=q.get('q').toUpperCase();
+      // Name search, like the real API: "Oscar" means OSCR, never a made-up ticker OSCAR.
+      if(symbol.startsWith('OSC')){const oscr={symbol:'OSCR',name:'Oscar Health Inc.',type:'stock'};return {query:symbol,available:true,best:symbol==='OSCR'?oscr:null,suggestions:[oscr]};}
       const best={symbol,name:symbol+' fixture',type:'stock'};
       return {query:symbol,available:true,best,suggestions:[best]};
     }
@@ -70,7 +72,7 @@ const api=(route,q)=>{
       // Same limit as the server: one call carries at most 10 symbols.
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
-    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
       analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
       assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
@@ -577,6 +579,22 @@ try{
   await until("document.querySelector('#stack-tab-chain').getAttribute('aria-selected')==='true' && document.querySelector('#main-content').dataset.stack==='chain'");
   await evaluate("location.hash='#paper'");
   await until("document.querySelector('#stack-tab-paper').getAttribute('aria-selected')==='true' && document.querySelector('#paper-workspace').hidden===false");
+  // Paper hides the Live workspace but keeps the session: sign-out stays available and quotes never ask to sign in.
+  assert.equal(await evaluate("document.querySelector('#session-controls').hidden"),false,'Paper keeps the signed-in session');
+  assert.doesNotMatch(await evaluate("document.body.innerText"),/Sign in for quotes/);
+  report.checks.push(step);
+  step='Finder autocomplete: "Oscar" suggests OSCR · Oscar Health and anchors the practice chain to the real spot';
+  await evaluate("location.hash='#finder'");
+  await until("document.querySelector('#lab-symbol')?.offsetParent!==null");
+  await evaluate("{const i=document.querySelector('#lab-symbol');i.focus();i.value='Oscar';i.dispatchEvent(new Event('input',{bubbles:true}))}");
+  await until("[...document.querySelectorAll('#lab-symbol-form .ticker-suggest [role=option]')].some(o=>o.offsetParent!==null&&/^OSCROscar Health/.test(o.textContent))");
+  assert.match(await evaluate("document.querySelector('#lab-symbol-form .ticker-suggest [role=option]').textContent"),/^OSCROscar Health Inc\.Stock$/,'OSCR ranks first with name and tag');
+  assert.deepEqual(await evaluate("(()=>{const r=document.querySelector('#lab-symbol-form .ticker-suggest').getBoundingClientRect();return [Math.max(0,document.documentElement.scrollWidth-innerWidth),r.left>=0&&r.right<=innerWidth]})()"),[0,true],'no horizontal overflow');
+  await renderCheck('Ticker autocomplete');
+  await evaluate("document.querySelector('#lab-symbol-form .ticker-suggest [role=option]').click()");
+  await until("document.querySelector('#lab-symbol-label').textContent==='OSCR' && document.querySelector('#lab-spot').textContent==='$23.56'");
+  assert.match(await evaluate("document.querySelector('#lab-company').textContent"),/Oscar Health Inc\./);
+  assert.equal(await evaluate("document.querySelector('#lab-symbol-form .ticker-suggest').hidden"),true);
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';

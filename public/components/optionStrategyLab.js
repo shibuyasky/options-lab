@@ -7,7 +7,7 @@ import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, qu
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
 import {calendarDays, expiryDays, marketDay, quotesFresh} from './optionMath.js';
 import {setupPayoffChart} from './payoffChart.js';
-import {tickerForm} from '../tickerSuggest.js';
+import {loadDirectory, symbolName, tickerForm} from '../tickerSuggest.js';
 import {analyzeStrategy} from './strategyAnalytics.js';
 import {presets, selectPreset} from './strategyPresets.js';
 import {renderLegs, renderMetrics} from './strategyTray.js';
@@ -158,12 +158,20 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     void pickExpiration(null, false, {resize:true});
   });
 
+  // "OSCR · Oscar Health Inc." once the symbol directory (or a search answer) knows the name.
+  function showCompany() {
+    const shown = symbol, name = symbolName(shown);
+    read('company').textContent = name ? '· ' + name : '';
+    if (!name) void loadDirectory().then(() => { if (symbol === shown && symbolName(shown)) read('company').textContent = '· ' + symbolName(shown); });
+  }
+
   // silent: a background refresh. Keep the ladder where the user scrolled it and never re-center.
   function renderMarket({silent = false} = {}) {
     const keep = silent && !ladder.hidden ? {top: ladder.scrollTop, left: ladder.scrollLeft, y: window.scrollY,
       focus: ladder.contains(document.activeElement) ? document.activeElement.dataset : null} : null;
     renderFinder();
     read('symbol-label').textContent = symbol;
+    showCompany();
     read('spot').textContent = chain ? usd(chain.spot) : '—';
     const active = chain?.expirations.find(item => item.date === chain.expiration);
     const atmIv = active?.iv ?? (chain && chainIv(chain));
@@ -314,7 +322,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         refreshError = true;
         feedback(status, 'Background refresh failed: ' + error.message + ' Quotes shown were fetched at ' + timeLabel(chain.retrievedAt) + '.', 'error');
       } else if (call === request) {
-        if (mode === 'live' || context.reported) {
+        // Practice chains can fail too (no real spot), so never leave another ticker's chain on screen.
+        {
           chain=null;
           context.discovery=null;
           context.wheelScan={failure:error.message};

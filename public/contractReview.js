@@ -1,5 +1,6 @@
 import {committed, decisionMetrics, portfolioImpact} from './portfolioImpact.js';
 import {node, money} from './ui.js';
+import {symbolName} from './tickerSuggest.js';
 import {calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
 
@@ -159,7 +160,8 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : 'Quote unavailable';
     const header = node('header');
     const badge = node('span',source,'review-source');
-    header.append(close,badge,title,node('p',r.expiration+' · '+dte+' DTE · '+r.provider));
+    const company = symbolName(r.ticker);
+    header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
     const preview = node('section',undefined,'review-payoff');
     const slider = node('input');
     slider.type = 'range';

@@ -19,6 +19,8 @@ import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 import {tickerForm} from './tickerSuggest.js';
 let portfolioConnected=false;
+// Signed-in state from the last session check. Paper hides the Live workspace, so its visibility cannot stand in for this.
+let sessionAuthenticated = false;
 let liveCash = null;
 let syncedAccounts=[];
 let portfolioSyncAvailable=false;
@@ -220,8 +222,9 @@ function resetWorkspace() {
 function openPaper() {
   liveMode.cancel();
   if (!paperWorkspace.hidden) return;
-  const signedIn = !sessionControls.hidden;
+  const signedIn = sessionAuthenticated;
   resetWorkspace();
+  sessionControls.hidden = !signedIn;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   paperWorkspace.hidden = false;
@@ -259,7 +262,8 @@ async function renderSession(message, requestedView) {
       login.textContent = config?.aliasOnly ? 'Open Preview Alias' : 'Sign in to live workspace';
       login.hidden = !config;
       retry.hidden = !degraded;
-      sessionControls.hidden = !session.authenticated;
+      sessionAuthenticated = session.authenticated === true;
+      sessionControls.hidden = !sessionAuthenticated;
       document.getElementById('role').textContent = session.user?.role ?? '';
       feedback(status, config?.aliasOnly ? 'Open the fixed Preview address to sign in securely.' : message || (degraded ? 'Live workspace temporarily unavailable. You can launch the paper workspace now.' :
         config ? 'Launch the paper workspace or sign in to connect a brokerage.' : 'Paper workspace ready.'));
@@ -268,12 +272,14 @@ async function renderSession(message, requestedView) {
     if (session.mode !== 'live' || !session.authenticated || typeof session.user?.role !== 'string') throw new Error();
   } catch {
     if (signal.aborted) return;
+    sessionAuthenticated = false;
     feedback(status, 'Live workspace temporarily unavailable. You can launch the paper workspace now.');
     retry.hidden = false;
     return;
   }
   document.getElementById('role').textContent = session.user.role;
   if (session.user.id) workspaceTabs.setUser(session.user.id);
+  sessionAuthenticated = true;
   sessionControls.hidden = false;
   if (requestedView === 'paper' && location.hash === '#paper') return openPaper();
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
@@ -325,6 +331,7 @@ logout.addEventListener('click', async () => {
     const response = await post('logout');
     if (response.status !== 401) await requireAuthSuccess(response, 'Could not confirm sign-out. Try again.');
     try { localQuotes.forget(); } catch { /* Storage may be disabled. */ }
+    sessionAuthenticated = false;
     showQuoteSource();
     await renderSession('Signed out.');
   } catch (error) {
@@ -418,7 +425,7 @@ function robinhoodSelected() {
 function showQuoteSource() {
   rhDisconnect.hidden = !robinhoodSelected();
   rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Local connector selected';
-  const signedIn=!workspace.hidden;
+  const signedIn=sessionAuthenticated;
   document.getElementById('wheel-feed-status').textContent=!paperWorkspace.hidden ? 'Practice chain · modeled exercises in Radar only. No market picks.' :
     !signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
     robinhoodSelected() ? 'Robinhood selected · Live during regular hours · Closing review after hours' :

@@ -1,9 +1,7 @@
 import {calendarDays, clamp, expiryDays, isoDay, marketDay, optionValue} from './optionMath.js';
 
-const profiles = {
-  SPY: [594.36, .19], QQQ: [512.75, .25], NVDA: [158.75, .49], AAPL: [231.18, .27],
-  TSLA: [335.72, .61], COIN: [238.40, .72], AMD: [146.55, .47],
-};
+// Modeled volatility only. Practice spot always comes from a real quote (see practiceSpot), never from the ticker's letters.
+const volatilities = {SPY: .19, QQQ: .25, NVDA: .49, AAPL: .27, TSLA: .61, COIN: .72, AMD: .47};
 const dayMs = 86_400_000;
 const hash = value => [...value].reduce((seed, char) => (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0, 0);
 const cents = value => Math.round(value * 100) / 100;
@@ -21,10 +19,11 @@ export function expectedMove(spot, iv, days) {
   return iv > 0 && days > 0 ? spot * iv * Math.sqrt(days / 365) : null;
 }
 
-function previewChain(symbol, requested, referenceSpot, now) {
-  const seed = hash(symbol);
-  const [base, volatility] = profiles[symbol] ?? [45 + seed % 280, .25 + seed % 31 / 100];
-  const spot = referenceSpot > 0 ? referenceSpot : base;
+export const spotUnavailable = symbol => 'Unable to fetch spot price for ' + symbol + ' — enter a valid symbol or sign in for quotes.';
+export function previewChain(symbol, requested, referenceSpot, now) {
+  if (!(referenceSpot > 0)) throw new Error(spotUnavailable(symbol));
+  const volatility = volatilities[symbol] ?? .25 + hash(symbol) % 31 / 100;
+  const spot = referenceSpot;
   const today = Date.parse(marketDay(now));
   const weekday = new Date(today).getUTCDay();
   const friday = today + ((5 - weekday + 7) % 7) * dayMs;
@@ -79,8 +78,23 @@ function previewExpiry(friday) {
   return isoDay(closed.includes(friday) ? friday - dayMs : friday);
 }
 
+// One delayed quote per ticker per minute keeps every expiration of a practice scan on the same spot.
+const spots = new Map();
+export async function practiceSpot(api, symbol, signal, now = Date.now()) {
+  const hit = spots.get(symbol);
+  if (hit && now - hit.at < 60_000) return hit.price;
+  let price = null;
+  try {
+    const tape = await api('market/tape?symbols=' + encodeURIComponent(symbol), 'GET', signal);
+    price = tape?.quotes?.find(quote => quote.symbol === symbol)?.price;
+  } catch { signal?.throwIfAborted(); }
+  if (!(price > 0)) throw new Error(spotUnavailable(symbol));
+  spots.set(symbol, {price, at: now});
+  return price;
+}
+
 export async function loadChain({api, mode, symbol, expiration, referenceSpot, signal}) {
-  if (mode !== 'live') return previewChain(symbol, expiration, referenceSpot, Date.now());
+  if (mode !== 'live') return previewChain(symbol, expiration, referenceSpot > 0 ? referenceSpot : await practiceSpot(api, symbol, signal), Date.now());
   const params = new URLSearchParams({symbol,marketOnly:'true',includeClosed:'true'});
   if (expiration) params.set('expiration', expiration);
   const data = await api('market/chain?' + params, 'GET', signal);
