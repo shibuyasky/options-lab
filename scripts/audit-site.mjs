@@ -410,7 +410,8 @@ try{
     const list=await evaluate(strikes);
     assert.deepEqual(list,[...list].sort((a,b)=>dir==='asc'?a-b:b-a),'strike sorted '+dir);
   }
-  assert.match(await evaluate("document.querySelector('"+table+" tbody td:nth-child(9)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET) \/ (—|.*\d:\d\d [AP]M ET)$/);
+  assert.match(await evaluate("document.querySelector('"+table+" tbody td:nth-child(9)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET)( → (—|.*\d:\d\d [AP]M ET))?$/);
+  assert.ok(await evaluate("Number.isFinite(Date.parse(document.querySelector('"+table+" tbody td:nth-child(9)').dataset.optionTime))"),'Source keeps the exact option time');
   // Expected-move column: every cell is a σ distance, ITM or unknown, and "inside" rows carry the text, not only the marker.
   assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody td:nth-child(8)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
   assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody tr.wheel-inside-move')).every(r=>r.cells[7].textContent.endsWith('inside'))"),'inside marker matches text');
@@ -604,6 +605,43 @@ try{
   // Paper hides the Live workspace but keeps the session: sign-out stays available and quotes never ask to sign in.
   assert.equal(await evaluate("document.querySelector('#session-controls').hidden"),false,'Paper keeps the signed-in session');
   assert.doesNotMatch(await evaluate("document.body.innerText"),/Sign in for quotes/);
+  report.checks.push(step);
+  step='Paper tickets: full width, compact source times, no overflow or crushed cells';
+  await evaluate("document.querySelector('#paper-source').value='paper';document.querySelector('#paper-scan').click()");
+  await until("document.querySelector('#paper-candidates .ticket-row button[data-ticket]')!==null && document.querySelector('#paper-candidates .ticket-metrics:not([hidden]) .decision-panel')!==null");
+  const tickets=await evaluate(`(() => {
+    const box=document.querySelector('#paper-candidates'), card=box.querySelector('.data-card'), scroll=box.querySelector('.table-scroll');
+    const wide=el=>el.scrollWidth>el.clientWidth+1, inside=(el,outer)=>{const a=el.getBoundingClientRect(),b=outer.getBoundingClientRect();
+      return a.width>0 && a.left>=b.left-1 && a.right<=b.right+1;};
+    const hit=el=>{el.scrollIntoView({block:'center'});const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));};
+    const rows=[...box.querySelectorAll('.ticket-row')], strips=[...box.querySelectorAll('.ticket-metrics:not([hidden]) .decision-panel')];
+    const toggles=strips.map(s=>s.querySelector('summary'));
+    return {
+      page:wide(document.documentElement), card:wide(card), scroll:wide(scroll),
+      strips:strips.filter(s=>wide(s)).length+toggles.filter(t=>wide(t)).length,
+      iso:rows.concat([...box.querySelectorAll('.ticket-metrics')]).filter(r=>/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(r.innerText)).length,
+      tallest:Math.max(...rows.flatMap(r=>[...r.cells].filter(c=>c.offsetWidth&&c!==r.cells[9]).map(c=>c.getBoundingClientRect().height))),
+      sourceHeight:Math.max(...rows.map(r=>r.cells[8].getBoundingClientRect().height)),
+      outside:[...rows.map(r=>r.querySelector('button[data-ticket]')),...toggles].filter(el=>!inside(el,card)).length,
+      blocked:[rows[0].querySelector('button[data-ticket]'),toggles[0]].filter(el=>!hit(el)).length,
+      provenance:rows.every(r=>{const s=r.querySelector('.ticket-source');return Number.isFinite(Date.parse(s.dataset.asOf))&&Number.isFinite(Date.parse(s.dataset.optionTime))&&s.title.includes(s.dataset.optionTime);}),
+      gutter:${mobile} ? 0 : document.querySelector('#paper-workspace').getBoundingClientRect().width,
+      count:rows.length};
+  })()`);
+  assert.ok(tickets.count>0,'Paper tickets rendered');
+  assert.deepEqual([tickets.page,tickets.card,tickets.scroll,tickets.strips],[false,false,false,0],'Paper tickets horizontal overflow');
+  assert.equal(tickets.iso,0,'raw ISO timestamps in ticket rows');
+  assert.ok(tickets.provenance,'exact quote times kept in data attributes and title');
+  if(!mobile){
+    assert.ok(tickets.sourceHeight<=90 && tickets.tallest<=90,'crushed ticket cells: '+tickets.sourceHeight+' / '+tickets.tallest+' px');
+    assert.ok(tickets.gutter>=1300,'Paper workspace uses the full workspace width: '+tickets.gutter+' px');
+  }
+  assert.equal(tickets.outside,0,'Review trade buttons and Portfolio Impact toggles inside the card');
+  assert.equal(tickets.blocked,0,'Review trade and Portfolio Impact are clickable');
+  await evaluate("document.querySelector('#paper-candidates .ticket-metrics summary').click()");
+  assert.equal(await evaluate("(()=>{const p=document.querySelector('#paper-candidates .ticket-metrics .decision-panel');return p.querySelector('details').open && p.scrollWidth<=p.clientWidth+1})()"),true,'Portfolio Impact opens without overflow');
+  await renderCheck(step);
   report.checks.push(step);
   step='Finder autocomplete: "Oscar" suggests OSCR · Oscar Health and anchors the practice chain to the real spot';
   await evaluate("location.hash='#finder'");

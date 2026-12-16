@@ -3,6 +3,7 @@ import {node, money} from './ui.js';
 import {symbolName} from './tickerSuggest.js';
 import {closeReviewUntil, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
+import {feedTimes} from './components/wheelTerminal.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
 const greeks = r => [['Delta',format(r.delta)], ['Theta',format(r.theta)],
@@ -20,21 +21,24 @@ function metrics(items) {
 
 const percent = value => Number.isFinite(value) ? format(value,2)+'%' : '—';
 
-export function decisionPanel(r,account,dte = r.dte) {
+// strip: a ticket row already shows DTE, term / 30d yield and score in its columns, so the strip leaves them out.
+export function decisionPanel(r,account,dte = r.dte,{strip = false} = {}) {
   const {term,monthly,spread,confidence,score} = decisionMetrics(r,dte);
   const impact = portfolioImpact(r,account);
   const panel = node('div',undefined,'decision-panel');
+  const chip = (text,extra = '') => node('span',text,('chip '+extra).trim());
   const source = r.source === 'simulated' ? 'Modeled · ' : r.lastClose ? 'Last close · ' : '';
-  panel.append(node('strong',percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),
-    node('span','Score '+score+'/100'+(r.source === 'simulated' ? ' · IV Rank unknown · practice yield gate' : '')+' · Capital committed '+(impact ? percent(impact.allocation) : 'Paper only')),
-    node('span','Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' · '+percent(spread)+' of mid')),
-    node('span',source+'Liquidity confidence · '+confidence));
+  if (!strip) panel.append(node('strong',percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Score '+score+'/100'));
+  if (r.source === 'simulated') panel.append(chip('IV Rank unknown · Practice gate'));
+  panel.append(chip('Capital committed '+(impact ? percent(impact.allocation) : '· Paper only')),
+    chip('Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' ('+percent(spread)+' of mid)')),
+    chip(source+'Liquidity: '+confidence));
   const details = node('details');
   details.append(node('summary','Portfolio Impact'));
   if (impact) {
     const {concentration,assignment,down10,down20,warnings} = impact;
     const change = n => money(n)+(account.net > 0 ? ' ('+percent(100*n/account.net)+')' : '');
-    if (warnings.length) panel.append(node('strong',warnings.join(' · '),'impact-warning'));
+    if (warnings.length) panel.append(chip(warnings.join(' · '),'impact-warning'));
     details.append(metrics([[r.ticker+' after assignment',percent(concentration)],
       ['All put assignments',money(assignment)],['−10% '+r.ticker,change(down10)],['−20% '+r.ticker,change(down20)]]),
       node('small','Shares at spot after all '+r.ticker+' puts assign'+(r.kind === 'CALL' ? ' and this call delivers shares' : '')+
@@ -208,10 +212,12 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     };
     const actions = node('footer');
     actions.append(full,confirm);
+    const times = node('small','Stock / option · '+feedTimes(r.asOf,r.quoteAt));
+    times.title = 'Stock '+(r.asOf ?? '—')+' · Option '+(r.quoteAt ?? '—');
     dialog.replaceChildren(header,metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit',money(credit)],
       ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
       [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*r.bid)],
-      ...greeks(r)]),decisionPanel(r,account,dte),preview,node('small','Stock · '+(r.asOf ?? '—')+' / Option · '+(r.quoteAt ?? '—')),message,actions);
+      ...greeks(r)]),decisionPanel(r,account,dte),preview,times,message,actions);
     dialog.showModal();
     dialog.scrollTop = 0;
   }

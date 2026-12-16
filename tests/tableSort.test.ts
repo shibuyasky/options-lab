@@ -44,7 +44,7 @@ test('header clicks: new column ascending, same column toggles; aria-sort and gl
 
 test('ranked table columns: Delta stays at index 4 and every column sorts on its real value', async () => {
   // @ts-ignore Browser ES module
-  const {rankedColumns, quoteTimeLabel, insideMove} = await import('../public/components/wheelTerminal.js');
+  const {rankedColumns, quoteTimeLabel, feedTimes, insideMove} = await import('../public/components/wheelTerminal.js');
   for (const [sigma, inside] of [[0, true], [0.99, true], [1, false], [-0.2, false], [null, false], [undefined, false], [NaN, false]] as const) {
     assert.equal(insideMove({sigma}), inside, `insideMove(${sigma})`);
   }
@@ -55,11 +55,11 @@ test('ranked table columns: Delta stays at index 4 and every column sorts on its
   assert.equal(new Set(full.map((c: {key: string}) => c.key)).size, full.length, 'unique sort keys');
   // One table: Greeks live in the Option Chain view, not the finder.
   assert.deepEqual(full.map((c: {title: string}) => c.title), ['Expiration', 'Strike', 'Bid', 'Credit', 'Delta',
-    'Contract return', '30-day return', 'Move (1σ)', 'Feed · stock / option time', 'Score']);
+    'Contract return', '30-day return', 'Move (1σ)', 'Source', 'Score']);
   const feed = full.find((c: {key: string}) => c.key === 'quoteAt').display;
   assert.equal(feed({feed: 'Robinhood', stockAt: '2026-12-14T20:58:00Z', quoteAt: '2026-12-14T20:59:00Z'}).replace(/[A-Z][a-z]{2} \d+, /g, ''),
-    'Robinhood · 3:58 PM ET / 3:59 PM ET', 'feed and both quote times sit beside the score');
-  assert.equal(feed({}), '— · — / —');
+    'Robinhood · 3:58 PM ET → 3:59 PM ET', 'feed and both quote times sit beside the score');
+  assert.equal(feed({}), '— · —');
   const rows = [
     {strike: 1000, bid: 12.5, ask: 12.9, premium: 1250, delta: -0.2, gamma: 0.01, theta: -0.3, vega: 0.2, iv: 0.4, spread: 3, openInterest: 1200, volume: 40, actual: 1.25, monthly: 6, sigma: 1.4, score: 80, expiration: '2027-01-15', quoteAt: '2026-12-14T20:59:00Z'},
     {strike: 95, bid: null, ask: 1, premium: null, delta: null, gamma: null, theta: null, vega: null, iv: null, spread: null, openInterest: null, volume: null, actual: null, monthly: null, sigma: null, score: 30, expiration: '2026-12-18', quoteAt: null},
@@ -74,6 +74,10 @@ test('ranked table columns: Delta stays at index 4 and every column sorts on its
   assert.equal(quoteTimeLabel('2026-12-14T20:59:00Z', Date.parse('2026-12-14T21:30:00Z')), '3:59 PM ET');
   assert.equal(quoteTimeLabel('2026-12-11T20:59:00Z', Date.parse('2026-12-14T15:00:00Z')), 'Dec 11, 3:59 PM ET');
   for (const bad of [null, undefined, '', 'not a date']) assert.equal(quoteTimeLabel(bad), '—');
+  const now = Date.parse('2026-12-14T21:30:00Z');
+  assert.equal(feedTimes('2026-12-14T18:46:05Z', '2026-12-14T18:46:40Z', now), '1:46 PM ET', 'same minute shows one time');
+  assert.equal(feedTimes('2026-12-14T18:45:00Z', '2026-12-14T18:46:00Z', now), '1:45 PM ET → 1:46 PM ET');
+  assert.doesNotMatch(feedTimes('2026-12-14T18:45:00.000Z', null, now), /\d{4}-\d{2}-\d{2}T/, 'never a raw ISO string');
 });
 
 test('quotesFresh: kept only while fresh until the next refresh, using the older timestamp', async () => {

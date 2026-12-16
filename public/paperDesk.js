@@ -5,12 +5,32 @@ import {loadChain} from './components/chainData.js';
 import {closeReviewUntil, CLOCK_SKEW_MS, marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
 import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
+import {feedTimes} from './components/wheelTerminal.js';
+import {decisionMetrics} from './portfolioImpact.js';
 
 // Tickers the practice model prices; an empty paper account scans these for cash-secured puts.
 export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
 const identity = r => [r.ticker,r.kind,r.expiration,r.strike].join('/');
 const label = r => [r.ticker,r.kind,r.expiration,money(r.strike)].join(' · ');
 const credit = r => Math.round(r.bid * 100) * (r.contracts ?? 1);
+// Ticket rows show "NVDA · PUT · Dec 18 · $118"; the ISO expiration stays in the title.
+const expiryDay = new Intl.DateTimeFormat('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+export const ticketLabel = r => [r.ticker,r.kind,expiryDay.format(new Date(r.expiration+'T00:00:00Z')),money(r.strike)].join(' · ');
+// Compact source pill plus one ET time (stock → option only when they differ). Exact ISO times stay machine-readable.
+export function ticketSource(r, now = Date.now()) {
+  const box = node('span',undefined,'ticket-source');
+  const mode = r.source === 'simulated' ? 'Practice · Simulated Quote' : r.lastClose ? 'Market Closed · Last Close · '+r.provider : 'Live · '+r.provider;
+  box.append(node('span',mode,'chip'),node('span',feedTimes(r.asOf,r.quoteAt,now),'ticket-time'));
+  box.title = 'Stock '+(r.asOf ?? '—')+' · Option '+(r.quoteAt ?? '—')+(r.lastClose ? ' · Close '+r.closeAt : '');
+  box.dataset.asOf = r.asOf ?? '';
+  box.dataset.optionTime = r.quoteAt ?? '';
+  return box;
+}
+function ticketDelta(r) {
+  const box = node('span',r.delta.toFixed(3));
+  if (r.deltaSource === 'modeled') box.append(node('span','modeled','chip chip-tag'));
+  return box;
+}
 const modeName = r => r.source === 'simulated' ? 'Practice model · Simulated Quote · modeled Δ' :
   r.lastClose ? 'Market Closed · Last Close ' + r.closeAt + ' · ' + r.provider + ' · reported Δ' : r.provider + ' · reported Δ';
 
@@ -261,19 +281,28 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     render();
     if (!rows.length) return;
     const table = dataTable('Paper tickets · 5–10% per 30 days · |Δ| ≤ 0.30',
-      ['Contract','Bid / ask','Credit','Reserve','DTE','30 days','Delta','Score','Feed · stock / option time','Action'],
+      ['Contract','Bid / Ask','Credit','Reserve','DTE','Term / 30d','Delta','Score','Source','Action'],
       rows.map(r => {
         const sell = button('Review trade', () => {
           if (active() && !signal.aborted) openReview(r,{sell,signal});
         });
         sell.className = 'button-primary';
         sell.dataset.ticket = JSON.stringify(r);
-        return [label(r),money(r.bid)+' / '+money(r.ask),money(credit(r)),r.kind === 'PUT' ? money(r.strike*100) : '100 shares',
-          r.dte,r.monthly.toFixed(2)+'%',r.delta.toFixed(3),r.score,modeName(r)+' · '+r.asOf+' / '+r.quoteAt,sell];
-      }));
+        const term = decisionMetrics(r,r.dte).term;
+        return [ticketLabel(r),money(r.bid)+' / '+money(r.ask),money(credit(r)),r.kind === 'PUT' ? money(r.strike*100) : '100 shares',
+          r.dte,(Number.isFinite(term) ? term.toFixed(2)+'%' : '—')+' / '+r.monthly.toFixed(2)+'%',ticketDelta(r),r.score,ticketSource(r),sell];
+      }),{numeric:[1,2,3,4,5,6,7]});
     table.classList.add('review-radar');
-    table.querySelectorAll('tbody tr').forEach((tr,i) => {
+    const ticketRows = [...table.querySelectorAll('tbody tr')];
+    ticketRows.forEach((tr,i) => {
       const r = rows[i];
+      tr.className = 'ticket-row';
+      tr.cells[0].title = r.expiration;
+      // Decision metrics get their own full-width row instead of stretching the Action cell.
+      const strip = document.createElement('tr');
+      strip.className = 'ticket-metrics';
+      strip.insertCell().colSpan = tr.cells.length;
+      tr.after(strip);
       const tag = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : 'Live';
       tr.cells[0].append(node('span',' · '+tag+' · '+r.dte+' DTE','review-mobile'));
       tr.cells[1].append(node('span','Spread '+money(r.ask-r.bid),'review-mobile'));
@@ -282,14 +311,15 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     target.append(table);
     refreshDecisions = snapshot => {
       if (!table.isConnected) return;
-      table.querySelectorAll('tbody tr').forEach((tr,i)=>{
-        const cell = tr.cells[9], row = rows[i];
+      ticketRows.forEach((tr,i)=>{
+        const strip = tr.nextElementSibling, cell = strip.cells[0], row = rows[i];
         const previous = cell.querySelector('.decision-panel');
-        if (snapshot.trades.some(t=>identity(t) === identity(row))) {
+        strip.hidden = snapshot.trades.some(t=>identity(t) === identity(row));
+        if (strip.hidden) {
           previous?.remove();
           return;
         }
-        const panel = decisionPanel(row,snapshot);
+        const panel = decisionPanel(row,snapshot,row.dte,{strip:true});
         if (previous) {
           panel.querySelector('details').open = previous.querySelector('details').open;
           previous.replaceWith(panel);
