@@ -1,4 +1,4 @@
-import {ivHistory} from './ivHistory.ts';
+import {historyBound, ivHistory} from './ivHistory.ts';
 import {SCREENER_RANKS,screenStocks,type ScreenerRank} from './marketScreener.ts';
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {ValidationError} from '../security.ts';
@@ -201,7 +201,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
   const brokerage = new MarketCache<(FeedQuote & {symbol: string})[]>(128, now);
   const ivSnapshots = new Map<string, Map<string, number>>();
 
-  function observeIv(symbol: string, date: string, iv: number | null) {
+  function observeIv(symbol: string, date: string, iv: number | null, asOf?: string | null) {
     if (!ivSnapshots.has(symbol) && iv !== null) {
       if (ivSnapshots.size >= 256) ivSnapshots.delete(ivSnapshots.keys().next().value!);
       ivSnapshots.set(symbol, new Map());
@@ -211,7 +211,8 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     if (iv !== null) observations.set(date, iv);
     const cutoff = new Date(Date.parse(date) - 365 * DAY_MS).toISOString().slice(0, 10);
     for (const day of observations.keys()) if (day < cutoff) observations.delete(day);
-    return [...observations.entries()].filter(([day]) => day < date).map(([, value]) => value);
+    const bound = historyBound(date, asOf);
+    return [...observations.entries()].filter(([day]) => day.replaceAll('-', '') < bound).map(([, value]) => value);
   }
 
   async function brokerQuotes(context: Brokerage | undefined, symbols: string[]) {
@@ -248,7 +249,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       const iv = asOf && marketDate(Date.parse(asOf)) === date ? cboe?.iv30 ?? null : null;
       return {symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker,iv};
     }));
-    const local = inputs.map(({symbol,iv}) => observeIv(symbol,date,iv));
+    const local = inputs.map(({symbol,iv,cboe}) => observeIv(symbol,date,iv,cboe?.quote?.asOf));
     const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs.map(({symbol,iv,cboe})=>({symbol,iv,asOf:cboe?.quote?.asOf ?? null}))) : null;
     const primaryOf = ({symbol,tradier,cboe,nasdaq,broker}: typeof inputs[number]) => tradier ?? broker?.find(item => item.symbol === symbol) ??
       (nasdaq?.quote?.dataSource === 'live' ? nasdaq.quote : cboe?.quote ?? nasdaq?.quote);

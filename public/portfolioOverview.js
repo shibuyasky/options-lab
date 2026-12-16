@@ -301,7 +301,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
     onLiveNet?.(live);
   }
   return {
-    render(accounts, empty, synced) {
+    render(accounts, empty, synced, optionQuotes) {
       stopMarks?.();
       stopStress?.();
       stopStress = null;
@@ -328,7 +328,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       const stress = stressPanel(accounts);
       stopStress = stress.stop;
       root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly), stress.panel, marks, accountsDetails);
-      stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); });
+      stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); }, optionQuotes);
     },
     telemetry(telemetry, snapshotTime) {
       const usd = {...telemetry?.currencies.find(row => row.currency === 'USD'), ...current.usd};

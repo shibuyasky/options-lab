@@ -7,7 +7,7 @@ import type {BrokerPortfolio} from './portfolioAnalytics.ts';
 import {isUsdEquity} from './strategyScanner.ts';
 import {accountSnapshot, evaluateTrade, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
-import {lastRegularClose, marketState} from './marketCalendar.ts';
+import {lastRegularClose, marketState, optionClose} from './marketCalendar.ts';
 import {liveTime} from './marketDataFeeds.ts';
 import {contractReturnPct, GOOD_SCORE, IVR_BAND, ivrInBand, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
 import type {WheelFlag} from './wheelScore.ts';
@@ -185,12 +185,15 @@ const WHEEL_MAX_DELTA = 0.30, WHEEL_MAX_DTE = 45;
  * Market open: the contract quote must be live (under 2 minutes, 5 s skew). Market closed: an explicit last-close
  * review, so the quote must sit at the last regular close (2 minutes before, up to 4:15 PM ET late option sessions).
  */
-export function wheelQuoteUsable(row: Pick<Contract, 'quoteAt'>, chain: Pick<Chain, 'dataSource'>, now: number) {
+export function wheelQuoteUsable(row: Pick<Contract, 'quoteAt'>, chain: Pick<Chain, 'dataSource' | 'symbol' | 'asOf'>, now: number) {
   const at = Date.parse(row.quoteAt ?? '');
   if (!Number.isFinite(at)) return false;
-  if (marketState(now) === 'open') return chain.dataSource === 'live' && liveTime(now, at);
+  const stock = Date.parse(chain.asOf ?? '');
+  if (chain.dataSource === 'simulated') return false;
+  if (marketState(now) === 'open') return chain.dataSource === 'live' && liveTime(now, stock) && liveTime(now, at);
   const close = lastRegularClose(now);
-  return at >= close - 120_000 && at <= close + 15 * 60_000 + 5_000;
+  const end = optionClose(chain.symbol, close);
+  return now >= end && (end === close || at <= end) && liveTime(close, stock) && liveTime(end, at);
 }
 
 function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], now: number, ivRank: number | null,

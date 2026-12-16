@@ -31,6 +31,8 @@ test('Unix-second Tradier timestamps and dot-ticker roots are normalized', async
   assert.equal(chain.asOf, new Date(open).toISOString());
   assert.equal(chain.calls[0].multiplier, 100, 'root BRK/B matches BRK.B');
   assert.equal(chain.dataSource, 'live');
+  assert.ok(Number.isNaN(epochMs(0)));
+  assert.ok(sameRoot("BRK B","BRK.B"));
   assert.equal(epochMs(1_700_000_000), 1_700_000_000_000);
   assert.ok(sameRoot('BRK/B', 'BRK.B') && sameRoot('BRKB', 'BRK.B') && !sameRoot('BRK', 'BRK.B') && !sameRoot(undefined, 'X'));
 });
@@ -95,4 +97,16 @@ test('one timeout does not block a host; three in 10 s do; 429 still blocks at o
 test('screener rejects a non-finite price cap', async () => {
   const engine = createMarketDataEngine({env: {}, now: () => open, fetcher: async () => missing()});
   await assert.rejects(engine.screener('active', 'Infinity'), /positive price cap/);
+});
+
+test('attempt telemetry keeps cache and retry status without symbol or query',async t=>{
+  const events:string[]=[];
+  t.mock.method(console,'info',(value:string)=>events.push(value));
+  const get=marketDataFeeds(async()=>json({ok:true}),()=>1,100);
+  const url=new URL('https://api.nasdaq.com/private?symbol=SECRET');
+  await get(url,100,{},false,true);
+  await get(url,100);
+  assert.deepEqual(events.map(e=>JSON.parse(e)),[true,false].map(retry=>({
+    event:'market_attempt',provider:'nasdaq',elapsedMs:0,outcome:'ok',cacheHit:!retry,retry
+  })));
 });

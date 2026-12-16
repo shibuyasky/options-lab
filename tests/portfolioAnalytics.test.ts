@@ -21,7 +21,7 @@ test('USD snapshot uses only broker equity and reserves short puts per account',
   assert.equal(timed.balancesAsOf,current);
   assert.equal(timed.positionsAsOf,old);
   const pending={...account,balances:[{currency:'USD',cash:'900'}]};
-  assert.equal(syncedUsd([pending,second]).netLiquidity,null);
+  assert.equal(syncedUsd([pending,second]).netLiquidity,1100);
   assert.equal(computePortfolioTelemetry([pending],now).currencies[0].netLiquidity,null);
   assert.equal(syncedUsd([{...account,positions:[option('AAA',-1,-100,{putCall:'PUT'})]}]).unreservedCash,null);
   assert.equal(syncedUsd([]).putCollateral,null);
@@ -36,6 +36,8 @@ test('a crypto sub-account without USD balances or as-of times never blanks the 
   const usd=syncedUsd([equityAccount,crypto]);
   assert.deepEqual({net:usd.netLiquidity,power:usd.buyingPower,free:usd.unreservedCash,b:usd.balancesAsOf,p:usd.positionsAsOf},
     {net:15000,power:2000,free:2000,b:fresh,p:fresh});
+  for (const balances of [[{currency:'USD',cash:'0',netValue:'5'}],[{currency:'USD',cash:'0'}]])
+    assert.deepEqual(syncedUsd([equityAccount,{...crypto,balances}]),usd);
   assert.equal(usd.partial,true);
   assert.deepEqual(usd.incompleteAccounts,[{id:'rhc',name:'Robinhood Crypto'}]);
   assert.equal(syncedUsd([crypto]).netLiquidity,null,'nothing to total without a USD balance');

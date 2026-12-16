@@ -1,11 +1,16 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-14
+updated: 2026-12-15
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
 
 # Wheel invariants (hard rules)
+
+Live quotes allow five seconds of forward skew and expire after 120 seconds. Last-close review expires on reopen. Designated ETF options close at 16:15 ET (13:15 early), equities at 16:00 (13:00 early). Reject Curb prints.
+
+Paper previews and fills must cover the full quantity in FIFO order. Recheck changes since the alert before confirming. Released collateral is gross principal, separate from realized P&L.
+
 [[00-Home]] · [[01-Architecture]] · roadmap: [[research/01-market-benchmark-roadmap]]
 
 | Rule | Definition | Enforced at |

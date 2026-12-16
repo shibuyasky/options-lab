@@ -53,7 +53,8 @@ export function liveNetLiquidity(brokerNet, accounts, rows, currency = 'USD') {
   return marked ? {value: brokerNet + change, change, marked, total, asOf: latest} : null;
 }
 
-export function startPortfolioMarks(root, accounts, onRows) {
+let optionsResumeAt = 0;
+export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
   let stopped = false, timer, request;
   let previous = [];
   const symbols = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'equity' && p.currency === 'USD')
@@ -80,11 +81,16 @@ export function startPortfolioMarks(root, accounts, onRows) {
         quotes.push(...data.quotes);
       }
       let optionError = '';
-      if (options.length) {
+      if (optionQuotes === true && options.length && Date.now() >= optionsResumeAt) {
         try {
           for (let i = 0; i < options.length; i += 100) {
             const response = await fetch('/api/market/option-quotes?' + new URLSearchParams({symbols: options.slice(i, i + 100).join(',')}),
               {cache: 'no-store', signal: request.signal});
+            if ([429,503].includes(response.status)) {
+              const retry = response.headers.get('Retry-After');
+              optionsResumeAt = Date.now() + Math.max(60000, Number(retry)*1000 || Date.parse(retry)-Date.now() || 0);
+              throw Error('Options quotes cooling down');
+            }
             const data = await response.json();
             if (!response.ok || !Array.isArray(data.quotes)) throw new Error(data.error || 'Options quotes unavailable');
             quotes.push(...data.quotes);

@@ -28,24 +28,23 @@ export const rateLimited = error => error?.status === 429 || /rate limit/i.test(
 /** Picks first, by 30-day yield then score; then tickers without a pick, in watchlist order. */
 export function radarRank(results, now) {
   // A ticker with unloaded expirations is never "none" or a pick: the in-target put could be in a missing one.
-  const rated = results.map((result, order) => ({...result, order, ...(result.limited ? {status: 'limited'} : !result.decision ? {status: 'error'} :
+  const rated = results.map((result, order) => ({order, ...result, ...(result.limited ? {status: 'limited'} : !result.decision ? {status: 'error'} :
     result.missing ? {status: 'partial'} : radarVerdict(result.decision, now))}));
   const picks = rated.filter(r => r.status === 'pick').sort((a, b) => b.row.monthly - a.row.monthly || b.row.score - a.row.score || a.order - b.order);
   return [...picks, ...rated.filter(r => r.status !== 'pick').sort((a, b) => a.order - b.order)];
 }
 
 // All workers share the longest server cooldown. Abort also cancels pending sleeps.
-export function radarRequests(signal) {
-  let resumeAt = 0;
+export function radarRequests(signal, cooldown = {resumeAt:0}) {
   async function ready() {
     signal.throwIfAborted();
-    while (resumeAt > Date.now()) {
+    while (cooldown.resumeAt > Date.now()) {
       await new Promise((resolve,reject) => {
         const abort = () => { clearTimeout(timer); reject(signal.reason); };
         const timer = setTimeout(() => {
           signal.removeEventListener('abort',abort);
           resolve();
-        },resumeAt - Date.now());
+        },cooldown.resumeAt - Date.now());
         signal.addEventListener('abort',abort,{once:true});
       });
       signal.throwIfAborted();
@@ -60,21 +59,40 @@ export function radarRequests(signal) {
         if (!rateLimited(error)) throw error;
         const seconds = Number(error.retryAfter);
         const wait = Number.isFinite(seconds) && seconds > 0 ? seconds : 60;
-        resumeAt = Math.max(resumeAt,Date.now()+Math.ceil(wait*1000));
+        cooldown.resumeAt = Math.max(cooldown.resumeAt,Date.now()+Math.ceil(wait*1000));
         if (attempt >= 1) throw error;
       }
     }
   };
 }
 
+export async function readIvRanks(tickers, signal, api, cooldown) {
+  const request = radarRequests(signal, cooldown);
+  const ivRanks = new Map();
+  for (let i = 0; i < tickers.length; i += 10) {
+    try {
+      const quotes = (await request(() => api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(tickers.slice(i, i + 10).join(',')), 'GET', signal))).quotes ?? [];
+      for (const quote of quotes) if (quote.analyticsSource !== "simulated") ivRanks.set(quote.symbol, quote.ivRank);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (rateLimited(error)) for (const ticker of tickers.slice(i,i+10)) ivRanks.set(ticker,{rateLimited:true});
+    }
+  }
+  return ivRanks;
+}
+
 /** Two tickers at a time. A repeated throttle affects only that request. */
-export async function scanRadar(tickers, load, signal, onResult, ivRanks = new Map()) {
-  const request = radarRequests(signal);
+export async function scanRadar(tickers, load, signal, onResult, ivRanks = new Map(), cooldown) {
+  const request = radarRequests(signal, cooldown);
   let index = 0;
   async function worker() {
     while (index < tickers.length) {
       signal.throwIfAborted();
-      const ticker = tickers[index++];
+      const order = index++, ticker = tickers[order];
+      if (ivRanks.get(ticker)?.rateLimited) {
+        onResult({ticker,order,rateLimited:true,limited:true});
+        continue;
+      }
       let result;
       try {
         const loadOne = date => request(() => load(ticker,date));
@@ -86,7 +104,7 @@ export async function scanRadar(tickers, load, signal, onResult, ivRanks = new M
         result = {ticker, error:true, limited:rateLimited(error)};
       }
       signal.throwIfAborted();
-      onResult(result);
+      onResult({...result,order});
     }
   }
   await Promise.all([worker(), worker()]);

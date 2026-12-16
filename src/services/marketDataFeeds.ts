@@ -51,7 +51,7 @@ export class MarketCache<T> {
 }
 
 type HostLimit = {active: number; windowStart: number; requests: number; blockedUntil: number; failures: number[]};
-// One slow response must not block a whole host: back off only after 3 timeouts/network errors within 10 s.
+// One slow response must not block a whole host: back off only after 3 consecutive timeouts within 10 s.
 const FAILURE_BURST = 3, FAILURE_WINDOW_MS = 10_000;
 
 export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeoutMs: number) {
@@ -59,9 +59,12 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
   const standard = new MarketCache<unknown>(512, now);
   const chains = new MarketCache<unknown>(24, now);
 
-  async function get<T>(url: URL, ttl: number, headers: Record<string, string> = {}, chain = false): Promise<T | null> {
+  async function get<T>(url: URL, ttl: number, headers: Record<string, string> = {}, chain = false, retry = false): Promise<T | null> {
     const cache = chain ? chains : standard;
-    return await cache.get(url.href, ttl, async () => {
+    const start = now();
+    let cacheHit = true, outcome = 'blocked';
+    const result = await cache.get(url.href, ttl, async () => {
+      cacheHit = false;
       const current = now();
       const limit = limits.get(url.hostname) ?? {active: 0, windowStart: current, requests: 0, blockedUntil: 0, failures: []};
       limits.set(url.hostname, limit);
@@ -72,10 +75,15 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
       if (limit.blockedUntil > current || limit.active >= 40 || limit.requests >= 120) return null;
       limit.active++;
       limit.requests++;
+      let timedOut = false;
       try {
         return await withinDeadline(timeoutMs, async signal => {
+          signal.addEventListener('abort', () => { timedOut = true; }, {once:true});
           const response = await fetcher(url, {headers: {Accept: 'application/json', ...headers}, signal, redirect: 'error'});
+          if (signal.aborted) return null;
           if (!response.ok) {
+            limit.failures = [];
+            outcome = 'http_' + response.status;
             if (response.status === 429) {
               const retry = response.headers.get('Retry-After');
               const delay = retry === null ? NaN : /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - now();
@@ -86,10 +94,14 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
             return null;
           }
           const body = await response.json();
+          if (signal.aborted) return null;
           limit.failures = [];
+          outcome = 'ok';
           return body;
         });
       } catch {
+        outcome = timedOut ? 'timeout' : 'error';
+        if (!timedOut) { limit.failures = []; return null; }
         const at = now();
         limit.failures = [...limit.failures.filter(time => at - time < FAILURE_WINDOW_MS), at];
         if (limit.failures.length >= FAILURE_BURST) {
@@ -101,6 +113,10 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
         limit.active--;
       }
     }) as T | null;
+    const provider = url.hostname.match(/(?:^|\.)(tradier|nasdaq|cboe|yahoo)\.com$/)?.[1] ?? 'other';
+    console.info(JSON.stringify({event:'market_attempt', provider, elapsedMs:now()-start,
+      outcome:cacheHit ? result === null ? 'empty' : 'ok' : outcome, cacheHit, retry}));
+    return result;
   }
 
   return get;
@@ -179,10 +195,10 @@ export interface DailyClose {date: string; close: number}
 export const liveTime = (now: number, time: number) => now - time >= -5_000 && now - time <= 120_000;
 
 /** Provider timestamps arrive as Unix seconds or milliseconds; values below 1e11 are seconds. */
-export const epochMs = (time: number) => time < 1e11 ? time * 1000 : time;
+export const epochMs = (time: number) => !(time > 0) ? NaN : time < 1e11 ? time * 1000 : time;
 /** BRK.B, BRK/B and BRK-B name the same listing. */
 export const sameRoot = (root: unknown, symbol: string) =>
-  typeof root === 'string' && root.replace(/[./-]/g, '').toUpperCase() === symbol.replace(/[./-]/g, '').toUpperCase();
+  typeof root === 'string' && root.toUpperCase().replace(/[^A-Z0-9]/g, '') === symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function iso(time: number) {
   const date = new Date(time);
@@ -343,7 +359,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       const info = (assetClass: string) => {
         const url = new URL(`https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/info`);
         url.searchParams.set('assetclass', assetClass);
-        return get<{data?: NasdaqQuote}>(url, QUOTE_TTL);
+        return get<{data?: NasdaqQuote}>(url, QUOTE_TTL, {}, false, !etf && assetClass === 'etf');
       };
       let result = await info(etf ? 'etf' : 'stocks');
       // ETFs outside the seed list (TLT, VOO, GLD…) come back empty as "stocks": ask again as an ETF.

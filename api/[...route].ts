@@ -100,7 +100,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     const calls=chain.dataSource==='simulated'?[]:chain.calls.filter(c=>c.bid!==null && c.bid>0 && c.ask!==null && c.ask>=c.bid && c.deltaSource==='reported' && c.delta!==null);
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
     const screen=await marketDataEngine.screener('active',null);
-    return send(200,{...diagnostics,screenerUniverse:screen.universe,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:quoted.length?chain.provider:null,source:quoted.length?chain.dataSource:'unavailable',quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
+    return send(200,{...diagnostics,screenerUniverse:screen.universe,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:chain.dataSource==='simulated'?null:chain.provider,
+     source:chain.provider==='Cboe'?'public_fallback':quoted.length?chain.dataSource:'unavailable',
+     missingQuoteAt:[...chain.puts,...chain.calls].filter(c=>!c.quoteAt).length,
+     missingMultiplier:[...chain.puts,...chain.calls].filter(c=>c.multiplier==null).length,quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
      verifiedStandardWithTimestamp:quoted.filter(p=>p.multiplier===100 && p.quoteAt).length}});
    }
    return send(200, diagnostics);

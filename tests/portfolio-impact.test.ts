@@ -73,3 +73,9 @@ test('three proposed puts and two covered calls stress owned shares once at zero
   assert.deepEqual([impact.concentration,impact.allocation,impact.remaining],[null,null,300]);
   assert.deepEqual([impact.down10,impact.down20],[-4300,-9300]);
 });
+
+test('current spot drives both stress and marked net, and wide markets cap liquidity',()=>{
+  const historical={...account,net:99000,holdings:[{ticker:'XYZ',shares:100,price:90}]};
+  assert.deepEqual(portfolioImpact(put,historical),portfolioImpact(put,account));
+  assert.notEqual(decisionMetrics({...put,bid:.95,ask:1.05},4).confidence,'High');
+});

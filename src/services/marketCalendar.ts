@@ -1,3 +1,5 @@
+import {sessionHours, weekday, nthDay} from '../../public/components/sessionHours.js';
+export {optionClose} from '../../public/components/sessionHours.js';
 import {DAY_MS, marketDate, optionDte} from '../market-date.ts';
 
 export type MarketState = 'open' | 'pre' | 'after' | 'closed';
@@ -6,40 +8,6 @@ const clock = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23',
 });
 const dateString = (day: number) => new Date(day).toISOString().slice(0, 10);
-const weekday = (day: number) => new Date(day).getUTCDay();
-const nthDay = (year: number, month: number, dayOfWeek: number, n: number) => {
-  const first = Date.UTC(year, month, 1);
-  return first + ((dayOfWeek - weekday(first) + 7) % 7 + (n - 1) * 7) * DAY_MS;
-};
-const observed = (day: number) => day + (weekday(day) === 6 ? -1 : weekday(day) === 0 ? 1 : 0) * DAY_MS;
-
-function goodFriday(year: number) {
-  // Gregorian computus for Easter Sunday.
-  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
-  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
-  const h = (19 * a + b - Math.floor(b / 4) - g + 15) % 30;
-  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - c % 4) % 7;
-  const m = Math.floor((a + 11 * h + 22 * l) / 451);
-  const date = h + l - 7 * m + 114;
-  return Date.UTC(year, Math.floor(date / 31) - 1, date % 31 + 1) - 2 * DAY_MS;
-}
-
-function sessionHours(day: number) {
-  if (weekday(day) === 0 || weekday(day) === 6) return null;
-  const year = new Date(day).getUTCFullYear();
-  const newYear = Date.UTC(year, 0, 1);
-  const mayEnd = Date.UTC(year, 4, 31);
-  const thanksgiving = nthDay(year, 10, 4, 4);
-  const holidays = [
-    ...(weekday(newYear) === 6 ? [] : [observed(newYear)]),
-    nthDay(year, 0, 1, 3), nthDay(year, 1, 1, 3), goodFriday(year),
-    mayEnd - ((weekday(mayEnd) + 6) % 7) * DAY_MS, observed(Date.UTC(year, 5, 19)),
-    observed(Date.UTC(year, 6, 4)), nthDay(year, 8, 1, 1), thanksgiving, observed(Date.UTC(year, 11, 25)),
-  ];
-  if (holidays.includes(day)) return null;
-  const early = [Date.UTC(year, 6, 3), thanksgiving + DAY_MS, Date.UTC(year, 11, 24)].includes(day);
-  return early ? {close: 13, late: 17} : {close: 16, late: 20};
-}
 
 // US core equity and standard extended-hours sessions, in New York time.
 export function marketState(now: number): MarketState {

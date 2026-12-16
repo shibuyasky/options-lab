@@ -1,3 +1,4 @@
+import {sessionHours, optionClose} from './sessionHours.js';
 const dayMs = 86_400_000;
 const nyDate = new Intl.DateTimeFormat('en-CA', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit'});
 const nyHour = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', hour: 'numeric', hourCycle: 'h23'});
@@ -15,6 +16,24 @@ export function quotesFresh(chain, now, ahead = 0) {
     const age = now - Date.parse(value ?? '');
     return age >= -CLOCK_SKEW_MS && age + ahead <= QUOTE_MAX_AGE_MS;
   });
+}
+export function closeReviewUntil(row, now) {
+  let day = Date.parse(marketDay(now));
+  const hour = (date,h) => date + (20+h-Number(nyHour.format(date+20*3600000)))*3600000;
+  const current = sessionHours(day);
+  if (current && now >= hour(day,9.5) && now < hour(day,current.close)) return 0;
+  let next = day;
+  if (current && now >= hour(day,current.close)) next += dayMs;
+  else day -= dayMs;
+  while (!sessionHours(next)) next += dayMs;
+  while (!sessionHours(day)) day -= dayMs;
+  const close = hour(day,sessionHours(day).close), end = optionClose(row.ticker,close);
+  const window = row.provider === 'Robinhood' ? QUOTE_MAX_AGE_MS : 1200000;
+  const valid = (stamp,at) => Date.parse(stamp) >= at-window && Date.parse(stamp) <= at+CLOCK_SKEW_MS;
+  return now >= end && valid(row.asOf,close) && valid(row.quoteAt,end) &&
+    (end === close || (Date.parse(row.quoteAt) <= end && Date.parse(row.quoteAt) >= end-QUOTE_MAX_AGE_MS)) &&
+    (!row.closeAt || valid(row.closeAt,close) || valid(row.closeAt,end)) &&
+    Date.parse(row.retrievedAt) >= end-window && Date.parse(row.retrievedAt) <= now+CLOCK_SKEW_MS ? hour(next,9.5) : 0;
 }
 export const rate = .04;
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value));

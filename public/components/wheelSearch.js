@@ -1,3 +1,4 @@
+import {optionClose} from './sessionHours.js';
 import {rateContracts, GOOD_SCORE, TARGET_30D, IVR_BAND, ivrInBand} from './wheelScore.js';
 import {chainIv, expectedMove} from './chainData.js';
 import {calendarDays} from './optionMath.js';
@@ -51,7 +52,7 @@ export async function scanWheelDates(first, load, signal, horizon = 45, continue
         chains.push(chain);
       } catch (error) {
         signal.throwIfAborted();
-        if (error.status === 429) limited = true;
+        if (error.status === 429 || /rate limit/i.test(error.message)) limited = true;
         missing.push(date);
       }
     }
@@ -121,12 +122,13 @@ export function closingComparison(chains, side, costBasis, gate = {}) {
   if (!Number.isFinite(clock)) return {rows: [], match: undefined, closest: undefined, gateNote: null, ivWarning: null, reviewAt: null};
   const reviewAt = robinhood ? chains[0].reviewAt : new Date(clock).toISOString();
   const window = robinhood ? 120000 : 20 * 60000;
-  const valid = t => clock - Date.parse(t) >= 0 && clock - Date.parse(t) <= window;
+  const end = robinhood ? optionClose(chains[0].symbol,clock) : clock;
+  const valid = (t,at=clock) => at - Date.parse(t) >= (at === clock ? -5000 : 0) && at - Date.parse(t) <= window;
   const snapshots = chains.filter(c => (robinhood ? c.provider === 'Robinhood' && c.dataSource === 'close' && c.reviewAt === reviewAt :
     isLastClose(c) && c.provider === provider) && valid(c.asOf)).map(c => ({
-      ...c, dataSource:'manual', calls:c.calls.filter(q=>valid(q.quoteAt)), puts:c.puts.filter(q=>valid(q.quoteAt)),
+      ...c, dataSource:'manual', calls:c.calls.filter(q=>valid(q.quoteAt,end)), puts:c.puts.filter(q=>valid(q.quoteAt,end)),
     }));
-  const decision = wheelDecision(snapshots,side,clock,costBasis,gate);
+  const decision = wheelDecision(snapshots,side,end,costBasis,gate);
   for (const row of decision.rows) Object.assign(row, {source: 'historical close', lastClose: true, closeAt: reviewAt});
   return {...decision, reviewAt};
 }

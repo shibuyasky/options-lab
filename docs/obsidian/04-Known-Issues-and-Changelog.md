@@ -1,12 +1,16 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-14
+updated: 2026-12-15
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-15 · Codex · Post-audit hardening
+- Gated polling, throttled Radar exclusions, shared session hours, partial USD coverage, shared Paper marks and review checks.
+- Local verification passed after correcting a typed fixture and Git report access. 341 passed, 2 optional database tests skipped, 45 checks per viewport, 4 Paper fills with fault checks.
+- Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full` and test both connections. Verify the origin near `public/app.js:30` (currently `previewOrigin` at line 37) against the fixed Preview alias.
 ## 2026-12-14 · Claude · Journal sorting (Live + Paper)
 - `GET journal?sort=` accepts `date_desc` (default), `date_asc`, `pnl_desc`, `pnl_asc`, `ticker_asc` and `strategy_asc`; anything else is a 400. Each sort orders by its key (NULLS LAST for P&L, ticker and strategy), then `created_at`, then `id`. The cursor is now base64url JSON `{s, k:[key|null, created_at µs, id]}`, tied to its sort and strictly validated; old `<ts>_<id>` cursors return 400 ("Reload the journal"). The summary is unchanged. The Live journal has a Sort select next to All/Auto/Manual; changing it reloads page 1 and the sort persists through saves and deletes. The Paper journal uses `sortPaperJournal` with the same six options.
 - Real-SQL test: 6 sorts × 3 filters, pages of 2, compared with a literal ORDER BY (opt-in `TEST_DATABASE_URL`; passed on a local PG16 cluster). A mock test covers validation and the SQL shape; a paper comparator test; an audit step at 1440 and 390 px (45 checks each); the paper agent sorts its two fills at both widths.
@@ -103,36 +107,4 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 ## 2026-12-12 · Opus · $100k paper cash + Wheel backtest
 - **Changed:** Paper Mode (`paperWorkspace.js` `PAPER_STARTING_CASH`) and Autopilot sample buying power start at $100,000.00 (was $32,750); $6,082 exists only in broker fixtures. New `scripts/backtest/wheel_sim.py` Monte Carlo (1M cycles in ~15 s) → `data/backtest-summary.json` + [[research/02-wheel-backtest-results]].
 - **Evidence:** typecheck and build pass; tests 264 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors; `wheel_sim.py --self-test` ok; the no-edge put payoff matches BS within 0.05%. **Open:** backtest regimes are assumptions (B3); yield gate decision B1; seeded holdings still make net equity higher than $100k.
-## 2026-12-12 · Astra · Preview paper discovery
-- Added the [Playwright report](research/03-paper-agent-ux-findings.md) and `npm run agent:paper-trade`. Fixed 401s from signed-out market lookups and isolated ranked rows from the roll comparator. See `e79ec78` and `40f6380`.
-- Two consecutive `qa_hunter` passes each completed typecheck, build, 264 passing tests, 0 failures, 1 Postgres skip, and 39 checks per viewport with zero errors. [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) and [raw Preview](https://options-p4on0albk-kevinmontoya459-5762.vercel.app) each passed six signed-out checks.
-- Preview showed $32,750 cash and $168,184.40 net. Each width screened 2,940 rows across five tickers. No eligible trades, alert pairs or journal writes. Only separate offline fixtures exercised successful fills. No broker login, live execution or production deployment.
-## 2026-12-12 · Opus · R4 Wheel Radar
-- **Changed:** a Wheel Radar panel scans up to 20 tickers (2 at a time) with the same `scanWheelDates` + `wheelDecision` and ranks in-target puts by 30-day yield. Only a live match inside its 2-minute window is a pick; it re-ranks when that window closes. Stale, partial, failed and rate-limited tickers are "not ranked". A rate limit stops new tickers. Analysis only.
-- **Evidence:** typecheck and build pass; tests 259 pass, 0 fail, 1 skip (new `wheel-radar.test.ts`); audit:site and audit:mobile at 0 errors, with a fresh ticker as the pick and a 5-minute-old one not ranked. **Open:** a full 20-ticker scan is about 200 chain requests; behaviour under the real feed's limits is unmeasured. The watchlist is not saved between visits.
-## 2026-12-12 · Opus · R2 management alerts
-- **Changed:** short options in Portfolio get **Manage**, which prefills a 50% take-profit rule (entry = average cost per share; a value over 20x the current mark is left blank) and adds a server 21 DTE rule without duplicates. The take-profit check now needs a live chain and contract quote under 2 minutes old, judged after the fetch. Delayed or stale data reads as unavailable.
-- **Evidence:** typecheck and build pass; tests 253 pass, 0 fail, 1 skip (new `marketAlerts.test.ts`); audit:site and audit:mobile at 0 errors, with the Manage prefill and focus checked in the browser. **Open:** the take-profit rule lives in browser storage while the 21 DTE rule is on the server (they don't sync across devices); whether SnapTrade's option `cost_basis` is per share or per contract is unconfirmed on live data.
-## 2026-12-12 · Opus · R3 IV context strip
-- **Changed:** the Wheel card shows overview IV Rank, IV Percentile and IV30 vs HV30 with the source label (a short history is flagged), plus ATM IV term structure across the scanned 1–45 DTE chains with an SVG sparkline and an inversion flag (front > back × 1.05). Display only. Close reviews use the review clock and omit today's IV rank.
-- **Evidence:** typecheck and build pass; tests 250 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with the strip and term structure checked in the browser. **Open:** no inversion check needs a minimum DTE span between front and back; the ATM IV uses the nearest strike that reports an IV, without a quote-quality filter.
-## 2026-12-12 · Opus · R1 expected move + queue clear
-- **Changed:** Wheel ranked table gains a sortable "Move (1σ)" column (strike distance in expected moves, ATM IV per expiry, display only) with an inside-move marker; server feeds use one `liveTime` window (2 min back, 5 s forward); journal keeps loaded pages after edits, computes the summary on first pages only, and disables Load more while busy; A8 migration written.
-- **Evidence:** typecheck and build pass; tests 248 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors, with new Move-column browser assertions.
-- **Open:** apply A8 with `npm run db:migrate`; Opus review item still needs a signed-in session in market hours.
-## 2026-12-12 · Opus · Astra handover and stabilization
-- **Changed:** committed Astra's account header, synced USD net liquidity (`syncedUsd`) and Wheel/CSP freshness work. Added a 5 s clock-skew tolerance (`CLOCK_SKEW_MS`) shared by `quotesFresh` and `csp.js`; the header always shows the broker as-of time; `syncedUsd` is null-safe on positions; `vercel` devDependency bumped to 69.1.0; Tier-1 rule restored in `CLAUDE.md`/`AGENTS.md`.
-- **Evidence:** typecheck and build pass; tests 246 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors.
-- **Open:** SnapTrade broker refresh (A1b) waits on the plan tier; the Preview origin is hard-coded in `public/app.js:30` (check before production).
-## 2026-12-12 · Opus · vault and handoff system
-- **Changed:** tiered `CLAUDE.md`/`AGENTS.md` (identical); vault notes 00–05; `templates/`; research notes 01–02.
-- **Evidence:** every note is under 120 lines; both agent files are 47 lines and byte-identical.
-- The shared review queue is in [[05-Handoff-Queue]].
-## 2026-12-12 · Opus · review fixes `c8971ad`, `45e8aee`
-- **Changed:** narrow SnapTrade auto-reset; journal keyset paging, `source` filter and full-history SQL summary; `journal_source_shape` validated in Neon; the audit waits for journal requests to settle.
-- **Evidence:** typecheck, test (242 pass, 1 skip needing `TEST_DATABASE_URL`) and build pass; audit:site and audit:mobile at 0 errors; Preview `options-giry57xyz` is aliased.
-- **Open:** the Postgres journal test is unexercised; Vercel CLI pin is 44.2.10 but 47.2.2 or later is required.
-## 2026-12-12 · Astra · Wheel and journal `a710ea2` … `ccdd06d`
-- **Changed:** trade journal auto-tracking; Wheel polish; sortable ranked columns; the 2-minute gate holds after a failed refresh; SnapTrade stale-credential recovery.
-- **Evidence:** desktop and mobile audits extended to every workspace tab.
-- **Open:** Preview sign-in failure under investigation, and the $6,082 balance above.
+Earlier entries in [[research/08-2026-12-12-changelog]].

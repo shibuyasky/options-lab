@@ -10,14 +10,17 @@ test('BRK.B is fetched from Yahoo as BRK-B and returned as BRK.B, with a User-Ag
     requests.push({url, agent: init.headers?.['User-Agent']});
     const t0 = Math.floor(Date.now() / 1000);
     return new Response(JSON.stringify({chart: {result: [{meta: {symbol: 'BRK-B', regularMarketPrice: 480.5, regularMarketTime: t0,
-      chartPreviousClose: 478, regularMarketDayHigh: 482, regularMarketDayLow: 477}, timestamp: [], indicators: {quote: [{close: []}]}}]}}));
+      chartPreviousClose: 478, regularMarketDayHigh: 482, regularMarketDayLow: 477}, timestamp: [t0+60], indicators: {quote: [{close: [481]}]}}]}}));
   });
   const {quotes} = await equityTape(['BRK.B']);
   assert.match(requests[0].url, /\/chart\/BRK-B\?/);
   assert.match(String(requests[0].agent), /Mozilla/);
   assert.equal(quotes.length, 1);
+  assert.equal(quotes[0]?.previousClose,478);
+  assert.equal(quotes[0]?.pctChange,(481/478-1)*100);
+  assert.equal((await equityTape(['OTHER'])).quotes.length,0);
   assert.equal(quotes[0]?.symbol, 'BRK.B');
-  assert.equal(quotes[0]?.price, 480.5);
+  assert.equal(quotes[0]?.price, 481);
 });
 
 test('signed-out tape requests are throttled per client IP', async t => {

@@ -228,9 +228,10 @@ test('position hedges never sell more shares or call delta than the holding carr
 test('Autopilot Wheel picks obey |Δ| ≤ 0.30, reported delta, 1–45 DTE, score ≥ 65 and live/last-close quotes', async () => {
   const input = autopilotInput.parse({preset: 'puts', symbols: ['AAPL']});
   const put = (strike: number, delta: number, extra: Record<string, unknown> = {}) => ({...quote('AAPL', 'PUT', strike, 3.40, 3.50, delta), ...extra});
+  const evening = Date.parse('2026-12-10T23:30:00Z');
   const engine = (puts: unknown[], {expiration = expiry, dte = 29, at = now} = {}): typeof marketDataEngine => ({...market('live', 65, true),
     async chain(symbol) {
-      return {symbol, expiration, dataSource: 'live', provider: 'Test', spot: 100, marketState: 'open', asOf: new Date(at).toISOString(),
+      return {symbol, expiration, dataSource: 'live', provider: 'Test', spot: 100, marketState: at === evening ? 'after' : 'open', asOf: at === evening ? '2026-12-10T21:00:00Z' : new Date(at).toISOString(),
         retrievedAt: new Date(at).toISOString(), expirations: [{date: expiration, dte, type: 'weekly'}], calls: [], puts} as never;
     }});
   const strikes = async (puts: unknown[], options?: Parameters<typeof engine>[1], at = now) =>
@@ -242,8 +243,8 @@ test('Autopilot Wheel picks obey |Δ| ≤ 0.30, reported delta, 1–45 DTE, scor
   const far = '2027-02-12', farNow = Date.parse('2026-12-10T16:00:00Z');
   assert.deepEqual(await strikes([put(93, -.25, {expiration: far, symbol: 'AAPL270212P00093000'})], {expiration: far, dte: 64}, farNow), [], 'DTE above 45');
   // Market closed: only an explicit last-close quote (at the 4:00 PM ET close, or until 4:15 PM) is usable.
-  const evening = Date.parse('2026-12-10T23:30:00Z');
-  const closeQuote = {quoteAt: '2026-12-10T21:14:00Z', expiration: expiry};
+  assert.deepEqual(await strikes([put(93,-.25,{quoteAt:'2026-12-10T21:14:00Z'})],{at:evening},evening),[]);
+  const closeQuote = {quoteAt: '2026-12-10T21:00:00Z', expiration: expiry};
   assert.deepEqual(await strikes([put(93, -.25, closeQuote)], {at: evening}, evening), [93], 'last-close review quote');
   assert.deepEqual(await strikes([put(93, -.25, {quoteAt: '2026-12-10T18:00:00Z'})], {at: evening}, evening), [], 'midday quote is not a close');
 });

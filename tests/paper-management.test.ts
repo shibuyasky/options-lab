@@ -20,7 +20,7 @@ test('only triggered rules enter attention and stale asks cannot trigger profit'
   assert.match(list[0].reason,/R5.*early-assignment/);
   assert.doesNotMatch(list[1].reason,/profit/i);
   assert.match(list[2].reason,/Target \$1.00 · Ask \$1.00/);
-  assert.match(list[3].reason,/21 DTE · Review now/);
+  assert.match(list[3].reason,/4 DTE · inside 21-day review window/);
   assert.equal(attention([{...put,held:list[3].reason}],now).length,0);
 });
 
@@ -63,7 +63,7 @@ test('covered debit roll keeps the exact lot locked through call-away',()=>{
 });
 
 test('a hold suppresses only its exact reason; a later R5, stale quote or expiry resurfaces the trade',()=>{
-  const held='21 DTE · Review now';
+  const held='4 DTE · inside 21-day review window';
   assert.equal(attention([{...put,held}],now).length,0);
   const stale=attention([{...put,held,markAt:new Date(now-120000).toISOString()}],now);
   assert.equal(stale.length,1);assert.match(stale[0].reason,/^Stale quote/);assert.equal(stale[0].priority,2);
@@ -132,4 +132,16 @@ test('a held review resurfaces at expiry even alongside a new stale alert',()=>{
   const alerts=attention([{...put,held,markAt:''},{...put,held,id:'due',expiration:day,markAt:''}],now);
   assert.deepEqual(alerts.map(({priority}:any)=>priority),[0,2]);
   assert.match(alerts[0].reason,/Expires today.*Stale quote/);
+});
+
+test('marking shares updates net without resetting the assigned lot cost',()=>{
+  const ledger=createPaperLedger();
+  ledger.record(put);
+  ledger.assign(put.id,day);
+  const before=ledger.snapshot();
+  before.markMarket({symbol:'TEST',spot:120,asOf:put.markAt,retrievedAt:put.markAt,dataSource:'simulated'});
+  assert.equal(ledger.snapshot().net,before.net+1200);
+  assert.equal(ledger.snapshot().holdings[0].basis,98);
+  assert.ok(before.coverLots('TEST',100,1));
+  assert.equal(before.coverLots('TEST',100,2),null);
 });

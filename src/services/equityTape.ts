@@ -23,7 +23,7 @@ async function load(symbol:string){
   const extended=last&&last.t>meta.regularMarketTime;
   const price=extended?last.price:meta.regularMarketPrice, time=extended?last.t:meta.regularMarketTime;
   if(!(price>0&&time>0))return null;
-  const previousClose=extended?meta.regularMarketPrice:meta.chartPreviousClose;
+  const previousClose=meta.chartPreviousClose;
   return {symbol,price,previousClose,pctChange:previousClose>0?(price/previousClose-1)*100:null,dayHigh:meta.regularMarketDayHigh,dayLow:meta.regularMarketDayLow,sparkline:bars.map(b=>b.price),dataSource:'delayed',asOf:new Date(time*1000).toISOString(),provider:'Yahoo Finance'};
 }
 const cache=new MarketCache<NonNullable<Awaited<ReturnType<typeof load>>>>(200,Date.now);

@@ -2,7 +2,7 @@ import {setupManagement, markTrade, freshMark} from './paperManagement.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
 import {dataTable, feedback, journalSortSelect, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
-import {marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
+import {closeReviewUntil, CLOCK_SKEW_MS, marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
 import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
 
@@ -17,6 +17,10 @@ const modeName = r => r.source === 'simulated' ? 'Practice model · Simulated Qu
 // This sandbox never changes a contract's provenance or the market screener's eligibility.
 export function checkPaper(row, account, now = Date.now()) {
   const h = account.holdings.find(item => item.ticker === row.ticker);
+  const qty = row.contracts ?? 1;
+  if (!Number.isSafeInteger(qty) || qty < 1) return null;
+  const market = account.market?.get(row.ticker);
+  if (market && market.spot !== row.spot && Date.parse(market.retrievedAt) >= Date.parse(row.retrievedAt)) return null;
   const call = row.kind === 'CALL';
   const dte = calendarDays(row.expiration, now);
   const monthly = return30dPct(row.bid, call ? row.spot : row.strike, dte);
@@ -26,26 +30,34 @@ export function checkPaper(row, account, now = Date.now()) {
   const model = row.source === 'simulated' && row.provider === 'Preview model' && row.deltaSource === 'modeled';
   const reported = row.source === 'live' && row.deltaSource === 'reported' && row.freshUntil > now && !row.reasons?.length;
   // After hours a reported quote can fill at its last-close bid: scored on the close clock, never in the future.
-  const lastClose = row.lastClose === true && row.deltaSource === 'reported' && !row.reasons?.length;
-  if ((call && !h) || (!model && !reported && !lastClose) || !['PUT','CALL'].includes(row.kind) || row.multiplier !== 100 ||
+  const lastClose = row.lastClose === true && row.source === 'historical close' && closeReviewUntil(row,now) > now && row.deltaSource === 'reported' && !row.reasons?.length;
+  if ((row.lastClose && !lastClose) || (call && !h) || (!model && !reported && !lastClose) || !['PUT','CALL'].includes(row.kind) || row.multiplier !== 100 ||
       ![row.bid,row.ask,row.spot,row.strike,row.delta,row.volume,row.openInterest].every(Number.isFinite) ||
-      ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now >= Date.parse(t) && (lastClose || now - Date.parse(t) < QUOTE_MAX_AGE_MS)) ||
+      ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now + CLOCK_SKEW_MS >= Date.parse(t) && (lastClose || now - Date.parse(t) < QUOTE_MAX_AGE_MS)) ||
       !(row.bid > 0 && row.spot > 0 && row.strike > 0 && spread !== null && spread <= 20 && row.volume >= 1 && row.openInterest >= 10) ||
       !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && monthly >= 5 && monthly <= 10 && score >= GOOD_SCORE) ||
       Math.abs(row.delta) > .30 || (call ? row.delta < 0 : row.delta > 0) ||
-      (call ? !(h.available >= 1 && h.shares >= 100 && h.basis > 0 && row.strike >= Math.max(h.coverBasis ?? h.basis,row.spot)) :
-        !(row.strike <= row.spot && account.power >= row.strike * 100)) ||
+      (call ? !(row.strike >= row.spot && (account.coverLots ? account.coverLots(row.ticker,row.strike,qty) :
+        h.available >= qty && h.shares >= qty*100 && h.basis > 0 && row.strike >= h.basis)) :
+        !(row.strike <= row.spot && account.power >= row.strike * 100 * qty)) ||
       account.trades.some(t => identity(t) === identity(row))) return null;
   return {...row, dte, monthly, score};
 }
 
 export async function candidates(h, account, reported, api, signal, selected) {
+  let referenceSpot;
   const load = expiration => loadChain({api, signal, mode:reported ? 'live' : 'paper',
-    symbol:h.ticker, referenceSpot:h.price, expiration});
+    symbol:h.ticker, referenceSpot, expiration});
   const first = await load(selected?.expiration);
+  signal.throwIfAborted();
+  referenceSpot = first.spot;
   const closed = reported && isLastClose(first);
   if (!(reported ? first.dataSource === 'live' || closed : first.dataSource === 'simulated')) throw Error('Wrong source');
-  const {chains, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
+  const {chains:loaded, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
+  signal.throwIfAborted();
+  const chains = loaded.filter(c=>c.spot === first.spot);
+  if (chains.length !== loaded.length) missing.push('inconsistent spot');
+  account.markMarket(first);
   const now = Date.now();
   const rows = [];
   for (const t of account.trades) {
@@ -53,7 +65,7 @@ export async function candidates(h, account, reported, api, signal, selected) {
     const chain = chains.find(c => c.expiration === t.expiration && c.provider === t.provider);
     const mark = chain?.[t.kind === 'PUT' ? 'puts' : 'calls'].find(r => r.strike === t.strike && r.kind === t.kind);
     if (Number.isFinite(mark?.ask) && mark.ask >= 0 && mark.ask >= mark.bid &&
-        [mark.quoteAt,chain.asOf,chain.retrievedAt].every(v => now >= Date.parse(v) && now - Date.parse(v) < QUOTE_MAX_AGE_MS)) {
+        [mark.quoteAt,chain.asOf,chain.retrievedAt].every(v => now + CLOCK_SKEW_MS >= Date.parse(v) && now - Date.parse(v) < QUOTE_MAX_AGE_MS)) {
       markTrade(t,mark,chain);
     }
   }
@@ -72,7 +84,7 @@ export async function candidates(h, account, reported, api, signal, selected) {
 
 export function ruleStatus(trade, ask, now = Date.now()) {
   const days = calendarDays(trade.expiration, now);
-  return [trade.review && days <= 21 && (days < 0 ? 'Expired' : 'Review now'),
+  return [trade.review && days <= 21 && (days < 0 ? 'Expired' : days+' DTE · inside 21-day review window'),
     trade.profit && Number.isFinite(ask) && ask >= 0 && ask <= trade.bid / 2 && 'Profit target reached'].filter(Boolean).join(' · ');
 }
 
@@ -146,7 +158,12 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   });
   const selectedButton = document.getElementById('selected-contract');
   function openReview(row, origin) {
-    review.open(row,active() ? {...paper.snapshot(),coverLots:paper.coverLots} : {holdings:[]},origin);
+    if (active() && checkPaper(row,paper.snapshot())) {
+      paper.snapshot().markMarket({...row,symbol:row.ticker});
+      paper.render();
+      cockpit.refresh();
+    }
+    review.open(row,active() ? paper.snapshot() : {holdings:[]},origin);
     selectedButton.hidden = !active();
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);

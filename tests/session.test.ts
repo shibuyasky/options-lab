@@ -77,7 +77,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     const live = state === 'ready';
     assert.deepEqual(await response.json(), {authenticated: signedIn, mode: live ? 'live' : 'demo',
       user: signedIn ? user : null, workspace: {name: live ? 'Brokerage workspace' : 'Paper workspace', state},
-      capabilities: {paper: true, signIn, snaptrade}});
+      capabilities: {paper: true, signIn, snaptrade, optionQuotes:false}});
   }
   await expectSession(await call(), 'signed-out');
   await expectSession(await call('[...route]?__path=auth%2Fsession&mode=demo'), 'paper');

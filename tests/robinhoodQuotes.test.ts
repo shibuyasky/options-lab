@@ -224,7 +224,7 @@ test('loopback callback reports provider denial without exchanging and ignores e
 });
 
 test('connector reuses one Robinhood MCP session across scans and reinitializes after a failure',async t=>{
-  const {lastRegularClose,marketState}=await import('../src/services/marketCalendar.ts');
+  const {lastRegularClose,marketState,chainDte}=await import('../src/services/marketCalendar.ts');
   const {marketDate}=await import('../src/market-date.ts');
   let initializes=0,failNext=false;
   const upstream:typeof fetch=async (url,init)=>{
@@ -234,7 +234,9 @@ test('connector reuses one Robinhood MCP session across scans and reinitializes 
     if(method==='initialize') { initializes++; return Response.json({id,result:{protocolVersion:'2025-03-26'}}); }
     if(failNext) { failNext=false; return new Response(null,{status:404}); }
     const now=Date.now(),traded=marketState(now)==='open'?now-1000:lastRegularClose(now)-1000;
-    const expiration=marketDate(now+10*86_400_000);
+    let expiry=now+10*86_400_000;
+    while (!(chainDte(marketDate(expiry),now)>0)) expiry+=86_400_000;
+    const expiration=marketDate(expiry);
     const data=params.name==='get_equity_quotes'?{results:[{quote:{symbol:'NVDA',has_traded:true,state:'active',
       venue_last_trade_time:new Date(traded).toISOString(),last_trade_price:'130'}}]}:
       params.name==='get_option_chains'?{chains:[{id:'c',symbol:'NVDA',can_open_position:true,trade_value_multiplier:'100',
@@ -332,7 +334,7 @@ test('review keeps 4:15 PM ET option quotes (SPY 16:14:55) and a closing cross s
       expiration_date:expiration,trade_value_multiplier:'100',state:'active',tradability:'tradable',strike_price:String(590-i),type:'put'}))};
     return {results:(args.instrument_ids as string[]).map(id=>({quote:{instrument_id:id,updated_at:quotes[id],bid_price:'5',ask_price:'5.1',delta:'-.2'}}))};
   };
-  const review=await robinhoodChain(tool('2026-12-11T21:00:03Z',{late:'2026-12-11T21:14:55Z',after:'2026-12-11T21:20:10Z'}),'SPY',expiration,evening);
+  const review=await robinhoodChain(tool('2026-12-11T21:00:03Z',{late:'2026-12-11T21:14:55Z',after:'2026-12-11T21:20:10Z',early:'2026-12-11T21:00:01Z'}),'SPY',expiration,evening);
   assert.equal(review.dataSource,'close');
   assert.deepEqual(review.puts.map(p=>p.strike),[590],'16:14:55 kept, 16:20:10 dropped');
   const live=await robinhoodChain(tool(new Date(now+4_000).toISOString(),{ahead:new Date(now+4_000).toISOString(),far:new Date(now+6_000).toISOString()}),'SPY',expiration,now);

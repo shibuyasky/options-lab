@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 // @ts-ignore Browser ES module
-import {rankMatches} from '../public/tickerSuggest.js';
+import {attachTickerSuggest,loadDirectory,rankMatches} from '../public/tickerSuggest.js';
 // @ts-ignore Browser ES module
 import {loadChain, previewChain, practiceSpot, spotUnavailable} from '../public/components/chainData.js';
 
@@ -39,4 +39,37 @@ test('practice chains anchor to the real spot and never invent one',async()=>{
   const down=async()=>{throw Error('offline');};
   await assert.rejects(practiceSpot(down,'FWDI'),{message:spotUnavailable('FWDI')});
   await assert.rejects(loadChain({api:async()=>({quotes:[]}),mode:'paper',symbol:'ZZZQ'}),{message:/Unable to fetch spot price for ZZZQ/});
+});
+
+test('a non-OK directory response is retried',async t=>{
+  let calls=0;
+  t.mock.method(globalThis,'fetch',async()=>++calls===1 ? new Response(null,{status:503}) : Response.json([['TEST','Test']]));
+  assert.deepEqual(await loadDirectory(),[]);
+  assert.equal((await loadDirectory())[0].symbol,'TEST');
+  assert.equal(calls,2);
+});
+
+test('Escape dismisses a pending remote match even if the response ignores abort',async t=>{
+  class Element extends EventTarget {
+    hidden=true;
+    value='TEST';
+    parentElement={classList:{add(){}}};
+    closest(){return null;}
+    querySelectorAll(){return [];}
+    setAttribute(){} removeAttribute(){} append(){} after(){} replaceChildren(){}
+  }
+  const input=new Element(),list=new Element();
+  const doc={activeElement:input,createElement:(tag:string)=>tag==='ul'?list:new Element(),getElementById:()=>({hidden:false})};
+  Object.defineProperty(globalThis,'document',{value:doc,configurable:true});
+  t.after(()=>{Reflect.deleteProperty(globalThis,'document');});
+  let answer!:(r:Response)=>void;
+  const response=new Promise<Response>(resolve=>{answer=resolve;});
+  const started=new Promise<void>(resolve=>{t.mock.method(globalThis,'fetch',()=>{resolve();return response;});});
+  attachTickerSuggest(input);
+  input.dispatchEvent(new Event('input'));
+  await started;
+  input.dispatchEvent(Object.assign(new Event('keydown'),{key:'Escape'}));
+  answer(Response.json({available:true,suggestions:[{symbol:'TEST',name:'Test'}]}));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(list.hidden);
 });
