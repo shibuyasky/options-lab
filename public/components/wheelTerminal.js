@@ -388,6 +388,11 @@ export function quoteTimeLabel(iso, now = Date.now()) {
   const time = new Date(at).toLocaleTimeString('en-US', {...zone, hour: 'numeric', minute: '2-digit'});
   return (day(at) === day(now) ? '' : new Date(at).toLocaleDateString('en-US', {...zone, month: 'short', day: 'numeric'}) + ', ') + time + ' ET';
 }
+/** One time when stock and option quotes share a minute, otherwise "stock → option". Exact ISO stays in title/data attributes. */
+export function feedTimes(stockAt, optionAt, now = Date.now()) {
+  const stock = quoteTimeLabel(stockAt, now), option = quoteTimeLabel(optionAt, now);
+  return stock === option ? option : stock + ' → ' + option;
+}
 
 // Roll guardrails show only for the call picked in the roll tools, never on every in-the-money row.
 const notesText = row => [row.repair ? 'Repair call · below original basis, at or above adjusted break-even' : null,
@@ -407,8 +412,8 @@ const guideColumns = [
   col('monthly', '30-day return', r => percent(r.monthly), r => finiteOrNull(r.monthly)),
 ];
 // Beside the score so its freshness can be audited: feed · stock quote time / option quote time. Sorts on the option time.
-const feedCol = col('quoteAt', 'Feed · stock / option time',
-  r => (r.feed ?? '—') + ' · ' + quoteTimeLabel(r.stockAt) + ' / ' + quoteTimeLabel(r.quoteAt),
+const feedCol = col('quoteAt', 'Source',
+  r => (r.feed ?? '—') + ' · ' + feedTimes(r.stockAt, r.quoteAt),
   r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null, false);
 const scoreCol = col('score', 'Score', r => scorePill(r.score), r => finiteOrNull(r.score));
 // Number.isFinite first: null >= 0 is true in JS, and an unknown distance is never "inside".
@@ -454,7 +459,11 @@ function rankedTable(rows, sort, onSort) {
       const content = column.display(row);
       if (typeof content === 'string') cell.textContent = content; else cell.append(content);
       if (column.numeric) cell.className = 'num';
-      if (column.key === 'quoteAt') cell.title = 'Stock ' + (row.stockAt ?? 'time unavailable') + ' · option ' + (row.quoteAt ?? 'time unavailable');
+      if (column.key === 'quoteAt') {
+        cell.title = 'Stock ' + (row.stockAt ?? 'time unavailable') + ' · option ' + (row.quoteAt ?? 'time unavailable');
+        cell.dataset.asOf = row.stockAt ?? '';
+        cell.dataset.optionTime = row.quoteAt ?? '';
+      }
     }
     tr.insertCell().textContent = notesText(row);
   }

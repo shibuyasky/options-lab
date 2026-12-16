@@ -147,7 +147,7 @@ button, summary { cursor: pointer; }
   padding: clamp(1rem, 2.1vw, 2.25rem);
 }
 .view, .result-stack { display: grid; gap: var(--space); min-width: 0; }
-#paper-workspace { max-width: 85rem; margin-inline: auto; padding: clamp(1.25rem, 4vw, 3.35rem); }
+#paper-workspace { max-width: 100rem; margin-inline: auto; padding: clamp(1.25rem, 4vw, 3.35rem); }
 .view > button { justify-self: start; }
 .view-header, .section-heading, .entry-heading {
   display: flex;
@@ -1037,19 +1037,30 @@ th[aria-sort="ascending"] .wheel-sort-glyph, th[aria-sort="descending"] .wheel-s
 
 /* One ticket and one tab stop per candidate, including at phone widths. */
 .decision-panel {
-  display: grid; gap: .32rem; margin: .5rem 0; padding: .65rem .75rem; text-align: left;
+  display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .5rem; margin: .5rem 0; padding: .65rem .75rem; text-align: left;
   color: var(--ink); font: 500 .84rem/1.4 system-ui,sans-serif; font-variant-numeric: tabular-nums;
-  white-space: normal; overflow-wrap: anywhere; background: var(--nav-active); border-radius: .7rem;
+  white-space: normal; overflow-wrap: normal; word-break: normal; background: var(--nav-active); border-radius: .7rem;
 }
+.decision-panel > strong, .decision-panel > details { flex-basis: 100%; }
 .decision-panel > strong, .decision-panel summary { color: var(--mint); }
-.decision-panel > .impact-warning { color: var(--amber, #eab957); }
+.chip { display: inline-block; max-width: 100%; padding: .12rem .5rem; border: 1px solid var(--line); border-radius: 1rem;
+  font-size: .78rem; line-height: 1.5; white-space: normal; overflow-wrap: normal; word-break: normal; }
+.chip-tag { margin-left: .35rem; padding: 0 .4rem; font: 600 .7rem/1.5 system-ui,sans-serif; color: var(--muted); vertical-align: middle; }
+.chip.impact-warning { color: var(--amber, #eab957); border-color: currentColor; }
+/* Paper tickets: one primary row of numbers, then a full-width metrics strip. */
+.review-radar .ticket-row > td { border-bottom: 0; vertical-align: middle; }
+.review-radar .ticket-row > td:last-child { text-align: right; }
+.review-radar .ticket-metrics > td { padding-top: 0; white-space: normal; }
+.review-radar .ticket-metrics .decision-panel { margin: 0; }
+.ticket-source { display: inline-flex; align-items: center; gap: .4rem; white-space: nowrap; }
+.ticket-source .chip, .review-radar .ticket-row button { white-space: nowrap; }
+.ticket-time { color: var(--muted); font-size: .84rem; }
 .decision-panel summary { cursor: pointer; padding-block: .35rem; }
 .decision-panel small { display: block; margin: .45rem 0; font-size: .8rem; color: var(--muted); }
 .decision-panel .review-metrics { margin: .5rem 0; }
 .wheel-radar[open] .decision-panel details:not([open]) summary::after { content: '+'; }
 @media (width >= 640px) {
-  td .decision-panel { width: 19rem; }
-  .review-radar td:nth-child(9) { max-width: 16rem; white-space: normal !important; overflow-wrap: anywhere; }
+  .wheel-radar td:not([colspan]) .decision-panel { width: 19rem; }
 }
 .review-mobile, .review-details { display: none; }
 #selected-contract { justify-self: start; color: var(--mint); white-space: normal; }
@@ -1103,7 +1114,16 @@ body:has(.contract-review[open]) { overflow: hidden; }
   :is(#wheel-radar-results,#paper-candidates) tr > :is(:first-child,:last-child) { grid-column: 1/-1; }
   :is(#wheel-radar-results,#paper-candidates) tr > :first-child { font-weight: 700; }
   :is(#wheel-radar-results,#paper-candidates) tr button { width: 100%; }
-  :is(#wheel-radar-results,#paper-candidates) .review-radar tr td:is(:nth-child(5),:nth-child(6),:nth-child(8),:nth-child(9)) { display: none; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row td:is(:nth-child(5),:nth-child(8)) { display: none; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row td:nth-child(9) { grid-column: 1/-1; }
+  .review-radar tr.ticket-row td:nth-child(6)::before { content: 'Term / 30d '; }
+  .review-radar .ticket-source { flex-wrap: wrap; white-space: normal; }
+  /* The metrics strip continues the card above it. */
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tbody tr.ticket-row { border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tbody tr.ticket-metrics { display: block; margin-top: 0; padding-top: 0;
+    border-top: 0; border-radius: 0 0 var(--radius) var(--radius); }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tbody tr.ticket-metrics[hidden] { display: none; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-metrics > td { font-weight: 500; }
   .review-radar td:first-child .review-mobile { display: inline; }
   :is(#wheel-radar-results,#paper-candidates) .review-radar td:nth-child(2) { font-size: 0; }
   .review-radar td:nth-child(2) span { font-size: .9rem; }

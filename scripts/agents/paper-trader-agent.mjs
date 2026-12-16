@@ -7,7 +7,7 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows, start, tab, usd} from './paper-wheel.mjs';
 import {ivrInBand} from '../../public/components/wheelScore.js';
 import {calendarDays,marketDay} from '../../public/components/optionMath.js';
-import {checkPaper, PRACTICE_WATCHLIST} from '../../public/paperDesk.js';
+import {checkPaper, PRACTICE_WATCHLIST, ticketLabel} from '../../public/paperDesk.js';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
@@ -174,7 +174,8 @@ async function batch(page,result,canTrade) {
       pct>=5 && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
       (call?h.available>=1 && r.strike>=h.basis:account.power>=100*r.strike));
     const cells=await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts();
-    const contract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
+    // Ticket rows use the short date; management, journal and the report keep the ISO expiration.
+    const contract=ticketLabel(r), isoContract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
     const reserve=call?'100 shares':usd(r.strike*100);
     if (result.width===390) {
       const overflow=await page.locator('#wheel-radar-results, #wheel-radar-results .table-scroll').evaluateAll(
@@ -184,9 +185,16 @@ async function batch(page,result,canTrade) {
       assert.ok(cells[0].includes(contract) && cells[1].includes(usd(r.ask-r.bid)));
       assert.equal(cells[2],usd(r.bid*100));
       assert.equal(cells[3],reserve);
-    } else assert.deepEqual(cells.slice(0,8),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,
-      String(days),pct.toFixed(2)+'%',r.delta.toFixed(3),String(r.score)]);
-    if(result.width!==390) assert.ok(cells[8].includes(r.quoteAt) && cells[8].includes(r.asOf) && cells[8].includes('modeled'));
+    } else {
+      assert.deepEqual(cells.slice(0,5),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,String(days)]);
+      assert.equal(cells[5].split(' / ')[1],pct.toFixed(2)+'%');
+      assert.match(cells[6],new RegExp('^'+r.delta.toFixed(3).replace('.','\\.')+'\\s*modeled$'));
+      assert.equal(cells[7],String(r.score));
+    }
+    // Source shows a compact ET time; the exact ISO provenance stays in data attributes.
+    const source=await button.locator('xpath=ancestor::tr').locator('.ticket-source').evaluate(el=>({...el.dataset,text:el.innerText}));
+    assert.ok(source.asOf===r.asOf && source.optionTime===r.quoteAt && /Simulated Quote/.test(source.text) &&
+      !/\d{4}-\d{2}-\d{2}T\d{2}:/.test(source.text),'ticket source provenance');
     await assertPaper(page);
     assert.ok(canTrade() && checkPaper(r,account));
     await button.click();
@@ -205,10 +213,10 @@ async function batch(page,result,canTrade) {
     net=cash+equity-Math.round(100*r.ask);
     await reconcile();
     if(call)assert.equal(account.holdings.find(p=>p.ticker===r.ticker).available,h.available-1);
-    result.fills.push({...r,id,contract,reserve});
+    result.fills.push({...r,id,contract:isoContract,reserve});
     const box=page.locator('#paper-management [data-trade="'+id+'"]');
     await tab(page,'paper');
-    assert.ok((await box.locator('summary').innerText()).includes(contract));
+    assert.ok((await box.locator('summary').innerText()).includes(isoContract));
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])await box.getByLabel(name).check();
     await assertPaper(page);

@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-15
+updated: 2026-12-16
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-15 · post-audit hardening.
+**Code owner:** Codex · Astra · 2026-12-16.
 
 **Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 
@@ -35,6 +35,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-16 · Claude · Paper tickets: full-width workspace, primary numeric row plus a metrics chip strip, compact `Source` times with exact ISO in data attributes, geometry checks at 1440×900 and 390×844. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-15 · Post-audit hardening and Paper fault injection. See [[04-Known-Issues-and-Changelog]]. Profit allocation remains deferred.
 - [x] 2026-12-14 · Claude · Journal sorting: six server sorts with a sort-bound keyset cursor, and a Sort select in the Live and Paper journals.
 - [x] 2026-12-14 · Claude · Auto-journal on broker sync (share fills, same-day provisional rows deduped by the official fill) plus Gemini Part 1 backend fixes (Robinhood 4:15 PM/skew, partial USD totals, tape throttle and BRK.B, reconnect paths, market-data freshness/ETF/backoff, autopilot Wheel gate, IV baseline bound).
