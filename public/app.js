@@ -283,7 +283,7 @@ async function renderSession(message, requestedView) {
   if (session.user.id) workspaceTabs.setUser(session.user.id);
   sessionAuthenticated = true;
   sessionControls.hidden = false;
-  if (requestedView === 'paper' && location.hash === '#paper') return openPaper();
+  if (requestedView === 'paper' && location.hash.split('/')[0] === '#paper') return openPaper();
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
@@ -377,7 +377,7 @@ async function initialize() {
     }
   }
   if (paperWorkspace.hidden) await renderSession(message, initialHash);
-  if (initialHash && location.hash === '#' + initialHash) routeHash(initialHash);
+  if (initialHash && location.hash.split('/')[0] === '#' + initialHash) routeHash(initialHash);
 }
 
 
@@ -1058,7 +1058,7 @@ const paper = setupPaperWorkspace(account => terminal.setAccount(account), (tick
   void paperDesk.scan([ticker],document.getElementById('wheel-radar-results'),document.getElementById('wheel-radar-status'),null,'CALL');
 });
 // Read before showStack's default rewrites the hash: only a hash the user opened should route on load.
-const initialHash = location.hash.slice(1);
+const initialHash = location.hash.slice(1).split('/')[0];
 const mainContent = document.getElementById('main-content');
 const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
 /** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
@@ -1074,7 +1074,7 @@ function showStack(name) {
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
   }
-  if (location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  if (!(name==='paper' && location.hash.startsWith('#paper/')) && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   return true;
 }
 for (const [i, tab] of stackTabs.entries()) {
@@ -1089,6 +1089,7 @@ for (const [i, tab] of stackTabs.entries()) {
 }
 /** #paper opens the Paper workspace (and its mode toggle); #finder and #chain open the lab inside Live or the signed-out stack. */
 function routeHash(name) {
+  if (name.startsWith('paper/')) name='paper';
   if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
   if ((name === 'finder' || name === 'chain') && !workspace.hidden) {
     showStack(name);
@@ -1106,6 +1107,13 @@ const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), tic
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
 }, ticker => optionLab.selectTicker(ticker), (row,basis) => optionLab.inspectWheel(row,row.kind,basis));
+document.getElementById('paper-login').onclick=()=>startLogin(true).catch(()=>{
+  document.getElementById('paper-reason').textContent='Sign-in unavailable. Check the login configuration or switch to Practice Model.';
+});
+document.getElementById('paper-chart').onclick=()=>{
+  terminal.selectSymbol(document.getElementById('paper-symbol').value);
+  showMarketHome();
+};
 const optionLabRoot = document.getElementById('option-lab');
 const optionLabHome = document.getElementById('option-lab-home');
 const stagedGuardrailRoot = document.getElementById('lab-staged');
@@ -1196,7 +1204,7 @@ const terminal = setupTerminal({
     stagedGuardrail.clear();
     optionLab.setMode(mode);
     if (mode === 'live') {
-      if (location.hash === '#paper') history.replaceState(null, '', location.pathname + location.search);
+      if (location.hash.split('/')[0] === '#paper') history.replaceState(null, '', location.pathname + location.search);
       document.getElementById('live-option-lab').append(optionLabRoot);
       document.getElementById('live-lab-staged').append(stagedGuardrailRoot);
     } else {

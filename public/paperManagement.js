@@ -16,6 +16,7 @@ export function markTrade(t, row, chain) {
   t.latest = {spot:chain.spot,asOf:chain.asOf,retrievedAt:chain.retrievedAt,source:chain.dataSource ?? row.source,bid:row.bid,ask:row.ask,exDividend:row.exDividend ?? chain.exDividend};
 }
 
+const etTime=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';
 export function attention(trades, now = Date.now()) {
   const alerts = [];
   for (const t of trades) {
@@ -30,7 +31,7 @@ export function attention(trades, now = Date.now()) {
     const row = {...t,...t.latest,intrinsic:undefined,ask:t.mark};
     const risk = dividendGuardrail(row,t.dividend ?? row.exDividend,marketDay(now));
     if (days <= 0) add(0,days < 0 ? 'Expired · review settlement' : 'Expires today');
-    if (stale) add(2,'Stale quote · last ask '+money(t.mark)+' · '+t.markAt);
+    if (stale) add(2,'Stale quote · last ask '+money(t.mark)+' · '+etTime(t.markAt));
     else {
       if (risk) add(risk.tone === 'bad' ? 1 : 4,'R5 · '+risk.label+' · '+risk.detail);
       if (t.profit && t.mark <= t.bid/2) add(3,'50% profit target reached · Target '+target(t)+' · Ask '+money(t.mark));
@@ -57,7 +58,7 @@ export function quoteDiff(alert,current,trade) {
   if (!alert || (alert.ask === current.ask && alert.spot === current.spot && alert.bid === current.bid)) return '';
   const missed = trade.profit && alert.ask <= trade.bid/2 && current.ask > trade.bid/2;
   return 'Alert '+money(alert.ask)+' → Current '+money(current.ask)+' · Spot '+money(alert.spot)+' → '+money(current.spot)+
-    ' · Bid '+money(alert.bid)+' → '+money(current.bid)+' · '+alert.asOf+' → '+current.asOf+
+    ' · Bid '+money(alert.bid)+' → '+money(current.bid)+' · '+etTime(alert.asOf)+' → '+etTime(current.asOf)+
     (missed ? ' · 50% profit target no longer met' : '');
 }
 

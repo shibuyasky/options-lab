@@ -1,0 +1,51 @@
+#paper-workspace {gap:6px;padding-block:6px}
+#paper-workspace header p,#paper-workspace #paper-outcome:empty {display:none}
+#paper-workspace header h1 {font-size:18px;margin:0}
+#paper-workspace [hidden] {display:none!important}
+#paper-workspace :is(.desk-actions,.pd-tabs,.pd-head,#paper-outcome,#paper-presets) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0}
+.pd-head {justify-content:space-between}
+#paper-attention {padding:0;flex:1;min-width:0;max-height:22dvh;overflow:auto}
+#paper-attention h2 {margin:0;padding:5px 10px;border-radius:30px;background:#133232}
+#paper-workspace .pd-tabs {padding:4px;background:#0e1929;border:1px solid #263548;border-radius:12px}
+.pd-tabs button {flex:1 1 auto;background:none;border-color:transparent;color:#aebdd1}
+#paper-workspace [aria-pressed=true] {background:#143438;color:#74eed6;border-color:#23796e}
+.pd-body {min-width:0;overflow:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:thin}
+.pd-body section,.pd-grid>* {min-width:0}
+.pd-body .data-card,#paper-management details,#paper-quote:not(:empty){padding:12px;margin:6px 0;background:#101b2a;border:1px solid #94a3b824;border-radius:12px}
+.pd-body :is(h2,h3,p){margin:5px 0 9px}
+.pd-body h2 {font-size:16px}
+.pd-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+#paper-workspace :is(label,input,select,button){min-width:0;max-width:100%}
+#paper-workspace button {min-height:34px;padding:6px 10px}
+#paper-workspace input[type=number]{width:100px}
+#paper-workspace #paper-shares{width:145px}
+#paper-weights label{display:flex;align-items:center;justify-content:space-between;margin:10px 0}
+#paper-bar{height:14px;border-radius:10px;overflow:hidden;display:flex;margin:18px 0;background:#1b2837}
+#paper-bar span{background:#54dbc0;transition:width .25s}
+#paper-bar span:nth-child(2){background:#6ba9ff}
+#paper-bar span:nth-child(3){background:#bf92ff}
+#paper-bar span:nth-child(4){background:#f3b75f}
+#paper-journal>*,#paper-payoff button,#paper-management button{margin:3px}
+#paper-payoff {width:min(530px,94vw);background:#101b2a;color:var(--ink);border:1px solid #354961;border-radius:16px}
+#paper-payoff::backdrop {background:#020817b0}
+#paper-contracts td,#paper-contracts th {white-space:nowrap}
+#paper-contracts [data-eligible=true]{color:#74eed6;border-color:#23796e}
+#paper-contracts tbody tr:hover {background:#142b39;cursor:pointer}
+#paper-contracts .table-scroll {max-height:42dvh}
+#paper-quote,#paper-outcome {color:#9fe4d7;line-height:1.6}
+#paper-fallback {border-color:#e4b26166}
+@media(max-width:840px){
+ .pd-grid {grid-template-columns:minmax(0,1fr)}
+ #paper-workspace .pd-tabs button {font-size:12px;padding:4px}
+ #paper-workspace .pd-tabs {gap:2px}
+ #paper-workspace #paper-summary .payoff-metrics>div{padding:4px 8px}
+ #paper-workspace #paper-summary dd {font-size:13px}
+ #paper-workspace #paper-summary div:nth-child(-n+4) dd {font-size:18px}
+ #paper-attention meter,#paper-attention progress {max-width:86px}
+ #paper-workspace header {gap:2px}
+ #paper-workspace header button {font-size:12px}
+ #paper-management details {overflow-wrap:normal}
+}
+#paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+#paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) dd {margin:0;white-space:nowrap;font-size:16px}
+#paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) .payoff-metrics>div {padding:7px}

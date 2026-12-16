@@ -31,7 +31,7 @@ export function stress(account,shock) {
   for (const p of account.spreads ?? []) {
     if (p.closed) continue;
     const spot=(account.market.get(p.ticker)?.spot ?? p.spot)*(1+shock);
-    const intrinsic=Math.max(p.low,Math.min(p.high,spot))-(p.kind==='CALL'?p.low:p.high);
+    const intrinsic=p.long ? Math.max(0,(spot-p.low)*(p.kind==="CALL"?1:-1)) : Math.max(p.low,Math.min(p.high,spot))-(p.kind==='CALL'?p.low:p.high);
     cash+=intrinsic*p.contracts*100;
   }
   return {net:cash+value,assigned,called,shortfall:Math.max(0,-cash)};

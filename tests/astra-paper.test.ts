@@ -48,3 +48,32 @@ for(const kind of ['CALL','PUT']) test(kind+' vertical requires realized funds a
   assert.equal(l.snapshot().cash,109960);
   assert.equal(l.snapshot().sweep,9960);
 });
+
+test('staged ETF purchases consume closed profit only once',()=>{
+  const l=createPaperLedger();
+  assert.equal(l.stock('SPY',1,500,500),false);
+  assert.ok(l.stock('XYZ',100,50));
+  assert.ok(l.stock('XYZ',-100,55));
+  assert.equal(l.stock('SPY',1,500,499),false);
+  assert.ok(l.stock('SPY',1,500,500));
+  assert.equal(l.snapshot().sweep,0);
+  assert.equal(l.snapshot().realized,500);
+  assert.equal(l.stock('SPY',1,500,500),false);
+  assert.throws(()=>allocate(l.snapshot(),[40,30,40,0],55));
+});
+
+test('two long calls buy at ask and exit at bid, stale legs rejected',()=>{
+  const at='2026-12-10T16:00:00Z',now=Date.parse(at),expiration='2027-01-15';
+  const l=createPaperLedger();
+  const leg={kind:'CALL',side:'buy',qty:2,strike:100,ask:2,bid:1.95,quoteAt:at,expiration,multiplier:100};
+  const snapshot={symbol:'XYZ',spot:100,expiration,asOf:at,retrievedAt:at,dataSource:'simulated',calls:[leg]};
+  const fill=()=>l.spread({symbol:'XYZ',legs:[leg],snapshot},'Cash Sweep',now);
+  assert.ok(fill());
+  assert.equal(l.snapshot().cash,99600);
+  leg.quoteAt=new Date(now-125000).toISOString();
+  assert.equal(fill(),false);
+  leg.quoteAt=at;
+  assert.ok(fill());
+  assert.equal(l.snapshot().cash,99990);
+  assert.equal(l.snapshot().realized,-10);
+});

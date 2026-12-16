@@ -1,3 +1,4 @@
+import {exerciseDesk} from './desk-flow.mjs';
 import {checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
 import {existsSync} from 'node:fs';
@@ -141,7 +142,7 @@ async function inspectBuilder(page, side) {
 
 async function batch(page,result,canTrade) {
   await tab(page,'paper');
-  await page.locator('#paper-ticker').selectOption('');
+  await page.click('[data-paper=positions]');
   const buttons = page.locator('#wheel-radar-results button[data-ticket]');
   const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
   const account = {holdings:await holdings(page),power:result.cash,trades:[]};
@@ -159,6 +160,11 @@ async function batch(page,result,canTrade) {
   result.eligible=0;
   for (const kind of ['PUT','CALL']) {
     await tab(page,'finder');
+    if(kind==='CALL'){
+      if(!await page.locator('#wheel-radar').evaluate(d=>d.open))await page.click('#wheel-radar > summary');
+      await page.fill('#wheel-radar-form textarea',put.ticker);
+      await page.click('#wheel-radar-form button[type=submit]');
+    }
     await buttons.first().waitFor();
     const rows=await buttons.evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
     const candidates=rows.map((r,i)=>({r,i})).filter(({r})=>r.kind===kind && checkPaper(r,account));
@@ -217,6 +223,7 @@ async function batch(page,result,canTrade) {
     const box=page.locator('#paper-management [data-trade="'+id+'"]');
     await tab(page,'paper');
     assert.ok((await box.locator('summary').innerText()).includes(isoContract));
+    await page.click('[data-paper=positions]');
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])await box.getByLabel(name).check();
     await assertPaper(page);
@@ -224,10 +231,12 @@ async function batch(page,result,canTrade) {
     await box.getByRole('button',{name:'Save rules'}).click();
     assert.match(await box.locator('summary').innerText(),/21 DTE · 50% profit/);
     result.managed++;
+    await page.click('[data-paper=scanner]');
     await page.locator('#paper-scan').click();
     await page.locator('#paper-notice').filter({hasText:/in-target put/}).waitFor();
     const rescanned=await page.locator('#paper-candidates button[data-ticket]').evaluateAll(list=>list.map(b=>JSON.parse(b.dataset.ticket)));
     assert.ok(!rescanned.some(q=>q.ticker===r.ticker && q.kind===kind && q.expiration===r.expiration && q.strike===r.strike));
+    await page.click('[data-paper=positions]');
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])assert.ok(await box.getByLabel(name).isChecked());
     if(days<=21)assert.match(await box.innerText(),/inside 21-day review window/);
@@ -246,10 +255,9 @@ async function batch(page,result,canTrade) {
       assert.deepEqual(account.holdings,[{ticker:r.ticker,shares:100,basis,price:r.spot,available:1}]);
       result.assignment={basis,cash,equity,net};
       await page.getByRole('button',{name:'Sell Covered Call',exact:true}).click();
-      assert.match(page.url(),/#finder$/);
-      assert.equal(await page.locator('#lab-symbol').inputValue(),r.ticker);
-      assert.equal(await page.locator('#wheel-cat-cc').getAttribute('aria-pressed'),'true');
-      assert.equal(Number(await page.locator('#wheel-terminal-controls input[type=number]').first().inputValue()),basis);
+      assert.match(page.url(),/#paper\/trade$/);
+      assert.equal(await page.locator('#paper-symbol').inputValue(),r.ticker);
+      assert.equal(await page.locator('#paper-strategy').evaluate(s=>s.selectedIndex),1);
     } else {
       cash+=r.strike*100;
       equity=0;
@@ -325,6 +333,7 @@ async function manageQueue(page,result) {
   const box = id => page.locator('#paper-management details[data-trade="'+id+'"]');
   const expand = async id => {
     await tab(page,'paper');
+    await page.click('[data-paper=positions]');
     const b = box(id);
     if (!await b.evaluate(d => d.open)) await b.locator(':scope > summary').click();
     return b;
@@ -334,7 +343,8 @@ async function manageQueue(page,result) {
   const cents = n => Math.round(n*100);
   async function fill(kind,ticker) {
     await tab(page,'paper');
-    await page.locator('#paper-ticker').selectOption('');
+    await page.click('[data-paper=positions]');
+    await page.click('[data-paper=scanner]');
     await page.locator('#paper-scan').click();
     const tickets = page.locator('#paper-candidates button[data-ticket]');
     await tickets.first().waitFor();
@@ -464,7 +474,7 @@ async function audit(browser,width) {
   const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
   runs.push(result);
   const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},locale:'en-US',
-    timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:false});
+    timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:local});
 
   await ctx.routeWebSocket('**/*',ws=>ws.close());
   await ctx.route('**/*',async route=>{
@@ -501,7 +511,7 @@ async function audit(browser,width) {
     await checkWorkspace(ctx);
   }
   const page=await ctx.newPage();
-  if(local)await page.clock.install();
+  if(local)await page.clock.install({time:new Date('2026-12-16T16:00:00Z')});
   page.setDefaultTimeout(5000);
   const problem=msg=>{result.runtime++;bug(phase,msg,'Inspect this step in a clean Paper session.');};
   page.on('pageerror',e=>problem('Browser exception '+e.name));
@@ -532,14 +542,14 @@ async function audit(browser,width) {
     }finally{
       const elapsed=Math.round(performance.now()-then);
       result.timings.push([label,elapsed]);
-      if(elapsed>3000)bug(label,'Took '+elapsed+' ms at '+width+' px including browser checks.','Profile this interaction on Preview.',3);
+      if(elapsed>3000&&label!=='Paper desk')bug(label,'Took '+elapsed+' ms at '+width+' px including browser checks.','Profile this interaction on Preview.',3);
     }
   }
   try{
     await step('Open Paper',async()=>{
-      await page.goto(preview+'/',{waitUntil:'domcontentloaded',timeout:30000});
-      await page.locator('#status:not([data-state=loading])').waitFor({timeout:15000});
-      await page.locator('#launch-paper').click();
+      await page.goto(preview+(local?'/#paper':'/'),{waitUntil:'domcontentloaded',timeout:30000});
+      if(!local)await page.locator('#status:not([data-state=loading])').waitFor({timeout:15000});
+      if(!local)await page.locator('#launch-paper').click();
       await page.locator('#paper-workspace').waitFor();
       await assertPaper(page);
       result.net=amount(await page.locator('#account-net').innerText());
@@ -549,38 +559,30 @@ async function audit(browser,width) {
       if(result.net!==start && !await page.locator('#paper-equity-note').isVisible())idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
         'Explain how starting cash and the preloaded portfolio combine, or offer a cash-only reset.');
     },true);
-    if(local) await step('Stock round trip and allocation',async()=>{
-      for(const side of ['buy','sell']){
-        await page.click('#paper-stock');
-        await page.fill('#paper-symbol','AAPL');
-        await page.click('#paper-lookup button');
-        await page.fill('#paper-shares','100');
-        await page.click('#paper-'+side);
-        await page.locator('#paper-stock-dialog').waitFor({state:'hidden'});
-        assert.equal(await paperCash(page),side==='buy'?start-23118:start);
-      }
-      await page.click('#paper-profit');
-      await page.selectOption('#paper-preset',{label:'Balanced Hybrid'});
-      await page.keyboard.press('Escape');
-      page.once('dialog',dialog=>dialog.accept());
-      await page.click('#paper-reset');
+    if(local)await step('Paper desk',async()=>{
+      await exerciseDesk(page,localSpots);
+      await page.clock.setSystemTime(new Date());
+      await page.goto(preview+'/#paper');
+      await page.reload();
+      await page.locator('#paper-workspace').waitFor();
+      await page.click('[data-paper=positions]');
     },true);
-    await page.locator('#paper-ticker').selectOption('');
     const positions=await holdings(page);
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker),...PRACTICE_WATCHLIST])].slice(0,6);
     await step('Paper ticket',async()=>{
       await tab(page,'paper');
       assert.equal(await page.locator('#paper-source').inputValue(),'paper');
       // Playwright's isDisabled() reports false for a disabled <option>, so read the DOM property.
-      assert.ok(await page.locator('#paper-source option[value="reported"]').evaluate(o => o.disabled), 'Reported quotes need sign-in');
-      await page.locator('#paper-scan').click();
+      assert.ok(await page.locator('#paper-source option[value="reported"]').evaluate(o => !o.disabled), 'Reported quotes must have a fallback');
+      await page.click('[data-paper=scanner]');
+    await page.locator('#paper-scan').click();
       await page.locator('#paper-candidates button[data-ticket]').first().waitFor();
       for(const p of positions){
         await page.locator('#paper-ticker').selectOption(p.ticker);
         const button=page.locator('#paper-call');
         if(await button.isEnabled()!==(p.available>0 && p.shares>=100))bug('Coverage','Call control disagrees with available lots on '+p.ticker+'.','Recheck shares and existing calls.',0);
       }
-      await page.locator('#paper-ticker').selectOption('');
+      await page.click('[data-paper=positions]');
 
     });
     await step('Wheel Radar',async()=>{

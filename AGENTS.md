@@ -36,6 +36,13 @@ Graphify = what calls what (AST facts). Obsidian = intent, invariants, handoffs.
 - Never print or commit secrets (`.env*`, connection strings, tokens).
 - Delegate file searches to `Explore` (haiku), test/build runs to `test-runner` (haiku), and diff reviews to `code-reviewer` (sonnet). Codex uses `.codex/agents/qa_hunter.toml` for audits.
 
+## Post-Change User Handoff Report
+Every feature or UI change must save the complete report in `docs/obsidian/research/latest-change-report.md` and print it in the final reply. Include these four sections every time.
+1. What Moved & Where to Find It — Markdown table with Feature | Old Location | New Location | What Changed.
+2. How Kevin Can Personally Test It (Step-by-Step) — exact clicks and visible outcomes starting at https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper.
+3. AI Agent Trading Verification — list exact PASS/FAIL checks and trades with rerun commands `npm run agent:paper-trade -- --local` and `npm run qa:full`. Disclose skips, untested paths and fixtures.
+4. Data Source / Sign-In Requirements — distinguish signed-out functionality, authenticated providers and live brokerage keys. Never imply a simulated fill is a broker order.
+
 ## Verify, then ship
 ```sh
 npm run typecheck && npm test && npm run build

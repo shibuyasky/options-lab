@@ -7,6 +7,11 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-16 · Codex · Paper desk
+- Replaced stacked cards with five Paper tabs, integrated stock and option tickets, source recovery, a profit planner and journal CSV. Added the permanent handoff rule in both agent guides.
+- 357 tests passed with two PostgreSQL skips. Desktop and mobile each reported 48 checks without errors. Full QA reported zero errors in 196 checks. See [[research/latest-change-report]] for trading evidence.
+- Verify signed-in market-hours quotes and expiry management separately. Sample allocations cannot fund trades. Orders are simulated and reset on reload.
+
 ## 2026-12-16 · Codex · Astra
 - Integrated through c488eb7. Added account controls, stock and spread accounting, chart overlays and responsive audits. See [[research/08-astra-revamp-and-qa-report]].
 - 355 tests passed, two Postgres skips. Desktop/mobile passed 48 each, full QA 196 checks with zero reported errors. Local agent reconciled four journal entries.

@@ -10,7 +10,9 @@ tags: [options-lab, handoff]
 
 **Code owner:** Codex · Astra · 2026-12-16.
 
-Review [[research/08-astra-revamp-and-qa-report]] before sign-off. Local gates passed with two database skips. Verify the new Preview and signed-in market-hours paths separately.
+Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for the five Paper tabs, browser evidence and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+
+Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
 **Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 

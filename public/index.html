@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/autopilot.css">
   <script type="module" src="/app.js"></script>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/astra.css">
+  <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css">
 </head>
 <body>
   <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
@@ -111,52 +111,70 @@
       </header>
       <div id="paper-summary"></div>
       <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
-      <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
-      <div class="desk-actions">
-        <button id="paper-stock">Trade Stock</button>
-          <button type="button" id="paper-scan">Scan practice watchlist</button>
-          <button type="button" id="paper-journal-toggle" aria-expanded="false">Trade Journal</button>
-        <button id="paper-profit">Profit Reinvestment</button>
+      <div class="pd-head">
+        <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
         <button id="paper-reset">Reset $100k</button>
       </div>
-      <details class="data-card"><summary>Portfolio stress at expiration</summary>
-        <label>Market shock <input type="range" min="-20" max="20" value="0" id="paper-shock"></label>
-        <output id="paper-stress"></output>
-      </details>
-      <dialog id="paper-stock-dialog" aria-label="Trade stock">
-        <form id="paper-lookup"><label>Ticker or company<input id="paper-symbol" autocomplete="off" required></label><button>Get quote</button></form>
-        <p id="paper-quote" role="status"></p>
-        <label>Shares<input type="number" id="paper-shares" value="100" min="1" step="1"></label>
-        <div class="desk-actions"><button id="paper-lot">+100 sh</button><button id="paper-ten">10%</button><button id="paper-twenty">20%</button></div>
-        <div class="desk-actions"><button id="paper-buy">Buy</button><button id="paper-sell">Sell</button><button id="paper-cancel">Cancel</button></div>
-      </dialog>
-      <dialog id="paper-allocation" aria-label="Profit reinvestment">
-        <label>Closed profit allocation<select id="paper-preset"></select></label><div id="paper-buckets"></div>
-        <p>Illustrative allocation only. Cash assumes 4.39% annually. Unverified IV Rank keeps credit spread funds in cash.</p>
-        <p class="impact-warning">Crisis Magnet · overlapping downside</p>
-        <button id="paper-done">Done</button>
-      </dialog>
-      <p id="paper-outcome"  role="status"></p>
-
-      <p id="paper-equity-note">Start with $100,000 cash. Net liquidity includes shares at the underlying price from the put ticket and deducts the last buyback asks. Exposure at risk is stock value plus reserved cash divided by net liquidity. Assignment is a manual simulation, even out of the money.</p>
-      <section id="paper-desk" class="result-stack">
-        <h2>Paper Wheel</h2>
-        <p>Practice uses simulated prices and modeled Greeks. Reported quotes require authorized market access. Fills and alerts stay in this session.</p>
-        <div class="section-heading">
-          <label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
-
-        </div>
-        <p id="paper-notice" role="status"></p>
-        <div id="paper-candidates"></div>
-        <div id="paper-management"></div>
-        <div id="paper-journal" hidden></div>
+      <nav class="pd-tabs" aria-label="Paper desk">
+        <button data-paper="positions">Positions &amp; Risk</button>
+        <button data-paper="trade" id="paper-stock">Trade Desk</button>
+        <button data-paper="scanner">Market Scanner</button>
+        <button data-paper="reinvest" id="paper-profit">Profit Reinvestment</button>
+        <button data-paper="journal" id="paper-journal-toggle">Trade Journal</button>
+      </nav>
+      <div id="paper-outcome" role="status"></div>
+      <div class="pd-body">
+      <section data-desk="positions">
+        <div id="paper-results"></div>
+        <div class="data-card"><h2>Open Option &amp; Spread Positions</h2><div id="paper-management"></div></div>
+        <details class="data-card"><summary>Portfolio Stress Simulator</summary>
+          <label>Market shock <input type="range" min="-20" max="20" value="0" id="paper-shock"></label>
+          <output id="paper-stress"></output>
+          <p id="paper-equity-note">Expiration scenario. Assignments are manual. Net liquidity uses last marks and buyback asks.</p>
+        </details>
       </section>
-      <div class="section-heading">
-        <label>Filter by ticker <select id="paper-ticker"><option value="">All holdings</option></select></label>
-        <button type="button" id="paper-call" disabled>Find eligible covered calls</button>
+      <section data-desk="trade" hidden>
+        <div class="desk-actions"><button id="paper-stocks">Stocks</button><button id="paper-options">Options &amp; Spreads</button></div>
+        <form id="paper-lookup" class="desk-actions"><label>Ticker or company<input id="paper-symbol" autocomplete="off" required></label><button>Get quote</button><div id="paper-chips" class="desk-actions"></div></form>
+        <div id="paper-quote" role="status"></div>
+        <div id="paper-stock-dialog" class="pd-grid">
+          <section class="data-card"><h2>Stock ticket</h2>
+            <div class="desk-actions"><select aria-label="Side" id="paper-side"><option>Buy</option><option>Sell</option></select>
+            <select aria-label="Order" id="paper-order"><option>Market (Live Spot)</option><option>Limit (Simulated Fill)</option></select>
+            <label id="paper-limit-label" hidden>Limit $<input id="paper-limit" type="number" step=".01" min=".01"></label></div>
+            <div class="desk-actions"><select aria-label="Unit" id="paper-unit"><option>Shares</option><option>Dollar Amount ($)</option></select>
+            <input aria-label="Size" type="number" id="paper-shares" value="100" min="1" step="1"></div>
+            <div id="paper-sizes" class="desk-actions"></div>
+          </section>
+          <section class="data-card"><div class="desk-actions"><label><input id="paper-auto" type="checkbox" checked> Auto 5s</label><button id="paper-chart">View Chart</button></div>
+            <div id="paper-impact"></div><button class="button-primary" id="paper-buy" disabled>Buy shares</button></section>
+        </div>
+        <div id="paper-search" hidden>
+          <div class="desk-actions">
+            <label>Strategy<select id="paper-strategy"><option>Cash-Secured Put</option><option>Covered Call</option><option>Long Call</option><option>Long Put</option><option>Bull Call Spread</option><option>Bull Put Spread</option></select></label>
+            <label>Expiration<select id="paper-expiry"></select></label>
+            <label>Max |Δ|<input type="number" min="0" max="1" step=".05" id="paper-delta"></label>
+            <label>Min strike<input id="paper-min" type="number"></label><label>Max strike<input id="paper-max" type="number"></label>
+            <label>Moneyness<select id="paper-otm"><option>All</option><option>ITM</option><option>OTM</option></select></label>
+          </div>
+          <div id="paper-contracts"></div>
+        </div>
+      </section>
+      <section data-desk="scanner" id="paper-desk" hidden>
+        <div class="desk-actions"><label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
+        <button class="button-primary" id="paper-scan">Scan Watchlist</button></div>
+        <div id="paper-fallback" hidden class="data-card"><p id="paper-reason"></p><button id="paper-login">Sign in for Reported Quotes</button><button id="paper-practice">Switch to Practice Model</button></div>
+        <p id="paper-notice" role="status"></p><div id="paper-candidates"></div>
+      </section>
+      <section data-desk="reinvest" id="paper-allocation" class="pd-grid" hidden>
+        <div class="data-card"><h2>Allocation Builder</h2><label><input id="paper-sample" type="checkbox"> Preview with $2,500 sample profit</label>
+        <div id="paper-bar"></div><div class="desk-actions" id="paper-presets"></div><div id="paper-weights"></div>
+        <p id="paper-total" role="status"></p></div><div id="paper-buckets"></div>
+      </section>
+      <section data-desk="journal" id="paper-journal" hidden></section>
       </div>
-      <p id="paper-status" class="feedback" role="status"></p>
-      <div id="paper-results" class="result-stack"></div>
+      <dialog id="paper-payoff" aria-label="Order and payoff ticket"></dialog>
+      <div hidden><select id="paper-ticker"></select><button id="paper-call">Find eligible covered calls</button><p id="paper-status"></p></div>
     </section>
     <div id="option-lab-home">
       <section id="option-lab" class="option-lab" aria-labelledby="lab-heading">
