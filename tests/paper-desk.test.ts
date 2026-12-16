@@ -35,6 +35,10 @@ test('a last-close reported quote can fill a practice put after hours; a stale l
   const close={...put,source:'historical close',lastClose:true,deltaSource:'reported',reasons:[],
     asOf:'2026-12-11T20:59:00Z',retrievedAt:'2026-12-11T21:05:00Z',quoteAt:'2026-12-11T21:00:00Z'};
   assert.equal(checkPaper(close,a,now).monthly,5);
+  assert.equal(checkPaper(close,a,Date.parse('2026-12-14T14:30Z')),null);
+  assert.equal(checkPaper({...close,quoteAt:'2026-12-10T21:00Z'},a,now),null);
+  assert.equal(checkPaper({...put,contracts:2},a,now),null);
+  assert.equal(checkPaper({...call,contracts:2},a,now),null);
   assert.equal(checkPaper({...close,reasons:['Spot unknown']},a,now),null);
   assert.equal(checkPaper({...close,lastClose:false,source:'live',freshUntil:now+1},a,now),null,'live needs fresh times');
   assert.equal(checkPaper({...close,quoteAt:new Date(now+60000).toISOString()},a,now),null,'never a future time');
@@ -44,7 +48,7 @@ test('21-day review and take-profit evaluate independently on the close ask',()=
   const t={...put,review:true,profit:true};
   assert.equal(ruleStatus(t,2.51,now),'');
   assert.equal(ruleStatus(t,2.50,now),'Profit target reached');
-  assert.equal(ruleStatus(t,null,now+9*86400000),'Review now');
+  assert.equal(ruleStatus(t,null,now+9*86400000),'21 DTE · inside 21-day review window');
 });
 
 // @ts-ignore Browser module
@@ -153,4 +157,14 @@ test('paper journal sorts match the Live journal: six modes, NULLS LAST for open
   assert.deepEqual(ids('ticker_asc'), ['P-4', 'P-3', 'P-1', 'P-2', 'P-5'], 'case-insensitive');
   assert.deepEqual(ids('strategy_asc'), ['P-5', 'P-3', 'P-2', 'P-1', 'P-4'], 'cash-secured put before covered call');
   assert.equal(entries[0].id, 'P-5', 'the ledger order is untouched');
+});
+
+test('ETF close follows the early close, excludes Curb and expires at reopen',()=>{
+  const r={...put,source:'historical close',lastClose:true,ticker:'SPY',provider:'Robinhood',deltaSource:'reported',
+    expiration:'2026-12-28',bid:5.5,ask:5.6,asOf:'2026-11-27T18:00:03Z',quoteAt:'2026-11-27T18:14:59Z',retrievedAt:'2026-11-27T18:16:00Z'};
+  const at=Date.parse(r.retrievedAt);
+  assert.ok(checkPaper(r,a,at));
+  for (const quoteAt of ['2026-11-27T18:00:00Z','2026-11-27T18:15:01Z']) assert.equal(checkPaper({...r,quoteAt},a,at),null);
+  assert.equal(checkPaper({...r,ticker:'AAPL'},a,at),null);
+  assert.equal(checkPaper(r,a,Date.parse('2026-11-30T14:30Z')),null);
 });

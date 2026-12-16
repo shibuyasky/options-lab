@@ -222,7 +222,7 @@ async function batch(page,result,canTrade) {
     assert.ok(!rescanned.some(q=>q.ticker===r.ticker && q.kind===kind && q.expiration===r.expiration && q.strike===r.strike));
     await box.locator('summary').click();
     for(const name of ['Review at 21 DTE','Take profit at 50%'])assert.ok(await box.getByLabel(name).isChecked());
-    if(days<=21)assert.match(await box.innerText(),/Review now/);
+    if(days<=21)assert.match(await box.innerText(),/inside 21-day review window/);
     await assertPaper(page);
     assert.ok(canTrade());
     await box.getByRole('button',{name:call?'Simulate Called Away':'Simulate Assignment',exact:true}).click();
@@ -257,6 +257,60 @@ async function batch(page,result,canTrade) {
 }
 
 // Local only: the installed browser clock jumps past the 2-minute quote life, so every open trade raises a Stale quote alert.
+async function faultChecks(page) {
+  await tab(page,'paper');
+  const expected = await page.evaluate(async()=>{
+    const {createPaperLedger} = await import('/paperLedger.js');
+    const {setupManagement,markTrade} = await import('/paperManagement.js');
+    const {previewChain} = await import('/components/chainData.js');
+    const chain = previewChain('FAULT',null,100,Date.now());
+    const row = chain.puts.find(r=>r.strike===100);
+    const paper = createPaperLedger(11000);
+    const trade = {...row,id:'fault',ticker:'FAULT',source:'simulated',provider:chain.provider,
+      spot:94,asOf:chain.asOf,retrievedAt:chain.retrievedAt,profit:true,bid:Math.round(row.ask*210)/100};
+    if (!paper.record(trade)) throw Error('Seed rejected');
+    const t = paper.snapshot().trades[0];
+    paper.snapshot().markMarket(chain);
+    markTrade(t,row,chain);
+    const before = JSON.stringify(paper.snapshot());
+    const roll = {...trade,id:'costly',strike:200,expiration:'2099-01-01',bid:1,ask:1.1};
+    if (paper.close(t.id,row.ask,'today',roll) || JSON.stringify(paper.snapshot())!==before) throw Error('Roll mutated ledger');
+    paper.render = ()=>{};
+    const cockpit = setupManagement(paper,async()=>({quotes:[{symbol:'FAULT',price:100}]}),()=>true,()=>{},()=>{});
+    cockpit.refresh();
+    window.injectDrift = ()=>{
+      markTrade(t,{...row,ask:row.ask-.66},chain);
+      t.bid = (row.ask-.66)*2;
+      cockpit.refresh();
+    };
+    return Math.round(row.ask*100);
+  });
+  const alert = page.locator('#paper-attention article').filter({hasText:'FAULT'});
+  const drawer = page.locator('dialog.contract-review[open]');
+  const confirm = drawer.getByRole('button',{name:'Confirm paper close'});
+  async function open() {
+    const ask = amount((await alert.innerText()).match(/Ask ([$][0-9,.]+)/)[1]);
+    await alert.getByRole('button',{name:'Close',exact:true}).click();
+    await confirm.waitFor();
+    const debit = amount((await drawer.innerText()).match(/Est. debit ([$][0-9,.]+)/)[1]);
+    assert.equal(debit,expected);
+    return debit-Math.round(ask*100);
+  }
+  assert.equal(await open(),0);
+  await drawer.getByRole('button',{name:'Cancel'}).click();
+  await page.evaluate(()=>window.injectDrift());
+  assert.equal(await open(),66);
+  assert.match(await drawer.innerText(),/Alert .* → Current .*profit target no longer met/);
+  assert.ok(await confirm.isDisabled());
+  await drawer.getByRole('button',{name:'Review updated quote'}).click();
+  assert.ok(await confirm.isEnabled());
+  await page.clock.fastForward('03:00');
+  assert.ok(await confirm.isDisabled());
+  await confirm.evaluate(button=>button.onclick());
+  assert.ok(await drawer.isVisible());
+  await drawer.getByRole('button',{name:'Cancel'}).click();
+}
+
 async function manageQueue(page,result) {
   const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
   const ledger = async () => ({cash:await paperCash(page),reserved:await metric('Reserved cash'),realized:await metric('Realized Wheel P&L')});
@@ -320,6 +374,11 @@ async function manageQueue(page,result) {
     }
     await choices.first().getByRole('button',{name:'Review paper roll'}).click();
     await drawer.getByRole('button',{name:'Confirm paper roll'}).waitFor();
+    const updated = drawer.getByRole('button',{name:'Review updated quote'});
+    if (await updated.count()) {
+      assert.ok(await drawer.getByRole('button',{name:'Confirm paper roll'}).isDisabled());
+      await updated.click();
+    }
     const text = await drawer.innerText();
     const debit = cents(amount(text.match(/Est\. debit (\$[\d,.]+)/)[1]));
     const [,strike,,credit] = text.match(new RegExp(leg.r.kind+' · (\\$[\\d,.]+) · (\\d{4}-\\d{2}-\\d{2}) · Est\\. credit (\\$[\\d,.]+)'));
@@ -570,6 +629,7 @@ async function audit(browser,width) {
       await drawer.getByText('Check ex-dividend date',{exact:true}).waitFor();
       result.dividend=true;
     });
+    if(local)await step('Paper quote parity, $66 drift, rollback and expiry',()=>faultChecks(page));
     if(!result.fills.length)idea('Paper lifecycle','No eligible fills to reconcile with Journal or management rules.',
       'Keep a paper trade ID across screening, fill, alerts and the Trade Journal.',1);
     console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',result.eligible,'practice eligible',result.fills.length,'fills');

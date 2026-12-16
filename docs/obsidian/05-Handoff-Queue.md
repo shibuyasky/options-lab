@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-14
+updated: 2026-12-15
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -10,13 +10,14 @@ tags: [options-lab, handoff]
 
 **Code owner:** Codex · 2026-12-15 · post-audit hardening.
 
-**Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
+**Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] Verify authenticated partial account coverage and OPRA availability on Preview. Follow [[02-Auth-and-Preview]] before main.
 - [ ] J-qa · Signed in on Preview: Sync, then open Journal. Expect a provisional "Bought 300 shares (synced holdings)" for same-day GEMI changes, replaced next day by "Bought shares" with the note kept. Check the header note when a crypto sub-account exists · `wheelLedger.ts` `syncWithJournal`, `journal.ts`
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
@@ -34,6 +35,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-15 · Post-audit hardening and Paper fault injection. See [[04-Known-Issues-and-Changelog]]. Profit allocation remains deferred.
 - [x] 2026-12-14 · Claude · Journal sorting: six server sorts with a sort-bound keyset cursor, and a Sort select in the Live and Paper journals.
 - [x] 2026-12-14 · Claude · Auto-journal on broker sync (share fills, same-day provisional rows deduped by the official fill) plus Gemini Part 1 backend fixes (Robinhood 4:15 PM/skew, partial USD totals, tape throttle and BRK.B, reconnect paths, market-data freshness/ETF/backoff, autopilot Wheel gate, IV baseline bound).
 - [x] 2026-12-14 · Claude · Practice chains anchored to the real delayed spot (no hashed prices). Paper keeps the signed-in session state. Shared ticker/company autocomplete via `public/symbols.json` plus server search on Finder, Overview, Chain, Watchlist and Ctrl+K.

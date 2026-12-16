@@ -10,8 +10,8 @@ let listCount = 0;
 let directory = null, directoryRows = [];
 const names = new Map();
 export function loadDirectory() {
-  directory ??= fetch('/symbols.json', {cache: 'force-cache'})
-    .then(response => response.ok ? response.json() : [])
+  directory ??= fetch('/symbols.json')
+    .then(response => response.ok ? response.json() : Promise.reject())
     .then(rows => {
       directoryRows = (Array.isArray(rows) ? rows : []).map(([symbol, name, type]) => ({symbol, name, type: type ?? 'stock'}));
       return directoryRows;
@@ -129,11 +129,14 @@ export function attachTickerSuggest(input, {onPick} = {}) {
   input.maxLength = 40;
   let items = [], active = -1, timer, request, closeTimer;
 
+  let generation = 0;
   function cancel() {
+    generation++;
     clearTimeout(timer);
     request?.abort();
   }
   function close() {
+    cancel();
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
@@ -194,12 +197,13 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     const text = input.value.trim();
     if (!text) { close(); return; }
     // Instant: the local directory answers every keystroke, one letter included.
+    const version = generation;
     const local = localMatches(text);
     if (local.length) show(local);
     else if (!directoryRows.length) void loadDirectory().then(() => {
-      if (input.value.trim() === text && document.activeElement === input) show(localMatches(text));
+      if (version === generation && input.value.trim() === text && document.activeElement === input) show(localMatches(text));
     });
-    else close();
+    else show([]);
     // The server covers listings newer than the directory. One letter is left to the directory to spare the shared rate limit.
     if (text.length < 2) return;
     timer = setTimeout(async () => {
@@ -207,7 +211,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
       try {
         const result = await lookupSymbols(text, request.signal, {typeahead: true});
         // Drop late answers: the user kept typing, submitted, or left the field.
-        if (input.value.trim() !== text || document.activeElement !== input) return;
+        if (version !== generation || input.value.trim() !== text || document.activeElement !== input) return;
         if (result?.available) {
           const merged = rankMatches(text, [...localMatches(text, 20), ...result.suggestions]);
           if (merged.length) show(merged); else close();
@@ -216,7 +220,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     }, 130);
   });
   input.addEventListener('keydown', event => {
-    if (list.hidden) return;
+    if (list.hidden && event.key !== 'Escape') return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;

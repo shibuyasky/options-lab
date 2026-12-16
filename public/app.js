@@ -1,3 +1,4 @@
+let optionQuotes = false;
 import {accountLabel} from './formatters.js';
 import * as localQuotes from './robinhoodLocal.js';
 import {badge, busy, dataTable, dateLabel, emptyState, feedback, money, node, number, skeleton, timeLabel} from './ui.js';
@@ -254,6 +255,7 @@ async function renderSession(message, requestedView) {
     session = await response.json();
     if (signal.aborted) return;
     if (typeof session?.capabilities?.snaptrade !== 'boolean') throw new Error();
+    optionQuotes = session.mode === 'live' && session.authenticated && session.capabilities.optionQuotes === true;
     if (session.mode === 'demo') {
       const degraded = session.workspace.state === 'unavailable';
       const config = !session.authenticated && session.capabilities.signIn && await readConfig(signal, true);
@@ -393,7 +395,10 @@ async function brokerApi(path, method = 'GET', signal, body = {}) {
     const error = new Error(message || 'Could not complete the request. Try again.');
     error.data = payload?.data;
     error.status = response.status;
-    if (response.status === 429) error.retryAfter = Number(payload?.retryAfter ?? response.headers.get('Retry-After'));
+    if (response.status === 429) {
+      const retry = response.headers.get('Retry-After') ?? payload?.retryAfter;
+      error.retryAfter = Number(retry) || (Date.parse(retry)-Date.now())/1000;
+    }
     throw error;
   }
   return payload;
@@ -697,13 +702,13 @@ async function loadBrokerage(snapshot) {
     liveNet = null;
     const previousTheta = prevDailyTheta;
     recordPortfolioMovement(usd?.netLiquidity, null);
-    overview.render(portfolio.accounts, empty, usd);
+    overview.render(portfolio.accounts, empty, usd, optionQuotes);
     applyMovedOnlyFilter();
     updateConnectionStatus(portfolioConnected, usd?.syncedAt, usd?.balancesAsOf, usd?.positionsAsOf);
     // A sub-account without USD balances (e.g. a crypto wallet) is left out of the header totals; say which one.
     const excluded = usd?.partial ? usd.incompleteAccounts.map(a => a.name || 'One account').join(', ') : '';
     feedback(brokerStatus, [snapshot && portfolioConnected ? 'SnapTrade pull complete. Broker timestamps may lag.' : '',
-      excluded ? 'Totals exclude ' + excluded + ': no USD balances reported.' : ''].filter(Boolean).join(' '));
+      excluded ? 'Totals exclude ' + excluded + ': incomplete USD balances or broker timestamps.' : ''].filter(Boolean).join(' '));
     if (portfolio.accounts.length) {
       try {
         const {data} = await brokerApi('portfolio/telemetry', 'GET', signal);
@@ -1137,7 +1142,10 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
       reviewRoll:(current,row)=>paperDesk.reviewRoll(t,current,row)}));
   },
   referenceSpot(symbol) {
-    if (!paperWorkspace.hidden) return paper.snapshot().holdings.find(h => h.ticker === symbol)?.price;
+    if (!paperWorkspace.hidden) {
+      const mark = paper.snapshot().market.get(symbol);
+      return mark?.source === 'simulated' && Date.now()-Date.parse(mark.retrievedAt)<60000 ? mark.spot : undefined;
+    }
     return terminal.quotePrice(symbol);
   },
   onStage(draft) {

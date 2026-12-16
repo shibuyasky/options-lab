@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-ignore Browser module exercised directly by Node.
-import {liveNetLiquidity,markHoldings} from '../public/portfolioMarks.js';
+import {liveNetLiquidity,markHoldings,startPortfolioMarks} from '../public/portfolioMarks.js';
 test('market marks use real timestamped quotes without mutating broker holdings',()=>{
  const now=Date.now();
  const accounts=[{account:{name:'Broker'},positions:[
@@ -48,4 +48,29 @@ test('live net liquidity keeps an underlying at its synced value until every leg
  assert.deepEqual([partial.value,partial.marked,partial.total],[6082+50,1,3]);
  const full=liveNetLiquidity(6082,accounts,[{value:11000},{value:-900},{value:550}]);
  assert.deepEqual([full.value,full.marked],[6082+1000-600+50,3]);
+});
+
+test('OPRA is opt-in and 429/503 deadlines survive rerender',async t=>{
+  const element={append(){},replaceChildren(){}};
+  Object.defineProperty(globalThis,'document',{value:{createElement:()=>({...element})},configurable:true});
+  t.after(()=>{Reflect.deleteProperty(globalThis,'document');});
+  let now=1000,calls=0;
+  t.mock.method(Date,'now',()=>now);
+  t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:++calls===1 ? 429 : 503,headers:{'Retry-After':'120'}}));
+  const accounts=[{account:{name:'Test'},positions:[{kind:'option',currency:'USD',symbol:'AAPL270108C00100000'}]}];
+  async function render(enabled:boolean){
+    const stop=startPortfolioMarks(element,accounts,()=>{},enabled);
+    await new Promise(resolve=>setImmediate(resolve));
+    stop();
+  }
+  await render(false);
+  assert.equal(calls,0);
+  await render(true);
+  now+=90000;
+  await render(true);
+  assert.equal(calls,1);
+  now+=31000;
+  await render(true);
+  await render(true);
+  assert.equal(calls,2);
 });

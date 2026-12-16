@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-ignore Browser ES module
-import {parseWatchlist, radarRank, radarVerdict, scanRadar} from '../public/components/wheelRadar.js';
+import {parseWatchlist, radarRank, radarVerdict, scanRadar, readIvRanks} from '../public/components/wheelRadar.js';
 
 const now = Date.parse('2026-12-14T15:00:00Z');
 const row = (over = {}) => ({source: 'live', freshUntil: now + 60_000, monthly: 6, score: 80, ...over});
@@ -108,4 +108,20 @@ test('persistent expiration throttle marks only the affected ticker limited',asy
   });
   assert.deepEqual(limited,['A']);
   assert.ok(seen.includes('A'+dates[3]));
+});
+
+test('throttled overview symbols never load chains and retain their ordinal',async()=>{
+  const loaded:string[]=[], results:unknown[]=[];
+  const cooldown={resumeAt:0};
+  let calls=0;
+  const ranks=await readIvRanks(['B'],new AbortController().signal,async()=>{
+    calls++;
+    throw {status:429,retryAfter:calls===1 ? .001 : .1};
+  },cooldown);
+  assert.equal(calls,2);
+  assert.ok(cooldown.resumeAt>Date.now());
+  await scanRadar(['A','B'],async (ticker:string)=>{loaded.push(ticker);throw Error('unavailable');},
+    new AbortController().signal,(result:unknown)=>results.push(result),ranks,cooldown);
+  assert.deepEqual(loaded,['A']);
+  assert.deepEqual(radarRank(results,now).map((r:any)=>[r.ticker,r.status]),[['A','error'],['B','limited']]);
 });

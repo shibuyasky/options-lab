@@ -65,13 +65,16 @@ const currencyOf = (value?: string | null) => value?.trim().toUpperCase() || 'Un
 
 // Account balances are independent of mark-to-market analytics. Never present
 // cash plus a partial list of positions as the broker's reported net equity.
-// A sub-account with no USD balance at all (e.g. Robinhood Crypto: empty balances, no as-of time) cannot report USD equity.
-// It is left out of the totals and listed in incompleteAccounts instead of blanking every total. An account that does
-// report a USD balance but leaves a field empty still makes that total null.
 export function syncedUsd(accounts: BrokerPortfolio[]) {
   const usdBalance = (a: BrokerPortfolio) => !!a.balances?.some(b => !b.currency || currencyOf(b.currency) === 'USD');
-  const rows = accounts.filter(usdBalance);
-  const incomplete = accounts.filter(a => !usdBalance(a) &&
+  const candidates = accounts.filter(usdBalance).filter(a => {
+    const usd = a.balances?.filter(b => currencyOf(b.currency) === 'USD');
+    return usd?.length === 1 && numeric(usd[0].netValue) !== null;
+  });
+  const timed = (a: BrokerPortfolio) => [a.account?.dataFreshness?.balancesAsOf, a.account?.dataFreshness?.positionsAsOf]
+    .every(t => Number.isFinite(Date.parse(t ?? '')));
+  const rows = candidates.some(a => a.account?.dataFreshness) ? candidates.filter(timed) : candidates;
+  const incomplete = accounts.filter(a => usdBalance(a) ? !rows.includes(a) :
     (!a.balances?.length || (a.positions ?? []).some(p => currencyOf(p.currency) === 'USD')));
   const sum = (values: (number | null)[]) => {
     if (!values.length || values.includes(null)) return null;
@@ -512,7 +515,7 @@ export function computePortfolioTelemetry(accounts: BrokerPortfolio[], now: numb
         currency, netLiquidity,
         optionsBuyingPower: completePower ? buyingPower.total : null,
         buyingPowerSource: completePower ? buyingPower.generic ? 'includes-broker-buying-power' : 'broker-options-buying-power' : null,
-        cashReservePct: capital.cashAccounts === capital.accountCount && capital.cash !== null && netLiquidity !== null
+        cashReservePct: (currency !== 'USD' || !synced.partial) && capital.cashAccounts === capital.accountCount && capital.cash !== null && netLiquidity !== null
           ? percent(capital.cash, netLiquidity) : null,
         dailyThetaDecay: greeks.theta, vegaPerIvPoint: greeks.vega, greeks,
         unestimatedOptionPositions: holdings.reduce((sum, row) => sum + row.unestimatedOptionPositions, 0),

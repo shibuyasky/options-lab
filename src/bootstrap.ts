@@ -1,3 +1,4 @@
+import {usesAlpaca} from './services/alpacaMarketData.ts';
 import {authConfig, identity} from './auth.ts';
 import {appPool} from './db.ts';
 import {canRead} from './risk.ts';
@@ -32,6 +33,9 @@ export async function bootstrap(cookie: string, paperRequested = false, {
     mode: live ? 'live' as const : 'demo' as const,
     user: user && {id: user.id, role: user.role},
     workspace: {name: live ? 'Brokerage workspace' : 'Paper workspace', state},
-    capabilities: {paper: true, signIn: Boolean(authConfig()), snaptrade: live && brokerConnectionConfigured()},
+    capabilities: {paper: true,
+      optionQuotes: live && usesAlpaca() && Boolean(process.env.ALPACA_MARKET_DATA_KEY?.trim() && process.env.ALPACA_MARKET_DATA_SECRET?.trim()) &&
+        (process.env.MARKET_DATA_ALLOWED_TENANT_IDS ?? '').split(',').some(id => id.trim() === user?.id),
+      signIn: Boolean(authConfig()), snaptrade: live && brokerConnectionConfigured()},
   };
 }

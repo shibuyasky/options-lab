@@ -1,11 +1,14 @@
 ---
 title: 02-Auth-and-Preview
-updated: 2026-12-14
+updated: 2026-12-15
 owner: shared
 tags: [options-lab, auth, deploy, snaptrade]
 ---
 
 # Auth, Preview and broker connections
+
+Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full` and test both connections. Verify the origin near `public/app.js:30` (currently `previewOrigin` at line 37) against the fixed Preview alias.
+
 [[00-Home]] · [[01-Architecture]] · deploy details in `docs/DEPLOYMENT.md`
 
 ## Origin and Auth0

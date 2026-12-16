@@ -1,7 +1,7 @@
 import {committed, decisionMetrics, portfolioImpact} from './portfolioImpact.js';
 import {node, money} from './ui.js';
 import {symbolName} from './tickerSuggest.js';
-import {calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
+import {closeReviewUntil, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
@@ -24,9 +24,9 @@ export function decisionPanel(r,account,dte = r.dte) {
   const {term,monthly,spread,confidence,score} = decisionMetrics(r,dte);
   const impact = portfolioImpact(r,account);
   const panel = node('div',undefined,'decision-panel');
-  const source = r.source === 'simulated' ? 'Practice model · simulated ' : r.lastClose ? 'Last close · ' : '';
+  const source = r.source === 'simulated' ? 'Modeled · ' : r.lastClose ? 'Last close · ' : '';
   panel.append(node('strong',percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),
-    node('span','Score '+score+'/100 · Capital committed '+(impact ? percent(impact.allocation) : 'Paper only')),
+    node('span','Score '+score+'/100'+(r.source === 'simulated' ? ' · IV Rank unknown · practice yield gate' : '')+' · Capital committed '+(impact ? percent(impact.allocation) : 'Paper only')),
     node('span','Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' · '+percent(spread)+' of mid')),
     node('span',source+'Liquidity confidence · '+confidence));
   const details = node('details');
@@ -114,8 +114,8 @@ function payoffPlot(spot, payoff) {
 }
 
 export function watchQuote(r, badge, confirm, message) {
-  if (r.source !== 'live' || r.lastClose) return;
-  const deadline = Math.min(r.freshUntil ?? Infinity,
+  if (r.source !== 'live' && !r.lastClose && r.source !== 'simulated') return;
+  const deadline = r.lastClose ? closeReviewUntil(r,Date.now()) : Math.min(r.freshUntil ?? Infinity,
     ...[r.quoteAt,r.asOf,r.retrievedAt].map(Date.parse).filter(Number.isFinite).map(t => t + QUOTE_MAX_AGE_MS));
   function expire() {
     badge.textContent = 'Stale quote';
@@ -124,7 +124,7 @@ export function watchQuote(r, badge, confirm, message) {
   }
   const delay = deadline - Date.now();
   if (!(delay > 0 && Number.isFinite(delay))) return expire();
-  badge.textContent = 'Live quote';
+  if (!r.lastClose && r.source === 'live') badge.textContent = 'Live quote';
   return setTimeout(expire,delay);
 }
 
@@ -178,8 +178,10 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
       slider.setAttribute('aria-valuetext',output.textContent);
     };
     slider.oninput();
+    const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
     preview.append(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
       metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',(put ? 'Buy ' : 'Sell ')+shares],
+        ['Total shares after assignment',owned+(put ? 1 : -1)*contracts*100],
         ['Remaining available cash',Number.isFinite(remaining) ? money(remaining) : 'Paper only'],['Spot',money(r.spot)]]));
     if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-r.bid)));
     const message = node('p');

@@ -8,6 +8,13 @@ const credit = t => cents(t.bid * units(t));
 export function createPaperLedger(start = 100000) {
   const journal = [], lots = [], marks = new Map();
   let cash = cents(start), realized = 0;
+  const market = new Map();
+  function markMarket({symbol,ticker,spot,dataSource,source,asOf,retrievedAt}) {
+    const key = symbol ?? ticker;
+    if (!key || !(spot > 0 && Number.isFinite(spot)) || ![asOf,retrievedAt].every(t=>Number.isFinite(Date.parse(t)))) return;
+    if (Date.parse(market.get(key)?.retrievedAt) > Date.parse(retrievedAt)) return;
+    market.set(key,{spot,source:dataSource ?? source,asOf,retrievedAt});
+  }
   function snapshot() {
     const trades = journal.filter(t => !t.settlement);
     const positions = new Map();
@@ -15,11 +22,11 @@ export function createPaperLedger(start = 100000) {
     for (const lot of lots) {
       const {ticker, remaining, locked, basis} = lot;
       if (!remaining) continue;
-      const h = positions.get(ticker) ?? {ticker, shares:0, available:0, cost:0, price:dollars(marks.get(ticker).price)};
+      const h = positions.get(ticker) ?? {ticker, shares:0, available:0, cost:0, price:market.get(ticker)?.spot ?? dollars(marks.get(ticker).price)};
       h.shares += remaining * 100;
       h.available += remaining - locked;
       h.cost += basis * remaining * 100;
-      if (remaining > locked) h.coverBasis = Math.max(h.coverBasis ?? 0, dollars(basis));
+      if (remaining > locked) h.coverBasis = Math.min(h.coverBasis ?? Infinity, dollars(basis));
       positions.set(ticker,h);
     }
     const holdings = [...positions.values()].map(({cost,...h}) => {
@@ -38,10 +45,11 @@ export function createPaperLedger(start = 100000) {
     return {cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
       optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
-      holdings, trades, journal:[...journal]};
+      holdings, trades, journal:[...journal], market, markMarket, coverLots};
   }
 
   function coverLots(ticker, strike, contracts) {
+    if (!Number.isSafeInteger(contracts) || contracts < 1 || !(strike > 0 && Number.isFinite(strike))) return null;
     const cover = [];
     for (const lot of lots) {
       if (lot.ticker !== ticker || lot.basis > cents(strike)) continue;
@@ -69,6 +77,7 @@ export function createPaperLedger(start = 100000) {
       for (const {lot,count} of t.cover) lot.locked += count;
     } else return false;
     cash += credit(t);
+    markMarket({...t,symbol:t.ticker});
     journal.unshift(t);
     return true;
   }
