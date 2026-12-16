@@ -65,7 +65,6 @@ function watchItem(symbol, onSelect) {
 }
 
 export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
-  byId('terminal-fonts').media = 'all';
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
     document.documentElement.style.setProperty('--header-height', header.offsetHeight + 'px');

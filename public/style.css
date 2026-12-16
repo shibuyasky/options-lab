@@ -24,7 +24,7 @@
 #riskout > div { display: grid; gap: .25rem; padding: .75rem; background: var(--inset); border-radius: .5rem; }
 .research-section td { white-space: nowrap; }
 .research-section > p { color: var(--muted); max-width: 80ch; }
-.research-section .big { font-family: var(--mono); }
+.research-section .big { font-family: var(--num); }
 .manual-research .research-nav { padding-inline: .5rem; }
 .manual-research .research-nav a { color: var(--mint); text-underline-offset: .3rem; }
 @media (max-width: 520px) {

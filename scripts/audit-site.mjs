@@ -178,6 +178,21 @@ try{
         (i && cell.getBoundingClientRect().left<cells[i-1].getBoundingClientRect().right-1));
     })()`);
     if(overlap)addError(where,'Account mode hidden or KPI values overlap');
+    // Typography: Inter from 'self', no heavy small text, no sub-12px text, numbers never in monospace.
+    const type=await evaluate(String.raw`(() => {
+      const out=[];
+      if(![...document.fonts].some(f=>f.family.replace(/"/g,'')==='Inter'&&f.status==='loaded'))out.push('self-hosted Inter not loaded');
+      for(const el of document.querySelectorAll('body *')){
+        if(!el.offsetWidth || el.closest('svg, canvas, .tc-canvas, kbd, code') || ![...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim()))continue;
+        const cs=getComputedStyle(el), size=parseFloat(cs.fontSize), weight=Number(cs.fontWeight), label=el.tagName.toLowerCase()+(el.className&&typeof el.className==='string'?'.'+el.className.split(' ')[0]:'')+' "'+el.textContent.trim().slice(0,24)+'"';
+        if(weight>=700&&size<=14)out.push('weight '+weight+' at '+size+'px: '+label);
+        if(size>0&&size<11.9)out.push(size+'px text: '+label);
+        if(/monospace|JetBrains/.test(cs.fontFamily))out.push('monospace: '+label);
+        if(out.length>5)break;
+      }
+      return out;
+    })()`);
+    if(type.length)addError(where,'Typography: '+type.join(' | '));
     if(!preview && process.env.AUDIT_SCREENSHOTS==='1'){
       await wait(160);
       const clip={x:0,y:await evaluate('window.scrollY'),width:mobile?390:1440,height:mobile?844:900,scale:mobile ? .5 : .72};
