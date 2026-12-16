@@ -1,13 +1,39 @@
-// Cash, reserves and lot costs stay in integer cents. Each lot unit represents 100 shares.
+// Cash, reserves and lot costs stay in integer cents. Lot quantities and locks are counted in individual shares.
 const cents = amount => Math.round(amount * 100);
 const dollars = amount => amount / 100;
 const units = t => t.contracts * 100;
 const proceeds = t => cents(t.strike) * units(t);
 const credit = t => cents(t.bid * units(t));
 
+import {allocate} from './profitAllocator.js';
+import {quotesFresh,calendarDays} from './components/optionMath.js';
+
+// Vertical prices and risk limits use integer cents for the whole position.
+export function vertical(draft,now=Date.now()) {
+  const {legs,snapshot:chain,symbol}=draft;
+  if (!chain || !Number.isFinite(chain.spot) || chain.spot<=0 || !['simulated','live'].includes(chain.dataSource) || chain.symbol!==symbol || !quotesFresh(chain,now) ||
+      legs.length!==2 || draft.stock?.shares || calendarDays(chain.expiration,now)<=0) return null;
+  const buy=legs.find(l=>l.side==='buy'), sell=legs.find(l=>l.side==='sell');
+  if (!buy || !sell || !['CALL','PUT'].includes(buy.kind) || buy.kind!==sell.kind ||
+      !(buy.strike>0 && sell.strike>buy.strike) || !Number.isSafeInteger(buy.qty) || buy.qty<1 || buy.qty!==sell.qty) return null;
+  const kind=buy.kind, contracts=buy.qty, side=kind==='PUT'?chain.puts:chain.calls;
+  for (const leg of legs) {
+    const quote=side.find(q=>q.strike===leg.strike && q.kind===kind && q.expiration===chain.expiration);
+    if (!quote || leg.expiration!==chain.expiration || (quote.multiplier??100)!==100 || leg.source!==chain.dataSource ||
+        quote.bid!==leg.bid || quote.ask!==leg.ask || !(quote.bid>0 && quote.ask>=quote.bid) ||
+        !quotesFresh({...chain,asOf:quote.quoteAt,retrievedAt:quote.quoteAt},now)) return null;
+  }
+  const units=contracts*100, width=(cents(sell.strike)-cents(buy.strike))*units;
+  const cost=(cents(buy.ask)-cents(sell.bid))*units, mark=(cents(buy.bid)-cents(sell.ask))*units;
+  const reserve=kind==='PUT'?width:0, loss=reserve+cost;
+  if (![width,cost,mark,loss].every(Number.isSafeInteger) || loss<=0 || loss>=width || mark>cost) return null;
+  const key=[symbol,kind,chain.expiration,buy.strike,sell.strike].join(' / ');
+  return {key,ticker:symbol,kind,contracts,source:chain.dataSource,low:buy.strike,high:sell.strike,spot:chain.spot,cost,mark,reserve,loss};
+}
+
 export function createPaperLedger(start = 100000) {
-  const journal = [], lots = [], marks = new Map();
-  let cash = cents(start), realized = 0;
+  const spreads = [], stockFills = [], journal = [], lots = [], marks = new Map();
+  let cash = cents(start), realized = 0, closed = 0;
   const market = new Map();
   function markMarket({symbol,ticker,spot,dataSource,source,asOf,retrievedAt}) {
     const key = symbol ?? ticker;
@@ -22,16 +48,17 @@ export function createPaperLedger(start = 100000) {
     for (const lot of lots) {
       const {ticker, remaining, locked, basis} = lot;
       if (!remaining) continue;
-      const h = positions.get(ticker) ?? {ticker, shares:0, available:0, cost:0, price:market.get(ticker)?.spot ?? dollars(marks.get(ticker).price)};
-      h.shares += remaining * 100;
+      const h = positions.get(ticker) ?? {ticker, shares:0, lockedShares:0, available:0, cost:0, price:market.get(ticker)?.spot ?? dollars(marks.get(ticker).price)};
+      h.shares += remaining;
+      h.lockedShares += locked;
       h.available += remaining - locked;
-      h.cost += basis * remaining * 100;
+      h.cost += basis * remaining;
       if (remaining > locked) h.coverBasis = Math.min(h.coverBasis ?? Infinity, dollars(basis));
       positions.set(ticker,h);
     }
     const holdings = [...positions.values()].map(({cost,...h}) => {
       value += cents(h.price) * h.shares;
-      return {...h,basis:dollars(cost / h.shares)};
+      return {...h,available:Math.floor(h.available/100),basis:dollars(cost / h.shares)};
     });
     const missingBeta = new Set(positions.keys());
     for (const trade of trades) {
@@ -42,8 +69,14 @@ export function createPaperLedger(start = 100000) {
       if (Number.isFinite(trade.theta)) theta -= trade.theta * units(trade);
       missingBeta.add(trade.ticker);
     }
-    return {cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
-      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized),
+    for (const position of spreads) {
+      if (position.closed) continue;
+      reserved += position.reserve;
+      liability -= position.mark;
+      optionPnl += position.mark-position.cost;
+    }
+    return {stockFills:[...stockFills],spreads:[...spreads],cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
+      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), sweep:dollars(Math.max(0,Math.min(realized,closed))),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
       holdings, trades, journal:[...journal], market, markMarket, coverLots};
   }
@@ -51,12 +84,13 @@ export function createPaperLedger(start = 100000) {
   function coverLots(ticker, strike, contracts) {
     if (!Number.isSafeInteger(contracts) || contracts < 1 || !(strike > 0 && Number.isFinite(strike))) return null;
     const cover = [];
+    let needed = contracts*100;
     for (const lot of lots) {
       if (lot.ticker !== ticker || lot.basis > cents(strike)) continue;
-      const count = Math.min(contracts,lot.remaining-lot.locked);
+      const count = Math.min(needed,lot.remaining-lot.locked);
       if (count) cover.push({lot,count});
-      contracts -= count;
-      if (!contracts) return cover;
+      needed -= count;
+      if (!needed) return cover;
     }
     return null;
   }
@@ -116,6 +150,8 @@ export function createPaperLedger(start = 100000) {
     else if (old.kind === 'CALL') for (const {lot,count} of old.cover) lot.locked -= count;
     cash = after;
     realized += pnl;
+    if (next) next.cyclePnl = (old.cyclePnl ?? 0)+pnl;
+    else closed += (old.cyclePnl ?? 0)+pnl;
     return old.settlement;
   }
 
@@ -133,24 +169,85 @@ export function createPaperLedger(start = 100000) {
       if (!previous || at > previous.at || (at === previous.at && journal.indexOf(t) < journal.indexOf(previous.trade))) {
         marks.set(t.ticker,{at,trade:t,price:cents(t.spot)});
       }
-      lots.push({ticker:t.ticker,remaining:t.contracts,locked:0,basis,entry:cents(t.strike)});
+      lots.push({ticker:t.ticker,remaining:units(t),locked:0,carry:t.cyclePnl ?? 0,basis,entry:cents(t.strike)});
       Object.assign(event,{type:'Assigned',basis:dollars(basis)});
     } else {
       if (t.cover.some(({lot,count}) => lot.locked < count || lot.remaining < count)) return false;
       let stock = amount, premium = credit(t);
       for (const {lot,count} of t.cover) {
-        stock -= lot.entry * count * 100;
-        premium += (lot.entry - lot.basis) * count * 100;
+        stock -= lot.entry * count;
+        premium += (lot.entry - lot.basis) * count;
+        releaseCarry(lot,count);
         lot.remaining -= count;
         lot.locked -= count;
       }
       cash += amount;
       if (!lots.some(lot => lot.ticker === t.ticker && lot.remaining)) marks.delete(t.ticker);
       realized += stock + premium;
+      closed += stock + premium;
       Object.assign(event,{type:'Called away',stock:dollars(stock),premium:dollars(premium),pnl:dollars(stock+premium)});
     }
     t.settlement = Object.freeze(event);
     return t.settlement;
   }
-  return {record,assign,snapshot,coverLots,close};
+  function releaseCarry(lot,count) {
+    const carry = Math.round(lot.carry*count/lot.remaining);
+    lot.carry -= carry;
+    closed += carry;
+  }
+
+  function stock(ticker,quantity,price) {
+    const unit = cents(price), amount = unit*quantity;
+    if (typeof ticker !== 'string' || !/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker) ||
+        !Number.isSafeInteger(quantity) || !quantity || !Number.isFinite(price) || unit<=0 ||
+        !Number.isSafeInteger(amount) || !Number.isSafeInteger(cash-amount)) return false;
+    if (quantity>0) {
+      if (amount>cents(snapshot().power)) return false;
+      lots.push({ticker,remaining:quantity,locked:0,entry:unit,basis:unit,carry:0});
+    } else {
+      const free = lots.filter(l=>l.ticker===ticker && l.remaining>l.locked);
+      let needed = -quantity;
+      if (free.reduce((sum,l)=>sum+l.remaining-l.locked,0)<needed) return false;
+      for (const lot of free) {
+        const count = Math.min(needed,lot.remaining-lot.locked);
+        const gain = (unit-lot.basis)*count;
+        realized += gain;
+        closed += gain;
+        releaseCarry(lot,count);
+        lot.remaining -= count;
+        needed -= count;
+        if (!needed) break;
+      }
+    }
+    cash -= amount;
+    const time = new Date().toISOString();
+    stockFills.unshift({ticker,quantity,price:dollars(unit),confirmedAt:time});
+    markMarket({ticker,spot:dollars(unit),asOf:time,retrievedAt:time,source:'simulated'});
+    return true;
+  }
+  function spread(draft,preset,now=Date.now()) {
+    const quote=vertical(draft,now);
+    if (!quote) return false;
+    const current=spreads.find(p=>!p.closed && p.key===quote.key);
+    if (current) {
+      if (current.source!==quote.source || current.contracts!==quote.contracts ||
+          cash+quote.mark<cents(snapshot().reserved)-current.reserve) return false;
+      const pnl=quote.mark-current.cost;
+      current.closed=true;
+      current.pnl=dollars(pnl);
+      cash+=quote.mark;
+      realized+=pnl;
+      closed+=pnl;
+      return true;
+    }
+    const account=snapshot();
+    const budget=allocate(account,preset,draft.ivRank)[quote.kind==='CALL'?2:3];
+    const committed=spreads.filter(p=>!p.closed && p.kind===quote.kind).reduce((sum,p)=>sum+p.loss,0);
+    const total=spreads.filter(p=>!p.closed).reduce((sum,p)=>sum+p.loss,0);
+    if (quote.loss+total>cents(account.sweep) || quote.loss+committed>cents(budget) || quote.loss>cents(account.power)) return false;
+    cash-=quote.cost;
+    spreads.push(quote);
+    return true;
+  }
+  return {record,assign,snapshot,coverLots,close,stock,spread};
 }

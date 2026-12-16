@@ -33,7 +33,7 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   const filter = elements['paper-ticker'];
   const sell = elements['paper-call'];
   const cash = () => (elements['paper-summary'].children[0] as [string, string][])
-    .find(([label]) => label === 'Paper cash')![1];
+    .find(([label]) => label === 'Available cash')![1];
   const ledger = () => JSON.stringify(elements['paper-results'].children);
   assert.equal(cash(), '100000');
   assert.deepEqual(filter.children, [{text:'All holdings',value:''}], 'no seeded holdings');
@@ -44,7 +44,8 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   const put = (id: number) => run("paper.record({id:"+id+",ticker:'NVDA',kind:'PUT',strike:150,bid:4,delta:-.25,theta:-.05,expiration:'2027-01-15'})");
   assert.equal(put(2), true);
   assert.equal(put(2), false, 'one fill per id');
-  assert.equal(cash(), '100400');
+  assert.equal(accounts.at(-1)!.cash, 100400);
+  assert.equal(cash(), '85400');
   assert.match(ledger(), /Sold cash-secured put/);
   assert.deepEqual(JSON.parse(run("JSON.stringify((({power,net,reserved,missingBeta})=>({power,net,reserved,missingBeta}))(paper.snapshot()))")),
     {power: 85_400, net: 100_000, reserved: 15_000, missingBeta: ['NVDA']});

@@ -3,7 +3,7 @@ import {contractSize} from './optionMath.js';
 
 export const presets = [
   ['cash-secured-put', 'Cash-Secured Put'], ['covered-call', 'Covered Call'],
-  ['bull-put-spread', 'Bull Put Spread'], ['bear-call-spread', 'Bear Call Spread'],
+  ['bull-call-spread', 'Bull Call Spread'], ['bull-put-spread', 'Bull Put Spread'], ['bear-call-spread', 'Bear Call Spread'],
   ['iron-condor', 'Iron Condor'], ['collar', 'Collar'], ['long-strangle', 'Long Strangle'],
 ];
 
@@ -38,7 +38,12 @@ export function selectPreset(id, chain) {
   const stock = {shares: ['covered-call', 'collar'].includes(id) ? contractSize : 0, basis: spot};
   const buy = contract => ({contract, side: 'buy'});
   const sell = contract => ({contract, side: 'sell'});
+  const debitLong = target(chain.calls.filter(c=>above.some(s=>s.strike>c.strike && s.bid>0 &&
+    c.ask>s.bid && c.ask-s.bid<s.strike-c.strike)), 'buy', .55, spot);
+  const debitShort = debitLong && target(above.filter(s=>s.strike>debitLong.strike && debitLong.ask>s.bid &&
+    debitLong.ask-s.bid<s.strike-debitLong.strike),'sell',.25,spot+move);
   const structures = {
+    'bull-call-spread': [buy(debitLong),sell(debitShort)],
     'cash-secured-put': [sell(put)],
     'covered-call': [sell(call)],
     'bull-put-spread': [buy(wing(below, spreadPut, -1)), sell(spreadPut)],

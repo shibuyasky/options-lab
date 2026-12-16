@@ -1,0 +1,66 @@
+@font-face {font-family: Inter; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/inter-latin-400-normal.woff2') format('woff2');}
+@font-face {font-family: Inter; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/inter-latin-500-normal.woff2') format('woff2');}
+@font-face {font-family: Inter; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/inter-latin-600-normal.woff2') format('woff2');}
+
+:root {
+  --ink:#f1f5f9; --muted:#94a3b8; --line:rgba(148,163,184,.14);
+  font-synthesis-weight:none; -webkit-font-smoothing:antialiased;
+}
+body, body * {
+  font-family:'Inter Variable',Inter,system-ui,-apple-system,'Segoe UI',sans-serif !important;
+  font-variant-numeric:tabular-nums lining-nums !important;
+  font-feature-settings:'tnum' 1,'lnum' 1,'zero' 0;
+}
+body, .chip, label {font-weight:400}
+td, [role=tab], .watch-item {font-weight:500}
+h1,h2,h3,h4,strong,b,button {font-weight:600}
+.watch-item:hover {background:#192638}
+#paper-workspace,#terminal-home,.stack-tabs,.watch-strip {
+  width:100%; max-width:1520px; margin-inline:auto; padding-inline:24px;
+}
+#paper-summary .payoff-metrics {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:0;
+  background:linear-gradient(115deg,#122134,#0d1624); border:1px solid var(--line); border-radius:14px;
+}
+#paper-summary .payoff-metrics > div {padding:12px 16px; border:0; background:none; min-width:0}
+#paper-summary dt {color:var(--muted);font-size:12px}
+#paper-summary dd {margin:4px 0 0; white-space:nowrap; font-size:14px; font-weight:500}
+#paper-summary div:nth-child(-n+4) dd {font-size:clamp(18px,2vw,30px);font-weight:600}
+#paper-reserve {display:block;width:22%;margin-left:26%;height:6px;accent-color:#5eead4}
+#paper-attention,.desk-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-block:8px}
+#paper-attention h2 {font-size:14px;color:#5eead4}
+#paper-attention.attention h2 {color:#fbbf24}
+.paper-alert {flex-basis:100%}
+.table-scroll thead th {position:sticky;top:0;z-index:1;background:#101c2c}
+@media(max-width:760px) {
+  #paper-workspace,#terminal-home,.stack-tabs,.watch-strip {padding-inline:12px}
+  #paper-summary .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #paper-summary .payoff-metrics > div {padding:10px}
+  #paper-summary .payoff-metrics > div:nth-child(3),#paper-summary .payoff-metrics > div:nth-child(4) {grid-row:3}
+  #paper-reserve {width:42%;margin-left:54%}
+}
+body small, body .wheel-sort-glyph, body .ticker-suggest .ticker-suggest-tag {font-size:12px}
+#paper-workspace dialog {background:#101c2c;color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(460px,94vw);padding:24px}
+#paper-workspace dialog::backdrop {background:#020617bf}
+#paper-workspace dialog input {width:100%}
+#paper-workspace dialog button {min-height:40px}
+#paper-workspace dialog form {display:grid;gap:8px}
+#paper-workspace .impact-warning {color:#fbbf24}
+.wheel-radar td > details {display:inline-block;vertical-align:middle;margin:4px}
+.review-radar .ticket-metrics .decision-panel {padding:4px;gap:4px}
+.review-radar .ticket-metrics .decision-panel details:not([open]) {flex-basis:auto}
+.review-radar .ticket-metrics .decision-panel summary {min-height:32px;padding:4px 8px}
+.review-radar .review-details summary {min-height:32px;padding-block:4px}
+.wheel-note, .wheel-ranked-table td {word-break:normal;overflow-wrap:normal}
+.strike-alignment {display:block;color:#5eead4}
+@media(min-width:1024px) {
+  #wheel-radar-results tr[data-status] td:last-child {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+  #wheel-radar-results tr[data-status] td:last-child button {width:auto}
+  #wheel-radar-results tr[data-status] td:last-child .review-mobile {display:none}
+  .review-radar .ticket-metrics .decision-panel:has(details[open]) {max-height:82px;overflow-y:auto;overscroll-behavior:contain}
+}
+
+.tc-hud .tc-up { color: #00e599 }
+.tc-hud .tc-down { color: #ff3b69 }
+.tc-canvas { background: linear-gradient(#080e18,#050911); height:460px }
+@media(max-width:700px){ .tc-canvas { height:320px } }

@@ -413,8 +413,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         const action = node('button','Review trade','button-primary');
         action.type = 'button';
         action.onclick = () => paperDesk.openReview(row);
+        const details = node('details');
+        details.append(node('summary','Metrics'),decisionPanel(row),cardDetails(row));
         tr.lastElementChild.append(node('span','Live · '+row.dte+' DTE · Credit '+usd(row.bid*100)+' · Reserve '+usd(row.strike*100)+
-          ' · Δ '+row.delta.toFixed(3),'review-mobile'),decisionPanel(row),cardDetails(row),action);
+          ' · Δ '+row.delta.toFixed(3),'review-mobile'),details,action);
       }
       table.tBodies[0].append(tr);
     }
@@ -515,7 +517,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         const ivRanks = await readIvRanks(tickers, controller.signal, api, cooldown);
         marketRanks = ivRanks;
         // Same gate as the Radar: a known IV Rank outside 30–70 is out; unknown stays in and is flagged on its row.
-        survivors = tickers.filter(ticker => !Number.isFinite(ivRanks.get(ticker)) || (ivRanks.get(ticker) >= 30 && ivRanks.get(ticker) <= 70));
+        survivors = tickers.filter(ticker => {
+          const rank=ivRanks.get(ticker);
+          return !rank?.rateLimited && (!Number.isFinite(rank) || (rank>=30 && rank<=70));
+        });
       }
       marketNote = `Screened ${screen.universe.toLocaleString('en-US')} stocks · top ${tickers.length} ${rankName}` +
         (cash > 0 ? ` priced ≤ ${usd(Math.floor(cash / 100))}` : '') + (mode === 'live' ? ` · ${survivors.length} with IV Rank 30–70 or unknown.` : '.');
@@ -756,7 +761,9 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   stage.addEventListener('click', async () => {
     if (!analytics || draft.pending.size || chain?.dataSource === 'close') return;
     const snapshot = analytics;
-    const staged = {symbol, spot: chain.spot, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
+    const vol=context?.overview?.info.volatility;
+    const staged = {symbol, spot: chain.spot, snapshot:draft.chains.get(draft.legs[0]?.expiration),
+      ivRank:vol && vol.analyticsSource!=='simulated' && Date.now()-context.overview.at<quoteTtl ? vol.ivRank : null, legs: draft.legs.map(leg => ({...leg})), stock: {...draft.stock},
       strategy: presets.find(([key]) => key === draft.preset)?.[1] ?? 'Custom strategy', analytics};
     const confirmed = await confirmAction({title: 'Stage strategy for review?',
       description: `${staged.symbol} · ${staged.strategy} · ${staged.legs.length} option legs. The staged ticket will show the leg details and estimated collateral.`,
@@ -794,5 +801,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   function selectTicker(ticker) {
     if (ticker !== symbol) onSymbol(ticker);
   }
-  return {open, setMode, setSymbol, selectTicker, inspectWheel, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
+  function chartMove(symbol) {
+    if (!chain || chain.symbol!==symbol || (chain.dataSource==='live' && !quotesFresh(chain,Date.now()))) return null;
+    const amount=expectedMove(chain.spot,chainIv(chain),calendarDays(chain.expiration,Date.now()));
+    return amount ? {spot:chain.spot,amount,expiration:chain.expiration,modeled:chain.dataSource==='simulated'} : null;
+  }
+  return {chartMove, open, setMode, setSymbol, selectTicker, inspectWheel, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
 }

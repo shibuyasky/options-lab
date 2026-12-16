@@ -26,7 +26,7 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
   const optionClock=review?optionClose(symbol,clock):clock;
   const fresh=(time:string,option=false)=>{
     const age=(option?optionClock:clock)-Date.parse(time);
-    return now>=optionClock && age>=(option && optionClock!==clock ? 0 : -5_000) && age<=120_000;
+    return now>=optionClock && age>=(option && review ? 0 : -5_000) && age<=120_000;
   };
   if(!spot || spot<=0 || !Number.isFinite(Date.parse(asOf))) throw new QuoteConnectionError('Missing timestamped underlying price.');
   if(!fresh(asOf)) throw new QuoteConnectionError(review

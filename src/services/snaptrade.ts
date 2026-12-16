@@ -261,7 +261,7 @@ export async function syncBroker(c:PoolClient,tenantId:string,client=snaptradeCl
     if(staleSnapTradeUser(error)) throw Object.assign(new BrokerUnavailable('SnapTrade no longer recognizes this brokerage link. Reconnect to resume syncing.'),{reconnect:true});
     if(error instanceof BrokerUnavailable && (error.status===401 || error.status===403 || /disabled/i.test(error.detail ?? '') || noAccounts(error))) {
       const disabled=await disabledLink(client,auth).catch(()=>null);
-      if(disabled) throw Object.assign(
+      if(disabled || /disabled/i.test(error.detail ?? '')) throw Object.assign(
         new BrokerUnavailable('SnapTrade authorization disabled. Reconnect your brokerage to resume syncing.'),{reconnect:true});
     }
     throw error;

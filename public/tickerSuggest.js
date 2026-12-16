@@ -220,7 +220,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     }, 130);
   });
   input.addEventListener('keydown', event => {
-    if (list.hidden && event.key !== 'Escape') return;
+    if (list.hidden) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;

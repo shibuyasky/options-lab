@@ -54,8 +54,8 @@ export function permitted(method, url) {
   const u = new URL(url);
   if (method !== 'GET' || u.origin !== preview || u.username || u.password) return false;
   return ['/', '/api/auth/session', '/api/auth/config', '/api/market/chain',
-    '/api/market/tape','/api/market/overview','/api/market/symbols'].includes(u.pathname) ||
-    /^\/(?!api\/)[\w./-]+\.(?:js|css|ico|svg|woff2)$/.test(u.pathname) || u.pathname === '/symbols.json';
+    '/api/market/tape','/api/market/overview','/api/market/symbols','/api/market/chart'].includes(u.pathname) ||
+    /^\/(?!api\/)[\w./-]+\.(?:m?js|css|ico|svg|woff2)$/.test(u.pathname) || u.pathname === '/symbols.json';
 }
 
 export async function assertPaper(page) {
@@ -76,8 +76,7 @@ export async function tab(page, name) {
 }
 
 export async function paperCash(page) {
-  const metric = page.locator('#paper-summary dt').filter({hasText:/^Paper cash$/});
-  return amount(await metric.locator('..').locator('dd').innerText());
+  return amount(await page.locator('#paper-summary').getAttribute('data-cash'));
 }
 
 export async function holdings(page) {

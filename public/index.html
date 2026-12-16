@@ -5,14 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Options Lab</title>
   <meta name="theme-color" content="#070b14">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link id="terminal-fonts" rel="stylesheet" media="print" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/components/optionStrategyLab.css">
 <link rel="stylesheet" href="/autopilot.css">
   <script type="module" src="/app.js"></script>
   <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/astra.css">
 </head>
 <body>
   <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
@@ -101,35 +99,52 @@
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span class="market-heading-end"><span id="market-source">Simulated</span><button type="button" id="market-hide" class="market-close" aria-label="Hide chart" title="Hide chart (Esc)">×</button></span></div>
         <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
         <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
-        <div class="chart-controls"><label>Zoom <input id="chart-zoom" type="range" min="1" max="10" value="1"></label><small>Drag to pan when zoomed</small></div>
-        <div class="market-chart">
-          <svg id="market-chart" viewBox="0 0 540 170" preserveAspectRatio="none" role="img" aria-label="Price history">
-            <defs><linearGradient id="market-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-            <path class="market-grid" d="M0 12H540M0 60H540M0 108H540M0 156H540"/>
-            <path class="market-area"/><path class="market-line"/>
-          </svg>
-          <div class="market-axis" aria-hidden="true"><span id="market-axis-high">—</span><span id="market-axis-low">—</span></div>
-        </div>
+        <div id="market-price-chart"></div>
         <dl class="market-stats"><div><dt>Prev. close</dt><dd id="market-close">—</dd></div><div><dt>Day low</dt><dd id="market-low">—</dd></div><div><dt>Day high</dt><dd id="market-high">—</dd></div><div><dt>Updated</dt><dd id="market-time">—</dd></div></dl>
       </section>
     </div>
     <section id="paper-workspace" class="view" aria-labelledby="paper-heading" hidden>
-      <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
-      <p id="paper-outcome" role="status"></p>
       <header class="view-header">
         <div><h1 id="paper-heading" tabindex="-1">Paper workspace</h1>
         <p>Practice with a simulated portfolio. Changes last until you leave this workspace.</p></div>
         <button type="button" id="leave-paper">Return to live workspace or sign-in</button>
       </header>
       <div id="paper-summary"></div>
+      <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
+      <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
+      <div class="desk-actions">
+        <button id="paper-stock">Trade Stock</button>
+          <button type="button" id="paper-scan">Scan practice watchlist</button>
+          <button type="button" id="paper-journal-toggle" aria-expanded="false">Trade Journal</button>
+        <button id="paper-profit">Profit Reinvestment</button>
+        <button id="paper-reset">Reset $100k</button>
+      </div>
+      <details class="data-card"><summary>Portfolio stress at expiration</summary>
+        <label>Market shock <input type="range" min="-20" max="20" value="0" id="paper-shock"></label>
+        <output id="paper-stress"></output>
+      </details>
+      <dialog id="paper-stock-dialog" aria-label="Trade stock">
+        <form id="paper-lookup"><label>Ticker or company<input id="paper-symbol" autocomplete="off" required></label><button>Get quote</button></form>
+        <p id="paper-quote" role="status"></p>
+        <label>Shares<input type="number" id="paper-shares" value="100" min="1" step="1"></label>
+        <div class="desk-actions"><button id="paper-lot">+100 sh</button><button id="paper-ten">10%</button><button id="paper-twenty">20%</button></div>
+        <div class="desk-actions"><button id="paper-buy">Buy</button><button id="paper-sell">Sell</button><button id="paper-cancel">Cancel</button></div>
+      </dialog>
+      <dialog id="paper-allocation" aria-label="Profit reinvestment">
+        <label>Closed profit allocation<select id="paper-preset"></select></label><div id="paper-buckets"></div>
+        <p>Illustrative allocation only. Cash assumes 4.39% annually. Unverified IV Rank keeps credit spread funds in cash.</p>
+        <p class="impact-warning">Crisis Magnet · overlapping downside</p>
+        <button id="paper-done">Done</button>
+      </dialog>
+      <p id="paper-outcome"  role="status"></p>
+
       <p id="paper-equity-note">Start with $100,000 cash. Net liquidity includes shares at the underlying price from the put ticket and deducts the last buyback asks. Exposure at risk is stock value plus reserved cash divided by net liquidity. Assignment is a manual simulation, even out of the money.</p>
       <section id="paper-desk" class="result-stack">
-        <h2>Paper Wheel · one contract</h2>
+        <h2>Paper Wheel</h2>
         <p>Practice uses simulated prices and modeled Greeks. Reported quotes require authorized market access. Fills and alerts stay in this session.</p>
         <div class="section-heading">
           <label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
-          <button type="button" id="paper-scan">Scan practice watchlist</button>
-          <button type="button" id="paper-journal-toggle" aria-expanded="false">Trade Journal</button>
+
         </div>
         <p id="paper-notice" role="status"></p>
         <div id="paper-candidates"></div>

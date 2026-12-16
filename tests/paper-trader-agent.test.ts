@@ -15,7 +15,7 @@ const chain={provider:'Test only',symbol:'ABC',dataSource:'live',spot:55,expirat
   puts:[quote],calls:[call],asOf:timestamp,retrievedAt:timestamp};
 
 test('paper agent only permits same-Preview read-only assets, public session and quote reads',()=>{
-  for(const p of ['/','/app.js','/styles.css','/api/auth/session','/api/market/chain?symbol=ABC']){
+  for(const p of ['/','/app.js','/styles.css','/vendor/lightweight-charts.mjs','/api/auth/session','/api/market/chain?symbol=ABC','/api/market/chart?symbol=ABC&interval=5m']){
     assert.ok(permitted('GET',preview+p));
     assert.equal(permitted('POST',preview+p),false);
   }

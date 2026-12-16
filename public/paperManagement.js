@@ -154,7 +154,8 @@ export function setupManagement(paper,api,active,render,changed) {
       dialog.append(banner,review);
     }
     footer.append(action('Cancel',cancel),confirm);
-    dialog.append(node('small','Buyback quote · '+current.quoteAt+(next ? ' · Sale quote · '+next.quoteAt : '')),message,footer);
+    const stamp = iso => new Date(iso).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';
+    dialog.append(node('small','Buyback quote · '+stamp(current.quoteAt)+(next ? ' · Sale quote · '+stamp(next.quoteAt) : '')),message,footer);
   }
   async function manage(t,mode,alert) {
     if (!has(t)) return;
@@ -163,11 +164,16 @@ export function setupManagement(paper,api,active,render,changed) {
     open(mode,t);
     const status = node('p','Refreshing quotes…');
     dialog.append(status);
-    let referenceSpot;
+    const snapshot = paper.snapshot().market.get(t.ticker);
+    const reuse = t.source === 'simulated' && snapshot?.source === 'simulated' &&
+      freshMark(t) !== null && snapshot.asOf === t.latest?.asOf;
+    let referenceSpot = reuse ? snapshot.spot : undefined;
     const load = expiration => loadChain({api,mode:t.source === 'simulated' ? 'paper' : 'live',
       symbol:t.ticker,referenceSpot,expiration,signal});
     try {
       const first = await load(t.expiration);
+      // A modeled repricing must not extend the lifetime of its underlying.
+      if (reuse) Object.assign(first,{asOf:snapshot.asOf,retrievedAt:snapshot.retrievedAt});
       if (signal.aborted || !has(t)) return;
       const rate = chains => wheelDecision(chains,t.kind,Date.now()).rows;
       const current = rate([first]).find(r=>r.expiration === t.expiration && r.strike === t.strike);
@@ -247,7 +253,7 @@ export function setupManagement(paper,api,active,render,changed) {
     const account = paper.snapshot();
     const alerts = attention(account.trades);
     queue.replaceChildren(node('h2','Needs Attention · '+alerts.length));
-    if (!alerts.length) queue.append(node('p','No triggered alerts.'));
+    queue.classList.toggle('attention',alerts.length>0);
     for (const {t,days,reason,quote} of alerts) {
       const card = node('article',undefined,'paper-alert');
       const buttons = actions(t,quote);
@@ -259,12 +265,13 @@ export function setupManagement(paper,api,active,render,changed) {
       card.append(node('strong',label(t)+' · '+days+' DTE'),node('p',(t.held ? 'Resurfaced after Hold · ' : '')+reason),buttons);
       queue.append(card);
     }
-    const shares = account.holdings.reduce((n,h)=>n+h.shares-h.available*100,0);
     const released = account.journal.reduce((sum,t)=>sum+(t.kind === 'PUT' && ['Closed','Rolled'].includes(t.settlement?.type) ? t.strike*100*t.contracts : 0),0);
-    queue.append(metricGrid([['Realized P&L',money(account.realized)],['Released Collateral (gross puts)',money(released)]]));
-    queue.append(node('h3','Portfolio Exposure'),metricGrid([['Cash available',money(account.power)],
-      ['Stock exposure',money(account.value)],['Shares committed',shares],
-      ['% at risk',account.net > 0 ? ((account.value+account.reserved)*100/account.net).toFixed(1)+'%' : '—']]));
+    const risk = account.net > 0 ? (account.value+account.reserved)/account.net : null;
+    const meter = node('meter');
+    meter.setAttribute('aria-label','Portfolio risk');
+    meter.value = risk ?? 1;
+    queue.append(node('span','Portfolio risk '+(risk===null ? 'unavailable' : (risk*100).toFixed(1)+'%')),meter);
+    if (released) queue.append(node('span','Released Collateral (gross puts) '+money(released)));
     const now = Date.now();
     if (account.trades.length) timer = setTimeout(refresh,Math.min(60000,...account.trades.map(t=>
       markExpiry(t)-now).filter(ms=>ms>0)));

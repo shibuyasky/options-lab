@@ -549,6 +549,22 @@ async function audit(browser,width) {
       if(result.net!==start && !await page.locator('#paper-equity-note').isVisible())idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
         'Explain how starting cash and the preloaded portfolio combine, or offer a cash-only reset.');
     },true);
+    if(local) await step('Stock round trip and allocation',async()=>{
+      for(const side of ['buy','sell']){
+        await page.click('#paper-stock');
+        await page.fill('#paper-symbol','AAPL');
+        await page.click('#paper-lookup button');
+        await page.fill('#paper-shares','100');
+        await page.click('#paper-'+side);
+        await page.locator('#paper-stock-dialog').waitFor({state:'hidden'});
+        assert.equal(await paperCash(page),side==='buy'?start-23118:start);
+      }
+      await page.click('#paper-profit');
+      await page.selectOption('#paper-preset',{label:'Balanced Hybrid'});
+      await page.keyboard.press('Escape');
+      page.once('dialog',dialog=>dialog.accept());
+      await page.click('#paper-reset');
+    },true);
     await page.locator('#paper-ticker').selectOption('');
     const positions=await holdings(page);
     const symbols=[...new Set(['NVDA',...positions.map(p=>p.ticker),...PRACTICE_WATCHLIST])].slice(0,6);

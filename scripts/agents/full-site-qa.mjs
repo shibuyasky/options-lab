@@ -1,0 +1,64 @@
+import {spawn} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+import {readFile,rm} from 'node:fs/promises';
+
+export function inspect(){
+  const errors=new Set(), ids=new Set(), range=document.createRange();
+  for(const e of document.querySelectorAll('[id]')){
+    if(ids.has(e.id)) errors.add('duplicate #'+e.id);
+    ids.add(e.id);
+  }
+  for(const e of document.body.querySelectorAll('*')){
+    const r=e.getBoundingClientRect();
+    if(!r.width || !r.height || (r.width<=1 && r.height<=1 && getComputedStyle(e).clipPath==='inset(50%)') || !e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) continue;
+    const s=getComputedStyle(e), size=parseFloat(s.fontSize);
+    const label=[e,e.parentElement,e.parentElement?.parentElement,e.closest('table')].filter(Boolean)
+      .map(x=>x.id || x.classList[0] || x.localName).join('/')+' '+Math.round(r.width)+'x'+Math.round(r.height);
+    const fail=reason=>errors.add(reason+' '+label+' '+e.textContent.trim().slice(0,45));
+    if(e.matches('img') && e.complete && !e.naturalWidth || e.matches('svg') && !e.querySelector('path,use,circle,line,rect,polyline,polygon,text,ellipse')) fail('broken graphic');
+    if(innerWidth>=1024 && e.matches('td,th') && !e.closest('.tv-lightweight-charts') && r.height>95) fail('tall cell');
+    if(e.clientWidth && e.scrollWidth>e.clientWidth+2 && !['auto','scroll'].includes(s.overflowX) && e.matches('button,td,th,table,dialog,[class*=badge],[class*=card],[class*=drawer]')) fail('overflow');
+    if(s.display.includes('flex') || s.display.includes('grid')){
+      const boxes=[];
+      for(const child of e.children){
+        if(['fixed','absolute'].includes(getComputedStyle(child).position)) continue;
+        const b=child.getBoundingClientRect();
+        if(!b.width || !b.height) continue;
+        if(boxes.some(a=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>2 && Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>2)) fail('overlap');
+        boxes.push(b);
+      }
+    }
+    for(const node of e.childNodes){
+      if(node.nodeType!==3 || !node.data.trim()) continue;
+      range.selectNodeContents(node);
+      if(![...range.getClientRects()].some(b=>b.width && b.height)) continue;
+      const t=node.data;
+      if(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d/.test(t)) fail('ISO');
+      if(size<11) fail('small');
+      if(size<=13 && +s.fontWeight>=700) fail('heavy');
+      if(/\d/.test(t) && (e.closest('td,th,[class*=metric],[class*=price],strong') || /[$%]/.test(t)) &&
+        (!s.fontFamily.includes('Inter') || !s.fontVariantNumeric.includes('tabular-nums'))) fail('numeric font');
+      for(const m of t.matchAll(/(?<!\d)[+$-]?\d[\d,.]*%?|\p{L}+/gu)){
+        range.setStart(node,m.index);range.setEnd(node,m.index+m[0].length);
+        const rects=[...range.getClientRects()].filter(a=>a.width);
+        if(rects.some(a=>Math.abs(a.top-rects[0].top)>2)) fail('wrap');
+        if(!e.matches('.sr-only') && s.overflowX==='hidden' && rects.some(a=>a.right>r.right+2 || a.left<r.left-2)) fail('clip');
+      }
+    }
+  }
+  return [...errors];
+}
+
+if(import.meta.url===pathToFileURL(process.argv[1]).href){
+  const results=await Promise.all([1920,1440,1024,390].map(async width=>{
+    const file='dist/audit/qa-'+width+(width===390?'-mobile':'')+'.json';
+    await rm(file,{force:true});
+    const env={...process.env,QA_WIDTH:String(width),AUDIT_PREVIEW_URL:'',WHEEL_QUOTE_FILE:''};
+    const child=spawn(process.execPath,['scripts/audit-site.mjs',...(width===390?['--mobile']:[])],{env,stdio:['ignore','ignore','inherit']});
+    const code=await new Promise(resolve=>child.on('close',resolve));
+    const result=JSON.parse(await readFile(file,'utf8'));
+    console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
+    return code!==0 || !result.checks.length || result.errors.length;
+  }));
+  if(results.some(Boolean)) process.exitCode=1;
+}

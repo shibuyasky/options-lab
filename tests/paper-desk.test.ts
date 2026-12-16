@@ -102,7 +102,7 @@ test('review revalidates at confirm, hands one exact position to Paper and match
   assert.equal(account.journal.length,1);
   for(const key of ['ticker','expiration','kind','strike','bid'] as const)
     assert.equal(account.trades[0][key],put[key]);
-  const covered=reviewValues(call,{...a,net:20000,coverLots:()=>[{lot:{basis:11400},count:1}]});
+  const covered=reviewValues(call,{...a,net:20000,coverLots:()=>[{lot:{basis:11400},count:100}]});
   assert.equal(covered.remaining,11100);
   assert.equal(covered.payoff(140),1200);
 });

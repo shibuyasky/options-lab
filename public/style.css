@@ -15,7 +15,7 @@
 .research-import, .research-controls { display: flex; flex-wrap: wrap; gap: .7rem; align-items: end; }
 .research-import > label { flex: 1 1 14rem; }
 .research-section .check-label { min-height: 2.75rem; }
-.research-section .big { font-size: 1.25rem; font-weight: 690; }
+.research-section .big { font-size: 1.25rem; font-weight: 600; }
 .research-section .good { color: var(--positive); }
 .research-section .warn { color: var(--warning); }
 .research-section img { max-width: min(100%, 16rem); max-height: 12rem; margin: .4rem; }

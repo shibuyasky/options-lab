@@ -66,7 +66,7 @@ export function reviewValues(r, account) {
   const put = r.kind === 'PUT';
   const contracts = r.contracts ?? 1;
   const cover = !put && account.coverLots?.(r.ticker,r.strike,contracts);
-  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(100*contracts) : undefined;
+  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(10000*contracts) : undefined;
   const credit = Math.round(r.bid * 100) * contracts;
   const reserve = put ? r.strike * 100 * contracts : 0;
   const allocation = account.net > 0 ? committed(r) / account.net * 100 : null;
@@ -131,6 +131,8 @@ export function watchQuote(r, badge, confirm, message) {
   if (!r.lastClose && r.source === 'live') badge.textContent = 'Live quote';
   return setTimeout(expire,delay);
 }
+
+import {sizeContracts} from './paperSizer.js';
 
 export function createReview({selectTicker, inspect, eligible, fill}) {
   const dialog = node('dialog', undefined, 'contract-review');
@@ -218,7 +220,20 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
       ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
       [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*r.bid)],
       ...greeks(r)]),decisionPanel(r,account,dte),preview,times,message,actions);
-    dialog.showModal();
+    if (account.trades) {
+      const {count,reason}=sizeContracts(r,account);
+      const controls=node('div',undefined,'desk-actions');
+      const step=(label,n)=>{
+        const button=node('button',label);
+        button.disabled=n<1 || (n>contracts && !eligible({...r,contracts:n}));
+        button.onclick=()=>open({...r,contracts:n},account,origin);
+        return button;
+      };
+      controls.append(step('−',contracts-1),node('strong',contracts+' contracts'),step('+',contracts+1),
+        step('Suggested '+count,count),node('small',reason));
+      header.after(controls);
+    }
+    if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
   }
   return {open,clear,get selectedContract(){return selection.selectedContract;}};

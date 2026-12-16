@@ -10,6 +10,7 @@ Clear AUDIT_PREVIEW_URL and WHEEL_QUOTE_FILE for the local suite in your process
 3. npm run build
 4. npm run audit:site (1440px)
 5. npm run audit:mobile (390px)
+6. npm run qa:full (1920, 1440, 1024, 390)
 Inspect both new reports under dist/audit. Cross-check the exercised / and /research/ routes, every workspace tab, browser fetches against API handlers, and relevant regression tests. Look for console exceptions, unhandled rejections, unexpected HTTP 4xx/5xx, NaN/undefined/null rendered text, sign-in and Preview alias failures, unsafe callback or CSRF origin handling, missing demo labels, overlapping or overflowing layouts, stale stock or option quotes surviving the two-minute gate, and stale balances mislabeled as current. Flag gaps in unexercised paths separately. Never call a mock run live verification.
 Return a severity-ranked Critical / High / Medium / Low list with file:line, reproduction, impact and suggested fix for each defect, plus total error count, each command exit, fresh pass/fail/skip counts, viewports tested, and any coverage gaps. Do not report a pass if a command failed, output is missing or stale, or an unresolved error remains. The parent fixes issues and requests two independent consecutive zero-error runs.
 """

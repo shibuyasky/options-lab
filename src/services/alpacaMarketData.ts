@@ -136,6 +136,13 @@ export function createAlpacaMarketData(env=process.env, fetcher:typeof fetch=fet
       return bid===null||ask===null||bid>ask||!asOf?[]:[{symbol,bid,ask,asOf,dataSource:'live' as const,provider:'Alpaca OPRA'}];
     });
   }
-  return {stocks,chain,optionQuotes};
+  /** Raw SIP stock bars (one page, up to 10,000) for the price chart. */
+  async function stockBars(symbol:string, timeframe:string, start:string) {
+    const data=await get<{bars?:Record<string,{t:string;o:number;h:number;l:number;c:number;v:number}[]>}>(
+      '/v2/stocks/bars',{symbols:symbol,timeframe,start,limit:'10000',feed:'sip',adjustment:'raw',sort:'asc'},false,15000);
+    const rows=data?.bars?.[symbol];
+    return Array.isArray(rows)?rows:[];
+  }
+  return {stocks,chain,optionQuotes,stockBars};
 }
 export const alpacaMarketData=createAlpacaMarketData();

@@ -311,7 +311,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
       element.state = state;
     },
     showStack(name: string) {stacks.push(name); return true;},
-    paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
+    robinhoodSelected: () => false, paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
     resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, csp: tool, strategyBuilder: tool,
     localQuotes: {async restore(){return false;}},
     portfolioInsights: tool, wheelTracker: tool, tradeTicket: tool, workspaceTabs: tool,
