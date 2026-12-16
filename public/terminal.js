@@ -312,7 +312,7 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
       for (const [label,id] of [['Scan Market','scan'],['Open Journal','journal-toggle'],['Reset Paper','reset'],['Trade Stock','stock']]) {
         commands.push({label,detail:'Paper',run:()=>{
           byId('stack-tab-paper').click();
-          if (id!=='journal-toggle' || byId('paper-journal').hidden) byId('paper-'+id).click();
+          byId('paper-'+id).click();
           if (id==='journal-toggle') byId('paper-journal').scrollIntoView();
         }});
       }
@@ -320,6 +320,10 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
       if (buy) commands.unshift({label:query,detail:'Review simulated order',run:()=>{
         byId('stack-tab-paper').click();
         byId('paper-stock').click();
+        byId('paper-stocks').click();
+        byId('paper-shares').value='100';
+        for(const key of ['side','unit','order']) byId('paper-'+key).selectedIndex=0;
+        byId('paper-side').dispatchEvent(new Event('change'));
         byId('paper-symbol').value=buy[1].toUpperCase();
         byId('paper-lookup').requestSubmit();
       }});

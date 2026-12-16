@@ -33,7 +33,7 @@ export function vertical(draft,now=Date.now()) {
 
 export function createPaperLedger(start = 100000) {
   const spreads = [], stockFills = [], journal = [], lots = [], marks = new Map();
-  let cash = cents(start), realized = 0, closed = 0;
+  let cash = cents(start), realized = 0, closed = 0, distributed = 0;
   const market = new Map();
   function markMarket({symbol,ticker,spot,dataSource,source,asOf,retrievedAt}) {
     const key = symbol ?? ticker;
@@ -76,7 +76,7 @@ export function createPaperLedger(start = 100000) {
       optionPnl += position.mark-position.cost;
     }
     return {stockFills:[...stockFills],spreads:[...spreads],cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
-      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), sweep:dollars(Math.max(0,Math.min(realized,closed))),
+      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), sweep:dollars(Math.max(0,Math.min(realized,closed)-distributed)),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
       holdings, trades, journal:[...journal], market, markMarket, coverLots};
   }
@@ -196,13 +196,18 @@ export function createPaperLedger(start = 100000) {
     closed += carry;
   }
 
-  function stock(ticker,quantity,price) {
-    const unit = cents(price), amount = unit*quantity;
+  function stock(ticker,quantity,price,budget) {
+    const before=realized, unit = cents(price), amount = unit*quantity;
     if (typeof ticker !== 'string' || !/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker) ||
         !Number.isSafeInteger(quantity) || !quantity || !Number.isFinite(price) || unit<=0 ||
         !Number.isSafeInteger(amount) || !Number.isSafeInteger(cash-amount)) return false;
     if (quantity>0) {
       if (amount>cents(snapshot().power)) return false;
+      if (budget!=null) {
+        const committed=spreads.filter(p=>!p.closed&&!p.long).reduce((n,p)=>n+p.loss,0);
+        if (ticker!=='SPY'||!Number.isFinite(budget)||amount>cents(budget)||amount+committed>cents(snapshot().sweep)) return false;
+        distributed+=amount;
+      }
       lots.push({ticker,remaining:quantity,locked:0,entry:unit,basis:unit,carry:0});
     } else {
       const free = lots.filter(l=>l.ticker===ticker && l.remaining>l.locked);
@@ -221,12 +226,24 @@ export function createPaperLedger(start = 100000) {
     }
     cash -= amount;
     const time = new Date().toISOString();
-    stockFills.unshift({ticker,quantity,price:dollars(unit),confirmedAt:time});
+    stockFills.unshift({ticker,quantity,pnl:quantity<0?dollars(realized-before):null,price:dollars(unit),confirmedAt:time});
     markMarket({ticker,spot:dollars(unit),asOf:time,retrievedAt:time,source:'simulated'});
     return true;
   }
   function spread(draft,preset,now=Date.now()) {
-    const quote=vertical(draft,now);
+    let quote=vertical(draft,now);
+    const {legs,snapshot:chain,symbol}=draft;
+    if (legs.length===1 && chain && symbol===chain.symbol && quotesFresh(chain,now) &&
+        ['live','simulated'].includes(chain.dataSource) && calendarDays(chain.expiration,now)>0) {
+      const {kind,strike,qty:contracts,side}=legs[0];
+      const row=(kind==='CALL'?chain.calls:chain.puts)?.find(r=>r.kind===kind && r.strike===strike && r.expiration===chain.expiration);
+      if (!row || row.multiplier!==100 || side!=='buy' || !(row.ask>0 && row.bid>=0 && row.bid<=row.ask) ||
+          !Number.isSafeInteger(contracts) || contracts<1 || !quotesFresh({...chain,asOf:row.quoteAt,retrievedAt:row.quoteAt},now)) return false;
+      const cost=cents(row.ask)*contracts*100;
+      if (!Number.isSafeInteger(cost) || cost<=0) return false;
+      quote={key:[symbol,kind,chain.expiration,strike].join(' / '),ticker:symbol,long:true,low:strike,
+        kind,contracts,source:chain.dataSource,spot:chain.spot,cost,mark:cents(row.bid)*contracts*100,reserve:0,loss:cost};
+    }
     if (!quote) return false;
     const current=spreads.find(p=>!p.closed && p.key===quote.key);
     if (current) {
@@ -234,6 +251,8 @@ export function createPaperLedger(start = 100000) {
           cash+quote.mark<cents(snapshot().reserved)-current.reserve) return false;
       const pnl=quote.mark-current.cost;
       current.closed=true;
+      current.closedAt=new Date(now).toISOString();
+      current.mark=quote.mark;
       current.pnl=dollars(pnl);
       cash+=quote.mark;
       realized+=pnl;
@@ -241,10 +260,15 @@ export function createPaperLedger(start = 100000) {
       return true;
     }
     const account=snapshot();
+    if (quote.loss>cents(account.power)) return false;
+    if (!quote.long) {
     const budget=allocate(account,preset,draft.ivRank)[quote.kind==='CALL'?2:3];
-    const committed=spreads.filter(p=>!p.closed && p.kind===quote.kind).reduce((sum,p)=>sum+p.loss,0);
-    const total=spreads.filter(p=>!p.closed).reduce((sum,p)=>sum+p.loss,0);
-    if (quote.loss+total>cents(account.sweep) || quote.loss+committed>cents(budget) || quote.loss>cents(account.power)) return false;
+    const committed=spreads.filter(p=>!p.closed && !p.long && p.kind===quote.kind).reduce((sum,p)=>sum+p.loss,0);
+    const total=spreads.filter(p=>!p.closed && !p.long).reduce((sum,p)=>sum+p.loss,0);
+    if (quote.loss+total>cents(account.sweep) || quote.loss+committed>cents(budget)) return false;
+    }
+    quote.expiration=chain.expiration;
+    quote.confirmedAt=new Date(now).toISOString();
     cash-=quote.cost;
     spreads.push(quote);
     return true;

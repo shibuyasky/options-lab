@@ -3,7 +3,14 @@ import {pathToFileURL} from 'node:url';
 import {readFile,rm} from 'node:fs/promises';
 
 export function inspect(){
+  const paper=document.getElementById('paper-workspace');
   const errors=new Set(), ids=new Set(), range=document.createRange();
+  if(paper?.offsetWidth){
+    const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
+    const panels=paper.querySelectorAll('[data-desk]:not([hidden])');
+    if(tabs.length!==5||panels.length!==1||panels[0].dataset.desk!==selected?.dataset.paper)errors.add('Paper tab and panel disagree');
+    if(document.documentElement.scrollWidth>innerWidth)errors.add('Paper viewport overflow');
+  }
   for(const e of document.querySelectorAll('[id]')){
     if(ids.has(e.id)) errors.add('duplicate #'+e.id);
     ids.add(e.id);

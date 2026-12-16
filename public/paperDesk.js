@@ -1,6 +1,5 @@
 import {vertical} from './paperLedger.js';
-import {tickerForm} from './tickerSuggest.js';
-import {presets,allocate} from './profitAllocator.js';
+import {setupPanels} from './paperPanels.js';
 import {stress} from './paperSizer.js';
 import {setupManagement, markTrade, freshMark} from './paperManagement.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
@@ -76,6 +75,7 @@ export async function candidates(h, account, reported, api, signal, selected) {
   signal.throwIfAborted();
   referenceSpot = first.spot;
   const closed = reported && isLastClose(first);
+  if(reported&&!closed&&first.dataSource==='delayed')return {rows:[],delayed:first};
   if (!(reported ? first.dataSource === 'live' || closed : first.dataSource === 'simulated')) throw Error('Wrong source');
   const {chains:loaded, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
   signal.throwIfAborted();
@@ -119,8 +119,8 @@ const PAPER_STRATEGY = {PUT:'Cash-secured put', CALL:'Covered call'};
  */
 export function sortPaperJournal(entries, sort = 'date_desc') {
   const pnl = t => Number.isFinite(t.settlement?.pnl) ? t.settlement.pnl : null;
-  const [key, dir] = {date_desc:[t => t.opened,-1], date_asc:[t => t.opened,1], pnl_desc:[pnl,-1], pnl_asc:[pnl,1],
-    ticker_asc:[t => t.ticker?.toUpperCase() ?? null,1], strategy_asc:[t => PAPER_STRATEGY[t.kind]?.toLowerCase() ?? null,1]}[sort];
+  const [key, dir] = {date_desc:[t => t.confirmedAt ?? t.opened,-1], date_asc:[t => t.opened,1], pnl_desc:[pnl,-1], pnl_asc:[pnl,1],
+    ticker_asc:[t => t.ticker?.toUpperCase() ?? null,1], strategy_asc:[t => (t.strategy??PAPER_STRATEGY[t.kind])?.toLowerCase() ?? null,1]}[sort];
   const newerFirst = sort === 'date_asc' ? -1 : 1; // Index 0 is the newest fill.
   return entries.map((t,i) => ({t,i,k:key(t) ?? null})).sort((a,b) =>
     (a.k === null || b.k === null ? (a.k === null) - (b.k === null) : a.k < b.k ? -dir : a.k > b.k ? dir : 0) ||
@@ -148,6 +148,10 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const journalSort = journalSortSelect(), journalBody = node('div');
+  const tickerFilter=node('select'),strategyFilter=node('select'),csv=node('button','Export CSV');
+  tickerFilter.setAttribute('aria-label','Journal ticker');
+  strategyFilter.setAttribute('aria-label','Journal strategy');
+  tickerFilter.onchange=strategyFilter.onchange=render;
   journalSort.addEventListener('change', render);
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
   let controller, refreshDecisions;
@@ -193,79 +197,30 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
   }
-  const shock = el('shock'), stock = el('stock-dialog'), symbol = el('symbol'), shares = el('shares');
+  const shock=el('shock');
   function simulate() {
     const result = stress(paper.snapshot(),Number(shock.value)/100);
     el('stress').value = shock.value+'% · Net liquidity '+money(result.net)+' · Puts assigned '+result.assigned+
       ' · Calls exercised '+result.called+' · Cash shortfall '+money(result.shortfall);
   }
   shock.oninput = simulate;
-  let quote, request;
-  function invalidate() {
-    request?.abort();
-    quote = null;
-    el('quote').textContent = '';
-    el('buy').disabled=el('sell').disabled=true;
+  const preset=setupPanels({paper,api,active,render,onPositionChange,checkPaper});
+  let authorized=false;
+  el('results').addEventListener('click',e=>{
+    const b=e.target.closest('[data-order]');
+    if(b)preset.trade(b.dataset.ticker,b.dataset.order==='call'?1:-1,b.dataset.order==='sell');
+  });
+
+  el('practice').onclick=()=>{source.value='paper';source.dispatchEvent(new Event('change'))};
+  function fallback(reason){
+    el('fallback').hidden=false;
+    el('reason').textContent=reason+' Reported chains require authorized Alpaca or Robinhood data. Practice uses underlying stock prices and modeled options.';
+    feedback(notice,'');
   }
-  symbol.addEventListener('input',invalidate);
-  tickerForm(el('lookup'),symbol,async ticker=>{
-    invalidate();
-    symbol.value=ticker;
-    request=new AbortController();
-    const {signal}=request;
-    try {
-      const tape=await api('market/tape?symbols='+encodeURIComponent(ticker),'GET',signal);
-      if (signal.aborted || !stock.open) return;
-      const row=tape.quotes.find(q=>q.symbol===ticker);
-      if (!Number.isFinite(row?.price) || row.price<=0) throw Error();
-      quote={ticker,price:row.price,until:Date.now()+60000};
-      el('quote').textContent=ticker+' · '+money(row.price)+' · '+(row.dataSource ?? tape.dataSource ?? 'Delayed')+' · simulated fill';
-      el('buy').disabled=el('sell').disabled=false;
-    } catch {
-      if (!signal.aborted) el('quote').textContent='Quote unavailable. Try again.';
-    }
-  },{note:text=>el('quote').textContent=text});
-  el('stock').onclick=()=>{
-    invalidate();
-    symbol.value='';
-    shares.value='100';
-    stock.showModal();
-    symbol.focus();
-  };
-  el('cancel').onclick=()=>stock.close();
-  stock.onclose=invalidate;
-  el('lot').onclick=()=>shares.value=Number(shares.value)+100;
-  for (const [name,pct] of [['ten',.1],['twenty',.2]]) el(name).onclick=()=>{
-    if (quote) shares.value=Math.floor(paper.snapshot().power*pct/quote.price);
-  };
-  for (const side of ['buy','sell']) el(side).onclick=()=>{
-    if (!active() || !quote || quote.ticker!==symbol.value || Date.now()>=quote.until) {
-      invalidate();
-      el('quote').textContent='Refresh the quote before trading.';
-      return;
-    }
-    if (!shares.checkValidity() || !paper.stock(quote.ticker,Number(shares.value)*(side==='buy'?1:-1),quote.price)) {
-      el('quote').textContent='Check share quantity, free cash and unlocked shares.';
-      return;
-    }
-    stock.close();
-    review.clear();
-    onPositionChange(quote.ticker);
-    render();
-    el('outcome').textContent='Paper '+side+' · '+shares.value+' '+quote.ticker+' at '+money(quote.price);
-  };
-  const preset=el('preset');
-  for (const name of Object.keys(presets)) preset.append(node('option',name));
-  preset.onchange=()=>{
-    const amounts=allocate(paper.snapshot(),preset.value,null);
-    el('buckets').replaceChildren(metricGrid(['T-Bills / Cash','SPY','Bull Call Debit Spread','Guarded Bull Put'].map((name,i)=>[name,money(amounts[i])])));
-  };
-  el('profit').onclick=()=>{preset.onchange();el('allocation').showModal();};
-  el('done').onclick=()=>el('allocation').close();
   el('reset').onclick=()=>{
     if (!confirm('Clear all Paper positions and history and restore $100,000?')) return;
     paper.open();
-    reset(!source.querySelector('option[value="reported"]').disabled);
+    reset(authorized);
     render();
   };
   const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
@@ -276,7 +231,12 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     const {trades,journal:entries} = account;
     cockpit.refresh();
     management.replaceChildren();
-    if (trades.length) management.append(node('h3','Manage open paper trades'));
+    if (!trades.length&&!account.spreads.some(p=>!p.closed)) management.append(node('p','No open contracts.'),button('Search Options →',()=>preset.trade('',0)),button('Scan Watchlist →',()=>el('scan').click()));
+    for(const p of account.spreads.filter(p=>!p.closed)){
+      const line=node('div',undefined,'desk-actions');
+      line.append(node('span',p.key+' · '+(p.long?'Long':'Vertical')+' × '+p.contracts+' · '+calendarDays(p.expiration,Date.now())+' DTE · Entry '+money(p.cost/100)+' · Last mark '+money(p.mark/100)+' · P&L '+money((p.mark-p.cost)/100)),button('Close',()=>preset.closePosition(p)));
+      management.append(line);
+    }
     for (const t of trades) {
       const box = node('details');
       box.dataset.trade = t.id;
@@ -298,8 +258,8 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
         render();
         feedback(notice, t.id + ' · ' + rules(t) + ' saved. Alerts only.');
       }), node('p', 'Last ask ' + money(t.mark) + ' · buyback target ≤ ' + money(Math.floor(t.bid * 50 + 1e-8)/100) +
-        ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + t.markAt));
-      box.append(cockpit.actions(t));
+        ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + new Date(t.markAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET'));
+      box.append(node('p','Short × '+t.contracts+' · '+calendarDays(t.expiration,Date.now())+' DTE · Entry '+money(t.bid)+' · Mark '+money(t.mark)+' · P&L '+money((t.bid-t.mark)*100*t.contracts)),cockpit.actions(t));
       box.append(button(t.kind === 'PUT' ? 'Simulate Assignment' : 'Simulate Called Away', () => {
         if (!active()) return;
         const event = paper.assign(t.id,marketDay(Date.now()));
@@ -314,19 +274,34 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       }));
       management.append(box);
     }
-    // The sort control stays attached across renders so it keeps focus.
-    if (journal.firstChild !== journalSort) journal.replaceChildren(journalSort, journalBody);
-    journalSort.hidden = !entries.length;
-    journalBody.replaceChildren(entries.length ? dataTable('Paper Trade Journal',
-      ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source','Settlement'],sortPaperJournal(entries,journalSort.value).map(t =>
-        [t.rolledFrom ? t.id+' ← '+t.rolledFrom : t.id,t.opened,label(t),money(credit(t)),t.settlement ? 'Released' : t.kind === 'PUT' ? money(t.strike*100*t.contracts) : t.contracts*100+' shares',
-          rules(t),modeName(t),t.settlement ? settlementText(t.settlement) : 'Open'])) :
-      node('p','No Wheel fills this session.'));
-    if (account.stockFills.length) journalBody.append(dataTable('Stock fills',['Ticker','Shares','Price','Confirmed ET'],
-      account.stockFills.map(t=>[t.ticker,t.quantity,money(t.price),new Date(t.confirmedAt).toLocaleString('en-US',{timeZone:'America/New_York'})])));
-    if (account.spreads.length) journalBody.append(dataTable('Vertical spreads',['Contract','Qty','Max loss','Status'],
-      account.spreads.map(p=>[p.key,p.contracts,money(p.loss/100),p.closed?'Closed · '+money(p.pnl):'Open · restage to close'])));
-
+    const deskEntries=entries.map(t=>({...t,strategy:PAPER_STRATEGY[t.kind],cells:[
+      t.rolledFrom?t.id+' ← '+t.rolledFrom:t.id,t.opened,label(t),money(credit(t)),t.settlement?'Released':t.kind==='PUT'?money(t.strike*100*t.contracts):t.contracts*100+' shares',
+      rules(t),modeName(t),t.settlement?settlementText(t.settlement):'Open']}));
+    for(const t of [...account.stockFills,...account.spreads]){
+      const stock=t.quantity!=null;
+      const strategy=stock?(t.quantity>0?'Buy stock':'Sell stock'):(t.long?'Long ':'Bull ')+t.kind+(t.long?'':' spread');
+      const opened=new Date(t.confirmedAt).toLocaleString('en-US',{timeZone:'America/New_York'});
+      deskEntries.push({...t,strategy,opened,settlement:{pnl:t.pnl},cells:[strategy,opened,stock?t.ticker+' × '+Math.abs(t.quantity):t.key+' × '+t.contracts,
+        money(stock?-t.price*t.quantity:-t.cost/100),stock||t.closed?'—':money(t.reserve/100),'—',stock?'Paper':t.source,
+        Number.isFinite(t.pnl)?'Realized '+money(t.pnl):stock?'Filled':'Open']});
+    }
+    const settled=deskEntries.filter(t=>Number.isFinite(t.settlement?.pnl));
+    const stats=metricGrid([['Total trades',deskEntries.length],['Win rate',settled.length?(100*settled.filter(t=>t.settlement.pnl>0).length/settled.length).toFixed(1)+'%':'—'],
+      ['Realized P&L',money(account.realized)],['Commissions / fees','$0.00']]);
+    for(const [field,key] of [[tickerFilter,'ticker'],[strategyFilter,'strategy']]){
+      const previous=field.value;
+      field.replaceChildren(new Option('All '+key+'s',''),...[...new Set(deskEntries.map(t=>t[key]))].map(v=>new Option(v,v)));
+      field.value=previous; if(field.selectedIndex<0)field.selectedIndex=0;
+    }
+    const list=sortPaperJournal(deskEntries.filter(t=>(!tickerFilter.value||t.ticker===tickerFilter.value)&&(!strategyFilter.value||t.strategy===strategyFilter.value)),journalSort.value);
+    const headers=['Trade','Opened','Contract','Cash flow','Reserved','Alerts','Source','Settlement'];
+    csv.onclick=()=>{
+      const lines=[headers,...list.map(t=>t.cells)].map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(','));
+      const a=node('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));a.download='paper-journal.csv';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+    };
+    if(!journal.contains(journalSort))journal.replaceChildren(journalSort,tickerFilter,strategyFilter,csv,journalBody);
+    journalBody.replaceChildren(stats,list.length?dataTable('Paper Trade Journal',headers,list.map(t=>t.cells)):node('p','No matching fills. Trades appear here after execution.'));
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
     if (!active()) return;
@@ -336,7 +311,12 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     controller = new AbortController();
     const signal = controller.signal;
     const reported = source.value === 'reported';
-    const account = paper.snapshot(), rows = [], unavailable = [];
+    if(target===el('candidates')){
+      preset.go('scanner');
+      el('fallback').hidden=true;
+      if(reported&&!authorized){target.replaceChildren();return fallback('Sign in to request reported quotes.')}
+    }
+    const account = paper.snapshot(), rows = [], unavailable = [], delayed=[];
     const radar = document.getElementById('wheel-radar-results');
     const other = target === radar ? el('candidates') : radar;
     other.replaceChildren();
@@ -349,10 +329,19 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
         const h = account.holdings.find(item => item.ticker === ticker) ?? {ticker};
         const result = await candidates(h,account,reported,api,signal,selected);
         if (signal.aborted) return;
+        if(result.delayed){
+          const c=result.delayed;
+          for(const q of [...c.puts,...c.calls].sort((a,b)=>Math.abs(a.strike-c.spot)-Math.abs(b.strike-c.spot)).slice(0,4)){
+            const at=new Date(q.quoteAt??c.asOf);
+            if(Number.isFinite(+at)&&q.bid>=0&&q.ask>=q.bid)delayed.push([ticker,c.expiration,q.kind,money(q.strike),money(q.bid),money(q.ask),at.toLocaleString('en-US',{timeZone:'America/New_York'})+' ET']);
+          }
+        }
         rows.push(...result.rows.filter(r => !onlyKind || r.kind === onlyKind));
         if (result.partial) unavailable.push(ticker + ' partial');
       } catch (error) {
         if (signal.aborted) return;
+        if(reported && target===el('candidates') && [401,403,429,503].includes(error.status))
+          return fallback(({401:'Session expired.',403:'Feed access denied.',429:'Quote request limit reached.',503:'Option provider unavailable.'})[error.status]);
         if ([401,403,429].includes(error.status)) {
           return feedback(status, error.status === 429 ? 'Quote limit reached. Wait before rescanning.' :
             'Sign in with authorized market data access to scan reported quotes.', 'error');
@@ -361,6 +350,11 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       }
     }
     if (signal.aborted || !active()) return;
+    if(delayed.length){
+      target.append(dataTable('Delayed · nearest strikes · read only',['Ticker','Expiry','Side','Strike','Bid','Ask','As of'],delayed));
+      if(!rows.length)return feedback(status,'Delayed quotes are read only. Switch to Practice Model for simulated trades.');
+    }
+    if(reported && target===el('candidates') && !rows.length) return fallback(unavailable.length?'Reported chains unavailable.':'No eligible reported contracts. Check expiry, delta and liquidity.');
     feedback(status,(reported ? 'Reported quotes' : 'Practice only · modeled prices and delta') + ' · ' +
       rows.length + ' in-target put / call setups. Practice gate · 5–10% yield (IV Rank needs sign-in). ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
     paper.render();
@@ -426,12 +420,11 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     review.clear();
     controller?.abort();
     source.value = signedIn ? 'reported' : 'paper';
-    const reported = source.querySelector('option[value="reported"]');
-    reported.disabled = !signedIn;
-    reported.textContent = signedIn ? 'Reported quotes · read only' : 'Reported quotes · sign in first';
-    for (const name of ['management','journal','candidates','notice']) el(name).replaceChildren();
-    journal.hidden = true;
-    el('journal-toggle').setAttribute('aria-expanded','false');
+    authorized=signedIn;
+    el('fallback').hidden=true;
+    for(const name of ['management','journal','candidates','notice'])el(name).replaceChildren();
+    preset.reset();
+    if(active())render();
   }
   source.addEventListener('change', () => {
     review.clear();
@@ -439,14 +432,9 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     el('candidates').replaceChildren();
     document.getElementById('wheel-radar-results').replaceChildren();
     feedback(document.getElementById('wheel-radar-status'),'');
-    feedback(notice,'Source changed. Scan again.');
+    el('scan').click();
   });
   el('scan').addEventListener('click', () => scan([...new Set([...paper.snapshot().holdings.map(h => h.ticker), ...paper.snapshot().trades.map(t => t.ticker), ...PRACTICE_WATCHLIST])]));
-  el('journal-toggle').addEventListener('click', () => {
-    journal.hidden = !journal.hidden;
-    el('journal-toggle').setAttribute('aria-expanded',String(!journal.hidden));
-    render();
-  });
   function stage(draft, root) {
     const [leg] = draft.legs;
     if (draft.legs.length===2) {
@@ -455,7 +443,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       const closing=paper.snapshot().spreads.some(p=>!p.closed && p.key===quote.key);
       const help=root.querySelector('.lab-ticket-help');
       help.textContent=quote.key+' · '+quote.contracts+' contracts · '+(closing?'Liquidation value '+money(quote.mark/100):
-        'Max loss '+money(quote.loss/100)+' · '+preset.value+(quote.kind==='PUT'?' · Crisis Magnet · overlapping downside':''));
+        'Max loss '+money(quote.loss/100)+' · '+preset.value.join('/')+(quote.kind==='PUT'?' · Crisis Magnet · overlapping downside':''));
       const action=button(closing?'Confirm paper close':'Confirm paper spread',()=>{
         if (!active() || !paper.spread(draft,preset.value)) {
           help.textContent='Unavailable. Check current quotes, closed-profit budget, IV Rank and stock exposure.';
@@ -482,5 +470,5 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     void scan([el('ticker').value],el('candidates'),notice,null,'CALL');
     el('desk').scrollIntoView();
   });
-  return {scan,reset,stage,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
+  return {scan,reset,stage,trade:preset.trade,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
 }

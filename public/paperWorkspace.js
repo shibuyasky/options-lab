@@ -29,20 +29,28 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
       meter.value = summary.cash > 0 ? summary.reserved/summary.cash : 0;
     }
     const results = document.getElementById('paper-results');
-    const visible = holdings.filter(h => !filter.value || h.ticker === filter.value);
-    results.replaceChildren(dataTable('Portfolio holdings', ['Ticker','Shares','Average cost','Price','Market value','Available calls','Action'],
-      visible.map(h => {
-        const action = node('button','Sell Covered Call');
-        action.type = 'button';
-        action.disabled = h.available < 1;
-        action.addEventListener('click', () => onSellCall(h.ticker,h.coverBasis));
-        return [h.ticker,number(h.shares),money(h.basis),money(h.price),money(h.shares*h.price),number(h.available),action];
-      }), {numeric:[1,2,3,4,5]}));
-    const rows = journal.filter(t => !filter.value || t.ticker === filter.value);
-    if (rows.length) results.append(dataTable('Wheel history', ['Date','Ticker','Activity','Strike','Premium received','Status'],
-      rows.map(t => [dateLabel(t.opened),t.ticker,'Sold ' + (t.kind === 'PUT' ? 'cash-secured put' : 'covered call') + ' · ' + t.expiration,
-        money(t.strike),money(t.bid*100*t.contracts),t.settlement?.type ?? 'Open']),{numeric:[3,4]}));
-    else if (!summary.stockFills.length && !summary.spreads.length) results.append(node('p','No paper trades yet.'));
+    function order(label,kind,ticker=''){
+      const b=node('button',label);
+      b.dataset.order=kind;
+      b.dataset.ticker=ticker;
+      return b;
+    }
+    if(!holdings.length){
+      const box=node('section',undefined,'data-card');
+      box.append(node('h2','Open Stock Holdings'),node('p','No shares yet. Buy 100 shares to cover a call.'),order('Go to Trade Desk →','buy'));
+      results.replaceChildren(box);
+    }else results.replaceChildren(dataTable('Open Stock Holdings',
+      ['Ticker','Shares','Avg cost','Last mark','Market value','Free lots','Locked / free','Unrealized P&L','Action'],
+      holdings.map(h=>{
+        const actions=node('div',undefined,'desk-actions');
+        const call=order('Sell Covered Call','call',h.ticker);
+        call.disabled=!h.available;
+        const sell=order('Sell Shares','sell',h.ticker);
+        sell.disabled=h.shares===h.lockedShares;
+        actions.append(sell,call);
+        return [h.ticker,number(h.shares),money(h.basis),money(h.price),money(h.shares*h.price),number(h.available),
+          h.lockedShares+' / '+(h.shares-h.lockedShares),money((h.price-h.basis)*h.shares),actions];
+      }),{numeric:[1,2,3,4,5,7]}));
     call.disabled = !selected?.available;
     feedback(status,!holdings.length ? 'Buy stock or assign a paper put to receive shares.' : !selected ? 'Select a ticker or sell a call from a holding.' :
       call.disabled ? 'One contract requires 100 available shares.' : 'Call strike floor ' + money(selected.coverBasis) + ' per share.');
@@ -66,8 +74,8 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
       render();
       return true;
     },
-    stock(symbol,quantity,price) {
-      if (!ledger.stock(symbol,quantity,price)) return false;
+    stock(symbol,quantity,price,budget) {
+      if (!ledger.stock(symbol,quantity,price,budget)) return false;
       setSymbol(symbol);
       return true;
     },

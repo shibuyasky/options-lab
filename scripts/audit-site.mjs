@@ -685,20 +685,19 @@ try{
   await renderCheck(step);
   if (width) {
     const browserPage=context.pages()[0];
-    for (const [button,dialog] of [['stock','stock-dialog'],['profit','allocation']]) {
-      const trigger=browserPage.locator('#paper-'+button);
-      await trigger.click({timeout:3000});
-      const modal=browserPage.locator('#paper-'+dialog);
-      assert.ok(await modal.evaluate(e=>e.open && e.contains(document.activeElement)));
-      if (button==='stock') {
+    for(const name of ['positions','trade','scanner','reinvest','journal']){
+      await browserPage.click('[data-paper="'+name+'"]',{timeout:3000});
+      assert.ok(await browserPage.locator('[data-desk="'+name+'"]').isVisible());
+      if(name==='trade'){
         await browserPage.fill('#paper-symbol','AAPL');
         await browserPage.press('#paper-symbol','Enter');
         await until("!document.querySelector('#paper-buy').disabled");
+        await renderCheck('Paper stock impact');
+        await browserPage.click('#paper-options');
+        await until("document.querySelector('#paper-contracts tbody tr')");
       }
-      await renderCheck('Paper '+button);
-      await browserPage.keyboard.press('Escape');
-      await until("!document.querySelector('dialog[open]')");
-      assert.ok(await trigger.evaluate(e=>e===document.activeElement),'focus returns to '+button);
+      if(name==='reinvest')await browserPage.click('#paper-sample');
+      await renderCheck('Paper '+name);
     }
     await browserPage.keyboard.press('Control+k');
     await until("document.querySelector('#command-palette').open");

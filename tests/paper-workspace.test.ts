@@ -7,6 +7,7 @@ import {createPaperLedger} from '../public/paperLedger.js';
 
 test('a fresh paper account is $100,000 cash only; puts reserve collateral, calls need shares, open() resets', () => {
   class Element {
+    dataset = undefined;
     value = '';
     disabled = false;
     children: unknown[] = [];
@@ -19,7 +20,7 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   const ids = ['paper-ticker', 'paper-call', 'paper-status', 'paper-summary', 'paper-results'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const context = vm.createContext({document: {getElementById: (id: string) => elements[id]},
-    createPaperLedger, node: (tag: string, text: string) => tag === 'option' ? {text} : text, metricGrid: (entries: unknown) => entries,
+    createPaperLedger, node: (tag: string, text: string) => tag === 'option' ? {text} : tag==='section'?new Element():tag==='button'?{text,dataset:{}}:text, metricGrid: (entries: unknown) => entries,
     dataTable: (title: string, _headers: unknown, rows: unknown) => ({title, rows}),
     number: String, money: String, dateLabel: String, feedback() {}});
   const source = readFileSync(new URL('../public/paperWorkspace.js', import.meta.url), 'utf8');
@@ -37,7 +38,7 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   const ledger = () => JSON.stringify(elements['paper-results'].children);
   assert.equal(cash(), '100000');
   assert.deepEqual(filter.children, [{text:'All holdings',value:''}], 'no seeded holdings');
-  assert.match(ledger(), /No paper trades yet/);
+  assert.match(ledger(), /No shares yet/);
   assert.equal(sell.disabled, true);
   const run = (code: string) => vm.runInContext(code, context);
   assert.equal(run("paper.record({id:1,ticker:'NVDA',kind:'CALL',strike:165,bid:3.45,delta:.25})"), false, 'no shares, no covered call');
@@ -46,7 +47,7 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   assert.equal(put(2), false, 'one fill per id');
   assert.equal(accounts.at(-1)!.cash, 100400);
   assert.equal(cash(), '85400');
-  assert.match(ledger(), /Sold cash-secured put/);
+  assert.equal(run("paper.snapshot().trades[0].kind"),"PUT");
   assert.deepEqual(JSON.parse(run("JSON.stringify((({power,net,reserved,missingBeta})=>({power,net,reserved,missingBeta}))(paper.snapshot()))")),
     {power: 85_400, net: 100_000, reserved: 15_000, missingBeta: ['NVDA']});
   assert.equal(run("paper.record({id:3,ticker:'SPY',kind:'PUT',strike:900,bid:5,delta:-.2})"), false, 'collateral must cover the strike');
