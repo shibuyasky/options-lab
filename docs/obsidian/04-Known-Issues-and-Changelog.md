@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-16 · Claude · Chart color and framing
+- Candle palettes: Vivid (default, #00E599/#FF3B69), Hollow and Classic, set by a persisted `Colors` toggle (`options-tv-palette`). Heikin Ashi, OHLC bars, line/area (2.5px, emerald gradient) and volume (35% tint) follow the palette. The canvas has a #080E18→#050911 gradient with 6% grid lines, and O/H/L/C/Δ in the HUD are tinted by direction.
+- Framing: rightOffset 8, barSpacing 10 (min 4), and loads over 110 bars open on the latest 110. Main scale margins are .12/.22. S&R lines are 38% translucent with dark-tinted axis badges; only the live price badge is solid (colored by the day's change). `detectSupportResistance(..., {near})` prefers levels within ±18% of the visible window and falls back to all levels. The Market Snapshot card is up to 1440px wide, with a 460/320px canvas.
+- Limit: Lightweight Charts draws 1px borders only, so Hollow candles use a 1px outline, not the requested 1.5px. Both audits: 48 checks, 0 errors. 351 tests passed. Paper desk work is parked in stash `claude-paper-desk-wip-20261216`.
 ## 2026-12-16 · Claude · Typography
 - Inter 400/500/600 (Fontsource 5.3.2, latin subset, OFL in `public/fonts/Inter-OFL.txt`) is self-hosted from `public/fonts/`. Google Fonts and JetBrains Mono are gone, and the CSP drops `fonts.googleapis.com`/`fonts.gstatic.com`. Numbers use `--num` (Inter, `tnum`/`lnum`, `zero` off); `--code` monospace is only for `kbd`. Weights max out at 600 with `font-synthesis-weight: none`. Muted text is #94a3b8, ink #f1f5f9.
 - The root font is 14px, so the 12px floor is `.86rem` (not `.75rem`). 99 smaller sizes were raised, and `small` has a floor. The journal sort tap target is now a real 36px.

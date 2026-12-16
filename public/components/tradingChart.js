@@ -1,6 +1,6 @@
 // Shared price chart on TradingView Lightweight Charts v5 (vendored, served from 'self').
 // Market Snapshot fetches /api/market/chart; the backtester passes its own bars and trades.
-import {AreaSeries, BarSeries, CandlestickSeries, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
+import {AreaSeries, BarSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineSeries, LineStyle, createChart,
   createSeriesMarkers} from '../vendor/lightweight-charts.mjs';
 import {INTRADAY, alignTradeMarkers, computeEma, computeSessionVwap, defaultRange, detectSupportResistance,
   intervalForRange, measure, toHeikinAshi} from './chartLevels.js';
@@ -12,7 +12,24 @@ const OVERLAYS = [['sr', 'S&R', true], ['trades', 'Trades', true], ['strikes', '
   ['vwap', 'VWAP', false], ['vol', 'Vol', true], ['magnet', 'Magnet', false], ['measure', 'Measure', false]];
 const NEEDS_OHLC = new Set(['candles', 'ha', 'bars']);
 const REFRESH_MS = {'1m': 15_000, '5m': 15_000, '15m': 60_000, '30m': 60_000, '1h': 60_000, '4h': 60_000, '1d': 300_000, '1wk': 300_000, '1mo': 300_000};
-const UP = '#34d399', DOWN = '#fb7185';
+// Candle palettes. Vivid is the default; Hollow draws up candles as outlines; Classic matches TradingView.
+// shortcut: Lightweight Charts borders are always 1px, so Hollow cannot draw the 1.5px outline asked for.
+const PALETTES = {
+  vivid: {up: '#00E599', down: '#FF3B69', candle: {upColor: '#00E599', downColor: '#FF3B69', borderVisible: true,
+    borderUpColor: '#2BFFB7', borderDownColor: '#FF5C82', wickUpColor: '#1EE8A3', wickDownColor: '#FF4D77'},
+    volUp: 'rgba(0, 229, 153, 0.35)', volDown: 'rgba(255, 59, 105, 0.35)', fill: 'rgba(0, 229, 153, 0.32)', fillEnd: 'rgba(0, 229, 153, 0)'},
+  hollow: {up: '#00E599', down: '#FF3B69', candle: {upColor: 'rgba(0, 0, 0, 0)', downColor: '#FF3B69', borderVisible: true,
+    borderUpColor: '#00E599', borderDownColor: '#FF3B69', wickUpColor: '#00E599', wickDownColor: '#FF3B69'},
+    volUp: 'rgba(0, 229, 153, 0.35)', volDown: 'rgba(255, 59, 105, 0.35)', fill: 'rgba(0, 229, 153, 0.32)', fillEnd: 'rgba(0, 229, 153, 0)'},
+  classic: {up: '#26A69A', down: '#EF5350', candle: {upColor: '#26A69A', downColor: '#EF5350', borderVisible: false,
+    wickUpColor: '#26A69A', wickDownColor: '#EF5350'},
+    volUp: 'rgba(38, 166, 154, 0.35)', volDown: 'rgba(239, 83, 80, 0.35)', fill: 'rgba(38, 166, 154, 0.3)', fillEnd: 'rgba(38, 166, 154, 0)'},
+};
+const COLORS = [['vivid', 'Vivid'], ['hollow', 'Hollow'], ['classic', 'Classic']];
+// S&R stays quiet so the candles lead; only the live price badge is a bright solid block.
+const LEVEL_STYLE = {S: {color: 'rgba(0, 229, 153, 0.38)', axisLabelColor: '#0B3B2E', axisLabelTextColor: '#5EEAD4'},
+  R: {color: 'rgba(255, 59, 105, 0.38)', axisLabelColor: '#4A1221', axisLabelTextColor: '#FDA4AF'}};
+const VISIBLE_BARS = 110;
 const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2});
 const compact = new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 2});
 const signed = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: 'always'});
@@ -69,6 +86,8 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   if (!INTERVALS.some(([v]) => v === interval)) interval = '5m';
   if (!RANGES.some(([v]) => v === range)) range = defaultRange(interval);
   if (!TYPES.some(([v]) => v === type)) type = 'candles';
+  let palette = prefs.get('palette', 'vivid');
+  if (!PALETTES[palette]) palette = 'vivid';
   const on = Object.fromEntries(OVERLAYS.map(([key, , fallback]) => [key, prefs.get(key, fallback ? '1' : '0') === '1']));
   let data = null, symbol = null, controller = null, loadedAt = 0, byTime = new Map(), aligned = null, levels = {supports: [], resistances: []};
   let main = null, markers = null, volume = null, ema = [], vwap = null, priceLines = [], anchor = null, measured = '', pinned = '';
@@ -94,9 +113,10 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   reset.hidden = true;
   reset.addEventListener('click', () => {
     chart.priceScale('right').applyOptions({autoScale: true});
-    chart.timeScale().fitContent();
+    frame();
   });
-  toolbar.append(...(intervals ? [intervals.box] : []), types.box, overlays.box, reset);
+  const colors = group('Colors', COLORS, value => { palette = value; prefs.set('palette', value); draw(); });
+  toolbar.append(...(intervals ? [intervals.box] : []), types.box, colors.box, overlays.box, reset);
   const hud = el('div', 'tc-hud');
   hud.setAttribute('aria-live', 'off');
   const detail = el('div', 'tc-detail');
@@ -117,14 +137,15 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   const font = getComputedStyle(document.body).fontFamily;
   const chart = createChart(canvas, {
     autoSize: true,
-    layout: {background: {color: 'transparent'}, textColor: '#94a3b8', fontFamily: font, fontSize: 12, attributionLogo: true,
-      panes: {separatorColor: '#28394d'}},
-    grid: {vertLines: {color: '#1b2838'}, horzLines: {color: '#1b2838'}},
+    layout: {background: {type: ColorType.VerticalGradient, topColor: '#080E18', bottomColor: '#050911'}, textColor: '#94a3b8',
+      fontFamily: font, fontSize: 12, attributionLogo: true, panes: {separatorColor: 'rgba(148, 163, 184, 0.12)'}},
+    grid: {vertLines: {color: 'rgba(148, 163, 184, 0.06)'}, horzLines: {color: 'rgba(148, 163, 184, 0.06)'}},
     crosshair: {mode: on.magnet ? CrosshairMode.Magnet : CrosshairMode.Normal,
-      vertLine: {style: LineStyle.Dashed, color: '#64748b', labelBackgroundColor: '#1e293b'},
-      horzLine: {style: LineStyle.Dashed, color: '#64748b', labelBackgroundColor: '#1e293b'}},
-    rightPriceScale: {borderColor: '#28394d'},
-    timeScale: {borderColor: '#28394d', timeVisible: true, secondsVisible: false, rightOffset: 4,
+      vertLine: {style: LineStyle.Dashed, color: 'rgba(226, 232, 240, 0.35)', labelBackgroundColor: '#1e293b'},
+      horzLine: {style: LineStyle.Dashed, color: 'rgba(226, 232, 240, 0.35)', labelBackgroundColor: '#1e293b'}},
+    rightPriceScale: {borderColor: 'rgba(148, 163, 184, 0.14)'},
+    timeScale: {borderColor: 'rgba(148, 163, 184, 0.14)', timeVisible: true, secondsVisible: false,
+      rightOffset: 8, barSpacing: 10, minBarSpacing: 4, fixLeftEdge: false, fixRightEdge: false,
       // TickMarkType: 0 year, 1 month, 2 day, 3+ time.
       tickMarkFormatter: (time, tick) => {
         const ms = time * 1000;
@@ -139,6 +160,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     for (const [value, b] of intervals?.buttons ?? []) b.setAttribute('aria-pressed', String(value === (data?.interval ?? interval)));
     for (const [value, b] of ranges?.buttons ?? []) b.setAttribute('aria-pressed', String(value === (data?.range ?? range)));
     const closeOnly = data && !data.ohlcAvailable, intraday = INTRADAY.has(data?.interval ?? interval);
+    for (const [value, b] of colors.buttons) b.setAttribute('aria-pressed', String(value === palette));
     for (const [value, b] of types.buttons) {
       b.setAttribute('aria-pressed', String(value === effectiveType()));
       b.disabled = Boolean(closeOnly && NEEDS_OHLC.has(value));
@@ -159,11 +181,21 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     priceLines = [];
   }
 
+  // The HUD is plain text segments; O/H/L/C take the bar's direction and Δ its sign.
+  function showHud(parts) {
+    hud.replaceChildren(...parts.flatMap((p, i) => {
+      const [text, tone] = Array.isArray(p) ? p : [p];
+      const span = el('span', tone ? 'tc-' + tone : undefined, text);
+      return i ? [' · ', span] : [span];
+    }));
+    if (measured) hud.append(' | ' + measured);
+  }
   function hudFor(bar, cursorPrice) {
-    if (!bar) return '';
+    if (!bar) return [];
     const i = data.bars.findIndex(b => b.time === bar.time), prev = data.bars[i - 1]?.close ?? data.previousClose;
-    const parts = data.ohlcAvailable ? [['O', bar.open], ['H', bar.high], ['L', bar.low], ['C', bar.close]].map(([k, v]) => k + ' ' + v.toFixed(2)) : ['C ' + bar.close.toFixed(2)];
-    if (Number.isFinite(prev)) parts.push('Δ ' + signed.format(bar.close - prev) + ' (' + signed.format(100 * (bar.close / prev - 1)) + '%)');
+    const dir = (data.ohlcAvailable ? bar.close >= bar.open : !(bar.close < prev)) ? 'up' : 'down';
+    const parts = data.ohlcAvailable ? [['O', bar.open], ['H', bar.high], ['L', bar.low], ['C', bar.close]].map(([k, v]) => [k + ' ' + v.toFixed(2), dir]) : [['C ' + bar.close.toFixed(2), dir]];
+    if (Number.isFinite(prev)) parts.push(['Δ ' + signed.format(bar.close - prev) + ' (' + signed.format(100 * (bar.close / prev - 1)) + '%)', bar.close >= prev ? 'up' : 'down']);
     if (Number.isFinite(bar.volume)) parts.push('Vol ' + compact.format(bar.volume));
     parts.push(chartTime(bar.time, data.interval));
     if (Number.isFinite(cursorPrice)) parts.push('Cursor ' + cursorPrice.toFixed(2));
@@ -173,7 +205,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     }
     const fills = on.trades ? aligned?.details.get(bar.time) : null;
     if (fills?.length) parts.push(fills.length + ' trade' + (fills.length > 1 ? 's' : '') + ' · ' + fills[0].action);
-    return parts.join(' · ') + (measured ? ' | ' + measured : '');
+    return parts;
   }
 
   function tradeText(fills) {
@@ -197,18 +229,21 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     }
     chart.applyOptions({crosshair: {mode: on.magnet ? CrosshairMode.Magnet : CrosshairMode.Normal}});
     const kind = effectiveType(), shown = kind === 'ha' ? toHeikinAshi(bars) : bars;
-    const candle = {upColor: UP, downColor: DOWN, borderVisible: false, wickUpColor: UP, wickDownColor: DOWN};
-    main = kind === 'candles' || kind === 'ha' ? chart.addSeries(CandlestickSeries, candle) :
-      kind === 'bars' ? chart.addSeries(BarSeries, {upColor: UP, downColor: DOWN, thinBars: false}) :
-      kind === 'line' ? chart.addSeries(LineSeries, {color: '#55e5be', lineWidth: 2}) :
-      chart.addSeries(AreaSeries, {lineColor: '#55e5be', topColor: 'rgba(85,229,190,.28)', bottomColor: 'rgba(85,229,190,0)', lineWidth: 2});
+    const p = PALETTES[palette], last = bars.at(-1), prevClose = data.previousClose ?? bars.at(-2)?.close ?? last.close;
+    // The live price badge is the one bright solid label, colored by the change on the day.
+    const live = {priceLineColor: last.close >= prevClose ? p.up : p.down};
+    main = kind === 'candles' || kind === 'ha' ? chart.addSeries(CandlestickSeries, {...p.candle, ...live}) :
+      kind === 'bars' ? chart.addSeries(BarSeries, {upColor: p.up, downColor: p.down, thinBars: false, ...live}) :
+      kind === 'line' ? chart.addSeries(LineSeries, {color: p.up, lineWidth: 2.5, ...live}) :
+      chart.addSeries(AreaSeries, {lineColor: p.up, topColor: p.fill, bottomColor: p.fillEnd, lineWidth: 2.5, ...live});
+    main.priceScale().applyOptions({scaleMargins: {top: 0.12, bottom: 0.22}});
     main.setData(NEEDS_OHLC.has(kind) ? shown.map(({time, open, high, low, close}) => ({time, open, high, low, close})) :
       bars.map(({time, close}) => ({time, value: close})));
     if (on.vol && bars.some(b => b.volume > 0)) {
       volume = chart.addSeries(HistogramSeries, {priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false}, 1);
       volume.setData(bars.map((b, i) => ({time: b.time, value: b.volume ?? 0,
-        color: b.close >= (b.open ?? bars[i - 1]?.close ?? b.close) ? 'rgba(52,211,153,.4)' : 'rgba(251,113,133,.4)'})));
-      chart.panes()[1]?.setHeight(Math.round(canvas.clientHeight * .2) || 70);
+        color: b.close >= (b.open ?? bars[i - 1]?.close ?? b.close) ? p.volUp : p.volDown})));
+      chart.panes()[1]?.setHeight(Math.round(canvas.clientHeight * .18) || 70);
     }
     const line = {lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false};
     if (on.ema) ema = [[20, '#fbbf24'], [50, '#a78bfa']].map(([period, color]) => {
@@ -221,9 +256,12 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
       vwap.setData(computeSessionVwap(bars));
     }
     const price = bars.at(-1).close;
-    levels = data.ohlcAvailable ? detectSupportResistance(bars, price) : {supports: [], resistances: []};
-    if (on.sr) for (const [list, color, tag] of [[levels.supports, '#2dd4bf', 'S'], [levels.resistances, '#fb7185', 'R']]) {
-      for (const l of list) priceLines.push(main.createPriceLine({price: l.price, color, lineWidth: 1, lineStyle: LineStyle.Dashed,
+    // Rank levels near the prices on screen, so a far-off historical level never flattens the candles.
+    const view = bars.slice(-VISIBLE_BARS);
+    const near = {low: Math.min(...view.map(b => b.low ?? b.close)), high: Math.max(...view.map(b => b.high ?? b.close))};
+    levels = data.ohlcAvailable ? detectSupportResistance(bars, price, {near}) : {supports: [], resistances: []};
+    if (on.sr) for (const [list, tag] of [[levels.supports, 'S'], [levels.resistances, 'R']]) {
+      for (const l of list) priceLines.push(main.createPriceLine({price: l.price, ...LEVEL_STYLE[tag], lineWidth: 1, lineStyle: LineStyle.Dashed,
         axisLabelVisible: true, title: tag + ' ×' + l.touches}));
     }
     if (on.strikes && symbol) for (const s of strikes(symbol)) {
@@ -234,12 +272,12 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     markers = createSeriesMarkers(main, aligned.markers);
     root.dataset.markers = String(aligned.markers.length);
     root.dataset.levels = String(on.sr ? levels.supports.length + levels.resistances.length : 0);
-    hud.textContent = hudFor(bars.at(-1));
-    const near = (name, l) => l ? name + ' ' + usd.format(l.price) + ' (' + signed.format(100 * (l.price / price - 1)).replace(/(\.\d)\d$/, '$1') + '%)' : 'No ' + name.toLowerCase();
+    showHud(hudFor(bars.at(-1)));
+    const nearest = (name, l) => l ? name + ' ' + usd.format(l.price) + ' (' + signed.format(100 * (l.price / price - 1)).replace(/(\.\d)\d$/, '$1') + '%)' : 'No ' + name.toLowerCase();
     const parts = [];
     if (!data.ohlcAvailable) parts.push('Close-only data · S&R needs OHLC bars');
     else if (on.sr) parts.push(levels.supports.length || levels.resistances.length ?
-      near('Nearest Support', levels.supports[0]) + ' · ' + near('Nearest Resistance', levels.resistances[0]) :
+      nearest('Nearest Support', levels.supports[0]) + ' · ' + nearest('Nearest Resistance', levels.resistances[0]) :
       bars.length < 10 ? 'S&R needs at least 10 bars' : 'No clear swing levels in this range');
     if (on.trades && symbol) {
       const count = aligned.markers.length, outside = aligned.earlier + aligned.later;
@@ -259,7 +297,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     if (!main || !data?.bars.length) return;
     const bar = param.time !== undefined ? byTime.get(param.time) : null;
     const cursor = param.point ? main.coordinateToPrice(param.point.y) : null;
-    hud.textContent = hudFor(bar ?? data.bars.at(-1), bar || param.point ? cursor : null);
+    showHud(hudFor(bar ?? data.bars.at(-1), bar || param.point ? cursor : null));
   });
   chart.subscribeClick(param => {
     if (!main || !param.point || param.time === undefined) return;
@@ -272,7 +310,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
         measured = 'Measure ' + signed.format(m.change) + ' (' + signed.format(m.pct) + '%) · ' + m.bars + ' bars · ' + m.elapsed;
         anchor = null;
       }
-      hud.textContent = hudFor(byTime.get(param.time) ?? data.bars.at(-1), point.price);
+      showHud(hudFor(byTime.get(param.time) ?? data.bars.at(-1), point.price));
       return;
     }
     const fills = on.trades ? aligned?.details.get(param.time) : null;
@@ -284,6 +322,12 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   });
 
   let viewKey = '';
+  // Long loads (5Y of daily bars) open on the latest bars at a readable width instead of squeezing every bar in.
+  function frame() {
+    const n = data?.bars.length ?? 0;
+    if (n > VISIBLE_BARS) chart.timeScale().setVisibleLogicalRange({from: n - VISIBLE_BARS, to: n - 1 + 8});
+    else chart.timeScale().fitContent();
+  }
   function setData(next) {
     data = next && Array.isArray(next.bars) ? next : null;
     // Refit only when the symbol, interval or range changes, so a background refresh keeps the user's pan and zoom.
@@ -295,7 +339,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     anchor = null;
     measured = on.measure ? 'Measure: click point A, then point B' : '';
     draw();
-    if (key !== viewKey) chart.timeScale().fitContent();
+    if (key !== viewKey) frame();
     viewKey = key;
   }
 

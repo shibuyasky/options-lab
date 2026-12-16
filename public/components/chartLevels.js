@@ -57,7 +57,8 @@ const none = () => ({supports: [], resistances: []});
  * max(0.4% of price, ½ ATR14), and score by touches weighted for recency and volume. Returns up to `max` levels each
  * side of `currentPrice`, nearest first, as {price, touches, strength 0–100}. Fewer than 10 OHLC bars returns none.
  */
-export function detectSupportResistance(bars, currentPrice, {max = 3} = {}) {
+// `near` ({low, high} of the prices on screen) keeps levels within ±18% of that window when any exist on a side.
+export function detectSupportResistance(bars, currentPrice, {max = 3, near} = {}) {
   const valid = (bars ?? []).filter(hasOhlc);
   if (valid.length < 10 || !(currentPrice > 0)) return none();
   const n = valid.length, k = n < 60 ? 3 : n < 150 ? 4 : 5;
@@ -87,7 +88,9 @@ export function detectSupportResistance(bars, currentPrice, {max = 3} = {}) {
     return {price: Math.round(mean * 100) / 100, touches: members.length, score: recency * volume};
   });
   const best = Math.max(...scored.map(l => l.score));
-  const pick = (side, nearest) => side.sort((a, b) => b.score - a.score).slice(0, max).sort(nearest)
+  const inView = l => !near || (l.price >= near.low * .82 && l.price <= near.high * 1.18);
+  const focus = side => side.some(inView) ? side.filter(inView) : side;
+  const pick = (side, nearest) => focus(side).sort((a, b) => b.score - a.score).slice(0, max).sort(nearest)
     .map(({price, touches, score}) => ({price, touches, strength: Math.round(100 * score / best)}));
   return {
     supports: pick(scored.filter(l => l.price < currentPrice), (a, b) => b.price - a.price),

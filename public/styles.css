@@ -583,7 +583,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .market-quote { font-family: var(--num); }
 .market-quote strong { font-size: clamp(1.7rem, 4vw, 2.85rem); line-height: 1.15; letter-spacing: -.06em; }
 /* Shared TradingView chart (tradingChart.js): Market Snapshot and the backtester. */
-#market-card { width: 100%; max-width: 1180px; justify-self: center; }
+#market-card { width: 100%; max-width: 1440px; justify-self: center; }
 .trading-chart { display: grid; gap: .45rem; min-width: 0; margin-block: .4rem; font-variant-numeric: tabular-nums; }
 .tc-toolbar, .tc-footer { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; min-width: 0; }
 .tc-group { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; max-width: 100%; background: var(--inset);
@@ -596,7 +596,9 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .tc-hud { height: 1.45em; overflow: hidden; color: var(--ink); font-size: .86rem; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
 .tc-detail { min-height: 1.45em; color: var(--mint); font-size: .86rem; line-height: 1.45; overflow-wrap: break-word; }
 .tc-detail:empty { display: none; }
-.tc-canvas { position: relative; height: 420px; min-width: 0; }
+.tc-canvas { position: relative; height: 460px; min-width: 0; border-radius: .5rem; overflow: hidden; background: linear-gradient(#080E18, #050911); }
+.tc-hud .tc-up { color: #00E599; }
+.tc-hud .tc-down { color: #FF3B69; }
 .tc-summary { margin: 0; flex: 1 1 18rem; color: var(--ink); font-size: .86rem; }
 .tc-source { color: var(--muted); font-size: .86rem; }
 .backtest-view { margin-block: .25rem; }
@@ -677,7 +679,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .account-summary { margin-inline-end: -.6rem; }
   .account-ribbon, .watch-ribbon { padding-inline: .6rem; }
   .account-summary dt { line-height: 1.35; }
-  .tc-canvas { height: 300px; }
+  .tc-canvas { height: 320px; }
   .tc-hud { height: 2.9em; white-space: normal; }
   .tc-pill { padding-inline: .45rem; }
   #trade-ticket-review .payoff-metrics { grid-template-columns: minmax(0, 1fr); }

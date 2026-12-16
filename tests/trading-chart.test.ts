@@ -106,3 +106,17 @@ test('interval and range rules, and the measure ruler', () => {
   assert.deepEqual([m.change, m.pct, m.bars, m.elapsed], [4.5, 4.5, 6, '2d 3h']);
   assert.equal(measure({price: 10, time: 0, logical: 0}, {price: 9, time: 1800, logical: 30}).elapsed, '30m');
 });
+
+test('S&R prefers levels within 18% of the visible price window and falls back when none exist', () => {
+  // A far-off swing low at ~$40 early on, then swings around $100.
+  const bars: Bar[] = Array.from({length: 120}, (_, i) => {
+    const mid = i < 20 ? 40 + 6 * Math.sin(i / 2) : 100 + 6 * Math.sin(i / 3);
+    return {time: T0 + i * DAY, open: mid, high: mid + 1, low: mid - 1, close: mid + .2, volume: 1000};
+  });
+  const all = detectSupportResistance(bars, 101);
+  assert.ok(all.supports.some((l: Level) => l.price < 60));
+  const near = detectSupportResistance(bars, 101, {near: {low: 93, high: 108}});
+  assert.ok(near.supports.length > 0 && near.supports.every((l: Level) => l.price >= 93 * .82));
+  // Nothing within the window on a side: keep what there is instead of inventing levels.
+  assert.deepEqual(detectSupportResistance(bars, 101, {near: {low: 300, high: 320}}).supports, all.supports);
+});

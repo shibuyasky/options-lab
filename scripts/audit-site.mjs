@@ -355,6 +355,11 @@ try{
     await until(tc+".dataset.type==="+JSON.stringify(type));
     assert.equal(await evaluate(card+".hidden"),false,'a toolbar click keeps the card open');
   }
+  for(const text of ['Hollow','Classic','Vivid']){
+    await evaluate(pill('Colors',text)+".click()");
+    assert.equal(await evaluate(pill('Colors',text)+".getAttribute('aria-pressed')"),'true',text+' palette selected');
+  }
+  assert.equal(await evaluate("document.querySelectorAll('#market-card .tc-hud :is(.tc-up,.tc-down)').length"),5,'O/H/L/C and Δ are color-coded');
   assert.ok(Number(await evaluate(tc+".dataset.levels"))>0,'S&R price lines on by default');
   assert.match(await evaluate("document.querySelector('#market-card .tc-summary').textContent"),/Nearest Support \$\d+\.\d\d \(-\d+\.\d%\) · Nearest Resistance \$\d+\.\d\d \(\+\d+\.\d%\)/);
   await evaluate(pill('Overlays','S&R')+".click()");

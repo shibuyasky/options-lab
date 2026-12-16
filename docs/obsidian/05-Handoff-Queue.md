@@ -37,6 +37,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-16 · Claude · Chart polish: Vivid/Hollow/Classic palettes, gradient canvas, tighter framing, quieter S&R, near-window S&R. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Typography: self-hosted Inter, tabular sans numbers, ≤600 weights, 12px floor, audit guard. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · TradingView Lightweight Charts v5 for Market Snapshot and the backtester, `GET market/chart`, S&R/EMA/VWAP/trade markers. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Paper tickets: full-width workspace, primary numeric row plus a metrics chip strip, compact `Source` times with exact ISO in data attributes, geometry checks at 1440×900 and 390×844. See [[04-Known-Issues-and-Changelog]].
