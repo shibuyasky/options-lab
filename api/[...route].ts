@@ -28,6 +28,7 @@ import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
 import type {ApiRequest} from '../src/api-input.ts';
 import {equityTape} from '../src/services/equityTape.ts';
 import {usesAlpaca, alpacaMarketData, AlpacaDataError} from '../src/services/alpacaMarketData.ts';
+import {chartQuery, equityChart} from '../src/services/equityChart.ts';
 import {health} from '../src/health.ts';
 import {bootstrap} from '../src/bootstrap.ts';
 import type {ServerResponse} from 'node:http';
@@ -92,6 +93,14 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
    await publicTapeLimit(req.headers);
    return send(200,await equityTape(symbols));
+  }
+  if(route==='market/chart' && !usesAlpaca()){
+   // Throttle before validating, so malformed requests spend the same per-IP budget.
+   await publicTapeLimit(req.headers);
+   const query=chartQuery(url.searchParams);
+   if(!query)return send(400,{error:'Invalid symbol or range'});
+   const chart=await equityChart(query.symbol,query.interval,query.range);
+   return chart?send(200,chart):send(404,{error:'Chart data unavailable for '+query.symbol});
   }
   if (route === 'health') {
    const diagnostics = await health();
@@ -177,6 +186,12 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
    if(symbols.length>16||symbols.some(s=>!/^[A-Z][A-Z0-9.-]{0,14}$/.test(s)))return send(400,{error:'Invalid ticker list'});
    return send(200,await equityTape(symbols));
+  }
+  if(path==='market/chart'){
+   const query=chartQuery(url.searchParams);
+   if(!query)return send(400,{error:'Invalid symbol or range'});
+   const chart=await equityChart(query.symbol,query.interval,query.range);
+   return chart?send(200,chart):send(404,{error:'Chart data unavailable for '+query.symbol});
   }
   if(path==='market/option-quotes'){
    if(!usesAlpaca())return send(503,{error:'Real-time OPRA access has not been configured.'});

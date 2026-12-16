@@ -1,6 +1,7 @@
 import {badge, busy, confirmAction, dateLabel, emptyState, feedback, journalSortSelect, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {checkMarketRules, describeMarketRule, marketAlertStore, marketConditions, readMarketRule} from './marketAlerts.js';
 import {backtestChart} from './backtestChart.js';
+import {createTradingChart} from './components/tradingChart.js';
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 2});
@@ -572,7 +573,42 @@ function setupBacktest(api, table) {
     if (!signal.aborted) form.elements.csv.value = content;
   }));
 
-  function render({config, metrics, equityCurve, trades, openTrade, endingShares}) {
+  // Equity Curve | Underlying Chart: the Market Snapshot chart on the backtested bars, with every entry and exit marked.
+  function underlyingView(bars, trades) {
+    const ohlcAvailable = bars.every(b => b.high >= Math.max(b.open, b.close, b.low) && b.low <= Math.min(b.open, b.close) && b.low > 0);
+    // 16:00 UTC is midday New York, so each daily bar and each date-only trade fall on the same calendar date.
+    const seconds = date => Date.parse(date + 'T16:00:00Z') / 1000;
+    const contract = t => (t.kind === 'CALL' ? 'Call ' : 'Put ') + money(t.shortStrike) + (t.longStrike ? ' / ' + money(t.longStrike) : '');
+    const marks = trades.flatMap(t => [{tradedOn: t.openedOn, side: 'sell', label: 'Open', action: 'Opened ' + contract(t), contract: ''},
+      {tradedOn: t.closedOn, side: 'buy', label: t.outcome, action: t.outcome, contract: contract(t), pnl: t.pnl}]);
+    const chart = createTradingChart({trades: () => marks, label: 'Underlying price from the backtest bars'});
+    const section = node('section', undefined, 'surface backtest-price');
+    section.append(node('h2', 'Underlying Chart'), chart.root);
+    section.hidden = true;
+    chart.show({interval: '1d', provider: 'Backtest bars', dataSource: 'uploaded', asOf: null, previousClose: null, ohlcAvailable,
+      bars: bars.map(b => ({time: seconds(b.date), open: ohlcAvailable ? b.open : null, high: ohlcAvailable ? b.high : null,
+        low: ohlcAvailable ? b.low : null, close: b.close, volume: b.volume}))}, 'backtest');
+    return section;
+  }
+  function viewToggle(equity, price) {
+    const box = node('div', undefined, 'tc-group backtest-view');
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'Backtest chart');
+    const buttons = [['Equity Curve', equity], ['Underlying Chart (TradingView + Trades)', price]].map(([text, section]) => {
+      const b = node('button', text, 'tc-pill');
+      b.type = 'button';
+      b.addEventListener('click', () => {
+        for (const [other, target] of buttons) { other.setAttribute('aria-pressed', String(other === b)); target.hidden = other !== b; }
+      });
+      return [b, section];
+    });
+    buttons[0][0].setAttribute('aria-pressed', 'true');
+    buttons[1][0].setAttribute('aria-pressed', 'false');
+    box.append(...buttons.map(([b]) => b));
+    return box;
+  }
+
+  function render({config, metrics, equityCurve, trades, openTrade, endingShares}, bars) {
     const ratio = value => value == null ? '—' : percent.format(value);
     const tone = value => value > 0 ? 'positive' : value < 0 ? 'negative' : '';
     const summary = metricGrid([['Total return', ratio(metrics.totalReturn), tone(metrics.totalReturn)],
@@ -582,7 +618,8 @@ function setupBacktest(api, table) {
     const equity = backtestChart(equityCurve, config.initialCapital);
     if (openTrade) equity.append(node('p', 'Open ' + openTrade.kind.toLowerCase() + ' marked at the last close · ' + money(openTrade.pnl) + ' P&L.', 'builder-note'));
     if (endingShares) equity.append(node('p', 'Shares held at the last close: ' + number(endingShares) + '.', 'builder-note'));
-    results.replaceChildren(summary, equity);
+    const price = underlyingView(bars, trades);
+    results.replaceChildren(summary, viewToggle(equity, price), equity, price);
     if (!trades.length) {
       results.append(emptyState('No settled trades', 'No simulated trades settled during this price history.'));
       return;
@@ -609,7 +646,7 @@ function setupBacktest(api, table) {
         if (body.strategy === 'credit-spread') Object.assign(body, {spreadType: spreadType.value, spreadWidth: spreadWidth.valueAsNumber});
         const {data} = await api('backtest', 'POST', signal, body);
         if (signal.aborted) return;
-        render(data);
+        render(data, body.bars);
         resultLink.hidden = false;
         return 'Simulated ' + number(data.equityCurve.length) + ' daily bars.';
       } finally {

@@ -154,6 +154,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     if (!trade || origin?.signal.aborted) return false;
     trade.id = 'P-' + (paper.snapshot().journal.length + 1);
     trade.opened = marketDay(Date.now());
+    trade.confirmedAt = new Date().toISOString(); // Exact confirmation time for the chart's trade marker.
     trade.mark = trade.ask;
     trade.markAt = trade.quoteAt;
     if (!paper.record(trade)) return false;

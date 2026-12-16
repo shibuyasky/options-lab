@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-16 · Paper tickets layout (handover from Codex after post-audit hardening was done).
+**Code owner:** Claude · 2026-12-16 · TradingView charts, then typography, then the Paper sizing and reinvestment desk.
 
 **Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 
@@ -17,6 +17,8 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] TV-qa · On Preview, signed out and signed in: Market Snapshot candles from Yahoo or Alpaca for SPY and BRK.B, all 9 intervals, pinch zoom and pan on a real phone, Shift+click measure, and a Paper fill marker with its confirmation time · `tradingChart.js`, `equityChart.ts`
+- [ ] TV-live · Wire Live journal and Wheel ledger fills as chart markers (Paper only today) · `tradingChart.js` `trades`, `app.js`
 - [ ] Verify authenticated partial account coverage and OPRA availability on Preview. Follow [[02-Auth-and-Preview]] before main.
 - [ ] J-qa · Signed in on Preview: Sync, then open Journal. Expect a provisional "Bought 300 shares (synced holdings)" for same-day GEMI changes, replaced next day by "Bought shares" with the note kept. Check the header note when a crypto sub-account exists · `wheelLedger.ts` `syncWithJournal`, `journal.ts`
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
@@ -35,6 +37,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-16 · Claude · TradingView Lightweight Charts v5 for Market Snapshot and the backtester, `GET market/chart`, S&R/EMA/VWAP/trade markers. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Paper tickets: full-width workspace, primary numeric row plus a metrics chip strip, compact `Source` times with exact ISO in data attributes, geometry checks at 1440×900 and 390×844. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-15 · Post-audit hardening and Paper fault injection. See [[04-Known-Issues-and-Changelog]]. Profit allocation remains deferred.
 - [x] 2026-12-14 · Claude · Journal sorting: six server sorts with a sort-bound keyset cursor, and a Sort select in the Live and Paper journals.

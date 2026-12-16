@@ -1,4 +1,5 @@
 import {money} from './ui.js';
+import {createTradingChart, fetchChart} from './components/tradingChart.js';
 import {loadDirectory, localMatches, lookupSymbols, rankMatches, symbolName, tickerForm} from './tickerSuggest.js';
 
 const byId = id => document.getElementById(id);
@@ -63,7 +64,7 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets}) {
+export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
   byId('terminal-fonts').media = 'all';
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
@@ -76,7 +77,6 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   const results = byId('command-results');
   const status = byId('feed-status');
   const refresh = byId('refresh-toggle');
-  const chart = byId('market-chart');
   const watch = new Map([...symbols.keys()].map(symbol => [symbol, watchItem(symbol, selectSymbol)]));
   const quotes = new Map();
   let mode = 'preview', symbol = 'SPY', source = 'simulated';
@@ -90,7 +90,6 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   commandTrigger.setAttribute('aria-label', 'Open command palette');
   byId('watchlist').append(...[...watch.values()].map(item => item.button));
 
-  let zoom=1,pan=0,drag;
   const persist=()=>{try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}};
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
   try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
@@ -126,10 +125,18 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     selectSymbol([...watch.keys()][0]);
     manager.close();
   };
-  byId('chart-zoom').oninput=e=>{zoom=Number(e.target.value);renderSelection();};
-  chart.onpointerdown=e=>{drag={x:e.clientX,pan};chart.setPointerCapture(e.pointerId);};
-  chart.onpointermove=e=>{if(drag){pan=drag.pan+Math.round((e.clientX-drag.x)*(quotes.get(symbol)?.sparkline?.length??0)/zoom/Math.max(1,chart.clientWidth));renderSelection();}};
-  chart.onlostpointercapture=()=>{drag=null;};
+  // Real OHLCV bars from /api/market/chart on TradingView Lightweight Charts, with confirmed trades and open strikes.
+  const chart = createTradingChart({fetchBars: fetchChart, trades: chartTrades, strikes: chartStrikes, label: 'Price history'});
+  byId('market-price-chart').replaceWith(chart.root);
+  const marketCard = byId('market-card');
+  let chartSymbol = null;
+  // Fetch bars only while the card is open: on open, on a symbol change, and on each poll after the cache window.
+  function syncChart() {
+    if (marketCard.hidden) return;
+    if (chartSymbol !== symbol) void chart.load(chartSymbol = symbol);
+    else chart.refresh();
+  }
+  new MutationObserver(syncChart).observe(marketCard, {attributes: true, attributeFilter: ['hidden']});
   function setSource(next) {
     if (source === next) return;
     source = next;
@@ -139,14 +146,6 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
 
   function renderSelection() {
     const quote = quotes.get(symbol);
-    const full=quote?.sparkline??[], count=Math.max(2,Math.ceil(full.length/zoom));
-    pan=Math.max(0,Math.min(full.length-count,pan));
-    const series=full.slice(Math.max(0,full.length-count-pan),full.length-pan);
-    const {line, low, high} = chartGeometry(series, 540, 170, 12);
-    chart.dataset.trend = direction(quote?.pctChange);
-    chart.setAttribute('aria-label', series.length ? symbol + ' price history' : symbol + ' price history unavailable');
-    chart.querySelector('.market-line').setAttribute('d', line);
-    chart.querySelector('.market-area').setAttribute('d', line ? line + ' L540 170 L0 170 Z' : '');
     byId('active-symbol').textContent = symbol;
     byId('active-symbol').title = symbol;
     byId('active-symbol').hidden = !chosen;
@@ -160,8 +159,6 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     const quoteSource = sourceLabels[quote?.dataSource ?? source];
     byId('market-source').textContent = source === 'unavailable' && quote ? 'Stale' :
       chartSource && chartSource !== quote.dataSource ? quoteSource + ' quote · ' + (sourceLabels[chartSource] ?? chartSource).toLowerCase() + ' chart' : quoteSource;
-    byId('market-axis-high').textContent = fixed(high);
-    byId('market-axis-low').textContent = fixed(low);
     byId('market-close').textContent = usd(quote?.previousClose);
     byId('market-low').textContent = usd(quote?.dayLow);
     byId('market-high').textContent = usd(quote?.dayHigh);
@@ -171,6 +168,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     underlying.hidden = !chosen;
     underlying.textContent = chosen ? 'Underlying reference · ' + symbol +
       (quote ? ' · ' + usd(quote.price) + ' · ' + (source === 'unavailable' ? 'Stale' : quoteSource) : '') : '';
+    syncChart();
   }
 
   function renderWatch(flash = false) {
@@ -264,7 +262,6 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     }
     symbol = next;
     chosen = true;
-    zoom=1;pan=0;byId('chart-zoom').value=1;
     onSymbol(symbol);
     renderWatch();
     if (!quotes.has(symbol)) {
@@ -408,6 +405,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
   });
 
   function setAccount({net, power, free, collateral, pnl, delta, theta, missingBeta = [], missingTheta = 0} = {}) {
+    chart.redraw(); // Paper fills and settlements change the chart's trade markers and strike lines.
     byId('account-free').textContent = usd(free);
     byId('account-collateral').textContent = usd(collateral);
     for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {

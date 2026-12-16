@@ -101,15 +101,7 @@
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span class="market-heading-end"><span id="market-source">Simulated</span><button type="button" id="market-hide" class="market-close" aria-label="Hide chart" title="Hide chart (Esc)">×</button></span></div>
         <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
         <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
-        <div class="chart-controls"><label>Zoom <input id="chart-zoom" type="range" min="1" max="10" value="1"></label><small>Drag to pan when zoomed</small></div>
-        <div class="market-chart">
-          <svg id="market-chart" viewBox="0 0 540 170" preserveAspectRatio="none" role="img" aria-label="Price history">
-            <defs><linearGradient id="market-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".22"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>
-            <path class="market-grid" d="M0 12H540M0 60H540M0 108H540M0 156H540"/>
-            <path class="market-area"/><path class="market-line"/>
-          </svg>
-          <div class="market-axis" aria-hidden="true"><span id="market-axis-high">—</span><span id="market-axis-low">—</span></div>
-        </div>
+        <div id="market-price-chart"></div>
         <dl class="market-stats"><div><dt>Prev. close</dt><dd id="market-close">—</dd></div><div><dt>Day low</dt><dd id="market-low">—</dd></div><div><dt>Day high</dt><dd id="market-high">—</dd></div><div><dt>Updated</dt><dd id="market-time">—</dd></div></dl>
       </section>
     </div>

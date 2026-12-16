@@ -1164,7 +1164,26 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
 strategyTab.addEventListener('click', () => optionLab.open());
 document.getElementById('open-option-lab').addEventListener('click', () => openOptionLab('chain'));
 document.getElementById('preview-option-lab').addEventListener('click', () => openOptionLab('chain'));
+// Confirmed Paper fills and settlements, and open strikes, for the price chart. Live journal markers are not wired yet.
+function paperChartTrades(ticker) {
+  if (paperWorkspace.hidden) return [];
+  return paper.snapshot().journal.filter(t => t.ticker === ticker).flatMap(t => {
+    const contract = t.kind + ' ' + t.expiration + ' ' + money(t.strike), s = t.settlement;
+    const open = {confirmedAt: t.confirmedAt, tradedOn: t.opened, side: 'sell', label: 'Sell ' + t.kind, action: 'Sold to open', contract,
+      price: t.bid, contracts: t.contracts, breakeven: t.kind === 'PUT' ? t.strike - t.bid : null};
+    if (!s) return [open];
+    const debit = s.type === 'Closed' || s.type === 'Rolled';
+    return [open, {tradedOn: s.date, side: s.type === 'Assigned' || debit ? 'buy' : 'sell', label: s.type, action: s.type, contract,
+      price: debit ? s.amount / (100 * t.contracts) : t.strike, contracts: t.contracts, pnl: s.pnl}];
+  });
+}
+function paperChartStrikes(ticker) {
+  if (paperWorkspace.hidden) return [];
+  return paper.snapshot().trades.filter(t => t.ticker === ticker).flatMap(t => [{price: t.strike, title: (t.kind === 'PUT' ? 'CSP ' : 'CC ') + t.strike},
+    ...(t.kind === 'PUT' ? [{price: t.strike - t.bid, title: 'BE'}] : [])]);
+}
 const terminal = setupTerminal({
+  chartTrades: paperChartTrades, chartStrikes: paperChartStrikes,
   presets,
   onOptionLab: () => openOptionLab('chain'),
   onReferencePrice(symbol, price) {
@@ -1232,7 +1251,8 @@ document.getElementById('watchlist').addEventListener('click',event=>{
   activeTickerClick=event.target.closest('.watch-item')?.getAttribute('aria-pressed')==='true';
 },true);
 document.getElementById('market-hide').addEventListener('click',hideMarket);
-marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button'))hideMarket();});
+// The chart (toolbar, canvas, axes, ranges) is interactive: double-click resets axes there, so it never closes the card.
+marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button, .trading-chart'))hideMarket();});
 document.addEventListener('keydown',event=>{
   if(event.key!=='Escape'||event.defaultPrevented||!marketOpen()||document.querySelector('dialog[open]')||event.target.closest?.('[aria-expanded="true"]'))return;
   hideMarket();

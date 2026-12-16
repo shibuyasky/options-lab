@@ -519,8 +519,6 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .chart-controls, .chart-controls label { display: flex; gap: .65rem; align-items: center; color: var(--muted); }
 .chart-controls { flex-wrap: wrap; justify-content: space-between; }
 .chart-controls input[type=range] { width: 8.5rem; min-height: 1.75rem; }
-.market-chart svg { touch-action: pan-y; cursor: grab; }
-.market-chart svg:active { cursor: grabbing; }
 .workspace-tabs button { gap: .75rem; font-size: .91rem; }
 .workspace-tabs svg { flex: none; width: 1.2rem; height: 1.2rem; color: var(--muted); }
 .workspace-tabs [aria-selected=true] svg { color: var(--mint); }
@@ -570,12 +568,24 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .market-instrument span, .market-axis { color: var(--muted); font-size: .8rem; }
 .market-quote { font-family: var(--mono); }
 .market-quote strong { font-size: clamp(1.7rem, 4vw, 2.85rem); line-height: 1.15; letter-spacing: -.06em; }
-.market-chart { display: grid; grid-template-columns: minmax(0, 1fr) 5ch; gap: .5rem; margin-block: .65rem; }
-.market-chart svg { width: 100%; height: clamp(8rem, 17vw, 15.5rem); }
-.market-line { stroke-width: 2.25; }
-.market-area { fill: url(#market-fill); }
-.market-grid { stroke: var(--control); stroke-width: 1; stroke-dasharray: 3 6; vector-effect: non-scaling-stroke; }
-.market-axis { display: flex; flex-direction: column; justify-content: space-between; padding-block: .22rem; text-align: right; font-family: var(--mono); white-space: nowrap; }
+/* Shared TradingView chart (tradingChart.js): Market Snapshot and the backtester. */
+#market-card { width: 100%; max-width: 1180px; justify-self: center; }
+.trading-chart { display: grid; gap: .45rem; min-width: 0; margin-block: .4rem; font-variant-numeric: tabular-nums; }
+.tc-toolbar, .tc-footer { display: flex; flex-wrap: wrap; gap: .4rem .6rem; align-items: center; min-width: 0; }
+.tc-group { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; max-width: 100%; background: var(--inset);
+  border: 1px solid var(--line); border-radius: .6rem; }
+.tc-pill { min-height: 2rem; padding: .2rem .55rem; border: 0; border-radius: .45rem; background: transparent; color: var(--muted);
+  font-family: inherit; font-size: .78rem; font-weight: 500; line-height: 1.2; white-space: nowrap; cursor: pointer; }
+.tc-pill[aria-pressed="true"] { background: var(--nav-active); color: var(--mint); }
+.tc-pill:disabled { opacity: .45; cursor: not-allowed; }
+.tc-reset { border: 1px solid var(--line); }
+.tc-hud { height: 1.45em; overflow: hidden; color: var(--ink); font-size: .8rem; line-height: 1.45; white-space: nowrap; text-overflow: ellipsis; }
+.tc-detail { min-height: 1.45em; color: var(--mint); font-size: .8rem; line-height: 1.45; overflow-wrap: break-word; }
+.tc-detail:empty { display: none; }
+.tc-canvas { position: relative; height: 420px; min-width: 0; }
+.tc-summary { margin: 0; flex: 1 1 18rem; color: var(--ink); font-size: .82rem; }
+.tc-source { color: var(--muted); font-size: .78rem; }
+.backtest-view { margin-block: .25rem; }
 [data-trend="up"] { color: var(--positive); }
 [data-trend="down"] { color: var(--negative); }
 [data-trend="flat"] { color: var(--focus); }
@@ -653,7 +663,9 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .account-summary { margin-inline-end: -.6rem; }
   .account-ribbon, .watch-ribbon { padding-inline: .6rem; }
   .account-summary dt { line-height: 1.35; }
-  .market-axis { font-size: .67rem; }
+  .tc-canvas { height: 300px; }
+  .tc-hud { height: 2.9em; white-space: normal; }
+  .tc-pill { padding-inline: .45rem; }
   #trade-ticket-review .payoff-metrics { grid-template-columns: minmax(0, 1fr); }
 }
 

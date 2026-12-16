@@ -31,6 +31,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Use the oldest USD sync, balance and position timestamps. Flag provider lag after ten minutes or if unknown. Reserve short puts at strike × size × quantity within each account. Sum nonnegative unreserved cash.
 - GET `wheel` reads imported transactions, POST imports and PATCH changes tracking. Header metrics count tracked USD cycles and net premiums on cycles closed within 30 days. Hide them if open cycles disagree with positions.
 - Scanner and Research use GET `market/chain`, `market/overview` and `market/symbols`. Insights use POST `analysis/portfolio` and `analysis/autopilot`.
+- Price charts use GET `market/chart?symbol&interval&range` (`src/services/equityChart.ts`): 9 intervals (1m–1mo), ranges clamped to each interval's span, Yahoo v8 (1h bars grouped into 4h) or Alpaca SIP bars, UTC epoch-second bars. Public per-IP like `market/tape` (throttled before validation); with Alpaca it needs a signed-in allowed tenant. The client is `public/components/tradingChart.js` on TradingView Lightweight Charts v5, vendored at `public/vendor/lightweight-charts.mjs` (Apache-2.0, license beside it) and served from `'self'`; pure math in `chartLevels.js`.
 - Trade Guardrails uses GET/POST `trades/proposals`. See GET `risk/status`. Other tools use `strategies`, `journal`, `alerts` and POST `backtest`.
 
 ## API and services
