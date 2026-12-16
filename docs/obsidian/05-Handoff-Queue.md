@@ -8,7 +8,9 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-16 · TradingView charts, then typography, then the Paper sizing and reinvestment desk.
+**Code owner:** Codex · Astra · 2026-12-16.
+
+Review [[research/08-astra-revamp-and-qa-report]] before sign-off. Local gates passed with two database skips. Verify the new Preview and signed-in market-hours paths separately.
 
 **Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). See [[04-Known-Issues-and-Changelog]].
 

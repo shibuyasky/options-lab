@@ -1,11 +1,15 @@
+import {vertical} from './paperLedger.js';
+import {tickerForm} from './tickerSuggest.js';
+import {presets,allocate} from './profitAllocator.js';
+import {stress} from './paperSizer.js';
 import {setupManagement, markTrade, freshMark} from './paperManagement.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
-import {dataTable, feedback, journalSortSelect, money, node} from './ui.js';
+import {metricGrid,dataTable, feedback, journalSortSelect, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
 import {closeReviewUntil, CLOCK_SKEW_MS, marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
 import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
-import {feedTimes} from './components/wheelTerminal.js';
+import {alignStrike,feedTimes} from './components/wheelTerminal.js';
 import {decisionMetrics} from './portfolioImpact.js';
 
 // Tickers the practice model prices; an empty paper account scans these for cash-secured puts.
@@ -96,7 +100,7 @@ export async function candidates(h, account, reported, api, signal, selected) {
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
     const best = pool.filter(r => !selected || (identity({...selected,ticker:h.ticker}) === identity(r) && selected.bid === r.bid && selected.source === r.source))
-      .map(r => checkPaper(r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
+      .map(r => checkPaper(selected ? {...r,contracts:selected.qty ?? 1} : r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
     if (best) rows.push(best);
   }
   return {rows, partial:missing.length > 0};
@@ -189,8 +193,84 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
   }
+  const shock = el('shock'), stock = el('stock-dialog'), symbol = el('symbol'), shares = el('shares');
+  function simulate() {
+    const result = stress(paper.snapshot(),Number(shock.value)/100);
+    el('stress').value = shock.value+'% · Net liquidity '+money(result.net)+' · Puts assigned '+result.assigned+
+      ' · Calls exercised '+result.called+' · Cash shortfall '+money(result.shortfall);
+  }
+  shock.oninput = simulate;
+  let quote, request;
+  function invalidate() {
+    request?.abort();
+    quote = null;
+    el('quote').textContent = '';
+    el('buy').disabled=el('sell').disabled=true;
+  }
+  symbol.addEventListener('input',invalidate);
+  tickerForm(el('lookup'),symbol,async ticker=>{
+    invalidate();
+    symbol.value=ticker;
+    request=new AbortController();
+    const {signal}=request;
+    try {
+      const tape=await api('market/tape?symbols='+encodeURIComponent(ticker),'GET',signal);
+      if (signal.aborted || !stock.open) return;
+      const row=tape.quotes.find(q=>q.symbol===ticker);
+      if (!Number.isFinite(row?.price) || row.price<=0) throw Error();
+      quote={ticker,price:row.price,until:Date.now()+60000};
+      el('quote').textContent=ticker+' · '+money(row.price)+' · '+(row.dataSource ?? tape.dataSource ?? 'Delayed')+' · simulated fill';
+      el('buy').disabled=el('sell').disabled=false;
+    } catch {
+      if (!signal.aborted) el('quote').textContent='Quote unavailable. Try again.';
+    }
+  },{note:text=>el('quote').textContent=text});
+  el('stock').onclick=()=>{
+    invalidate();
+    symbol.value='';
+    shares.value='100';
+    stock.showModal();
+    symbol.focus();
+  };
+  el('cancel').onclick=()=>stock.close();
+  stock.onclose=invalidate;
+  el('lot').onclick=()=>shares.value=Number(shares.value)+100;
+  for (const [name,pct] of [['ten',.1],['twenty',.2]]) el(name).onclick=()=>{
+    if (quote) shares.value=Math.floor(paper.snapshot().power*pct/quote.price);
+  };
+  for (const side of ['buy','sell']) el(side).onclick=()=>{
+    if (!active() || !quote || quote.ticker!==symbol.value || Date.now()>=quote.until) {
+      invalidate();
+      el('quote').textContent='Refresh the quote before trading.';
+      return;
+    }
+    if (!shares.checkValidity() || !paper.stock(quote.ticker,Number(shares.value)*(side==='buy'?1:-1),quote.price)) {
+      el('quote').textContent='Check share quantity, free cash and unlocked shares.';
+      return;
+    }
+    stock.close();
+    review.clear();
+    onPositionChange(quote.ticker);
+    render();
+    el('outcome').textContent='Paper '+side+' · '+shares.value+' '+quote.ticker+' at '+money(quote.price);
+  };
+  const preset=el('preset');
+  for (const name of Object.keys(presets)) preset.append(node('option',name));
+  preset.onchange=()=>{
+    const amounts=allocate(paper.snapshot(),preset.value,null);
+    el('buckets').replaceChildren(metricGrid(['T-Bills / Cash','SPY','Bull Call Debit Spread','Guarded Bull Put'].map((name,i)=>[name,money(amounts[i])])));
+  };
+  el('profit').onclick=()=>{preset.onchange();el('allocation').showModal();};
+  el('done').onclick=()=>el('allocation').close();
+  el('reset').onclick=()=>{
+    if (!confirm('Clear all Paper positions and history and restore $100,000?')) return;
+    paper.open();
+    reset(!source.querySelector('option[value="reported"]').disabled);
+    render();
+  };
   const rules = t => [t.review && '21 DTE', t.profit && '50% profit'].filter(Boolean).join(' · ') || 'No alerts';
   function render() {
+    simulate();
     const account = paper.snapshot();
     refreshDecisions?.(account);
     const {trades,journal:entries} = account;
@@ -241,7 +321,12 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       ['Trade','Opened','Contract','Credit','Reserved','Alerts','Source','Settlement'],sortPaperJournal(entries,journalSort.value).map(t =>
         [t.rolledFrom ? t.id+' ← '+t.rolledFrom : t.id,t.opened,label(t),money(credit(t)),t.settlement ? 'Released' : t.kind === 'PUT' ? money(t.strike*100*t.contracts) : t.contracts*100+' shares',
           rules(t),modeName(t),t.settlement ? settlementText(t.settlement) : 'Open'])) :
-      node('p','No paper fills this session.'));
+      node('p','No Wheel fills this session.'));
+    if (account.stockFills.length) journalBody.append(dataTable('Stock fills',['Ticker','Shares','Price','Confirmed ET'],
+      account.stockFills.map(t=>[t.ticker,t.quantity,money(t.price),new Date(t.confirmedAt).toLocaleString('en-US',{timeZone:'America/New_York'})])));
+    if (account.spreads.length) journalBody.append(dataTable('Vertical spreads',['Contract','Qty','Max loss','Status'],
+      account.spreads.map(p=>[p.key,p.contracts,money(p.loss/100),p.closed?'Closed · '+money(p.pnl):'Open · restage to close'])));
+
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
     if (!active()) return;
@@ -299,6 +384,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       const r = rows[i];
       tr.className = 'ticket-row';
       tr.cells[0].title = r.expiration;
+      alignStrike(tr,r);
       // Decision metrics get their own full-width row instead of stretching the Action cell.
       const strip = document.createElement('tr');
       strip.className = 'ticket-metrics';
@@ -331,13 +417,15 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     if (selected) openReview(rows[0],{signal,sell:table.querySelector('[data-ticket]')});
   }
   function reset(signedIn = false) {
+    shock.value=0;
+    simulate();
     refreshDecisions = null;
     cockpit.reset();
     el('outcome').textContent = '';
     if (active()) cockpit.refresh();
     review.clear();
     controller?.abort();
-    source.value = 'paper';
+    source.value = signedIn ? 'reported' : 'paper';
     const reported = source.querySelector('option[value="reported"]');
     reported.disabled = !signedIn;
     reported.textContent = signedIn ? 'Reported quotes · read only' : 'Reported quotes · sign in first';
@@ -361,7 +449,27 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   });
   function stage(draft, root) {
     const [leg] = draft.legs;
-    if (draft.legs.length !== 1 || leg.side !== 'sell' || leg.qty !== 1) return;
+    if (draft.legs.length===2) {
+      const quote=vertical(draft);
+      if (!quote) return;
+      const closing=paper.snapshot().spreads.some(p=>!p.closed && p.key===quote.key);
+      const help=root.querySelector('.lab-ticket-help');
+      help.textContent=quote.key+' · '+quote.contracts+' contracts · '+(closing?'Liquidation value '+money(quote.mark/100):
+        'Max loss '+money(quote.loss/100)+' · '+preset.value+(quote.kind==='PUT'?' · Crisis Magnet · overlapping downside':''));
+      const action=button(closing?'Confirm paper close':'Confirm paper spread',()=>{
+        if (!active() || !paper.spread(draft,preset.value)) {
+          help.textContent='Unavailable. Check current quotes, closed-profit budget, IV Rank and stock exposure.';
+          return;
+        }
+        action.disabled=true;
+        render();
+        showPaper();
+        el('outcome').textContent=quote.key+(closing?' closed.':' opened. Restage the same legs and quantity to close.');
+      });
+      root.querySelector('.lab-ticket-body').append(action);
+      return;
+    }
+    if (draft.legs.length !== 1 || leg.side !== 'sell' || !Number.isSafeInteger(leg.qty) || leg.qty<1) return;
     root.querySelector('.lab-ticket-help').textContent = 'Check this exact contract against paper cash, available shares and Wheel limits. The paper sale uses the bid.';
     root.querySelector('.lab-ticket-body').append(button('Review paper trade at bid · ' + money(leg.bid), () => {
       if (!active()) return;

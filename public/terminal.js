@@ -64,7 +64,8 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
+export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
+
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
     document.documentElement.style.setProperty('--header-height', header.offsetHeight + 'px');
@@ -125,7 +126,7 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
     manager.close();
   };
   // Real OHLCV bars from /api/market/chart on TradingView Lightweight Charts, with confirmed trades and open strikes.
-  const chart = createTradingChart({fetchBars: fetchChart, trades: chartTrades, strikes: chartStrikes, label: 'Price history'});
+  const chart = createTradingChart({move:chartMove,fetchBars: fetchChart, trades: chartTrades, strikes: chartStrikes, label: 'Price history'});
   byId('market-price-chart').replaceWith(chart.root);
   const marketCard = byId('market-card');
   let chartSymbol = null;
@@ -305,6 +306,23 @@ export function setupTerminal({onSymbol, onPreset, onTab, onPaperPreset, onOptio
       symbol: true, run: () => selectSymbol(match.symbol)}));
     for (const [ticker, [name]] of symbols) {
       if (!found.some(match => match.symbol === ticker)) commands.push({label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker)});
+    }
+    commands.push({label:'Toggle S&R',detail:'Market Snapshot',run:()=>{showMarketHome();chart.toggleLevels();}});
+    if (mode==='paper') {
+      for (const [label,id] of [['Scan Market','scan'],['Open Journal','journal-toggle'],['Reset Paper','reset'],['Trade Stock','stock']]) {
+        commands.push({label,detail:'Paper',run:()=>{
+          byId('stack-tab-paper').click();
+          if (id!=='journal-toggle' || byId('paper-journal').hidden) byId('paper-'+id).click();
+          if (id==='journal-toggle') byId('paper-journal').scrollIntoView();
+        }});
+      }
+      const buy=/^buy\s+100\s+([a-z][a-z.\-]{0,14})$/i.exec(query);
+      if (buy) commands.unshift({label:query,detail:'Review simulated order',run:()=>{
+        byId('stack-tab-paper').click();
+        byId('paper-stock').click();
+        byId('paper-symbol').value=buy[1].toUpperCase();
+        byId('paper-lookup').requestSubmit();
+      }});
     }
     commands.push({label: 'Option Chain', detail: 'Workspace', run: onOptionLab});
     for (const [key, label] of presets) {

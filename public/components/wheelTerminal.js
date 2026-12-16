@@ -56,7 +56,7 @@ function verdictPanel(kind, title, row, side, chain) {
     panel.append(p);
   }
   if(kind === 'best' && row.collateral > 0 && row.dte > 0){
-    panel.append(node('p', (row.provider??chain.provider)+' · '+row.source+' · quoted '+(row.quoteAt??'time unavailable')+' · bid '+usd(row.bid)+' / ask '+usd(row.ask)+'.'));
+    panel.append(node('p', (row.provider??chain.provider)+' · '+row.source+' · quoted '+(row.quoteAt ? closeTime(row.quoteAt) : 'time unavailable')+' · bid '+usd(row.bid)+' / ask '+usd(row.ask)+'.'));
   }
   return panel;
 }
@@ -426,6 +426,27 @@ moveCol.hint = 'Strike distance from spot in one-standard-deviation expected mov
 /** Ranked-table columns, exported for tests: every sortable column has a value accessor. */
 export const rankedColumns = () => [...guideColumns, moveCol, feedCol, scoreCol];
 
+let selectedLevel;
+export function alignStrike(tr,row) {
+  if (row) {
+    tr.dataset.levelSymbol=row.ticker;
+    tr.dataset.levelKind=row.kind;
+    tr.dataset.levelStrike=row.strike;
+  }
+  const {levelSymbol,levelKind,levelStrike}=tr.dataset;
+  tr.querySelector('.strike-alignment')?.remove();
+  const level=selectedLevel;
+  if (!level || levelSymbol!==level.symbol || levelKind!==level.kind) return;
+  const put=level.kind==='PUT';
+  if (put ? Number(levelStrike)<=level.price : Number(levelStrike)>=level.price) {
+    tr.cells[0].append(node('span',(put?'Below Support ':'Above Resistance ')+usd(level.price),'chip strike-alignment'));
+  }
+}
+if (typeof document!=='undefined') document.addEventListener('strikelevel',event=>{
+  selectedLevel=event.detail;
+  document.querySelectorAll('tr[data-level-symbol]').forEach(tr=>alignStrike(tr));
+});
+
 function rankedTable(rows, sort, onSort) {
   const columns = rankedColumns();
   const table = node('table', undefined, 'wheel-ranked-table');
@@ -466,6 +487,7 @@ function rankedTable(rows, sort, onSort) {
       }
     }
     tr.insertCell().textContent = notesText(row);
+    alignStrike(tr,row);
   }
   return table;
 }

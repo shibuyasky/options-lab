@@ -81,7 +81,7 @@ function group(label, items, onPick) {
  * @param {{fetchBars?: (symbol, interval, range, signal) => Promise<object>, trades?: (symbol) => object[],
  *   strikes?: (symbol) => {price: number, title: string}[], label?: string}} options
  */
-export function createTradingChart({fetchBars, trades = () => [], strikes = () => [], label = 'Price chart'} = {}) {
+export function createTradingChart({fetchBars, move, trades = () => [], strikes = () => [], label = 'Price chart'} = {}) {
   let interval = prefs.get('interval', '5m'), range = prefs.get('range', defaultRange('5m')), type = prefs.get('type', 'candles');
   if (!INTERVALS.some(([v]) => v === interval)) interval = '5m';
   if (!RANGES.some(([v]) => v === range)) range = defaultRange(interval);
@@ -90,6 +90,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   if (!PALETTES[palette]) palette = 'vivid';
   const on = Object.fromEntries(OVERLAYS.map(([key, , fallback]) => [key, prefs.get(key, fallback ? '1' : '0') === '1']));
   let data = null, symbol = null, controller = null, loadedAt = 0, byTime = new Map(), aligned = null, levels = {supports: [], resistances: []};
+  if (move) on.move=prefs.get('move','0')==='1';
   let main = null, markers = null, volume = null, ema = [], vwap = null, priceLines = [], anchor = null, measured = '', pinned = '';
 
   const root = el('div', 'trading-chart');
@@ -102,7 +103,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     void load(symbol);
   }) : null;
   const types = group('Chart type', TYPES, value => { type = value; prefs.set('type', value); draw(); });
-  const overlays = group('Overlays', OVERLAYS, key => {
+  const overlays = group('Overlays', move ? [...OVERLAYS,['move','±1σ Move',false]] : OVERLAYS, key => {
     on[key] = !on[key];
     prefs.set(key, on[key] ? '1' : '0');
     if (key === 'measure') { anchor = null; measured = on.measure ? 'Measure: click point A, then point B' : ''; }
@@ -130,8 +131,9 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     void load(symbol);
   }) : null;
   const summary = el('p', 'tc-summary');
+  const pills = el('div','desk-actions');
   const source = el('small', 'tc-source');
-  footer.append(...(ranges ? [ranges.box] : []), summary, source);
+  footer.append(...(ranges ? [ranges.box] : []), summary, pills, source);
   root.append(toolbar, hud, detail, canvas, footer);
 
   const font = getComputedStyle(document.body).fontFamily;
@@ -217,6 +219,9 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
 
   function draw() {
     sync();
+    pills.replaceChildren();
+    const projection = move?.(symbol);
+    if (move) overlays.buttons.get('move').disabled=!projection;
     clearSeries();
     const bars = data?.bars ?? [];
     root.dataset.type = effectiveType();
@@ -239,11 +244,12 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     main.priceScale().applyOptions({scaleMargins: {top: 0.12, bottom: 0.22}});
     main.setData(NEEDS_OHLC.has(kind) ? shown.map(({time, open, high, low, close}) => ({time, open, high, low, close})) :
       bars.map(({time, close}) => ({time, value: close})));
-    if (on.vol && bars.some(b => b.volume > 0)) {
+    if (bars.some(b => b.volume > 0)) {
       volume = chart.addSeries(HistogramSeries, {priceFormat: {type: 'volume'}, lastValueVisible: false, priceLineVisible: false}, 1);
       volume.setData(bars.map((b, i) => ({time: b.time, value: b.volume ?? 0,
         color: b.close >= (b.open ?? bars[i - 1]?.close ?? b.close) ? p.volUp : p.volDown})));
       chart.panes()[1]?.setHeight(Math.round(canvas.clientHeight * .18) || 70);
+      chart.panes()[1]?.setVisible(on.vol);
     }
     const line = {lineWidth: 1, lastValueVisible: false, priceLineVisible: false, crosshairMarkerVisible: false};
     if (on.ema) ema = [[20, '#fbbf24'], [50, '#a78bfa']].map(([period, color]) => {
@@ -263,6 +269,21 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
     if (on.sr) for (const [list, tag] of [[levels.supports, 'S'], [levels.resistances, 'R']]) {
       for (const l of list) priceLines.push(main.createPriceLine({price: l.price, ...LEVEL_STYLE[tag], lineWidth: 1, lineStyle: LineStyle.Dashed,
         axisLabelVisible: true, title: tag + ' ×' + l.touches}));
+    }
+    if (on.sr && symbol && fetchBars) {
+      for (const [kind,level] of [['PUT',levels.supports[0]],['CALL',levels.resistances[0]]]) {
+        if (!level) continue;
+        const pill=el('button','chip',(kind==='PUT'?'Support ':'Resistance ')+usd.format(level.price));
+        pill.type='button';
+        pill.onclick=()=>document.dispatchEvent(new CustomEvent('strikelevel',{detail:{symbol,kind,price:level.price}}));
+        pills.append(pill);
+      }
+    }
+    if (projection && on.move) {
+      for (const sign of [-1,1]) priceLines.push(main.createPriceLine({
+        price:projection.spot+sign*projection.amount,color:'#a78bfa',lineWidth:1,lineStyle:LineStyle.Dashed,
+        axisLabelVisible:true,title:(projection.modeled?'Model ':'')+(sign===1?'+':'−')+'1σ '+projection.expiration
+      }));
     }
     if (on.strikes && symbol) for (const s of strikes(symbol)) {
       if (Number.isFinite(s.price)) priceLines.push(main.createPriceLine({price: s.price, color: '#fbbf24', lineWidth: 1,
@@ -360,7 +381,7 @@ export function createTradingChart({fetchBars, trades = () => [], strikes = () =
   }
 
   return {
-    root, load,
+    root, load, toggleLevels:()=>overlays.buttons.get('sr').click(),
     /** Static data (backtester): no interval or range buttons. */
     show(next, forSymbol = null) { symbol = forSymbol; setData(next); },
     get levels() { return levels; },

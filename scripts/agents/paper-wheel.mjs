@@ -76,8 +76,7 @@ export async function tab(page, name) {
 }
 
 export async function paperCash(page) {
-  const metric = page.locator('#paper-summary dt').filter({hasText:/^Paper cash$/});
-  return amount(await metric.locator('..').locator('dd').innerText());
+  return amount(await page.locator('#paper-summary').getAttribute('data-cash'));
 }
 
 export async function holdings(page) {

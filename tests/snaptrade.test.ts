@@ -350,6 +350,9 @@ test('real SnaptradeError shape (status + responseBody) keeps code for stale rec
    assert.equal(input.reconnect,'repair-me');
    return {data:{redirectURI:'https://portal.example/'}};
   }}} as unknown as ReturnType<typeof snaptradeClient>;
+ const brokenLookup={accountInformation:{listAllUserAccounts:async()=>{throw sdkError(403,{detail:'Authorization disabled'});}},
+  connections:{listBrokerageAuthorizations:async()=>{throw Error('offline');}}} as unknown as ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',brokenLookup),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true);
  await assert.rejects(syncBroker(c,'tenant-a',repair),(e:unknown)=>e instanceof BrokerUnavailable && e.reconnect===true && /disabled/.test(e.message));
  const origin=process.env.APP_ORIGIN;
  try{

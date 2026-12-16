@@ -232,7 +232,7 @@ function openPaper() {
   showStack('paper');
   terminal.setMode('paper');
   paper.open(terminal.selectedSymbol());
-  paperDesk.reset(signedIn);
+  paperDesk.reset(signedIn || robinhoodSelected());
   document.getElementById('paper-heading').focus();
 }
 
@@ -1183,7 +1183,7 @@ function paperChartStrikes(ticker) {
     ...(t.kind === 'PUT' ? [{price: t.strike - t.bid, title: 'BE'}] : [])]);
 }
 const terminal = setupTerminal({
-  chartTrades: paperChartTrades, chartStrikes: paperChartStrikes,
+  showMarketHome, chartMove:optionLab.chartMove, chartTrades: paperChartTrades, chartStrikes: paperChartStrikes,
   presets,
   onOptionLab: () => openOptionLab('chain'),
   onReferencePrice(symbol, price) {

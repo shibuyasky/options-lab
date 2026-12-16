@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-16 · Codex · Astra
+- Integrated through c488eb7. Added account controls, stock and spread accounting, chart overlays and responsive audits. See [[research/08-astra-revamp-and-qa-report]].
+- 355 tests passed, two Postgres skips. Desktop/mobile passed 48 each, full QA 196 checks with zero reported errors. Local agent reconciled four journal entries.
+- Open items include signed-in quotes, variable Inter, distribution accounting, automatic spread expiry and Neon TLS.
 ## 2026-12-16 · Claude · Chart color and framing
 - Candle palettes: Vivid (default, #00E599/#FF3B69), Hollow and Classic, set by a persisted `Colors` toggle (`options-tv-palette`). Heikin Ashi, OHLC bars, line/area (2.5px, emerald gradient) and volume (35% tint) follow the palette. The canvas has a #080E18→#050911 gradient with 6% grid lines, and O/H/L/C/Δ in the HUD are tinted by direction.
 - Framing: rightOffset 8, barSpacing 10 (min 4), and loads over 110 bars open on the latest 110. Main scale margins are .12/.22. S&R lines are 38% translucent with dark-tinted axis badges; only the live price badge is solid (colored by the day's change). `detectSupportResistance(..., {near})` prefers levels within ±18% of the visible window and falls back to all levels. The Market Snapshot card is up to 1440px wide, with a 460/320px canvas.
