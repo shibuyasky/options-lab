@@ -1,6 +1,6 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-15
+updated: 2026-12-17
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
@@ -34,6 +34,7 @@ Paper previews and fills must cover the full quantity in FIFO order. Recheck cha
 | IV history | Without a provider range, IV Rank requires 20 prior distinct market days with a non-flat range. The earliest rank is on observation day 21 per ticker. Only today’s Eastern CBOE trade date writes IV30. Same-day updates replace the sample. Keep 252 dates and exclude today from the baseline. Redis outages use local history. Insufficient history means unknown. | `ivHistory.ts`, `marketDataEngine.ts` |
 | IV context | IV Rank/Percentile, IV30 vs HV30 (overview analytics, labelled by source) and ATM term structure (1–45 DTE scanned chains). Display only, except IV Rank, which is the pick gate above; inverted = front IV > back × 1.05. | `wheelSearch.js` `termStructure`, `wheelTerminal.js` `ivContext` |
 | Wheel Radar | Reuses `scanWheelDates` + `wheelDecision` per ticker (puts, 0–45 DTE), with IV Rank from batched overviews. Reject outside 30–70 and warn on unknown. Workers pause on 429 for retryAfter and retry once. A repeated limit excludes the affected pick. A pick needs the Wheel match from a `live` row with `freshUntil > now`; otherwise "not ranked". The table re-ranks when the earliest pick's quote expires. Analysis only. | `wheelRadar.js` `radarVerdict` |
+| Covered Call signal | Fires for a free 100-share lot (Live or Paper) or a pinned ticker ("Watchlist · needs 100 sh") when today is up ≥ 2%, ≥ 0.5% within 1.5% below resistance, or ≥ 1% with IV Rank ≥ 35. Never on a red, flat or unknown day, never from a previous session's quote. Fully locked shares are left out, and an unreadable short call locks all. Contracts pass `wheelDecision` first, then 10–35 DTE, 0.20–0.30Δ and strike ≥ average cost (missing cost fails closed; the owner can switch the floor off). Real chains need a reported delta; modeled chains say "Practice · Modeled" and never leave the browser. IV Rank outside 30–70 and scores under 65 are labelled on the signal. It does not change the Wheel pick gate or the Paper fill gate. | `ccSignals.js`, `ccOpportunityEngine.ts` |
 | Management alerts | Take-profit (short: ask to buy back vs entry credit) reads only a live chain and contract quote within the 2-minute window; otherwise "unavailable", never a trigger. 21 DTE uses the server `expiration` rule. Alerts never trade. | `marketAlerts.js` `checkMarketRules`, `alerts.ts` |
 | Quote time display | Tables show compact ET times (`feedTimes`: one time, or `stock → option`), never raw ISO. The exact stock and option ISO times stay in `title` and `data-as-of` / `data-option-time` for audits. | `wheelTerminal.js` `feedTimes`, `paperDesk.js` `ticketSource` |
 | Balances | Every broker money figure shows its source and as-of time. Stale values are never shown as current. | `portfolioOverview.js:53`, `app.js` header |

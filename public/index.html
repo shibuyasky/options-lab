@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/autopilot.css">
   <script type="module" src="/app.js"></script>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css">
+  <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/components/notificationCenter.css">
 </head>
 <body>
   <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
@@ -32,6 +32,9 @@
       <button type="button" id="command-trigger" class="command-trigger" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
         <span>Search or run a command</span><kbd id="command-shortcut">Ctrl K</kbd>
+      </button>
+      <button type="button" id="cc-bell" class="cc-bell" aria-haspopup="dialog" aria-label="Covered call alerts">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"/></svg><span id="cc-count" class="cc-count" hidden></span>
       </button>
       <div class="terminal-controls">
         <button type="button" id="open-option-lab" class="button-quiet" aria-label="Option Chain"><span class="lab-nav-full">Option Chain</span><span class="lab-nav-short" aria-hidden="true">Chain</span></button>
@@ -81,6 +84,8 @@
       <button type="button" role="tab" id="stack-tab-finder" data-stack="finder" aria-selected="false" tabindex="-1">Wheel Finder</button>
       <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Chain &amp; Builder</button>
     </div>
+    <section id="cc-banner" class="cc-banner" aria-labelledby="cc-banner-title" hidden></section>
+    <p id="cc-live" class="sr-only" role="status"></p>
     <button id="selected-contract" type="button" hidden></button>
     <div id="terminal-home" class="terminal-home">
       <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">

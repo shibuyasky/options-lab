@@ -1,0 +1,29 @@
+name: Covered call watch
+# Vercel Hobby allows one cron run a day, so this fills in the rest of the session. The API route checks market hours
+# and holidays in New York time. Without both required secrets the job does nothing and passes.
+on:
+  schedule:
+    - cron: '0,30 14-20 * * 1-5'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: covered-call-watch
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - env:
+          # Deployment origin, for example https://example.vercel.app
+          WATCH_URL: ${{ secrets.COVERED_CALL_WATCH_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          # Only for a deployment behind Vercel Deployment Protection, such as Preview.
+          BYPASS: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: |
+          if [ -z "$WATCH_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Covered call watch is not configured. Nothing to do."
+            exit 0
+          fi
+          headers=(-H "Authorization: Bearer $CRON_SECRET")
+          if [ -n "$BYPASS" ]; then headers+=(-H "x-vercel-protection-bypass: $BYPASS"); fi
+          curl --silent --show-error --fail --proto '=https' --max-time 300 "${headers[@]}" "${WATCH_URL%/}/api/cron/covered-call-watch"

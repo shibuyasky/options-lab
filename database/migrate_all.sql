@@ -519,6 +519,15 @@ CREATE INDEX IF NOT EXISTS alert_rules_tenant_active
 CREATE INDEX IF NOT EXISTS alert_history_tenant_triggered
   ON public.alert_history (tenant_id, triggered_at DESC, rule_id);
 
+-- One background Covered Call alert per New York day, ticker and channel. Holds no tenant or portfolio data.
+CREATE TABLE IF NOT EXISTS public.alert_dispatch_log (
+  alert_day date NOT NULL,
+  ticker text NOT NULL CHECK (ticker ~ '^[A-Z][A-Z0-9.-]{0,14}$'),
+  channel text NOT NULL CHECK (channel IN ('email', 'push', 'webhook')),
+  dispatched_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (alert_day, ticker, channel)
+);
+
 -- Preserve existing notes and allow standalone entries without a manual account.
 ALTER TABLE public.journal
   ALTER COLUMN account_id DROP NOT NULL,
@@ -579,7 +588,7 @@ BEGIN
     'strategy_versions', 'snapshots', 'opportunities', 'approvals', 'orders', 'executions', 'journal',
     'audit', 'broker_users', 'broker_portfolios', 'broker_authorizations', 'ai_portfolio_analyses',
     'strategy_templates', 'wheel_transactions', 'wheel_ledger', 'trade_proposals',
-    'trade_proposal_audit', 'alert_rules', 'alert_history'] LOOP
+    'trade_proposal_audit', 'alert_rules', 'alert_history', 'alert_dispatch_log'] LOOP
     SELECT string_agg(quote_ident(attname), ', ' ORDER BY attnum) INTO columns
       FROM pg_attribute
       WHERE attrelid = format('public.%I', relation)::regclass AND attnum > 0 AND NOT attisdropped;
@@ -624,6 +633,8 @@ GRANT INSERT (tenant_id, kind, ticker, expiration, days_before, option_type, str
   ON public.alert_rules TO options_lab_runtime;
 GRANT UPDATE (enabled, deleted_at) ON public.alert_rules TO options_lab_runtime;
 GRANT INSERT (tenant_id, rule_id, days_to_expiration, spot) ON public.alert_history TO options_lab_runtime;
+-- DELETE releases a claim when delivery fails, so the next run can retry.
+GRANT SELECT, INSERT, DELETE ON public.alert_dispatch_log TO options_lab_runtime;
 GRANT INSERT (user_id, account_id, note, ticker, strategy, traded_on, tags, source, source_ref, trade_snapshot, advice),
   UPDATE (account_id, note, ticker, strategy, traded_on, tags, updated_at, trade_snapshot, advice), DELETE
   ON public.journal TO options_lab_runtime;

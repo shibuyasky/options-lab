@@ -1,0 +1,32 @@
+.cc-bell { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: .35rem; min-width: 2.45rem; min-height: 2.45rem; padding: 0 .55rem; }
+.cc-bell svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
+.cc-count { min-width: 1.35rem; padding-inline: .3rem; border-radius: 1rem;
+  background: #10b981; color: #03150f; font-size: 12px; line-height: 1.35rem; font-weight: 600; text-align: center; }
+.cc-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start; margin: var(--space); padding: var(--space);
+  border: 1px solid #10b98180; border-radius: var(--radius); background: linear-gradient(120deg, #10b98133, #10b9810d 70%), var(--surface); }
+.cc-banner h2 { color: var(--mint); }
+.cc-summary { display: grid; gap: .55rem; min-width: 0; }
+.cc-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.cc-best { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.cc-summary summary { min-height: 2rem; align-content: center; }
+.cc-alternate { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .45rem .7rem; border-top: 1px solid var(--line); }
+.cc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.cc-banner .cc-actions { max-width: 20rem; justify-content: flex-end; }
+.cc-actions button, .cc-alternate button { min-height: 2.45rem; }
+.cc-actions small { color: var(--muted); flex-basis: 100%; text-align: end; }
+.cc-panel > * + * { margin-top: 1rem; }
+.cc-list { display: grid; gap: .8rem; }
+.cc-list > button { justify-self: start; }
+.cc-item { display: grid; gap: .7rem; padding: .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--inset); }
+.cc-list ul, .cc-delivery ul { margin: .4rem 0; padding-inline-start: 1.1rem; color: var(--muted); }
+.cc-panel form { padding-top: 1rem; border-top: 1px solid var(--line); }
+.cc-panel form > label:not(.cc-check), .cc-thresholds label { display: grid; gap: .3rem; align-content: end; }
+.cc-thresholds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; }
+.cc-panel input:not([type=checkbox]) { width: 100%; }
+.cc-check { display: flex; align-items: center; gap: .55rem; min-height: 2rem; }
+.cc-delivery { display: grid; gap: .6rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
+@media (max-width: 760px) {
+  .cc-banner { grid-template-columns: minmax(0, 1fr); margin: 12px; }
+  .cc-banner .cc-actions { max-width: none; justify-content: flex-start; }
+  .cc-banner .cc-actions small { text-align: start; }
+}

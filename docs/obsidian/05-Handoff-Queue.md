@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-16
+updated: 2026-12-17
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,9 +8,9 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · Astra · 2026-12-16.
+**Code owner:** Claude · 2026-12-17 · Covered Call opportunity signals and notifications.
 
-Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for the five Paper tabs, browser evidence and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Covered Call signals, setup and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
@@ -21,6 +21,9 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] CC-setup · **User step:** run `npm run db:migrate`, then set the Vercel and GitHub secrets in [[02-Auth-and-Preview]] · accept when Send Test Notification reports "sent" and a manual workflow run returns counts
+- [ ] CC-live · Signed in during market hours on a green day: the banner shows real quotes, unlocked contracts match the broker, and Confirm stays disabled in Live · `notificationCenter.js`, `ccSignals.js`
+- [ ] CC-hold · **User decision:** should the background job read synced holdings? It needs an owner-scoped database function, because RLS blocks jobs without a session · `ccOpportunityEngine.ts`
 - [ ] TV-qa · On Preview, signed out and signed in: Market Snapshot candles from Yahoo or Alpaca for SPY and BRK.B, all 9 intervals, pinch zoom and pan on a real phone, Shift+click measure, and a Paper fill marker with its confirmation time · `tradingChart.js`, `equityChart.ts`
 - [ ] TV-live · Wire Live journal and Wheel ledger fills as chart markers (Paper only today) · `tradingChart.js` `trades`, `app.js`
 - [ ] Verify authenticated partial account coverage and OPRA availability on Preview. Follow [[02-Auth-and-Preview]] before main.
@@ -41,6 +44,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Claude · Covered Call signals, bell and background delivery. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Chart polish: Vivid/Hollow/Classic palettes, gradient canvas, tighter framing, quieter S&R, near-window S&R. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Typography: self-hosted Inter, tabular sans numbers, ≤600 weights, 12px floor, audit guard. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · TradingView Lightweight Charts v5 for Market Snapshot and the backtester, `GET market/chart`, S&R/EMA/VWAP/trade markers. See [[04-Known-Issues-and-Changelog]].

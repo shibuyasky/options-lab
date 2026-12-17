@@ -11,7 +11,9 @@ import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
-import {setupPaperDesk} from './paperDesk.js';
+import {checkPaper, setupPaperDesk} from './paperDesk.js';
+import {setupNotificationCenter} from './components/notificationCenter.js';
+import {liveLots, paperLots} from './components/ccSignals.js';
 import {setupTerminal} from './terminal.js';
 import {setupCsp} from './cspWorkspace.js';
 import {cspSymbol,cspTarget} from './csp.js';
@@ -235,6 +237,7 @@ function openPaper() {
   terminal.setMode('paper');
   paper.open(terminal.selectedSymbol());
   paperDesk.reset(signedIn || robinhoodSelected());
+  ccAlerts.update();
   document.getElementById('paper-heading').focus();
 }
 
@@ -246,6 +249,7 @@ async function renderSession(message, requestedView) {
   terminalHome.hidden = false;
   terminal.setMode('preview');
   paper.preview();
+  ccAlerts.update();
   feedback(status, 'Checking live workspace availability…', 'loading');
   login.disabled = false;
   login.hidden = true;
@@ -268,6 +272,7 @@ async function renderSession(message, requestedView) {
       retry.hidden = !degraded;
       sessionAuthenticated = session.authenticated === true;
       sessionControls.hidden = !sessionAuthenticated;
+      ccAlerts.update();
       document.getElementById('role').textContent = session.user?.role ?? '';
       feedback(status, config?.aliasOnly ? 'Open the fixed Preview address to sign in securely.' : message || (degraded ? 'Live workspace temporarily unavailable. You can launch the paper workspace now.' :
         config ? 'Launch the paper workspace or sign in to connect a brokerage.' : 'Paper workspace ready.'));
@@ -277,6 +282,7 @@ async function renderSession(message, requestedView) {
   } catch {
     if (signal.aborted) return;
     sessionAuthenticated = false;
+    ccAlerts.update();
     feedback(status, 'Live workspace temporarily unavailable. You can launch the paper workspace now.');
     retry.hidden = false;
     return;
@@ -297,6 +303,7 @@ async function renderSession(message, requestedView) {
   terminalHome.hidden = true;
   workspace.hidden = false;
   terminal.setMode('live');
+  ccAlerts.update();
   if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
   const url = new URL(location.href);
@@ -682,6 +689,7 @@ async function loadBrokerage(snapshot) {
     portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
     syncedAccounts = portfolio.accounts;
+    ccAlerts.update();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts);
     const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
@@ -1108,6 +1116,7 @@ showStack(location.hash.slice(1)) || showStack('paper');
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
+  ccAlerts.update();
 }, ticker => optionLab.selectTicker(ticker), (row,basis) => optionLab.inspectWheel(row,row.kind,basis));
 document.getElementById('paper-login').onclick=()=>startLogin(true).catch(()=>{
   document.getElementById('paper-reason').textContent='Sign-in unavailable. Check the login configuration or switch to Practice Model.';
@@ -1300,4 +1309,17 @@ const liveMode = setupLiveMode({
   },
   paper: openPaper,
 });
+const paperSource = document.getElementById('paper-source');
+const ccAlerts = setupNotificationCenter({
+  api: brokerApi,
+  context() {
+    const reported = {live: sessionAuthenticated, authorized: sessionAuthenticated};
+    if (!paperWorkspace.hidden) return {mode: 'paper', lots: paperLots(paper.snapshot()), ...reported, authorized: sessionAuthenticated && paperSource.value === 'reported'};
+    if (!workspace.hidden) return {mode: 'live', lots: liveLots(syncedAccounts), ...reported};
+    return {mode: 'preview', lots: [], ...reported};
+  },
+  openReview: row => paperDesk.openReview(row),
+  canFill: row => paperWorkspace.hidden ? null : Boolean(checkPaper(row, paper.snapshot())),
+});
+paperSource.addEventListener('change', () => ccAlerts.update());
 initialize();

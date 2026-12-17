@@ -1,6 +1,6 @@
 ---
 title: 02-Auth-and-Preview
-updated: 2026-12-15
+updated: 2026-12-17
 owner: shared
 tags: [options-lab, auth, deploy, snaptrade]
 ---
@@ -25,6 +25,12 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 3. Point the alias at the ready deployment: `vercel alias set <deployment-url> options-lab-phase2-kevinmontoya459-5762.vercel.app`.
 
 This sprint authorizes Preview only. Never merge `main`. Market-hours quote refresh, production origins, callbacks and migration status need independent verification.
+
+## Covered Call background alerts
+- Vercel runs `crons` on production deployments only, and Hobby rejects anything more frequent than daily: keep exactly one entry in `vercel.json`. On Preview only `.github/workflows/covered-call-watch.yml` can trigger a check.
+- Server variables: `CRON_SECRET` (16+ characters), `ALERT_CC_TICKERS`, and any of `RESEND_API_KEY` + `ALERT_EMAIL_TO`, `ALERT_NTFY_TOPIC`, `ALERT_WEBHOOK_URL`. Redeploy after a change.
+- GitHub secrets: `COVERED_CALL_WATCH_URL`, the same `CRON_SECRET`, and `VERCEL_AUTOMATION_BYPASS_SECRET` while the target is protected. Without the first two the workflow does nothing. The repository is public, so its logs are too.
+- Run `npm run db:migrate` before relying on alerts. Without `alert_dispatch_log`, a new server instance can repeat the day's alert.
 
 ## SnapTrade (read-only brokerage)
 - Connect checks the tenant’s SnapTrade authorizations. Sync checks only after a non-stale 401, 403 or disabled-link error. Connect passes the first disabled authorization ID as `reconnect` for read-only repair. A disabled link keeps the same user and cached portfolio.

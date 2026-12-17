@@ -1,12 +1,16 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-16
+updated: 2026-12-17
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Claude · Covered Call signals
+- Added the "Open Covered Call Today" banner, header bell, watch settings, email/ntfy/webhook delivery, a daily Vercel cron and a 30-minute GitHub Actions check. Browser and server share `ccSignals.js`. The Astra draft patch was not recoverable (no stash, unreachable object or GitHub event), so this was built from the request. Sign-in now always asks for the account.
+- Typecheck and build passed. 373 tests passed, two Postgres skips (passed on a throwaway PG16, along with the migration). Desktop and mobile: 49 checks each, full QA 200 checks, zero errors. The paper agent reconciled. See [[research/latest-change-report]].
+- Open: run `npm run db:migrate` and set the secrets before relying on background alerts. The job reads `ALERT_CC_TICKERS`, not synced holdings (RLS). Many large caps at 0.20–0.30Δ earn under 5% per 30 days, so Paper shows them as review only.
 ## 2026-12-16 · Codex · Paper desk
 - Replaced stacked cards with five Paper tabs, integrated stock and option tickets, source recovery, a profit planner and journal CSV. Added the permanent handoff rule in both agent guides.
 - 357 tests passed with two PostgreSQL skips. Desktop and mobile each reported 48 checks without errors. Full QA reported zero errors in 196 checks. See [[research/latest-change-report]] for trading evidence.

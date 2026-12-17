@@ -1,6 +1,12 @@
 {
     "buildCommand": "npm run build",
     "outputDirectory":  "public",
+    "crons":  [
+                  {
+                      "path":  "/api/cron/covered-call-watch",
+                      "schedule":  "0 15 * * 1-5"
+                  }
+              ],
     "headers":  [
                     {
                         "source":  "/(.*)",

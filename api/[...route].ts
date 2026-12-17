@@ -11,6 +11,8 @@ import {calculatePayoff,calculateScenarioPayoff,PayoffInputError} from '../src/s
 import {portfolio} from '../src/services/portfolio.ts';
 import {journal,tradeJournal} from '../src/services/journal.ts';
 import {alertMarketQuotes,checkAlerts,createAlert,listAlerts,updateAlert} from '../src/services/alerts.ts';
+import {cronAuthorized,runCoveredCallWatch,watchConfigured} from '../src/services/ccOpportunityEngine.ts';
+import {deliver,deliveryStatus,testDeliveryLimit} from '../src/services/alertDelivery.ts';
 import {simulateBacktest} from '../src/services/backtester.ts';
 import {opportunities} from '../src/services/opportunities.ts';
 import {orders} from '../src/services/orders.ts';
@@ -117,6 +119,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
    return send(200, diagnostics);
   }
+  if (route === 'cron/covered-call-watch') {
+   if (!cronAuthorized(req.headers.authorization)) return send(401,{error:'Unauthorized'},'cron_unauthorized');
+   return send(200,await runCoveredCallWatch());
+  }
   if (method !== 'GET') {
    const appOrigin = process.env.APP_ORIGIN?.trim();
    if (!appOrigin) return send(503,{error:'Workspace writes are unavailable on this deployment.',code:'origin_unconfigured'}, 'origin_unconfigured');
@@ -198,6 +204,11 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const symbols=[...new Set((url.searchParams.get('symbols')??'').split(',').map(s=>s.trim().toUpperCase()))];
    if(symbols.length>100||symbols.some(s=>!/^[A-Z]{1,6}\d{6}[CP]\d{8}$/.test(s)))return send(400,{error:'Invalid option symbols'});
    return send(200,{quotes:await alpacaMarketData.optionQuotes(symbols)});
+  }
+  if(path==='alerts/status')return send(200,{data:{channels:deliveryStatus(),background:watchConfigured()}});
+  if(path==='alerts/test'){
+   await testDeliveryLimit('all');
+   return send(200,{data:{channels:await deliver({title:'Options Lab test notification',lines:['Covered Call alerts can reach this channel. No trade was placed.']})}});
   }
   if(path==='risk/status'&&method==='GET')return send(200,{executionEnabled:false,paperConfirmationEnabled:true,reason:'Live execution is unavailable.'});
   if(journalPath||alertsPath||path==='backtest'){

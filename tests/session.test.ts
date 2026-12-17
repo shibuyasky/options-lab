@@ -316,7 +316,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
     localQuotes: {async restore(){return false;}},
     portfolioInsights: tool, wheelTracker: tool, tradeTicket: tool, workspaceTabs: tool,
     overview: tool, overviewAutopilot: tool, scannerAutopilot: tool,
-    liveMode: {cancel() {}},
+    liveMode: {cancel() {}}, ccAlerts: {update() {}},
   });
   vm.runInContext(source.slice(source.indexOf('const authOrigin'), source.indexOf('login.addEventListener')), context);
   const render = () => vm.runInContext("renderSession('')", context);

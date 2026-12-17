@@ -19,7 +19,7 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
-let chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null;
+let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
 const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
@@ -58,6 +58,8 @@ const api=(route,q)=>{
     }
     case 'portfolio/telemetry':return {data:{currencies:[],missingBetaTickers:[]}};
     case 'alerts':return {data:{rules:[],history:[]}};
+    case 'alerts/status':return {data:{channels:{email:true,push:false,webhook:false},background:{cronSecret:true,tickers:false}}};
+    case 'alerts/test':alertTests++;return {data:{channels:{email:'sent',push:'off',webhook:'off'}}};
     case 'journal':{
       // Server-side source filter and one entry per page, so the audit exercises Load more.
       const source=q.get('source')??'all',start=Number(q.get('cursor')??0);
@@ -88,13 +90,13 @@ const api=(route,q)=>{
       // Same limit as the server: one call carries at most 10 symbols.
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
-    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,pctChange:dayChange,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
       analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
       assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
-      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
+      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
@@ -781,6 +783,58 @@ try{
   await until("document.querySelector('#lab-symbol-label').textContent==='OSCR' && document.querySelector('#lab-spot').textContent==='$23.56'");
   assert.match(await evaluate("document.querySelector('#lab-company').textContent"),/Oscar Health Inc\./);
   assert.equal(await evaluate("document.querySelector('#lab-symbol-form .ticker-suggest').hidden"),true);
+  report.checks.push(step);
+  step='Covered Call signal: banner, bell, panel, settings, test send, review, Paper fill, snooze and red-day suppression';
+  dayChange=2.4;
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  const banner="document.querySelector('#cc-banner')", panel="document.querySelector('.cc-panel')";
+  const press=(root,label)=>evaluate("[..."+root+".querySelectorAll('button')].find(b=>b.textContent==="+JSON.stringify(label)+").click()");
+  await until(banner+"?.hidden===false");
+  assert.match(await evaluate(banner+".innerText"),/Open Covered Call Today[^]*NVDA \$55\.00 · Up 2\.40% today · Green day[^]*IV Rank 62[^]*Live quotes[^]*1 contract unlocked[^]*Best: \$60\.00 call/);
+  assert.equal(await evaluate("document.querySelector('#cc-count').textContent"),'1');
+  await evaluate(banner+".querySelector('details').open=true;window.scrollTo(0,0)");
+  await renderCheck('Covered Call banner Live');
+  await evaluate("document.querySelector('#cc-bell').click()");
+  await until(panel+".open && "+panel+".innerText.includes('Email · ready') && "+panel+".innerText.includes('needs ALERT_CC_TICKERS')");
+  await renderCheck('Covered Call panel');
+  await press(panel,'Send Test Notification');
+  await until(panel+".innerText.includes('Email: sent')");
+  assert.equal(alertTests,1);
+  await evaluate("document.querySelector('#cc-watch').value='figr';"+panel+".querySelector('form').requestSubmit()");
+  await until("document.querySelector('#cc-count').textContent==='2'");
+  assert.match(await evaluate(panel+".innerText"),/FIGR[^]*Watchlist · needs 100 sh/);
+  await press(panel,'Done');
+  await press(banner,'Review & Open CC');
+  await until("document.querySelector('dialog.contract-review[open]')?.innerText.includes('NVDA · Covered Call $60.00')");
+  assert.equal(await evaluate("[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade').disabled"),true,'Live mode cannot fill');
+  await evaluate("document.querySelector('dialog.contract-review .review-close').click()");
+  await press(banner,'Snooze Today');
+  await until(banner+".innerText.includes('FIGR') && document.querySelector('#cc-count').textContent==='1'");
+  await evaluate("document.querySelector('#mode-paper').click()");
+  await until("!document.querySelector('#paper-workspace').hidden && "+banner+".innerText.includes('Watchlist · needs 100 sh')");
+  await evaluate("document.querySelector('#paper-source').value='paper';document.querySelector('#paper-source').dispatchEvent(new Event('change'));window.scrollTo(0,0)");
+  await until(banner+".innerText.includes('Practice · Modeled')");
+  await renderCheck('Covered Call banner Paper');
+  // Paper, reported quotes: buy 100 shares, sell the call from the banner, and the locked shares stop signalling.
+  await evaluate("document.querySelector('#paper-source').value='reported';document.querySelector('#paper-source').dispatchEvent(new Event('change'));document.querySelector('[data-paper=trade]').click();document.querySelector('#paper-stocks').click();document.querySelector('#paper-symbol').value='AAPL';document.querySelector('#paper-shares').value='100';document.querySelector('#paper-lookup').requestSubmit()");
+  await until("!document.querySelector('#paper-buy').disabled");
+  await evaluate("document.querySelector('#paper-buy').click()");
+  await until(banner+".innerText.includes('AAPL') && "+banner+".innerText.includes('1 contract unlocked')");
+  assert.doesNotMatch(await evaluate(banner+".innerText"),/Outside Paper fill limits/);
+  await press(banner,'Review & Open CC');
+  const confirm="[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade')";
+  await until(confirm+"?.disabled===false");
+  await evaluate(confirm+".click()");
+  await until("document.querySelector('.cc-list').textContent.includes('AAPL · All shares already cover open calls')");
+  assert.doesNotMatch(await evaluate(banner+".textContent"),/AAPL/);
+  dayChange=-2.4;
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  await until("document.querySelector('.cc-list')?.textContent.includes('Red or flat day')");
+  assert.equal(await evaluate(banner+".hidden"),true);
+  await evaluate("localStorage.removeItem('options-lab.cc-alerts');localStorage.removeItem('options-lab.cc-snoozed')");
+  dayChange=undefined;
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';

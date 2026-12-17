@@ -22,6 +22,7 @@ DO $$ BEGIN
     OR has_table_privilege(current_user,'public.wheel_ledger','SELECT')
     OR has_table_privilege(current_user,'public.trade_proposals','SELECT')
     OR has_table_privilege(current_user,'public.alert_rules','SELECT')
+    OR has_table_privilege(current_user,'public.alert_dispatch_log','SELECT')
     OR has_table_privilege(current_user,'public.journal','SELECT')
     OR has_function_privilege(current_user,'auth_api.current_tenant()','EXECUTE') THEN
    RAISE EXCEPTION 'auth role has direct table access';

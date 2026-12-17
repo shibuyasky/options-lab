@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-15
+updated: 2026-12-17
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -21,6 +21,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Chain + Wheel | `components/optionStrategyLab.js`, `optionChainTable.js`, `wheelTerminal.js`, `wheelSearch.js`, `wheelScore.js`, `optionMath.js` |
 | CSP ranking | `csp.js`, `cspWorkspace.js` |
 | Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
+| Covered Call signals | `components/ccSignals.js` (rules, shared with the server), `components/notificationCenter.js` (banner, bell, panel) |
 | Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` |
 | Tickets (paper) | `tradeTicket.js`, `ticketPreview.js`, `components/stagedGuardrail.js` |
 | Builder and analysis | `strategyBuilder.js`, `autopilot.js`, `backtestChart.js` |
@@ -33,6 +34,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Scanner and Research use GET `market/chain`, `market/overview` and `market/symbols`. Insights use POST `analysis/portfolio` and `analysis/autopilot`.
 - Price charts use GET `market/chart?symbol&interval&range` (`src/services/equityChart.ts`): 9 intervals (1m–1mo), ranges clamped to each interval's span, Yahoo v8 (1h bars grouped into 4h) or Alpaca SIP bars, UTC epoch-second bars. Public per-IP like `market/tape` (throttled before validation); with Alpaca it needs a signed-in allowed tenant. The client is `public/components/tradingChart.js` on TradingView Lightweight Charts v5, vendored at `public/vendor/lightweight-charts.mjs` (Apache-2.0, license beside it) and served from `'self'`; pure math in `chartLevels.js`.
 - Trade Guardrails uses GET/POST `trades/proposals`. See GET `risk/status`. Other tools use `strategies`, `journal`, `alerts` and POST `backtest`.
+- Covered Call alerts use GET `alerts/status` (booleans only) and POST `alerts/test` (3 per 10 minutes across all accounts), both signed in. GET `cron/covered-call-watch` needs `Authorization: Bearer $CRON_SECRET` and returns counts only, because GitHub Actions logs of this repository are public.
 
 ## API and services
 - **One router:** `api/[...route].ts`.
@@ -43,10 +45,12 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
   - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
   - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `ivHistory.ts` (one Upstash batch per overview with IV30, local fallback), `optionChainProvider.ts`, `robinhoodChain.ts`.
   - Wheel and trades: `wheelLedger.ts`, `journal.ts`, `alerts.ts`, `tradeProposals.ts`, `tradeGuardrails.ts`.
+  - Covered Call watch: `ccOpportunityEngine.ts` (cron gate, session gate, `ALERT_CC_TICKERS`) and `alertDelivery.ts` (Resend, ntfy, Discord/Slack, daily dedupe). The job has no session, so RLS keeps it from synced holdings.
 
 ## Database (Neon Postgres)
 - **Schema:** `database/migrate_all.sql`. It is idempotent and applied with `npm run db:migrate` using the owner role and the direct (non-pooler) URL.
 - **RLS:** a transaction-local `app.session_hash` scopes every tenant row. The runtime role is `options_lab_runtime` (`database/runtime-role.sql`).
+- **`alert_dispatch_log`:** one row per New York day, ticker and channel. No tenant data, so no RLS; only the runtime role can read, insert or delete. Until it is migrated, dedupe lives in server memory.
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).
 
 ## Integrations
