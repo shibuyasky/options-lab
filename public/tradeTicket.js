@@ -1,4 +1,5 @@
 import {accountLabel} from './formatters.js';
+import {accountOption} from './scannerPortfolio.js';
 import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {checkLabels, checklist, collateralLabel, credit, hasQuote, legSummary, preview} from './ticketPreview.js';
 import {copyText, ticketPlan} from './components/tradePlan.js';
@@ -87,7 +88,7 @@ export function setupTradeTicket(api) {
     accountHelp.hidden = accounts.length > 0;
     const selectedAccount = accountPicker.value;
     accountPicker.replaceChildren(new Option(accounts.length ? 'Select an account' : 'Sync a brokerage account', ''));
-    for (const item of accounts) accountPicker.add(new Option(accountLabel(item.account), item.account_id));
+    for (const item of accounts) accountPicker.add(new Option(accountOption([item]), item.account_id));
     if (accounts.some(item => item.account_id === selectedAccount)) accountPicker.value = selectedAccount;
     render();
   }
@@ -315,7 +316,16 @@ export function setupTradeTicket(api) {
     renderPricing();
   }
 
-  return {load, setAccounts, stage, clearStage, openDraft(proposal) {
+  /** Fills an editable paper ticket from a scanned contract. Nothing is saved until it is staged. */
+  function prefill(values, accountId) {
+    clearStage();
+    for (const [name, value] of Object.entries(values)) form.elements.namedItem(name).value = value;
+    if (accounts.some(item => item.account_id === accountId)) accountPicker.value = accountId;
+    renderPricing();
+    feedback(status, 'Contract copied from the Options Scanner. Check the quote and account, then stage the paper draft.', 'success');
+  }
+
+  return {load, setAccounts, stage, clearStage, prefill, openDraft(proposal) {
     remember(proposal);
     confirmation = null;
     clearStage();

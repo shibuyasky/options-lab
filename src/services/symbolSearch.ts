@@ -1,4 +1,7 @@
+import {editDistance} from '../../public/components/editDistance.js';
 import type {TradierSecurity} from './marketDataFeeds.ts';
+
+export {editDistance};
 
 export type SymbolMatch = {symbol: string; name: string; exchange: string | null; type: 'stock' | 'etf'};
 export type SymbolSearchResult = {
@@ -24,20 +27,6 @@ const LIMIT = 8;
 const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const corporate = /\b(inc|incorporated|corp|corporation|co|company|ltd|limited|plc|pbc|holdings?|group|class [a-z]|(?:common|capital|ordinary) (?:stock|shares)|the)\b/g;
 const core = (value: string) => words(value).replace(corporate, ' ').replace(/\s+/g, ' ').trim();
-
-/** Optimal string alignment distance: insertions, deletions, substitutions and adjacent swaps each cost 1. */
-export function editDistance(a: string, b: string) {
-  const rows = Array.from({length: a.length + 1}, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) rows[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      rows[i][j] = Math.min(rows[i - 1][j] + 1, rows[i][j - 1] + 1, rows[i - 1][j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i][j] = Math.min(rows[i][j], rows[i - 2][j - 2] + 1);
-    }
-  }
-  return rows[a.length][b.length];
-}
 
 function normalize(security: TradierSecurity): SymbolMatch | null {
   const symbol = String(security.symbol ?? '').trim().toUpperCase().replace('/', '.');

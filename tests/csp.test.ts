@@ -4,7 +4,7 @@ import test from 'node:test';
 import {capacity,cspSymbol,defaults,rankPuts,efficiencyPick,putHistory} from '../public/csp.js';
 const now=Date.parse('2026-12-10T16:00:00Z');
 const quote={ticker:'ABC',expiration:'2027-01-09',delta:-0.25,strike:50,bid:2.5,ask:2.6,multiplier:100,quoteAt:new Date(now).toISOString(),spot:55,volume:40,openInterest:60,source:'live'};
-const rank=(...changes:Record<string,unknown>[])=>rankPuts(changes.map(change=>({...quote,asOf:quote.quoteAt,retrievedAt:quote.quoteAt,...change})),defaults,now);
+const rank=(...changes:Record<string,unknown>[])=>rankPuts(changes.map(change=>({...quote,asOf:quote.quoteAt,retrievedAt:quote.quoteAt,...change})),{...defaults,maxDelta:.30},now);
 test('both scanner sides require all three live timestamps within the inclusive two-minute window',()=>{
   for(const side of [{},{kind:'CALL',delta:.25,strike:60}]){
     for(const key of ['quoteAt','asOf','retrievedAt']){

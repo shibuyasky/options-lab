@@ -1,5 +1,6 @@
 // Ticker autocomplete and "did you mean" for symbol inputs.
 // Typing a company name ("anthropic") or a near-miss ticker ("APPL") resolves to the listed symbol.
+import {editDistance} from './components/editDistance.js';
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
 // Shape of a real listed ticker, used when search found nothing: "BRK.B" passes, "ANTHROPIC" does not.
 const plainTicker = /^[A-Z]{1,5}(?:[.-][A-Z])?$/;
@@ -46,8 +47,37 @@ export function rankMatches(query, entries, limit = 8) {
   });
   return scored.sort((a, b) => a.score - b.score || a.order - b.order).slice(0, limit).map(item => item.entry);
 }
+/**
+ * Near misses for a typo ("figre", "nvida"), compared with the ticker and with the start of the company name.
+ * Best first: closest match, then tickers and names that both fit, then a dropped letter ("fgr"), then directory order.
+ */
+export function fuzzyMatches(query, entries, limit = 8) {
+  const text = String(query ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (text.length < 3) return [];
+  const slack = text.length < 5 ? 1 : 2, count = text.split(' ').length;
+  const near = (word, allowed) => Math.abs(word.length - text.length) > allowed ? Infinity : editDistance(word, text);
+  const scored = [];
+  entries.forEach((entry, order) => {
+    const symbol = entry.symbol.toLowerCase();
+    const bySymbol = near(symbol, slack);
+    const byName = text.length < 4 ? Infinity : near(String(entry.name ?? '').toLowerCase().replace(/[^a-z0-9& ]/g, '').split(' ').slice(0, count).join(' '), slack);
+    const distance = Math.min(bySymbol, byName);
+    if (distance > slack) return;
+    const dropped = symbol.length > text.length && symbol[0] === text[0] && symbol.at(-1) === text.at(-1);
+    scored.push({entry, order, score: distance - (bySymbol <= slack && byName <= slack ? .5 : 0) - (dropped ? .25 : 0)});
+  });
+  return scored.sort((a, b) => a.score - b.score || a.order - b.order).slice(0, limit).map(item => item.entry);
+}
+/** Direct matches first, then typo matches in the remaining rows. */
+export function suggestMatches(query, entries, limit = 8) {
+  const direct = rankMatches(query, entries, limit);
+  if (direct.length >= limit) return direct;
+  const seen = new Set(direct.map(match => match.symbol));
+  // Entries can repeat a symbol when the directory and the server both return it.
+  return [...direct, ...fuzzyMatches(query, entries, 2 * limit).filter(match => !seen.has(match.symbol) && seen.add(match.symbol))].slice(0, limit);
+}
 /** Directory matches available right now (empty until the directory has loaded). */
-export const localMatches = (query, limit) => rankMatches(query, directoryRows, limit);
+export const localMatches = (query, limit) => suggestMatches(query, directoryRows, limit);
 
 export async function lookupSymbols(query, signal, {typeahead = false} = {}) {
   // The search API requires sign-in. Paper hides the Live workspace, so read the session controls instead.
@@ -213,7 +243,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
         // Drop late answers: the user kept typing, submitted, or left the field.
         if (version !== generation || input.value.trim() !== text || document.activeElement !== input) return;
         if (result?.available) {
-          const merged = rankMatches(text, [...localMatches(text, 20), ...result.suggestions]);
+          const merged = suggestMatches(text, [...localMatches(text, 20), ...result.suggestions]);
           if (merged.length) show(merged); else close();
         }
       } catch { /* Typing again aborts the previous lookup. */ }

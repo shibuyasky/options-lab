@@ -12,6 +12,11 @@ export function inspect(){
     if (card.matches('.cc-workspace') && !card.querySelector('h2')?.textContent.includes('Covered Call Opportunities')) errors.add('Missing opportunity title');
     if (card.matches('.cc-workspace') && card.querySelectorAll('.cc-open').length!==Number(document.querySelector('#cc-count')?.textContent)) errors.add('Covered call bell mismatch');
   }
+  const scanner=document.querySelector('.scan-workspace');
+  if(scanner?.offsetWidth){
+    if(document.documentElement.scrollWidth>innerWidth)errors.add('Scanner viewport overflow');
+    if([...scanner.querySelectorAll('[data-scan=account] option')].some(o=>o.value&&(!/Net .+ · (Cash|BP) /.test(o.textContent)||/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(o.textContent))))errors.add('Scanner account without balances');
+  }
   if(paper?.offsetWidth){
     const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
     const panels=paper.querySelectorAll('[data-desk]:not([hidden])');
@@ -72,7 +77,8 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const code=await new Promise(resolve=>child.on('close',resolve));
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
-    return code!==0 || !result.checks.some(check=>check.startsWith('Covered Call Opportunities')) || result.errors.length;
+    const ran=name=>result.checks.some(check=>check.startsWith(name));
+    return code!==0 || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || result.errors.length;
   }));
   if(results.some(Boolean)) process.exitCode=1;
 }

@@ -1,0 +1,185 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import test from 'node:test';
+import {createMarketDataEngine} from '../src/services/marketDataEngine.ts';
+// @ts-ignore Browser ES module
+import {chainContract,defaults,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from '../public/csp.js';
+// @ts-ignore Browser ES module
+import {accountOption,accountSummary,maxContracts,portfolioPlan} from '../public/scannerPortfolio.js';
+// @ts-ignore Browser ES module
+import {normalizeTicker,parseTickers,readTickers} from '../public/tickerChips.js';
+// @ts-ignore Browser ES module
+import {suggestMatches} from '../public/tickerSuggest.js';
+// @ts-ignore Browser ES module
+import {rateContracts} from '../public/components/wheelScore.js';
+
+const directory=JSON.parse(readFileSync(new URL('../public/symbols.json',import.meta.url),'utf8')).map(([symbol,name]:string[])=>({symbol,name}));
+const suggested=(query:string)=>suggestMatches(query,directory).map((m:{symbol:string})=>m.symbol);
+
+test('autocomplete tolerates typos in tickers and company names',()=>{
+  for(const q of ['figure','figre','figr','fgr'])assert.equal(suggested(q)[0],'FIGR',q);
+  assert.ok(suggested('fig').includes('FIGR'));
+  assert.equal(suggested('nvida')[0],'NVDA');
+  assert.ok(suggested('aple').slice(0,2).includes('AAPL'),'APLE is itself a listed ticker, so AAPL follows it');
+  assert.deepEqual(suggested('zzzzzz'),[]);
+  const twice=suggestMatches('figre',[...directory,{symbol:'FIGR',name:'Figure Technology Solutions Inc.'}]).map((m:{symbol:string})=>m.symbol);
+  assert.equal(twice.filter((s:string)=>s==='FIGR').length,1);
+});
+
+test('ticker lists accept commas, spaces and dot tickers, and never swap in a guess',()=>{
+  assert.deepEqual(parseTickers(' figr, nvda;AMD  brk/b BRK-B $spy '),['FIGR','NVDA','AMD','BRK.B','SPY']);
+  assert.equal(normalizeTicker(' brk.b '),'BRK.B');
+  const listed=(symbol:string)=>['FIGR','NVDA'].includes(symbol);
+  assert.deepEqual(readTickers('figr nvda',listed).symbols,['FIGR','NVDA']);
+  assert.match(readTickers('figure technology',listed).error,/Pick a suggestion/);
+  assert.deepEqual(readTickers('newco',listed,true).symbols,['NEWCO']);
+});
+
+const account=(id:string,over:object={})=>({account_id:id,synced_at:'2026-12-17T17:20:00Z',account:{id,name:'Robinhood Individual',number:'****8855'},
+  balances:[{currency:'USD',netValue:'6641.68',cash:'0',buyingPower:'0'}],
+  positions:[{kind:'equity',ticker:'FIGR',currency:'USD',quantity:'200',averageCost:'25.40',marketValue:'5484'}],...over});
+
+test('account options show balances and the masked number, never the account id',()=>{
+  const uid='3f0c9a52-77aa-4d1e-9b51-0a1b2c3d4e5f';
+  assert.equal(accountOption([account(uid)]),'Robinhood Individual (••8855) — Net $6,641.68 · Cash $0.00 · 2 CC-ready');
+  const bare=accountOption([{account_id:uid,account:{id:uid,name:''},balances:[],positions:[]}]);
+  assert.equal(bare,'Brokerage account — Net unavailable · Cash unavailable');
+  const both=[account('a'),account('b',{balances:[{currency:'USD',netValue:'1000',cash:'250.5',buyingPower:'250.5'}],positions:[]})];
+  assert.equal(accountOption(both,'All Synced Accounts'),'All Synced Accounts — Net $7,641.68 · Cash $250.50 · 2 CC-ready');
+  assert.equal(accountSummary([account('a'),{account_id:'c',account:{},balances:[],positions:[]}]).partial,true);
+});
+
+test('portfolio import sizes covered calls from free lots and puts from free cash',()=>{
+  const main=account('a',{balances:[{currency:'USD',netValue:'20000',cash:'6000',buyingPower:'6000'}],positions:[
+    {kind:'equity',ticker:'FIGR',currency:'USD',quantity:'250',averageCost:'25.40',marketValue:'6855'},
+    {kind:'equity',ticker:'SOFI',currency:'USD',quantity:'40',averageCost:'12',marketValue:'600'},
+    {kind:'equity',ticker:'AMD',currency:'USD',quantity:'100',averageCost:'100',marketValue:'14000'},
+    {kind:'option',ticker:'AMD',currency:'USD',putCall:'CALL',quantity:'-1',strike:160,multiplier:100},
+    {kind:'option',ticker:'INTC',currency:'USD',putCall:'PUT',quantity:'-1',strike:30,multiplier:100}]});
+  const plan=portfolioPlan([main],['NVDA','F'],new Map([['SOFI',15],['NVDA',136],['F',11]]));
+  // $6,000 cash less $3,000 reserved by the INTC put secures two SOFI at $1,500 and two F at $1,100. AMD is already covered; NVDA is too expensive.
+  assert.deepEqual(plan.map((p:{ticker:string;kind:string;contracts:number})=>[p.ticker,p.kind,p.contracts]),[['FIGR','CALL',2],['SOFI','PUT',2],['F','PUT',2]]);
+  assert.equal(plan[0].basis,25.4);
+  assert.deepEqual(maxContracts({kind:'CALL',ticker:'FIGR'},[main]),{contracts:2,best:{accountId:'a',contracts:2}});
+  assert.equal(maxContracts({kind:'PUT',ticker:'F',collateral:1100},[main,account('b')]).contracts,2);
+  assert.equal(maxContracts({kind:'PUT',ticker:'F',collateral:1100},[]).contracts,null);
+});
+
+const now=Date.parse('2026-12-17T17:30:00Z'), iso=(ms=0)=>new Date(now+ms).toISOString();
+const yahoo={symbol:'FIGR',dataSource:'delayed',provider:'Yahoo',marketState:'open',spot:27.4,asOf:iso(-60000),retrievedAt:iso()};
+const call=(over:object={})=>({...chainContract(yahoo,{symbol:'FIGR270115C00030000',strike:30,expiration:'2027-01-15',bid:1.4,ask:1.5,multiplier:100,
+  volume:40,openInterest:200,iv:.8,delta:.35,deltaSource:'modeled',quoteAt:null},'CALL'),...over});
+const research={...defaults,research:true};
+
+test('the scanner defaults to 0.40 delta while Wheel scoring keeps 0.30 and reported deltas',()=>{
+  assert.equal(defaults.maxDelta,.4);
+  assert.ok(rankPuts([call()],research,now)[0].pick);
+  assert.equal(rankPuts([call({delta:.41})],research,now)[0].pick,undefined);
+  assert.equal(rankPuts([call()],defaults,now)[0].pick,undefined,'modeled delta needs research mode');
+  const live={symbol:'FIGR',dataSource:'live',provider:'Tradier',spot:27.4,asOf:iso(),retrievedAt:iso(),calls:[],
+    puts:[.3,.31].map(d=>({symbol:'p'+d,strike:25,expiration:'2027-01-15',bid:1.4,ask:1.45,multiplier:100,volume:40,openInterest:200,delta:-d,deltaSource:'reported',quoteAt:iso()}))};
+  const rated=rateContracts(live,'PUT',now);
+  assert.deepEqual(rated.map((r:{symbol:string;reasons:string[]})=>[r.symbol,r.reasons.length]).sort(),[['p0.3',0],['p0.31',1]]);
+});
+
+test('covered calls below the average cost are never picks',()=>{
+  const [row]=rankPuts([call({basis:32})],research,now);
+  assert.equal(row.pick,undefined);
+  assert.ok(row.reasons.includes('Strike below your average cost'));
+  assert.ok(rankPuts([call({basis:25.4})],research,now)[0].pick);
+});
+
+test('filters that hid every contract are told apart from quotes that cannot be ranked',()=>{
+  const strict=rankPuts([call({delta:.5}),call({openInterest:3})],research,now);
+  const hidden=scanDiagnosis('FIGR',strict,research);
+  assert.equal(hidden.relax,true);
+  assert.equal(hidden.text,"Found 2 contracts for FIGR, but 0 matched your filters (Delta ≤ 0.40, OI ≥ 10). Click 'Relax Filters' to view them.");
+  assert.equal(rankPuts([call({delta:.5}),call({openInterest:null,volume:null})],{...relaxedLimits,research:true},now).every((r:{reasons:string[]})=>!r.reasons.length),true);
+  const broken=scanDiagnosis('FIGR',rankPuts([call({bid:0})],research,now),research);
+  assert.equal(broken.relax,false);
+  assert.match(broken.text,/none can be ranked: Missing, crossed or wide quote \(1\)/);
+  assert.equal(scanDiagnosis('FIGR',rankPuts([call()],research,now),research),null);
+});
+
+test('delayed quotes expire after 20 minutes and after hours rank as the last close',()=>{
+  const [fresh]=rankPuts([call()],research,now);
+  assert.equal(fresh.freshUntil,now-60000+20*60000);
+  assert.equal(rankPuts([call()],research,fresh.freshUntil+1)[0].pick,undefined);
+  const close=Date.parse('2026-12-17T21:00:00Z'),evening=close+3*3600000;
+  const [last]=rankPuts([call({asOf:new Date(close).toISOString(),retrievedAt:new Date(evening).toISOString()})],research,evening);
+  assert.ok(last.pick&&last.lastClose);
+  assert.equal(quoteBadge(last,evening).text,'Last close · Yahoo · 4:00 PM ET');
+  assert.equal(quoteBadge(fresh,now).text,'Delayed · Yahoo · 12:29 PM ET · 1m old');
+  assert.match(quoteBadge({source:'live',provider:'Tradier',quoteAt:iso()},now).text,/^Live · Tradier · /);
+  assert.match(quoteBadge({source:'live',provider:'Robinhood',quoteAt:iso()},now).text,/^Local · Robinhood · /);
+});
+
+// Provider waterfall
+const expiry='2027-01-15', epoch=Date.parse(expiry)/1000;
+const yahooBody=(symbol:string)=>({optionChain:{result:[{expirationDates:[epoch],quote:{regularMarketPrice:27.4,regularMarketTime:now/1000},
+  options:[{expirationDate:epoch,calls:[{contractSymbol:symbol+'270115C00030000',strike:30,bid:1.4,ask:1.5,volume:40,openInterest:200,impliedVolatility:.8,contractSize:'REGULAR'}],
+    puts:[{contractSymbol:symbol+'1270115P00025000',strike:25,bid:1,ask:1.1,impliedVolatility:.00001,contractSize:'REGULAR'}]}]}]}});
+const missing=()=>new Response(null,{status:404});
+function yahooServer(status=200,body:object|null=null){
+  const log:string[]=[];let crumbs=0;
+  const fetcher=async(input:URL|RequestInfo,init?:RequestInit)=>{
+    const url=new URL(String(input)),headers=init?.headers as Record<string,string>;
+    if(url.hostname==='fc.yahoo.com')return new Response(null,{status:404,headers:{'Set-Cookie':'A3=session; Path=/; Secure'}});
+    if(url.pathname==='/v1/test/getcrumb'){assert.equal(headers.Cookie,'A3=session');return new Response('crumb'+ ++crumbs);}
+    if(url.pathname.startsWith('/v7/finance/options/')){
+      const crumb=url.searchParams.get('crumb')!;log.push(crumb);
+      assert.match(headers['User-Agent'],/^Mozilla/);
+      if(crumb==='crumb1'&&status===401)return new Response('Invalid Crumb',{status:401});
+      if(status>=500)return new Response(null,{status});
+      return Response.json(body??yahooBody(decodeURIComponent(url.pathname.split('/').at(-1)!).replace('-','')));
+    }
+    return missing();
+  };
+  return {fetcher:fetcher as typeof fetch,log,crumbs:()=>crumbs};
+}
+
+test('Yahoo answers when Tradier is not configured, with a cookie and crumb reused across tickers',async()=>{
+  const server=yahooServer(),engine=createMarketDataEngine({env:{},now:()=>now,fetcher:server.fetcher});
+  const chain=await engine.chain(' figr ',null,true);
+  assert.deepEqual([chain.symbol,chain.provider,chain.dataSource,chain.expiration,chain.calls.length],['FIGR','Yahoo','delayed',expiry,1]);
+  const [option]=chain.calls;
+  assert.deepEqual([option.bid,option.ask,option.iv,option.openInterest,option.volume,option.multiplier,option.quoteAt,option.deltaSource],[1.4,1.5,.8,200,40,100,null,'modeled']);
+  assert.ok(option.delta!==null&&option.delta>0&&option.delta<1);
+  assert.deepEqual([chain.puts[0].multiplier,chain.puts[0].iv,chain.puts[0].delta],[null,null,null],'adjusted roots and empty IV stay unverified');
+  assert.equal((await engine.chain('BRK.B',null,true)).calls[0].multiplier,100);
+  assert.equal(server.crumbs(),1);
+});
+
+test('a rejected crumb is replaced once and the request retried',async()=>{
+  const server=yahooServer(401),engine=createMarketDataEngine({env:{},now:()=>now,fetcher:server.fetcher});
+  assert.equal((await engine.chain('FIGR',null,true)).provider,'Yahoo');
+  assert.deepEqual(server.log,['crumb1','crumb2']);
+});
+
+test('Tradier wins when it answers, and a rejected token falls through to Yahoo',async()=>{
+  const server=yahooServer();let tradierStatus=200;
+  const fetcher=(async(input:URL|RequestInfo,init?:RequestInit)=>{
+    const url=new URL(String(input));
+    if(url.hostname!=='api.tradier.com')return server.fetcher(input,init);
+    if(tradierStatus!==200)return new Response(null,{status:tradierStatus});
+    if(url.pathname.endsWith('/quotes'))return Response.json({quotes:{quote:{last:27.5,trade_date:now}}});
+    if(url.pathname.endsWith('/expirations'))return Response.json({expirations:{date:[expiry]}});
+    return Response.json({options:{option:{symbol:'FIGR270115C00030000',root_symbol:'FIGR',option_type:'call',strike:30,contract_size:100,bid:1.4,ask:1.5,bid_date:now,ask_date:now}}});
+  }) as typeof fetch;
+  const env={TRADIER_API_TOKEN:'test-token'};
+  assert.deepEqual(await createMarketDataEngine({env,now:()=>now,fetcher}).chain('FIGR',null,true).then(c=>[c.provider,c.dataSource]),['Tradier','live']);
+  assert.equal(server.log.length,0);
+  tradierStatus=401;
+  assert.equal((await createMarketDataEngine({env,now:()=>now,fetcher}).chain('FIGR',null,true)).provider,'Yahoo');
+});
+
+test('an outage and a ticker without options are reported differently',async()=>{
+  const down=await createMarketDataEngine({env:{TRADIER_API_TOKEN:'x'},now:()=>now,fetcher:(async(input:URL|RequestInfo,init?:RequestInit)=>
+    new URL(String(input)).hostname==='api.tradier.com'?new Response(null,{status:401}):yahooServer(500).fetcher(input,init)) as typeof fetch}).chain('SPY',null,true) as {dataSource:string;unavailable?:{code:string;message:string}};
+  assert.equal(down.dataSource,'simulated');
+  assert.equal(down.unavailable?.code,'market_feed_unavailable');
+  assert.match(down.unavailable!.message,/Tradier rejected the request \(401\): check that the token matches the production environment/);
+  const none=await createMarketDataEngine({env:{},now:()=>now,fetcher:yahooServer(200,{optionChain:{result:[{expirationDates:[],quote:{regularMarketPrice:10,regularMarketTime:now/1000},options:[]}]}}).fetcher})
+    .chain('SPY',null,true) as typeof down;
+  assert.deepEqual(none.unavailable,{code:'no_listed_options',message:'SPY has no listed options.'});
+});

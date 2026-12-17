@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Claude · Options Scanner repair and portfolio-first redesign
+- Root cause: Cboe, the only chain feed on Preview, now redirects every ticker to a host that answers 403, so every scan failed, not only FIGR. Added Yahoo with cookie and crumb ahead of it, distinct outage and filter messages, fuzzy ticker chips, a 0.40 default delta, account balances, portfolio import, Top Picks and a two-contract comparison.
+- Typecheck and build passed. 389 tests passed, two Postgres skips. Desktop and mobile 50 checks each, full QA 51 at each of four widths, zero errors. The paper agent reconciled. Real FIGR, SPY, NVDA and BRK.B chains ranked locally through Yahoo. See [[research/latest-change-report]].
+- Open: Cboe also fed IV Rank, IV30 and HV30, so those can show as unavailable. Preview has no Tradier key, so chains are delayed. Yahoo gives no greeks or time per option quote. Signed-in Preview scans still need a check.
 ## 2026-12-17 · Codex · Covered Call Opportunities · Today `1c7fd4f`
 - Added Live and Paper cards, WAIT groups, session toasts, quantity-aware review and ticker-specific repair limits. Hardened duplicate delivery protection.
 - [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) ready. Typecheck and build passed. Tests passed 377, skipped 2. Desktop, mobile and full QA had zero errors. Four simulated fills reconciled. See [[research/latest-change-report]].

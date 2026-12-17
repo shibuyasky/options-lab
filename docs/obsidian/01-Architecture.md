@@ -19,7 +19,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Shell, live sync, header | `index.html`, `app.js`, `liveMode.js`, `terminal.js` |
 | Portfolio | `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js` |
 | Chain + Wheel | `components/optionStrategyLab.js`, `optionChainTable.js`, `wheelTerminal.js`, `wheelSearch.js`, `wheelScore.js`, `optionMath.js` |
-| CSP ranking | `csp.js`, `cspWorkspace.js` |
+| Options Scanner | `csp.js` (ranking, diagnosis, quote badge), `cspWorkspace.js` (UI, shared with Research), `scannerPortfolio.js` (account labels, CC/CSP sizing), `tickerChips.js` (multi-ticker field) |
 | Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
 | Covered Call signals | `components/ccSignals.js` shares rules with the server. `components/notificationCenter.js` renders the Live and Paper cards, bell and session toast. Daily snoozes are local to this browser. |
 | Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` |
@@ -44,6 +44,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - **Services:**
   - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
   - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `ivHistory.ts` (one Upstash batch per overview with IV30, local fallback), `optionChainProvider.ts`, `robinhoodChain.ts`.
+  - Chain order: Alpaca alone when configured, otherwise Tradier (`OPTION_CHAIN_API_KEY`, `TRADIER_ACCESS_TOKEN` or `TRADIER_API_TOKEN`) → Yahoo (`yahooSession.ts`: cookie and crumb in memory for 1 hour, refreshed once on 401) → Cboe. With no real feed, `unavailable.code` separates an outage from a ticker without options. The browser uses the local Robinhood connector first when connected.
   - Wheel and trades: `wheelLedger.ts`, `journal.ts`, `alerts.ts`, `tradeProposals.ts`, `tradeGuardrails.ts`.
   - Covered Call watch: `ccOpportunityEngine.ts` (cron gate, session gate, `ALERT_CC_TICKERS`) and `alertDelivery.ts` (Resend, ntfy, Discord/Slack, daily dedupe). The job has no session, so RLS keeps it from synced holdings.
 

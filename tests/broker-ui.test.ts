@@ -1,5 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+// @ts-ignore Browser ES module
+import {parseTickers} from '../public/tickerChips.js';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 test('sync button stays disabled until connected and during sync',()=>{
@@ -35,7 +37,7 @@ test('scanner submits selected filters for every watch ticker and labels estimat
  };
  const requests:string[]=[];
  const context=vm.createContext({
-  document:{getElementById:(id:string)=>elements[id]},URLSearchParams,AbortController,node,
+  document:{getElementById:(id:string)=>elements[id]},URLSearchParams,AbortController,node,parseTickers,
   money:(value:number)=>'$'+value,accountLabel:(account:{name:string})=>account.name,
   number:String,dateLabel:String,badge:(text:string)=>node('span',text,'badge'),
   dataTable:(title:string,headers:string[],rows:unknown[][])=>({title,headers,rows}),

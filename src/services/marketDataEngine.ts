@@ -196,7 +196,7 @@ function simulatedContracts(symbol: string, expiration: string, state: MarketSta
 }
 
 export function createMarketDataEngine({env = process.env, fetcher = fetch, now = () => Date.now(), timeoutMs = 1800} = {}) {
-  const feeds = createMarketFeeds(env, marketDataFeeds(fetcher, now, timeoutMs));
+  const feeds = createMarketFeeds(env, marketDataFeeds(fetcher, now, timeoutMs), fetcher, now);
   const alpaca = createAlpacaMarketData(env,fetcher,now);
   const brokerage = new MarketCache<(FeedQuote & {symbol: string})[]>(128, now);
   const ivSnapshots = new Map<string, Map<string, number>>();
@@ -330,7 +330,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       if(!expiration||!expirations.includes(expiration))throw new AlpacaDataError('No listed option contracts were returned for this expiration.');
       return format(quote,expirations,expiration,contracts.filter(c=>c.expiration===expiration));
     }
-    let listed: string[] = [];
+    let listed: string[] = [], unavailable: {code: string; message: string} | undefined;
     if (state !== 'closed' || includeClosed) {
       const [tradier, dates] = await Promise.all([feeds.tradierQuote(symbol, time), feeds.tradierDates(symbol)]);
       const expirations = available(dates);
@@ -339,13 +339,22 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         const contracts = await feeds.tradierChain(symbol, preferred);
         if (contracts.length) return format(tradier, expirations, preferred, contracts);
       }
+      // Yahoo answers with its nearest expiration. Ask again when that one has already expired.
+      let yahoo = await feeds.yahooChain(symbol, requested);
+      const yahooDates = available(yahoo.expirations), yahooDate = requested ?? yahooDates[0];
+      const onDate = () => yahoo.contracts.filter(contract => contract.expiration === yahooDate);
+      if (yahooDate && yahooDates.includes(yahooDate) && !onDate().length) yahoo = await feeds.yahooChain(symbol, yahooDate);
+      if (yahoo.quote && yahooDate && yahooDates.includes(yahooDate) && onDate().length) return format(yahoo.quote, yahooDates, yahooDate, onDate());
       const {quote, contracts} = await feeds.publicChain(symbol);
       const publicDates = available(contracts.map(contract => contract.expiration));
       const expiration = requested ?? publicDates[0];
       if (quote && expiration && publicDates.includes(expiration)) {
         return format(quote, publicDates, expiration, contracts.filter(contract => contract.expiration === expiration));
       }
-      listed = [...expirations, ...publicDates];
+      listed = [...expirations, ...yahooDates, ...publicDates];
+      unavailable = listed.length ? {code: 'expiration_unavailable', message: `No option quotes were returned for ${symbol} on ${requested ?? yahooDate ?? expirations[0]}. Try another expiration.`} :
+        yahoo.answered ? {code: 'no_listed_options', message: `${symbol} has no listed options.`} :
+        {code: 'market_feed_unavailable', message: `Option quotes for ${symbol} are temporarily unavailable. ${feeds.feedProblems()}. Try again shortly.`};
     }
 
     const simulatedDates = simulatedExpirations(symbol, time);
@@ -355,7 +364,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     const expiration = requested ?? expirations[0];
     if (!expirations.includes(expiration)) throw new ValidationError('Expiration is unavailable for this symbol.');
     const tape = simulatedTape(symbol, time, state, profiles.has(symbol) ? null : await feeds.yahooSpot(symbol));
-    return format(tape.quote, expirations, expiration, simulatedContracts(symbol, expiration, state, time, tape));
+    return {...format(tape.quote, expirations, expiration, simulatedContracts(symbol, expiration, state, time, tape)), ...(unavailable && {unavailable})};
   }
 
   async function portfolioMarketData(tickers: readonly string[]) {

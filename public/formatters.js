@@ -8,8 +8,8 @@ export function quantity(value) {
   return new Intl.NumberFormat('en-US',{maximumFractionDigits:8}).format(Number(value));
 }
 export function accountLabel(account) {
-  const digits = String(account?.number ?? '').replace(/[^a-z0-9]/gi, '');
-  const suffix = (digits || String(account?.id ?? '')).slice(-4);
+  // Only the broker's masked number. The internal account id never reaches the screen.
+  const suffix = String(account?.number ?? '').replace(/[^a-z0-9]/gi, '').slice(-4);
   const name = account?.name || 'Brokerage account';
-  return suffix ? name + ' (****' + suffix + ')' : name;
+  return suffix ? name + ' (••' + suffix + ')' : name;
 }

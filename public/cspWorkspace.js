@@ -1,13 +1,20 @@
-import {node,money,timeLabel} from './ui.js';
-import {accountLabel} from './formatters.js';
+import {node,money,number,timeLabel,dateLabel} from './ui.js';
 import {calendarDays} from './components/optionMath.js';
-import {capacity,chainContract,defaults,rankPuts,putHistory,efficiencyPick} from './csp.js';
+import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
+import {liveLots} from './components/ccSignals.js';
+import {chainContract,cspCash,defaults,efficiencyPick,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
+import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,syncedPrices} from './scannerPortfolio.js';
+import {MAX_TICKERS,tickerChips} from './tickerChips.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
 const dollars = n => Number.isFinite(n) ? money(n) : 'Unknown';
-function capacitySource(account) {
-  const stamps=account?.account?.dataFreshness;
-  const oldest=Math.min(Date.parse(stamps?.balancesAsOf),Date.parse(stamps?.positionsAsOf));
+const plural = (count,word) => count+' '+word+(count===1?'':'s');
+const PRICE_TTL=300000, PAGE_ROWS=50;
+// shortcut: one request per expiration, so a scan spends at most 48 of the 60 requests a session gets each minute. Raise it when the API returns several expirations per call.
+const REQUEST_BUDGET=48;
+const spaced = (items,limit) => items.length<=limit ? items : Array.from({length:limit},(_,i)=>items[Math.round(i*(items.length-1)/Math.max(1,limit-1))]);
+function capacitySource(accounts) {
+  const oldest=Math.min(...accounts.map(a=>Math.min(Date.parse(a.account?.dataFreshness?.balancesAsOf),Date.parse(a.account?.dataFreshness?.positionsAsOf))));
   const now=Date.now();
   if(!Number.isFinite(oldest) || oldest>now) return 'Broker snapshot time unknown. Sync before relying on capacity.';
   return 'Broker snapshot as of '+timeLabel(oldest)+
@@ -35,27 +42,113 @@ function parseRows(text) {
     return {...row,source:'manual',provider:'Reviewed manual snapshot'};
   });
 }
+const keyOf = r => [r.ticker,r.kind ?? 'PUT',r.expiration,r.strike,r.symbol].join('|');
+const sideOf = r => r.kind==='CALL' ? 'call' : 'put';
+const contractName = r => dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · $'+number(r.strike)+(r.kind==='CALL'?'C':'P');
+const annualized = r => r.actual!==null && r.dte>0 ? r.actual*365/r.dte : null;
+const probOtm = r => Number.isFinite(r.delta) ? 100*(1-Math.abs(r.delta)) : null;
+const breakeven = r => r.bid!=null ? (r.kind==='CALL'?r.spot:r.strike)-r.bid : null;
 
-export function setupCsp(root,api) {
-  const form=node('form'), inputs={}, status=node('p'), output=node('div'), compare=node('p'), summary=node('p');
-  status.setAttribute('role','status');
+const STRATEGIES=[['AUTO','Smart Wheel (Auto)'],['CALL','Covered Calls'],['PUT','Cash-Secured Puts']];
+const DELTAS=[[.2,'Conservative (≤ 0.20Δ)'],[.3,'Standard (≤ 0.30Δ)'],[.4,'Income (≤ 0.40Δ)']];
+const WINDOWS=[[1,10,'Weekly 1–10d'],[10,35,'Sweet Spot 10–35d'],[0,45,'Monthly 0–45d']];
+const FILTERS=[['low','Min target %',{min:0,step:'any'}],['high','Max target %',{min:0,step:'any'}],['from','First DTE',{min:0,max:45,step:1}],['to','Last DTE',{min:0,max:45,step:1}],
+  ['minDays','Min rec DTE',{min:0,max:45,step:1}],['spread','Max spread %',{min:0,step:'any'}],['oi','Min open interest',{min:0,step:1}],['volume','Min volume',{min:0,step:1}]];
+const TABLE=[
+  ['Contract',r=>r.ticker+keyOf(r),r=>r.ticker+' '+contractName(r)],['DTE',r=>r.dte,r=>String(r.dte)],['Bid / Ask',r=>r.bid,r=>dollars(r.bid)+' / '+dollars(r.ask)],
+  ['Delta',r=>Number.isFinite(r.delta)?Math.abs(r.delta):null,r=>(r.delta?.toFixed(2) ?? '—')+(r.deltaSource==='modeled'?' est.':'')],['Prob OTM',probOtm,r=>(probOtm(r)?.toFixed(0) ?? '—')+'%'],
+  ['Term yield',r=>r.actual,r=>pct(r.actual)],['30-day yield',r=>r.monthly,r=>pct(r.monthly)],['Credit',r=>r.premium,r=>dollars(r.premium)],['Capital',r=>r.collateral,r=>dollars(r.collateral)],
+  ['Spread',r=>r.spread,r=>pct(r.spread)],['OI',r=>r.openInterest,r=>number(r.openInterest)],['Volume',r=>r.volume,r=>number(r.volume)]];
+
+/** onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
+export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
+  const button=(label,handler,className)=>{const b=node('button',label,className);b.type='button';b.onclick=handler;return b;};
+  const group=(label,className='scan-pills')=>{const g=node('div',undefined,className);g.setAttribute('role','group');g.setAttribute('aria-label',label);return g;};
   const field=(parent,label,input)=>{const wrap=node('label',label+' ');wrap.append(input);parent.append(wrap);return input;};
-  const tickers=field(form,'Tickers',node('input'));tickers.value='AAPL';tickers.required=true;
-  const side=field(form,'Strategy',node('select'));side.add(new Option('Cash-secured puts','PUT'));side.add(new Option('Covered calls','CALL'));
-  const settings=node('div',undefined,'builder-fields');
-  const names={low:'Minimum target %',high:'Maximum target %',from:'First DTE',to:'Last DTE',minDays:'Minimum recommendation DTE',maxDelta:'Maximum absolute delta',spread:'Maximum spread %',oi:'Minimum open interest',volume:'Minimum volume'};
-  for(const [key,v] of Object.entries(defaults)){
-    const input=field(settings,names[key],node('input'));Object.assign(input,{type:'number',min:'0',required:true,value:v,step:['low','high','spread','maxDelta'].includes(key)?'any':'1'});if (key === 'maxDelta') input.max='0.30';
-    if (['from','to','minDays'].includes(key)) input.max='45';
-    inputs[key]=input;
+  const toned=([text,tone],title)=>{const b=node('span',text,'badge');b.dataset.tone=tone;if(title)b.title=title;return b;};
+  const feed=(r,now=Date.now())=>{const {text,tone,title}=quoteBadge(r,now);return toned([text,tone],title);};
+  const inputs={};
+  let strategy='AUTO',accounts=[],raw=null,loaded=null,rows=[],selected=[],sort=null,showRejected=false,showAll=false,restore=null;
+  let active,expiryTimer,generation=0,prices=new Map(),pricesAt=0,pricesFor='',history=new Map(),historyRequest;
+
+  // Portfolio import bar
+  const importBar=node('div',undefined,'scan-import'),importText=node('p'),ribbon=group('Portfolio holdings','scan-ribbon');
+  const importButton=button('Import & Scan My Portfolio',()=>void scanPortfolio(),'button-primary');
+  importBar.append(importButton,importText);
+
+  // Row 1: tickers, strategy, scan. Row 2: account, delta and expiration presets, advanced filters.
+  const form=node('form',undefined,'scan-form'),status=node('p',undefined,'scan-status');
+  status.setAttribute('role','status');
+  const tickerBox=node('div',undefined,'scan-tickers'),tickerInput=node('input');
+  tickerInput.placeholder='Ticker or company, e.g. Figure';tickerInput.spellcheck=false;
+  field(tickerBox,'Tickers',tickerInput);
+  const scan=node('button','Scan contracts','button-primary');
+  const chips=tickerChips(tickerInput,{onChange:list=>{scan.dataset.ready=String(list.length>0);}});
+  const strategies=group('Strategy','scan-segments');
+  for(const [value,label] of STRATEGIES){const b=button(label,()=>{setStrategy(value);if(raw)void run();});b.dataset.value=value;strategies.append(b);}
+  const account=node('select'),snapshot=node('dl',undefined,'scan-snapshot');
+  account.dataset.scan='account';
+  const second=node('div',undefined,'scan-row');
+  field(second,'Account',account);
+  const deltas=group('Maximum absolute delta presets'),windows=group('Days to expiration presets'),presets=[];
+  const preset=(parent,label,values)=>{const b=button(label,()=>{for(const [key,value] of Object.entries(values))inputs[key].value=value;restore=null;applyFilters();});presets.push([b,values]);parent.append(b);};
+  for(const [value,label] of DELTAS)preset(deltas,label,{maxDelta:value});
+  for(const [from,to,label] of WINDOWS)preset(windows,label,{from,to});
+  const addFilter=(parent,key,label,attributes)=>{
+    const input=field(parent,label,node('input'));
+    Object.assign(input,{type:'number',required:true,value:defaults[key],...attributes});
+    input.dataset.filter=key;input.onchange=()=>{restore=null;applyFilters();};inputs[key]=input;
+  };
+  addFilter(second,'maxDelta','Max absolute delta',{min:.05,max:MAX_DELTA,step:.05});
+  second.append(deltas,windows);
+  const advanced=node('details',undefined,'scan-advanced'),settings=node('div',undefined,'builder-fields');
+  for(const [key,label,attributes] of FILTERS)addFilter(settings,key,label,attributes);
+  advanced.append(node('summary','Advanced Filters ('+FILTERS.length+')'),settings);
+  form.append(tickerBox,strategies,scan,second,snapshot,advanced);
+
+  // Results
+  const diagnosis=node('div',undefined,'scan-diagnosis'),cards=node('div',undefined,'scan-cards'),output=node('div'),compare=node('section',undefined,'scan-compare');
+  compare.setAttribute('aria-label','Compare two contracts');
+  const notes=node('details',undefined,'scan-notes'),summary=node('p'),decision=node('p'),historyNote=node('p');
+  const scanHistory=button('Scan my traded tickers',()=>{
+    const symbols=[...history.values()].sort((a,b)=>b.total-a.total||a.ticker.localeCompare(b.ticker)).slice(0,MAX_TICKERS);
+    void run(symbols.map(s=>({ticker:s.ticker,kind:'PUT'})));
+  });
+  notes.append(node('summary','Ranking notes and trade history'),summary,decision,historyNote,scanHistory);
+  const manual=node('details',undefined,'scan-manual'), csv=node('textarea'), reviewed=node('input'), apply=button('Analyze reviewed rows',()=>{
+    try{
+      if(!reviewed.checked)throw Error('Review and confirm the snapshot first.');
+      const data=parseRows(csv.value),v=limits();
+      generation++;active?.abort();loaded={from:0,to:45};showRejected=true;showAll=false;selected=[];
+      finish(data,v);status.textContent='Manual snapshot only · gross returns before fees.';
+    }catch(e){status.textContent=e.message;}
+  });
+  reviewed.type='checkbox';manual.append(node('summary','Import screenshot rows manually'),node('p','Enter standard USD equity puts, one row per line, with these columns in order: '+columns.join(', ')+'. The final signed delta is optional; missing delta prevents a recommendation. Use an ISO timestamp with timezone. Leave unknown numeric values blank.'));
+  field(manual,'Rows',csv);field(manual,'I verified the original snapshot, contract terms, multiplier and quotes',reviewed);manual.append(apply);
+  csv.oninput=()=>{reviewed.checked=false;};
+  root.classList.add('scan-workspace');
+  root.append(importBar,ribbon,form,status,diagnosis,cards,output,compare,notes,manual);
+
+  const chosen=()=>chosenAccounts(accounts,account.value);
+  function setStrategy(value){strategy=value;manual.hidden=value==='CALL';for(const b of strategies.children)b.setAttribute('aria-pressed',String(b.dataset.value===value));}
+  function markPresets(){for(const [b,values] of presets)b.setAttribute('aria-pressed',String(Object.entries(values).every(([key,value])=>inputs[key].valueAsNumber===value)));}
+  function limits(){
+    const v=Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.valueAsNumber]));
+    if(Object.values(inputs).every(input=>input.validity.valid)&&v.low<=v.high&&v.from<=v.to)return {...v,research:true};
+    throw Error('Check the target, delta and expiration ranges.');
   }
-  const scan=node('button','Scan contracts');form.append(settings,scan);
-  let accounts=[],rows=[],selected=[],active,expiryTimer,generation=0;
-  const account=field(root,'Cash account',node('select'));const sort=field(root,'Sort by',node('select'));
-  const scanHistory=node('button','Scan my traded tickers'), historyNote=node('p'), decision=node('p');
-  scanHistory.type='button';
-  root.append(scanHistory,historyNote);
-  let history=new Map(), historyRequest;
+  /** Refilters what is already loaded. Scans again only when the date window grew. */
+  function applyFilters(){
+    markPresets();
+    if(!raw)return;
+    try{const v=limits();if(v.from>=loaded.from&&v.to<=loaded.to)finish(raw,v);else void run(loaded.targets);}catch(e){status.textContent=e.message;}
+  }
+  function relax(){
+    restore=Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value]));
+    for(const [key,input] of Object.entries(inputs))input.value=relaxedLimits[key];
+    applyFilters();
+  }
+
   async function loadHistory(){
     historyRequest?.abort();
     const controller=new AbortController();
@@ -63,120 +156,282 @@ export function setupCsp(root,api) {
     const id=account.value;
     history=new Map();
     scanHistory.disabled=true;
-    historyNote.textContent=id?'Reading synced Wheel Ledger…':'Select a cash account to compare with your synced trade history. Put delta limit |Δ| ≤ 0.30; scan window 0–45 days.';
-    if(rows.length) render();
+    historyNote.textContent=id?'Reading synced Wheel Ledger…':'Sync a brokerage account to compare with your trade history.';
     if(!id)return;
     try{
       const response=await api('wheel','GET',controller.signal);
       if(controller.signal.aborted)return;
       history=putHistory(response.data.cycles,id);
       scanHistory.disabled=!history.size;
-      historyNote.textContent=history.size?'History from the selected account’s synced USD Wheel cycles. Historical entry delta is unavailable.':'No synced Wheel cycles for this account. Refresh the Wheel Ledger to import brokerage activity.';
+      historyNote.textContent=history.size?'History from the selected accounts’ synced USD Wheel cycles. Historical entry delta is unavailable.':'No synced Wheel cycles for this account. Refresh the Wheel Ledger to import brokerage activity.';
       if(rows.length)render();
     }catch(error){if(!controller.signal.aborted)historyNote.textContent='Trade history unavailable: '+error.message;}
   }
-  scanHistory.onclick=()=>{const symbols=[...history.values()].sort((a,b)=>b.total-a.total||a.ticker.localeCompare(b.ticker)).slice(0,10);void run(symbols.map(s=>s.ticker).join(','));};
-  for(const name of ['Recommendation','30-day return','Capital required','Expiration'])sort.add(new Option(name,name));
-  const manual=node('details'), csv=node('textarea'), reviewed=node('input'), apply=node('button','Analyze reviewed rows');
-  reviewed.type='checkbox';manual.append(node('summary','Import screenshot rows manually'),node('p','Enter standard USD equity puts, one row per line, with these columns in order: '+columns.join(', ')+'. The final signed delta is optional; missing delta prevents a recommendation. Use an ISO timestamp with timezone. Leave unknown numeric values blank.'));
-  field(manual,'Rows',csv);field(manual,'I verified the original snapshot, contract terms, multiplier and quotes',reviewed);manual.append(apply);
-  csv.oninput=()=>{reviewed.checked=false;};
-  root.prepend(form);root.append(manual,status,summary,decision,compare,output);
-  function limits(){const v=Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.valueAsNumber]));if(!settings.querySelector(':invalid')&&v.low<=v.high&&v.from<=v.to)return v;throw Error('Check the target and expiration ranges.');}
-  function render(){
-    const table=node('table'),head=table.createTHead().insertRow();
-    for(const title of ['Compare','Ticker','Expiry / DTE','Strike','Bid',side.value==='CALL'?'Value of 100 shares':'Cash required','Term premium yield','30-day premium yield','Recommendation'])head.append(node('th',title));
-    const body=table.createTBody(),data=[...rows];
-    if(sort.value==='Capital required')data.sort((a,b)=>(a.collateral??Infinity)-(b.collateral??Infinity));
-    if(sort.value==='30-day return')data.sort((a,b)=>(b.monthly??-Infinity)-(a.monthly??-Infinity));
-    if(sort.value==='Expiration')data.sort((a,b)=>a.expiration.localeCompare(b.expiration));
-    const cashAccount=accounts.find(a=>a.account_id===account.value);
-    const source=cashAccount && side.value==='PUT' ? capacitySource(cashAccount) : '';
-    const efficient=efficiencyPick(rows,side.value==='CALL'?null:cashAccount);
-    const durationGap=r=>{
-      const median=history.get(r.ticker)?.medianDays;
-      return median==null?Infinity:Math.abs(r.dte-median);
-    };
-    const familiar=rows.filter(r=>r.kind!=='CALL' && !r.reasons.length && history.has(r.ticker) && capacity(cashAccount,r.collateral)!==0)
-      .sort((a,b)=>a.gap-b.gap || history.get(b.ticker).closed-history.get(a.ticker).closed || durationGap(a)-durationGap(b) || history.get(b.ticker).total-history.get(a.ticker).total)[0];
-    decision.textContent=efficient?'Efficiency pick: '+efficient.ticker+' '+dollars(efficient.strike)+' '+(efficient.kind==='CALL'?'call':'put')+' expiring '+efficient.expiration+' earns '+dollars(efficient.premium)+' gross on '+dollars(efficient.collateral)+' reserved for '+efficient.dte+' days ('+pct(efficient.actual)+' for the term, '+pct(efficient.monthly)+' per 30 days). Compared at the nearest target distance, then by 30-day return and lower collateral.':'';
-    if(familiar)decision.textContent+=' History match: '+familiar.ticker+' '+dollars(familiar.strike)+' put expiring '+familiar.expiration+'; '+history.get(familiar.ticker).closed+' closed put cycles in this account. Ranked by target fit, number of closed cycles, then proximity to typical holding time. Open its details for gains and losses.';
-    if(familiar && efficient && efficient!==familiar)decision.textContent+=' Compared with the history match, the efficiency pick changes reserved cash by '+dollars(efficient.collateral-familiar.collateral)+', duration by '+(efficient.dte-familiar.dte)+' days, and 30-day return by '+(efficient.monthly-familiar.monthly).toFixed(2)+' percentage points.';
-    if(source)decision.textContent+=' '+source;
-    for(const r of data){
-      const tr=body.insertRow(), box=node('input');box.type='checkbox';box.checked=selected.includes(r);box.disabled=!box.checked&&selected.length===2;
-      box.setAttribute('aria-label','Compare '+r.ticker+' '+r.expiration+' '+r.strike);
-      box.onchange=()=>{selected=box.checked?[...selected,r]:selected.filter(x=>x!==r);render();};tr.insertCell().append(box);
-      for(const v of [r.ticker,r.expiration+' / '+r.dte,dollars(r.strike),dollars(r.bid),dollars(r.collateral),pct(r.actual),pct(r.monthly)])tr.insertCell().textContent=v;
-      const details=node('details');details.append(node('summary',[r.pick==='Closest match'?r.pick+' ('+r.gap.toFixed(2)+' pp away)':r.pick,r.status,r===familiar?'History match':'',r===efficient?'Efficiency pick':'',r.dte>0&&r.dte<7?'Short term: normalization magnified':'',r.intrinsic>0?'ITM':''].filter(Boolean).join(' · ')));
-      const lots=capacity(accounts.find(a=>a.account_id===account.value),r.collateral);
-      const metrics=['Source '+r.provider+' ('+r.source+')','Quote '+(r.quoteAt??'unknown'),'Ask '+dollars(r.ask),'Spread '+pct(r.spread),'OI '+(r.openInterest??'unknown'),'Volume '+(r.volume??'unknown'),'Gross premium '+dollars(r.premium),'Loss at expiration if shares fall to zero '+dollars(r.collateral!=null&&r.premium!=null?r.collateral-r.premium:null),'Premium/day '+dollars(r.premium!=null&&r.dte>0?r.premium/r.dte:null),'Breakeven '+dollars(r.bid!=null?(r.kind==='CALL'?r.spot:r.strike)-r.bid:null),'Strike vs spot '+pct(r.spot>0?100*(r.strike/r.spot-1):null),'Intrinsic/share '+dollars(r.intrinsic),'Extrinsic/share '+dollars(r.intrinsic!=null&&r.bid!=null?r.bid-r.intrinsic:null),'Delta '+(r.delta??'unknown')+(r.deltaSource==='modeled'?' (modeled)':''),'IV '+pct(r.iv!=null?100*r.iv:null),'Earnings '+(r.earnings??'unknown'),r.kind==='CALL'?'Coverage requires 100 available shares':lots===null?'Buying power unknown':lots+' affordable contracts'];
-      if(source)metrics.push(source);
-      metrics.push('If the stock falls 20% by expiration, estimated position P&L '+dollars(r.stress));
-      if(r.kind==='CALL')metrics.push('If called away: receive '+dollars(r.strike*100)+' for the shares plus the premium. Stock gain/loss versus current value '+dollars((r.strike-r.spot)*100)+'.');
-      else metrics.push('Effective purchase price per assigned share '+dollars(r.bid!=null?r.strike-r.bid:null));
-      details.append(node('p',metrics.join(' · ')),node('p',r.reasons.join('. ') || 'Ranked by target distance, tighter spread, lower downside at a 20% stock drop, strike distance, open interest, volume, then normalized return. Distance '+r.gap.toFixed(3)+' percentage points.'));
-      const h=r.kind!=='CALL' && history.get(r.ticker);
-      if(h){
-        const info=h.ticker+' · '+h.closed+' closed put cycles, '+h.wins+' gains, '+h.losses+' losses, '+(h.closed-h.wins-h.losses)+' flat. Net option premium after recorded fees '+dollars(h.net)+'. Other cycles (open or involving shares): '+h.other+'.';
-        details.append(node('p',info));
-        if(h.worst) details.append(node('p','Across closed put cycles: '+pct(100*h.net/h.capital)+' net premium on summed peak collateral; worst cycle '+pct(100*h.worst.netPremium/h.worst.capital)+'. Median observed holding time '+(h.medianDays??'unknown')+' days. Entry delta and cash coverage at entry are unverified.'));
 
-        if(h.latest) details.append(node('p','Latest put cycle closed '+h.latest.closedAt.slice(0,10)+': '+dollars(h.latest.netPremium)+' on peak reserved cash '+dollars(h.latest.capital)+' ('+pct(100*h.latest.netPremium/h.latest.capital)+' over the cycle).'));
-      }
-      tr.insertCell().append(details);
-    }
-    const [a,b]=selected;compare.textContent=b?'Second minus first: premium '+dollars(a.premium!=null&&b.premium!=null?b.premium-a.premium:null)+', collateral '+dollars(a.collateral!=null&&b.collateral!=null?b.collateral-a.collateral:null)+', '+(b.dte-a.dte)+' days, '+(a.monthly!=null&&b.monthly!=null?(b.monthly-a.monthly).toFixed(2):'unknown')+' percentage points.':'Select two rows to compare.';
-    output.className='table-scroll';output.replaceChildren(table);
+  // Portfolio: what the synced shares and cash can open
+  async function refreshPrices(){
+    if(!accounts.length)return;
+    const symbols=watchlist().filter(t=>tickerRE.test(t)).slice(0,16).join(',');
+    if(!symbols||(symbols===pricesFor&&Date.now()-pricesAt<PRICE_TTL))return;
+    pricesFor=symbols;pricesAt=Date.now();
+    try{const {quotes}=await api('market/tape?'+new URLSearchParams({symbols}),'GET');prices=new Map(quotes.map(q=>[q.symbol,q.price]));renderRibbon();}
+    catch{pricesAt=0;/* Watchlist chips need a price; holdings still show. */}
   }
-  function finish(raw,v){
-    clearTimeout(expiryTimer);
-    const now=Date.now();
-    rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}),v,now);selected=[];
-    const picks=rows.filter(r=>r.pick);summary.textContent=picks.map(r=>r.ticker+' '+dollars(r.strike)+' '+(r.kind==='CALL'?'call':'put')+', '+r.expiration+' · '+r.pick+' · '+pct(r.actual)+' contract / '+pct(r.monthly)+' per 30 days').join(' | ') ||
-      (rows.length?'No eligible recommendation. '+[...new Set(rows.flatMap(r=>r.reasons))].join('. '):'No contracts in this expiration range.');
+  const plan=()=>!accounts.length?[]:portfolioPlan(chosen(),watchlist(),new Map([...prices,...syncedPrices(chosen())]));
+  function renderRibbon(){
+    const items=plan();
+    importText.textContent=!accounts.length?'Connect and sync a brokerage in Portfolio to scan your own shares and cash.':
+      items.length?'Covered calls on your free 100-share lots, cash-secured puts with your available cash. Each ticker is sized as if it used all the free cash.':'No free 100-share lot, and no watched ticker fits the available cash.';
+    importButton.disabled=!items.length;
+    ribbon.replaceChildren(...(items.length>1?[button('Scan Entire Portfolio',()=>void scanPortfolio(),'scan-all')]:[]),...items.map(item=>{
+      const call=item.kind==='CALL',chip=button('',()=>{setStrategy('AUTO');void run([item]);},'scan-holding');
+      const facts=[item.shares?number(item.shares)+' sh':'Watchlist',item.basis?'Avg '+money(item.basis):'',call?plural(item.contracts,'CC'):''];
+      chip.append(node('strong',item.ticker),node('span',facts.filter(Boolean).join(' · ')),
+        toned([(call?'CC Ready · ':'CSP Eligible · ')+plural(item.contracts,'contract'),call?'positive':'']));
+      return chip;
+    }));
+  }
+  async function scanPortfolio(){
+    const items=plan(),targets=items.slice(0,MAX_TICKERS);
+    setStrategy('AUTO');
+    await run(targets,items.length>targets.length?'First '+MAX_TICKERS+' of '+items.length+' portfolio tickers. ':'');
+  }
+  function metric(label,value,title){const item=node('div');if(title)item.title=title;item.append(node('dt',label),value instanceof Node?value:node('dd',value));return item;}
+  function renderSnapshot(){
+    const list=chosen();
+    snapshot.hidden=!list.length;
+    if(!list.length)return;
+    const s=accountSummary(list);
+    snapshot.replaceChildren(metric('Net Liquidity',dollars(s.net)+(s.partial&&s.net!==null?' (partial)':'')),metric('Available Cash for CSPs',dollars(s.freeCash)),
+      metric('Unlocked 100-Share Lots',number(s.lots)),metric('Last Synced',s.syncedAt?timeLabel(s.syncedAt):'Unknown',capacitySource(list)));
+  }
+
+  function basisBadge(r){
+    if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?['Breakeven '+dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below spot','']:['Breakeven unknown',''];
+    if(!(r.basis>0))return ['Avg cost unknown','warning'];
+    return r.strike>=r.basis?['+'+money(r.strike-r.basis)+' above avg cost','positive']:['Below avg cost','warning'];
+  }
+  function opening(r){
+    const {contracts,best}=maxContracts(r,chosen());
+    const needs=r.kind==='CALL'?'needs 100 free shares':'needs '+dollars(r.collateral)+' cash';
+    return {contracts,best,label:!accounts.length?'Sync an account':contracts===null?'Cash unknown':contracts?String(contracts):'0 · '+needs};
+  }
+  function actions(r,open){
+    const box=node('div',undefined,'scan-actions');
+    if(onReview){
+      const review=button('Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:Math.max(1,open.best?.contracts ?? 1)}),'button-primary');
+      review.disabled=r.lastClose||r.source==='manual';
+      if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':'Manual snapshots cannot open a ticket.';
+      box.append(review);
+    }
+    if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker)));
+    return box;
+  }
+  function renderCards(matches){
+    // Best contract per ticker first, then the next ranked ones. What the account can open goes ahead of what it cannot.
+    const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(r=>({r,open:opening(r)}));
+    const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
+    cards.replaceChildren(...top.map(({r,open},i)=>{
+      const card=node('article',undefined,'scan-card'),count=Math.max(1,open.contracts ?? 1),head=node('header');
+      head.append(node('h3',r.ticker+' · '+contractName(r)),toned([r.pick?r.pick.replace('★ ',''):'Next best','']));
+      const spread=node('dd'),meter=node('meter');
+      Object.assign(meter,{min:0,max:20,low:5,high:10,optimum:0,value:Math.min(20,r.spread)});
+      meter.setAttribute('aria-label','Bid-ask spread');
+      spread.append(meter,' '+(r.spread<=5?'Tight':r.spread<=10?'Fair':'Wide')+' · '+pct(r.spread));
+      const list=node('dl');
+      list.append(metric('Max contracts',open.label),
+        metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'),
+        metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
+        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(r.deltaSource==='modeled'?'. Delta is modeled from the feed’s implied volatility.':'')),
+        metric('Spread quality',spread));
+      const tags=node('div',undefined,'scan-tags');
+      tags.append(toned(basisBadge(r)),feed(r));
+      card.append(head,node('p','#'+(i+1)+' · '+(r.kind==='CALL'?'Covered call':'Cash-secured put')+' · '+r.dte+' DTE'),list,tags,actions(r,open));
+      return card;
+    }));
+  }
+  function detailsFor(r,marks,source){
+    const details=node('details');details.append(node('summary',marks.filter(Boolean).join(' · ')));
+    const {contracts}=opening(r);
+    const metrics=['Source '+r.provider+' ('+r.source+')','Spot '+dollars(r.spot),'Gross premium '+dollars(r.premium),'Loss at expiration if shares fall to zero '+dollars(r.collateral!=null&&r.premium!=null?r.collateral-r.premium:null),'Premium/day '+dollars(r.premium!=null&&r.dte>0?r.premium/r.dte:null),'Breakeven '+dollars(breakeven(r)),'Strike vs spot '+pct(r.spot>0?100*(r.strike/r.spot-1):null),'Intrinsic/share '+dollars(r.intrinsic),'Extrinsic/share '+dollars(r.intrinsic!=null&&r.bid!=null?r.bid-r.intrinsic:null),'IV '+pct(r.iv!=null?100*r.iv:null),'Earnings '+(r.earnings??'unknown'),r.kind==='CALL'?'Coverage requires 100 available shares':contracts===null?'Buying power unknown':contracts+' affordable contracts'];
+    if(source)metrics.push(source);
+    metrics.push('If the stock falls 20% by expiration, estimated position P&L '+dollars(r.stress));
+    if(r.kind==='CALL')metrics.push('If called away: receive '+dollars(r.strike*100)+' for the shares plus the premium. Stock gain/loss versus current value '+dollars((r.strike-r.spot)*100)+'.');
+    else metrics.push('Effective purchase price per assigned share '+dollars(r.bid!=null?r.strike-r.bid:null));
+    details.append(node('p',metrics.join(' · ')),node('p',r.reasons.join('. ') || 'Ranked by target distance, tighter spread, lower downside at a 20% stock drop, strike distance, open interest, volume, then normalized return. Distance '+r.gap.toFixed(3)+' percentage points.'));
+    const h=r.kind!=='CALL' && history.get(r.ticker);
+    if(h){
+      details.append(node('p',h.ticker+' · '+h.closed+' closed put cycles, '+h.wins+' gains, '+h.losses+' losses, '+(h.closed-h.wins-h.losses)+' flat. Net option premium after recorded fees '+dollars(h.net)+'. Other cycles (open or involving shares): '+h.other+'.'));
+      if(h.worst) details.append(node('p','Across closed put cycles: '+pct(100*h.net/h.capital)+' net premium on summed peak collateral; worst cycle '+pct(100*h.worst.netPremium/h.worst.capital)+'. Median observed holding time '+(h.medianDays??'unknown')+' days. Entry delta and cash coverage at entry are unverified.'));
+      if(h.latest) details.append(node('p','Latest put cycle closed '+h.latest.closedAt.slice(0,10)+': '+dollars(h.latest.netPremium)+' on peak reserved cash '+dollars(h.latest.capital)+' ('+pct(100*h.latest.netPremium/h.latest.capital)+' over the cycle).'));
+    }
+    return details;
+  }
+  function renderNotes(){
+    const free=chosen().map(cspCash).filter(cash=>cash!==null),affordable=r=>r.kind==='CALL'||!free.length||free.some(cash=>cash>=r.collateral);
+    const efficient=efficiencyPick(rows.filter(affordable),null);
+    const durationGap=r=>{const median=history.get(r.ticker)?.medianDays;return median==null?Infinity:Math.abs(r.dte-median);};
+    const familiar=rows.filter(r=>r.kind!=='CALL' && !r.reasons.length && history.has(r.ticker) && affordable(r))
+      .sort((a,b)=>a.gap-b.gap || history.get(b.ticker).closed-history.get(a.ticker).closed || durationGap(a)-durationGap(b) || history.get(b.ticker).total-history.get(a.ticker).total)[0];
+    decision.textContent=efficient?'Efficiency pick: '+efficient.ticker+' '+dollars(efficient.strike)+' '+sideOf(efficient)+' expiring '+efficient.expiration+' earns '+dollars(efficient.premium)+' gross on '+dollars(efficient.collateral)+' reserved for '+efficient.dte+' days ('+pct(efficient.actual)+' for the term, '+pct(efficient.monthly)+' per 30 days). Compared at the nearest target distance, then by 30-day return and lower collateral.':'';
+    if(familiar)decision.textContent+=' History match: '+familiar.ticker+' '+dollars(familiar.strike)+' put expiring '+familiar.expiration+'; '+history.get(familiar.ticker).closed+' closed put cycles in the selected accounts. Ranked by target fit, number of closed cycles, then proximity to typical holding time. Open its details for gains and losses.';
+    if(familiar && efficient && efficient!==familiar)decision.textContent+=' Compared with the history match, the efficiency pick changes reserved cash by '+dollars(efficient.collateral-familiar.collateral)+', duration by '+(efficient.dte-familiar.dte)+' days, and 30-day return by '+(efficient.monthly-familiar.monthly).toFixed(2)+' percentage points.';
+    const picks=rows.filter(r=>r.pick);
+    summary.textContent=picks.map(r=>r.ticker+' '+dollars(r.strike)+' '+sideOf(r)+', '+r.expiration+' · '+r.pick+' · '+pct(r.actual)+' contract / '+pct(r.monthly)+' per 30 days').join(' | ') ||
+      (rows.length?'No eligible recommendation. '+[...new Set(rows.flatMap(r=>r.reasons))].join('. '):'');
     if(picks.length && picks.every(r=>r.gap>0))summary.textContent='No eligible contracts meet the target. '+summary.textContent;
-    render();
+    return {efficient,familiar};
+  }
+  function renderDiagnosis(v){
+    const found=[...new Set(rows.map(r=>r.ticker))].map(ticker=>scanDiagnosis(ticker,rows,v)).filter(Boolean);
+    const empty=!rows.length, items=found.map(item=>node('p',item.text)), controls=node('div',undefined,'scan-actions');
+    if(empty)items.push(node('p','No listed contracts expire in '+v.from+'–'+v.to+' days.'));
+    if(restore){
+      items.push(node('p','Filters relaxed: wider delta, spread and liquidity. Check each contract before relying on it.'));
+      controls.append(button('Restore my filters',()=>{for(const [key,value] of Object.entries(restore))inputs[key].value=value;restore=null;applyFilters();}));
+    }else if(found.some(item=>item.relax)||empty&&(v.from>0||v.to<45))controls.append(button('Relax Filters',relax,'button-primary'));
+    diagnosis.replaceChildren(...items,...(controls.childElementCount?[controls]:[]));
+    diagnosis.hidden=!diagnosis.childElementCount;
+  }
+  function render(){
+    const matches=rows.filter(r=>!r.reasons.length),pool=showRejected?rows:matches;
+    const {efficient,familiar}=renderNotes();
+    renderCards(matches);
+    const column=sort&&TABLE.find(([title])=>title===sort.key);
+    const data=column?sortRows(pool,column[1],sort.dir):pool, shown=showAll?data:data.slice(0,PAGE_ROWS);
+    const list=chosen(),source=list.length?capacitySource(list):'';
+    const table=node('table'),head=table.createTHead().insertRow();
+    table.setAttribute('aria-label','Ranked contracts');
+    const header=(title,numeric)=>{const th=node('th',title);th.scope='col';if(numeric)th.dataset.align='number';head.append(th);return th;};
+    header('Compare');
+    TABLE.forEach(([title],i)=>{
+      const th=header('',i>0);th.setAttribute('aria-sort',ariaSort(sort,title));
+      const b=button(title+' ',()=>{sort=nextSort(sort,title);render();output.querySelectorAll('.wheel-sort')[i]?.focus();},'wheel-sort');
+      b.append(node('span',sortGlyph(sort,title),'wheel-sort-glyph'));th.append(b);
+    });
+    for(const title of ['Vs cost / breakeven','Quote','Verdict'])header(title);
+    const body=table.createTBody(),now=Date.now();
+    shown.forEach((r,index)=>{
+      const tr=body.insertRow(),box=node('input'),key=keyOf(r);box.type='checkbox';box.checked=selected.includes(key);box.disabled=!box.checked&&selected.length===2;
+      box.setAttribute('aria-label','Compare '+r.ticker+' '+sideOf(r)+' '+r.expiration+' '+r.strike);
+      box.onchange=()=>{selected=box.checked?[...selected,key]:selected.filter(x=>x!==key);render();output.querySelectorAll('tbody input')[index]?.focus({preventScroll:true});if(selected.length===2)compare.scrollIntoView({block:'nearest'});};
+      tr.insertCell().append(box);
+      TABLE.forEach(([,,text],i)=>{const cell=tr.insertCell();cell.textContent=text(r);if(i)cell.dataset.align='number';});
+      tr.insertCell().append(toned(basisBadge(r)));tr.insertCell().append(feed(r,now));
+      tr.insertCell().append(detailsFor(r,[r.pick==='Closest match'?r.pick+' ('+r.gap.toFixed(2)+' pp away)':r.pick,r.reasons.length?'Filtered out':r.status,r===familiar?'History match':'',r===efficient?'Efficiency pick':'',r.dte>0&&r.dte<7?'Short term: normalization magnified':'',r.intrinsic>0?'ITM':''],source));
+    });
+    const scroller=node('div',undefined,'table-scroll scan-table');
+    scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Ranked contracts');scroller.append(table);
+    const bar=node('div',undefined,'scan-actions'),filteredOut=rows.length-matches.length;
+    bar.append(node('p',(matches.length===1?'1 match':matches.length+' matches')+' of '+plural(rows.length,'contract')+(data.length>shown.length?' · showing '+shown.length:'')));
+    if(filteredOut)bar.append(button(showRejected?'Hide filtered out':'Show '+filteredOut+' filtered out',()=>{showRejected=!showRejected;render();}));
+    if(data.length>PAGE_ROWS)bar.append(button(showAll?'Show first '+PAGE_ROWS:'Show all '+data.length,()=>{showAll=!showAll;render();}));
+    output.replaceChildren(...(rows.length?[bar]:[]),...(shown.length?[scroller]:[]));
+    renderCompare();
+  }
+  function renderCompare(){
+    const pair=selected.map(key=>rows.find(r=>keyOf(r)===key));
+    compare.hidden=!pair.length;
+    if(pair.length<2){compare.replaceChildren(...pair.map(r=>node('p',r.ticker+' '+contractName(r)+' selected. Tick a second row to compare.')));return;}
+    // [label, value, format, better: 1 = higher, -1 = lower, 0 = neither]
+    const lines=[['30-day yield',r=>r.monthly,pct,1],['Delta',r=>Math.abs(r.delta),n=>n.toFixed(2),-1],['Prob OTM',probOtm,n=>n.toFixed(0)+'%',1],
+      ['Total credit',r=>r.premium*Math.max(1,opening(r).contracts ?? 1),dollars,0],['Breakeven',breakeven,dollars,0],['Spread',r=>r.spread,pct,-1],['Days to expiration',r=>r.dte,String,0],
+      ['Capital per contract',r=>r.collateral,dollars,0],['Risk: P&L if stock falls 20%',r=>r.stress,dollars,1]];
+    const table=node('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+    for(const title of ['Metric',...pair.map(r=>r.ticker+' '+contractName(r))]){const th=node('th',title);th.scope='col';head.append(th);}
+    for(const [label,value,format,better] of lines){
+      const tr=body.insertRow(),values=pair.map(value);tr.insertCell().textContent=label;
+      values.forEach((v,i)=>{const cell=tr.insertCell();cell.textContent=Number.isFinite(v)?format(v):'—';if((v-values[1-i])*better>0){cell.dataset.better='true';cell.append(' ✓ better');}});
+    }
+    const header=node('header'),scroller=node('div',undefined,'table-scroll');
+    header.append(node('h3','Side-by-side comparison'),button('Close comparison',()=>{selected=[];render();}));
+    scroller.append(table);
+    compare.replaceChildren(header,scroller);
+  }
+  function finish(data,v){
+    clearTimeout(expiryTimer);
+    raw=data;
+    const now=Date.now(),basis=new Map(liveLots(chosen()).map(lot=>[lot.ticker,lot.basis]));
+    rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}).map(row=>({...row,basis:basis.get(row.ticker) ?? null})),v,now);
+    selected=selected.filter(key=>rows.some(r=>keyOf(r)===key));
+    renderDiagnosis(v);render();
     const next=rows.reduce((min,row)=>Math.min(min,row.freshUntil ?? Infinity),Infinity);
     if(Number.isFinite(next)){
       const id=generation;
       expiryTimer=setTimeout(()=>{if(id===generation)finish(raw,v);},Math.max(1,next+1-Date.now()));
     }
   }
-  async function run(symbol,target){
-    if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
-    if(symbol)tickers.value=symbol;
+  /** Smart Wheel sells calls on tickers with a free 100-share lot, and puts on everything else. */
+  const sideFor=ticker=>strategy!=='AUTO'?strategy:liveLots(chosen()).some(lot=>lot.ticker===ticker&&lot.capacity>0)?'CALL':'PUT';
+  async function run(targets,prefix=''){
     clearTimeout(expiryTimer);
     const id=++generation;active?.abort();active=new AbortController();const signal=active.signal;
-    rows=[];selected=[];decision.textContent=summary.textContent=compare.textContent='';output.replaceChildren();
+    raw=null;rows=[];selected=[];showRejected=showAll=false;
+    decision.textContent=summary.textContent=status.textContent='';compare.hidden=diagnosis.hidden=true;cards.replaceChildren();output.replaceChildren();
+    const request=async path=>{
+      try{return await api(path,'GET',signal);}
+      catch(error){
+        if(error.status!==429||signal.aborted)throw error;
+        status.textContent='Request limit reached. Continuing shortly…';
+        await new Promise(resolve=>setTimeout(resolve,Math.min(60,error.retryAfter>0?error.retryAfter:15)*1000));
+        return api(path,'GET',signal);
+      }
+    };
     try{
-      const v=limits(),symbols=[...new Set(tickers.value.toUpperCase().split(',').map(s=>s.trim()))];
-      if(symbols.length>10||symbols.some(s=>!tickerRE.test(s)))throw Error('Enter up to ten comma-separated tickers.');
-      const raw=[],errors=[];
-      for(const ticker of symbols){
+      const v=limits();
+      if(targets)chips.set(targets.map(t=>t.ticker));else targets=(await chips.commit()).map(ticker=>({ticker}));
+      if(id!==generation)return;
+      targets=targets.map(t=>({ticker:t.ticker,kind:t.kind ?? sideFor(t.ticker)}));
+      if(!targets.length)throw Error('Add a ticker, or import and scan your portfolio.');
+      loaded={from:v.from,to:v.to,targets};
+      const data=[],errors=[],perTicker=Math.max(2,Math.floor(REQUEST_BUDGET/targets.length)-1);
+      let checked=0,listed=0;
+      for(const {ticker,kind} of targets){
         try{
-          const get=expiration=>api('market/chain?'+new URLSearchParams({symbol:ticker,includeClosed:'true',marketOnly:'true',...(expiration?{expiration}:{})}),'GET',signal);
-          const first=await get();let earnings;
-          try{earnings=(await api('market/overview?includeClosed=true&symbols='+encodeURIComponent(ticker),'GET',signal)).quotes?.[0]?.earnings;}catch{}
-          for(const e of first.expirations.filter(e=>e.dte>=v.from&&e.dte<=v.to)){
+          status.textContent=prefix+'Scanning '+ticker+'…';
+          const get=expiration=>request('market/chain?'+new URLSearchParams({symbol:ticker,includeClosed:'true',marketOnly:'true',...(expiration?{expiration}:{})}));
+          const [first,overview]=await Promise.all([get(),api('market/overview?includeClosed=true&symbols='+encodeURIComponent(ticker),'GET',signal).catch(()=>null)]);
+          const earnings=overview?.quotes?.[0]?.earnings;
+          const wanted=first.expirations.filter(e=>e.dte>=v.from&&e.dte<=v.to),dates=spaced(wanted,perTicker);
+          listed+=wanted.length;checked+=dates.length;
+          for(let i=0;i<dates.length;i+=3){
             if(signal.aborted)return;
-            status.textContent='Scanning '+ticker+' · '+e.date;
-            try{const chain=e.date===first.expiration?first:await get(e.date);
-              if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
-              raw.push(...(side.value==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,side.value),earnings:earnings?.date && earnings.date<=e.date?earnings.date+' ('+earnings.status+')':null})));
-            }catch(err){errors.push(ticker+' '+e.date+' '+err.message);}
+            await Promise.all(dates.slice(i,i+3).map(async e=>{
+              try{const chain=e.date===first.expiration?first:await get(e.date);
+                if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
+                data.push(...(kind==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,kind),earnings:earnings?.date && earnings.date<=e.date?earnings.date+' ('+earnings.status+')':null})));
+              }catch(err){errors.push(ticker+' '+e.date+': '+err.message);}
+            }));
           }
-        }catch(err){errors.push(ticker+' '+err.message);}
+        }catch(err){errors.push(ticker+': '+err.message);}
       }
       if(id!==generation)return;
-      finish(raw,v);status.textContent=errors.length?'Partial scan: '+errors.join('; '):'Scan complete. Gross returns before fees.';
+      if(data.length||!errors.length)finish(data,v);
+      const note=checked<listed?'Checked '+checked+' of '+listed+' expirations, evenly spaced. ':'';
+      status.textContent=prefix+(errors.length?(data.length?'Partial scan: ':'Scan failed. ')+errors.join('; '):'Scan complete. '+note+'Gross returns before fees.');
     }catch(err){if(id===generation)status.textContent=err.message;}
   }
-  side.onchange=()=>{manual.hidden=side.value==='CALL';void run();};
   form.onsubmit=e=>{e.preventDefault();void run();};
-  apply.onclick=()=>{try{if(!reviewed.checked)throw Error('Review and confirm the snapshot first.');const raw=parseRows(csv.value),v=limits();generation++;active?.abort();finish(raw,v);status.textContent='Manual snapshot only · gross returns before fees.';}catch(e){status.textContent=e.message;}};
-  account.onchange=()=>{void loadHistory();};sort.onchange=render;
-  function setAccounts(list){accounts=list;const previous=account.value;account.replaceChildren(new Option('Unselected',''));for(const a of list)account.add(new Option(accountLabel(a.account),a.account_id));if(list.some(a=>a.account_id===previous))account.value=previous;void loadHistory();}
-  setAccounts([]);
-  return {run:(symbol,target)=>{side.value='PUT';manual.hidden=false;return run(symbol,target);},setAccounts,reset(){generation++;clearTimeout(expiryTimer);active?.abort();rows=[];selected=[];setAccounts([]);output.replaceChildren();decision.textContent=summary.textContent=status.textContent=compare.textContent=csv.value='';reviewed.checked=false;}};
+  function accountChanged(){renderSnapshot();renderRibbon();void loadHistory();if(raw)applyFilters();}
+  account.onchange=accountChanged;
+  function setAccounts(list){
+    accounts=list;
+    const previous=account.value,options=list.map(a=>new Option(accountOption([a]),a.account_id));
+    if(list.length>1)options.unshift(new Option(accountOption(list,'All Synced Accounts'),ALL_ACCOUNTS));
+    account.replaceChildren(...(options.length?options:[new Option('Sync a brokerage account','')]));
+    if(options.some(option=>option.value===previous))account.value=previous;
+    accountChanged();void refreshPrices();
+  }
+  setStrategy('AUTO');markPresets();setAccounts([]);
+  compare.hidden=diagnosis.hidden=true;
+  return {run:(symbol,target)=>{
+    if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
+    setStrategy('PUT');return run([{ticker:symbol,kind:'PUT'}]);
+  },setAccounts,reset(){
+    generation++;clearTimeout(expiryTimer);active?.abort();raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
+    for(const [key,input] of Object.entries(inputs))input.value=defaults[key];
+    chips.set([]);tickerInput.value='';setStrategy('AUTO');markPresets();setAccounts([]);
+    cards.replaceChildren();output.replaceChildren();compare.hidden=diagnosis.hidden=true;
+    decision.textContent=summary.textContent=status.textContent=csv.value='';reviewed.checked=false;
+  }};
 }

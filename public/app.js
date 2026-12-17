@@ -21,6 +21,7 @@ import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 import {tickerForm} from './tickerSuggest.js';
+import {parseTickers} from './tickerChips.js';
 let portfolioConnected=false;
 // Signed-in state from the last session check. Paper hides the Live workspace, so its visibility cannot stand in for this.
 let sessionAuthenticated = false;
@@ -392,6 +393,9 @@ async function initialize() {
 
 async function brokerApi(path, method = 'GET', signal, body = {}) {
   if (path.startsWith('market/chain?') && robinhoodSelected()) return localQuotes.localChain(path,signal);
+  return serverApi(path, method, signal, body);
+}
+async function serverApi(path, method = 'GET', signal, body = {}) {
   const response = await fetch('/api/' + path, {
     method, signal, credentials: 'same-origin', cache: 'no-store',
     ...(method !== 'GET' ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
@@ -893,7 +897,7 @@ function setupScanner(api) {
     event.preventDefault();
     if (running) return;
     const {signal} = session;
-    const watched = [...new Set(watch.value.toUpperCase().split(',').map(symbol => symbol.trim()).filter(Boolean))];
+    const watched = parseTickers(watch.value);
     const validTicker = symbol => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(symbol);
     if (watched.length > 10 || watched.some(symbol => !validTicker(symbol))) {
       feedback(status, 'Enter up to 10 valid ticker symbols.', 'error');
@@ -993,7 +997,24 @@ for (const [name, d] of Object.entries(tabIcons)) {
 }
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
 const scanner = setupScanner(brokerApi);
-const csp = setupCsp(document.getElementById('csp-workspace'),brokerApi);
+// A stopped local connector must not block a scan: the server's delayed chain answers, and the badge names the feed that won.
+async function scannerApi(path, method, signal) {
+  if (!path.startsWith('market/chain?') || !robinhoodSelected()) return brokerApi(path, method, signal);
+  try { return await localQuotes.localChain(path, signal); }
+  catch (error) { if (signal?.aborted) throw error; return serverApi(path, method, signal); }
+}
+const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
+  watchlist: () => terminal.watchlist(),
+  onChart(ticker) { terminal.selectSymbol(ticker); showMarketHome(); },
+  onReview(row, {accountId, contracts}) {
+    stagedGuardrail.clear();
+    tradeTicket.prefill({ticker: row.ticker, strategy: row.kind === 'CALL' ? 'covered-call' : 'cash-secured-put', expiration: row.expiration,
+      contracts, strike: row.strike, limitPrice: row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ''}, accountId);
+    const tab = document.getElementById('tab-ticket');
+    tab.click();
+    tab.focus();
+  },
+});
 const autopilotOptions = {
   openCsp(prompt) {
     const symbol = cspSymbol(prompt);

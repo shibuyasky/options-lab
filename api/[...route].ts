@@ -112,7 +112,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);
     const screen=await marketDataEngine.screener('active',null);
     return send(200,{...diagnostics,screenerUniverse:screen.universe,marketProbe:{symbol:'INTC',expiration:chain.expiration,provider:chain.dataSource==='simulated'?null:chain.provider,
-     source:chain.provider==='Cboe'?'public_fallback':quoted.length?chain.dataSource:'unavailable',
+     source:['Cboe','Yahoo'].includes(chain.provider)?'public_fallback':quoted.length?chain.dataSource:'unavailable',
+     contracts:chain.dataSource==='simulated'?0:chain.puts.length+chain.calls.length,
      missingQuoteAt:[...chain.puts,...chain.calls].filter(c=>!c.quoteAt).length,
      missingMultiplier:[...chain.puts,...chain.calls].filter(c=>c.multiplier==null).length,quotedPutsWithDelta:quoted.length,quotedCallsWithDelta:calls.length,
      verifiedStandardWithTimestamp:quoted.filter(p=>p.multiplier===100 && p.quoteAt).length}});
@@ -298,7 +299,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(path==='market/chain'){
    const chain=await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true');
    if(url.searchParams.get('marketOnly')==='true' && chain.dataSource==='simulated'){
-    return send(503,{error:'No market option quotes available for this ticker and expiration. Check the Tradier feed or retry the public delayed feed later.',code:'market_feed_unavailable'});
+    const {code,message}=(chain as {unavailable?:{code:string;message:string}}).unavailable ?? {code:'market_feed_unavailable',message:'Option quotes are temporarily unavailable. Try again shortly.'};
+    return send(code==='market_feed_unavailable'?503:404,{error:message,code});
    }
    return send(200,chain);
   }

@@ -83,7 +83,7 @@ test('a configured provider failure never changes the source to theoretical', as
     referenceQuote: async () => assert.fail('The estimator must not run when the configured provider fails'),
     fetcher: async () => new Response('private upstream diagnostics', {status: 401}),
   });
-  await assert.rejects(provider.getChain('ABC', now), {message: 'Tradier market data is unavailable.'});
+  await assert.rejects(provider.getChain('ABC', now), {message: 'Tradier rejected the API token. Check that it matches the production environment.'});
   assert.throws(() => createOptionChainProvider({OPTION_CHAIN_API_KEY: 'test-key', OPTION_CHAIN_PROVIDER: 'unknown'}),
     OptionChainUnavailable);
 });

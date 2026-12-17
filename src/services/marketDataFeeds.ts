@@ -1,4 +1,5 @@
 import {DAY_MS, optionDte} from '../market-date.ts';
+import {yahooFetch} from './yahooSession.ts';
 
 export const QUOTE_TTL = 15_000;
 export const CHAIN_TTL = 60_000;
@@ -50,6 +51,7 @@ export class MarketCache<T> {
   }
 }
 
+type GetOptions = {send?: (url: URL, init: RequestInit) => Promise<Response>; timeout?: number; onOutcome?: (outcome: string) => void};
 type HostLimit = {active: number; windowStart: number; requests: number; blockedUntil: number; failures: number[]};
 // One slow response must not block a whole host: back off only after 3 consecutive timeouts within 10 s.
 const FAILURE_BURST = 3, FAILURE_WINDOW_MS = 10_000;
@@ -59,7 +61,8 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
   const standard = new MarketCache<unknown>(512, now);
   const chains = new MarketCache<unknown>(24, now);
 
-  async function get<T>(url: URL, ttl: number, headers: Record<string, string> = {}, chain = false, retry = false): Promise<T | null> {
+  async function get<T>(url: URL, ttl: number, headers: Record<string, string> = {}, chain = false, retry = false,
+      {send = fetcher, timeout = timeoutMs, onOutcome}: GetOptions = {}): Promise<T | null> {
     const cache = chain ? chains : standard;
     const start = now();
     let cacheHit = true, outcome = 'blocked';
@@ -77,9 +80,9 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
       limit.requests++;
       let timedOut = false;
       try {
-        return await withinDeadline(timeoutMs, async signal => {
+        return await withinDeadline(timeout, async signal => {
           signal.addEventListener('abort', () => { timedOut = true; }, {once:true});
-          const response = await fetcher(url, {headers: {Accept: 'application/json', ...headers}, signal, redirect: 'error'});
+          const response = await send(url, {headers: {Accept: 'application/json', ...headers}, signal, redirect: 'error'});
           if (signal.aborted) return null;
           if (!response.ok) {
             limit.failures = [];
@@ -113,6 +116,7 @@ export function marketDataFeeds(fetcher: typeof fetch, now: () => number, timeou
         limit.active--;
       }
     }) as T | null;
+    if (!cacheHit) onOutcome?.(outcome);
     const provider = url.hostname.match(/(?:^|\.)(tradier|nasdaq|cboe|yahoo)\.com$/)?.[1] ?? 'other';
     console.info(JSON.stringify({event:'market_attempt', provider, elapsedMs:now()-start,
       outcome:cacheHit ? result === null ? 'empty' : 'ok' : outcome, cacheHit, retry}));
@@ -239,14 +243,23 @@ function prices(fields: ChainFields, greeks: FeedGreeks | undefined, iv: unknown
   };
 }
 
-/** The Tradier token: OPTION_CHAIN_API_KEY, or TRADIER_ACCESS_TOKEN as Vercel's Tradier setup names it. */
+/** The Tradier token: OPTION_CHAIN_API_KEY, or TRADIER_ACCESS_TOKEN (Vercel's Tradier setup) or TRADIER_API_TOKEN. */
 export function tradierKey(env: NodeJS.ProcessEnv = process.env) {
-  return env.OPTION_CHAIN_API_KEY?.trim() || env.TRADIER_ACCESS_TOKEN?.trim() || undefined;
+  return env.OPTION_CHAIN_API_KEY?.trim() || env.TRADIER_ACCESS_TOKEN?.trim() || env.TRADIER_API_TOKEN?.trim() || undefined;
 }
+
+type YahooOption = {contractSymbol?: string; strike?: number; bid?: number; ask?: number; lastPrice?: number; volume?: number;
+  openInterest?: number; impliedVolatility?: number; contractSize?: string};
+type YahooOptions = {optionChain?: {result?: {expirationDates?: number[];
+  quote?: {regularMarketPrice?: number; regularMarketTime?: number; regularMarketPreviousClose?: number; bid?: number; ask?: number};
+  options?: {expirationDate?: number; calls?: YahooOption[]; puts?: YahooOption[]}[]}[]}};
+const YAHOO_TIMEOUT = 6_000;
 
 export type TradierSecurity = {symbol?: string; exchange?: string; type?: string; description?: string};
 
-export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof marketDataFeeds>) {
+export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof marketDataFeeds>, fetcher: typeof fetch = fetch, now = Date.now) {
+  const yahooSend = yahooFetch(fetcher, now);
+  let tradierOutcome = 'unused', yahooOutcome = 'unused';
   const key = tradierKey(env);
   const configured = (env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier') === 'tradier';
   const environment = env.OPTION_CHAIN_ENVIRONMENT?.trim().toLowerCase() || 'production';
@@ -257,7 +270,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
     const host = sandbox ? 'sandbox.tradier.com' : 'api.tradier.com';
     const url = new URL(`https://${host}/v1/markets/${endpoint}`);
     url.search = new URLSearchParams(params).toString();
-    return get<T>(url, ttl, {Authorization: `Bearer ${key}`}, chain);
+    return get<T>(url, ttl, {Authorization: `Bearer ${key}`}, chain, false, {onOutcome: outcome => { tradierOutcome = outcome; }});
   }
 
   const cboe = <T>(endpoint: string, symbol: string, ttl: number, chain = false) => get<{data?: T}>(
@@ -354,6 +367,39 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
         {'User-Agent': 'Mozilla/5.0 (compatible; OptionsLab/1.0)'});
       const meta = result?.chart?.result?.[0]?.meta;
       return meta?.symbol === remote ? positive(meta.regularMarketPrice) : null;
+    },
+    /** Delayed chain for one expiration (the nearest when none is given). Yahoo sends no greeks and no time per option quote: both stay null. */
+    async yahooChain(symbol: string, expiration: string | null) {
+      const url = new URL(`https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol.replaceAll('.', '-'))}`);
+      if (expiration) url.searchParams.set('date', String(Date.parse(expiration) / 1000));
+      const data = await get<YahooOptions>(url, CHAIN_TTL, {}, true, false,
+        {send: yahooSend, timeout: YAHOO_TIMEOUT, onOutcome: outcome => { yahooOutcome = outcome; }});
+      const result = data?.optionChain?.result?.[0];
+      const isoDate = (seconds: number | undefined) => iso((seconds ?? NaN) * 1000)?.slice(0, 10) ?? '';
+      const price = positive(result?.quote?.regularMarketPrice);
+      const quote: FeedQuote | null = price === null ? null : {price, bid: positive(result?.quote?.bid), ask: positive(result?.quote?.ask),
+        previousClose: positive(result?.quote?.regularMarketPreviousClose), asOf: iso((result?.quote?.regularMarketTime ?? NaN) * 1000),
+        dataSource: 'delayed', provider: 'Yahoo'};
+      const contracts = array(result?.options).flatMap(group => (['CALL', 'PUT'] as const).flatMap(kind =>
+        array(kind === 'CALL' ? group?.calls : group?.puts).flatMap((option): FeedContract[] => {
+          const strike = positive(option?.strike);
+          if (typeof option?.contractSymbol !== 'string' || strike === null) return [];
+          // Yahoo reports a near-zero IV when a contract has no usable quote.
+          const iv = (positive(option.impliedVolatility) ?? 0) > .01 ? option.impliedVolatility : null;
+          const root = option.contractSymbol.slice(0, -15);
+          return [{symbol: option.contractSymbol, expiration: isoDate(group.expirationDate), kind, strike, quoteAt: null,
+            multiplier: option.contractSize === 'REGULAR' && sameRoot(root, symbol) ? 100 : null,
+            ...prices({bid: option.bid, ask: option.ask, volume: option.volume, open_interest: option.openInterest}, undefined, iv, option.lastPrice)}];
+        })));
+      return {answered: Boolean(result), quote, expirations: array(result?.expirationDates).map(isoDate).filter(Boolean), contracts};
+    },
+    /** Why the last option requests failed, in words a user can act on. */
+    feedProblems() {
+      const explain = (name: string, outcome: string) => outcome === 'http_401' || outcome === 'http_403' ? name + ' rejected the request (' + outcome.slice(5) + ')' :
+        outcome === 'http_429' ? name + ' is rate limiting requests' : outcome === 'timeout' ? name + ' timed out' : outcome === 'ok' ? '' : name + ' did not answer';
+      const tradierNote = !key ? 'Tradier is not configured' : explain('Tradier', tradierOutcome);
+      return [tradierNote + (/\(40[13]\)/.test(tradierNote) ? ': check that the token matches the ' + environment + ' environment' : ''),
+        explain('Yahoo', yahooOutcome)].filter(Boolean).join('. ');
     },
     async nasdaq(symbol: string, etf: boolean, now: number) {
       const info = (assetClass: string) => {

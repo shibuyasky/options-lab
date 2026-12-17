@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA.
+**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA. Claude edited the Options Scanner in a separate worktree at the owner's request (done).
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Covered Call signals, setup and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -21,6 +21,9 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
+- [ ] Scan-feed · **User decision:** add `TRADIER_API_TOKEN` to Vercel Preview for live quotes and reported greeks · `marketDataFeeds.ts`
+- [ ] IV-feed · Replace Cboe for IV Rank, IV30 and HV30; its CDN now answers 403 · `marketDataEngine.ts`, `ivHistory.ts`
 - [ ] CC-setup · Background delivery is off. Verify the dispatch migration, configure the owner-selected destinations and scheduler in [[02-Auth-and-Preview]], then verify test sends and workflow counts.
 - [ ] CC-live · During market hours sign in, compare the Live opportunity card against the broker, verify a real green-day toast and check that confirmation stays disabled. Check browser permission on a real device.
 - [ ] CC-hold · **User decision:** should the background job read synced holdings? It needs an owner-scoped database function, because RLS blocks jobs without a session · `ccOpportunityEngine.ts`
@@ -44,6 +47,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Claude · Options Scanner: working chains through Yahoo, fuzzy chips, 0.40 delta, portfolio import, Top Picks, comparison. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-17 · Codex · Live and Paper Covered Call Opportunities, quantity-aware reviews, WAIT group, daily snooze and session toast. See [[research/latest-change-report]].
 - [x] 2026-12-17 · Claude · CC-gate: no 5% minimum for Paper covered calls, signals ranked by return per 30 days.
 - [x] 2026-12-17 · Claude · Covered Call signals, bell and background delivery. See [[04-Known-Issues-and-Changelog]].

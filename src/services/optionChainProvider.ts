@@ -137,9 +137,11 @@ class TradierOptionChainProvider implements OptionChainProvider {
         headers: {Accept: 'application/json', Authorization: `Bearer ${this.key}`},
         redirect: 'error', signal: AbortSignal.timeout(6000),
       });
+      if (response.status === 401) throw new OptionChainUnavailable('Tradier rejected the API token. Check that it matches the ' + (this.sandbox ? 'sandbox' : 'production') + ' environment.');
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       return await response.json() as T;
-    } catch {
+    } catch (error) {
+      if (error instanceof OptionChainUnavailable) throw error;
       throw new OptionChainUnavailable('Tradier market data is unavailable.');
     }
   }
