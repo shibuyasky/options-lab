@@ -6,34 +6,69 @@ tags: [options-lab, handoff]
 ---
 
 # Post-Change User Handoff Report
-[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) · `feat/astra-6-3-revamp` · `ac56180` · `dpl_EB7m2QKGxARMRQqAnVbHYemcqB6C`
+Price negotiator, live trade stats and the live-trade agent, built on Codex's Strategy Builder (`ac56180`) · Preview only · [[../05-Handoff-Queue]]
 
-The Windows network proxy blocked direct Git and Vercel CLI access. GitHub published the verified tree and Vercel deployed that commit using the connectors. The authorized Preview check returned HTTP 200 for the page and Builder, ladder and notification modules. Signed-out alert status returned 401. The anonymous browser reached Vercel sign-in, so interactive tests ran on the same code in the verification sandbox.
-
-## 1. What Moved & Where to Find It
-
+## What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Strategy Builder | One long results page | Live → Strategy Builder or Paper → Wheel Finder | Top Picks, Strike Ladder and Payoff & Compare share the selected ticker and expiry. |
-| Strike comparison | Ranked alternatives | Strike Ladder | Jump to ATM, filter to matches and review a strike. Estimated deltas carry an Est. Δ label. |
-| Covered-call alerts | Live Overview and Paper Positions & Risk | Same, above holdings | The bell, daily snooze, WAIT group and session toast remain in place. The Builder now shows synced call capacity and basis. |
+| Limit price | Fixed at the bid, except a slider in Trade Guardrails | Review Ticket, Scanner details, and **Negotiate price** on the top pick | Bid-to-ask bar, `Fast`, `Sweet Spot` and `Stretch` chips, slider, one-tick buttons and a typed price. Credit, returns, breakeven, max profit and the gain over the bid update as you move it. |
+| Pricing | Always the bid | `Pricing: Target (Mid)` or `Bid (Instant)` in the Scanner and Strategy Builder | Changes the credits and returns shown. Ranking, scores and filters always use the bid. |
+| More inputs | End of the filter row | Beside `Pricing` | Keeps the cards on the first screen. |
+| Paper fills | Always at the bid | Review Ticket in Paper | Fills at the limit you choose, inside the bid and ask. It still starts at the bid. |
+| Live trade stats | Only cost and P&L columns in the Overview | **Stats** on each open short option in Overview, Wheel Ledger and Journal | P&L, profit captured, buyback prices, fill quality, cushion, delta, returns, breakeven, next step, chart lines and roll preview. |
+| A trade that has not synced | Not possible | **Inspect any trade** in Overview, or a `?inspectTrade=` link | Same stats, marked `Manual / Unsynced Preview`. Nothing is saved. |
+| Live-trade agent | None | `npm run agent:watch-live-trade` | Finds a contract, recalculates each stat with its own arithmetic, and works the negotiator. |
 
-## 2. How Kevin Can Personally Test It (Step-by-Step)
+**What the audit found.** Credit and return used the bid in the Scanner, Strategy Builder, Review Ticket and Paper fills. Only Trade Guardrails let you change a limit, and nothing suggested a buyback price. A synced option already carried its fill as average cost per share, but entry credit, percent captured, cushion, breakeven and delta were not shown for an open trade. The broker does not send the bid and ask from the moment of a fill, so the fill is compared with the quote now, and the drawer says so.
 
-1. Open [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Sign in to Vercel if prompted. Select **Wheel Finder** → **Covered calls**, enter **FIGR**, then **Find contracts**. Confirm the Practice label.
-2. Switch from **Top Picks** to **Strike Ladder**. Choose an expiration, click **Jump to ATM**, then **Matches only**. Open a matching row and check its strike and date. Close it and choose **Payoff & Compare**.
-3. Return to Live, sign in and open **Strategy Builder**. Search **FIGR** and compare calls and puts. If no contracts match, read the reasons. When offered, **Show best available contracts** widens liquidity filters. Verify the delta cap stays fixed and **Review Ticket** cannot confirm a Live order.
-4. In **Overview** or Paper **Positions & Risk**, use the bell to watch **FIGR**. When an unsnoozed ticker shows **OPEN TODAY**, click **View Opportunity** in the toast. Verify free contracts, open the review and close it. Click **Snooze Today** and check the bell count drops. A quiet market may show only waiting rows.
+## How Kevin Can Personally Test It (Step-by-Step)
+**Try the negotiator in Paper, signed out**
+1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper, scan, and press **Review trade** on any ticket.
+2. Press **Fast**, **Sweet Spot** and **Stretch**, then the − and + buttons. The credit and the green gain badge change when the price does.
+3. Press **Confirm paper trade**. The message says the price it filled at, and the bid when you chose more.
 
-## 3. AI Agent Trading Verification
+**Check a live trade, signed in**
+1. Choose **Live**, sign in, open **Overview** and press **Sync now**.
+2. Press **Stats** on an open short option. Compare Entry credit and Open P&L with your broker. Your broker may mark the option at its last price instead of the midpoint.
+3. Press **Preview Roll Candidates**, then **Open Chart (Strike & Breakeven Lines)**. The chart shows both lines.
+4. If a new trade has not synced, press **Inspect any trade**, or open this sample link while signed in: https://options-lab-phase2-kevinmontoya459-5762.vercel.app/?inspectTrade=FIGR:2026-12-24:29:C:0.45
 
-- **PASS** Typecheck, build and tests (398 passed, 0 failed, 2 PostgreSQL journal tests skipped without `TEST_DATABASE_URL`). Site and mobile each passed 53 checks. Full QA passed 54 at each of 1920, 1440, 1024 and 390 px. Fixtures showed zero errors and no horizontal overflow on the tested cards and ladders.
-- **PASS** The Paper agent verified the +8.67% NVDA toast, two-contract review, jump and snooze. At both 1440×900 and 390×844 it simulated the Dec 18, 2026 NVDA $156 put ($52 credit), assignment, then the $162 call ($41 credit) and call-away. Each run ended at $100,693 with $0 reserved. All four fills, four management pairs and four journal entries reconciled.
-- **PASS** The FIGR agent passed 35 checks with real Yahoo close quotes and a mock account. Zero of 130 calls met default scanner filters, so it skipped the scanner cards, table, drawer, chart and comparison. Fixtures covered those paths. The Builder showed five relaxed call matches and one put match. Both review drawers blocked confirmation.
-- Rerun with `npm run qa:full`, `npm run agent:paper-trade -- --local` and `npm run agent:watch-figr:headless`. Personal brokerage data, OS notifications and external delivery remain unverified.
+**Find a contract, signed in**
+1. Open **Strategy Builder**, search `FIGR`, and choose **Covered calls**.
+2. Switch `Pricing` between Target and Bid. The credit changes and the ranking does not.
+3. Open **Strike Ladder**, pick an expiration and press **Review** on a strike. Live never enables the confirm button.
 
-## 4. Data Source / Sign-In Requirements
+**Watch the agent** (PowerShell, in `C:\Users\user\projects\options-lab-scanner`)
+```powershell
+npm run agent:watch-live-trade
+```
+Chrome opens the Preview with its own profile. Sign in within 90 seconds. The sample contract expires on 2026-12-24; after that, add your own, for example `-- --expiry 2027-01-15 --strike 30 --credit 0.80`. To watch without signing in, add `-- --local`.
 
-- Signed-out Paper uses simulated contracts. Live needs sign-in and synced holdings for coverage. Yahoo results are delayed or last-close research. Reported quotes require a supported feed such as configured Tradier (`TRADIER_API_TOKEN`). Live stays review-only.
-- In-app signals work on load. Browser notifications require permission. **Background delivery is off on Preview.** The bell shows server status after sign-in. No Tradier or alert variables were present in the Preview configuration. Server delivery requires `CRON_SECRET` (16+ characters), `ALERT_CC_TICKERS` and a destination. Email uses `RESEND_API_KEY` and `ALERT_EMAIL_TO`. ntfy uses `ALERT_NTFY_TOPIC`. Webhooks use `ALERT_WEBHOOK_URL`.
-- Preview needs a separate scheduler. The GitHub workflow uses `COVERED_CALL_WATCH_URL`, matching `CRON_SECRET` and `VERCEL_AUTOMATION_BYPASS_SECRET` if protected. Verify the dispatch migration before relying on delivery. Server scans use configured tickers independently of browser watchlists.
+## AI Agent Trading Verification
+| Check | Result |
+|---|---|
+| `npm run typecheck`, `npm run build` | PASS |
+| `npm test` | PASS, 416 passed, 0 failed, 2 skipped (they need PostgreSQL) |
+| `npm run audit:site`, `npm run audit:mobile` | PASS, 55 checks each, 0 errors |
+| `npm run qa:full` (1920, 1440, 1024 and 390 px) | PASS, 56 checks at each width, 0 errors |
+| `npm run agent:paper-trade -- --local` | PASS at 1440 and 390 px: stock, covered call, cash-secured put, winning close, spread, journal and CSV reconciled to the cent |
+| `npm run agent:watch-figr:headless` | PASS, 0 issues in 55 checks, real FIGR quotes |
+| `npm run agent:watch-live-trade:headless` | PASS, 0 issues in 87 checks, real FIGR quotes |
+
+The live-trade agent recalculated entry credit, mark, open P&L, percent captured, days left, cushion, delta, returns, breakeven, max profit and fill quality. It also checked each chip, the one-tick buttons, three slider positions and out-of-range prices. Tolerances are $0.05 and 0.1 points. Full list: [[live-trade-agent-report]].
+
+Rerun: `npm run agent:paper-trade -- --local` and `npm run qa:full`.
+
+**Deployed:** `2ddbb5c` on `feat/astra-6-3-revamp`, Preview `dpl_9bKHDUMYBZbzAh2VrNLFeczDxMwX`, aliased to https://options-lab-phase2-kevinmontoya459-5762.vercel.app. Four served files matched this checkout byte for byte. Production was not touched.
+
+**Live-trade agent note:** after the close every ladder strike on the example date failed a rule (in the money or wide spread), and the code owner's ladder disables Review on those rows. The agent then reviewed the Top Picks contract instead.
+
+**Not tested:** anything against your signed-in Preview and real brokerage account, the headed 90-second sign-in wait, and a physical phone. The audits use fixture accounts and quotes. The watch agents use real delayed quotes, taken after the close, with a made-up account. A Paper fill above the bid is covered by a unit test; the paper agent fills at the bid.
+
+## Data Source / Sign-In Requirements
+- **Signed out:** Paper works, with the negotiator on modeled practice quotes. The Live Scanner, Strategy Builder on real chains, and trade stats need sign-in.
+- **Signed in with a brokerage connected:** Overview, Wheel Ledger and Journal list your open options. Sync reads them and cannot trade.
+- **Quotes:** Yahoo sends delayed quotes, about 15 minutes late, and no Greeks. Delta is estimated. After the close you see the last close.
+- **Prices:** a target is a limit to try. Only the bid is a price someone is offering now. Fill odds are a rule of thumb, not a measured chance.
+- **Agent with the Preview:** your sign-in stays in `.playwright-live-agent-profile/`, which is not committed. Delete the folder to forget it. The report leaves out page text and the contract. Screenshots can show balances and stay in `dist/`, which is not committed.
+- A Paper fill is simulated. Nothing here sends a broker order.

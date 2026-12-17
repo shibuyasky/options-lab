@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-17 · Price negotiator, live trade stats and live-trade agent on top of Codex's Strategy Builder (`ac56180`), Preview on `feat/astra-6-3-revamp`.
+**Code owner:** Claude · 2026-12-17 · Price negotiator, live trade stats and live-trade agent on top of Codex's Strategy Builder (`ac56180`), Preview `dpl_9bKHDUMYBZbzAh2VrNLFeczDxMwX` on `feat/astra-6-3-revamp`.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Builder checks, Covered Call signals and delivery setup. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
