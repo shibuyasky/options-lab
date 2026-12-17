@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA. Claude edited the Options Scanner in a separate worktree at the owner's request (done). Scanner Preview: `dpl_HVZTTZQZsoaXz9Y12JDa6VtSeLWq` (`63ec5e2`), now on the fixed alias.
+**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA. Claude edited the Options Scanner in a separate worktree at the owner's request (done). Scanner Preview: `dpl_GNRapSMqRvePfxJ2zuRoV4Vh7ARB` (`0d82c4a`), now on the fixed alias.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Covered Call signals, setup and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
