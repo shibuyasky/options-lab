@@ -139,7 +139,8 @@ export function quoteBadge(row, now=Date.now()) {
   const mode = row.source === 'manual' ? 'Manual' : row.lastClose ? 'Last close' : row.provider === 'Robinhood' ? 'Local' :
     row.source === 'live' ? 'Live' : row.source === 'delayed' ? 'Delayed' : 'Modeled';
   const at = Date.parse(row.quoteAt ?? row.asOf), minutes = Math.max(0,Math.round((now-at)/60000));
-  return {tone:['Live','Local'].includes(mode) ? 'positive' : 'warning',
+  return {tone:['Live','Local'].includes(mode) ? 'positive' : 'warning', at:Number.isFinite(at) ? at : null,
+    feed:row.source === 'manual' ? 'Manual snapshot' : row.provider+' '+mode.toLowerCase(), time:Number.isFinite(at) ? easternTime.format(at)+' ET' : 'time unknown',
     text:[mode, row.provider, ...(Number.isFinite(at) ? [easternTime.format(at)+' ET', ...(row.lastClose ? [] : [(minutes < 120 ? minutes+'m' : Math.round(minutes/60)+'h')+' old'])] : ['time unknown'])].join(' · '),
     title:row.quoteAt || row.source === 'manual' ? 'Time of this option quote.' : row.provider+' does not time each option quote. This is the time of its stock quote; option quotes can lag it by about 15 minutes.'};
 }

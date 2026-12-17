@@ -16,6 +16,9 @@ export function inspect(){
   if(scanner?.offsetWidth){
     if(document.documentElement.scrollWidth>innerWidth)errors.add('Scanner viewport overflow');
     if([...scanner.querySelectorAll('[data-scan=account] option')].some(o=>o.value&&(!/Net .+ · (Cash|BP) /.test(o.textContent)||/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(o.textContent))))errors.add('Scanner account without balances');
+    const table=scanner.querySelector('.scan-table'),body=table?.querySelector('tbody');
+    if(table?.offsetWidth&&table.scrollWidth>table.clientWidth+1)errors.add('Scanner table scrolls sideways');
+    if(/Avg cost unknown|percentage points|fall to zero|normaliz|Delayed · Yahoo/i.test(body?.innerText??''))errors.add('Scanner table jargon or repeated quote');
   }
   if(paper?.offsetWidth){
     const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
@@ -78,7 +81,7 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
     const ran=name=>result.checks.some(check=>check.startsWith(name));
-    return code!==0 || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || result.errors.length;
+    return code!==0 || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || result.errors.length;
   }));
   if(results.some(Boolean)) process.exitCode=1;
 }

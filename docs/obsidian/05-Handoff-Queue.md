@@ -47,6 +47,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Claude · Options Scanner: seven-column table without sideways scroll and a plain-English Contract Details drawer. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-17 · Claude · Options Scanner: working chains through Yahoo, fuzzy chips, 0.40 delta, portfolio import, Top Picks, comparison. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-17 · Codex · Live and Paper Covered Call Opportunities, quantity-aware reviews, WAIT group, daily snooze and session toast. See [[research/latest-change-report]].
 - [x] 2026-12-17 · Claude · CC-gate: no 5% minimum for Paper covered calls, signals ranked by return per 30 days.

@@ -2,7 +2,7 @@
 import {capacity, cspCash} from './csp.js';
 import {liveLots} from './components/ccSignals.js';
 import {accountLabel} from './formatters.js';
-import {money} from './ui.js';
+import {money, number} from './ui.js';
 
 export const ALL_ACCOUNTS = 'all';
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
@@ -35,6 +35,32 @@ export function maxContracts(row, accounts) {
     ? liveLots([account]).find(lot => lot.ticker === row.ticker)?.capacity ?? 0 : capacity(account, row.collateral)}));
   return {contracts: total(each.map(item => item.contracts)),
     best: each.reduce((best, item) => (item.contracts ?? -1) > (best?.contracts ?? -1) ? item : best, null)};
+}
+
+/** Dollars without empty cents: $45, $27.50. */
+export const wholeMoney = value => money(value).replace(/\.00$/, '');
+
+/**
+ * What one contract means for the synced accounts, in a few words.
+ * count is how many contracts `credit` and `maxProfit` cover: every free lot for a covered call, otherwise one.
+ */
+export function position(row, accounts) {
+  const call = row.kind === 'CALL', lot = liveLots(accounts).find(item => item.ticker === row.ticker);
+  const {contracts} = maxContracts(row, accounts), shares = lot?.shares ?? 0, basis = lot?.basis ?? null;
+  const count = call ? Math.max(1, contracts ?? 1) : 1, credit = row.premium === null ? null : row.premium * count;
+  const base = {shares, basis, contracts, count, credit, owned: call && contracts > 0 && basis > 0};
+  const held = number(shares) + ' sh';
+  if (!call) return {...base, maxProfit: credit, ...(contracts > 0 ? {text: 'Fits cash · ' + contracts + 'x', note: wholeMoney(row.collateral) + ' each'} :
+    {text: wholeMoney(row.collateral) + (contracts === 0 ? ' cash needed' : ' collateral'), note: ''})};
+  // Without an owned lot, the upside assumes buying 100 shares at today's price.
+  const cost = base.owned ? basis : row.spot;
+  const maxProfit = credit === null || !(cost > 0) ? null : credit + (row.strike - cost) * 100 * count;
+  if (base.owned && maxProfit !== null) return {...base, maxProfit, note: 'Avg ' + money(basis),
+    text: held + ' · ' + (maxProfit >= 0 ? '+' + wholeMoney(Math.round(maxProfit)) + ' max profit' : wholeMoney(Math.round(maxProfit)) + ' if called')};
+  if (contracts > 0) return {...base, maxProfit, text: held + ' held · ' + contracts + ' CC ready', note: ''};
+  if (shares >= 100) return {...base, maxProfit, text: held + ' held · already covering calls', note: ''};
+  const missing = 100 - shares;
+  return {...base, maxProfit, text: 'Needs ' + number(missing) + (shares ? ' more' : '') + ' sh (' + wholeMoney(Math.round(row.spot * missing)) + ')', note: shares ? held + ' held' : ''};
 }
 
 /** Covered calls for every free 100-share lot, then cash-secured puts for small holdings and watched tickers the cash can secure. */

@@ -2,8 +2,9 @@ import {node,money,number,timeLabel,dateLabel} from './ui.js';
 import {calendarDays} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
 import {liveLots} from './components/ccSignals.js';
+import {breakeven,contractTitle,createContractDetails,liquidity,statusPill,WIDE_SPREAD} from './scannerReview.js';
 import {chainContract,cspCash,defaults,efficiencyPick,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
-import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,syncedPrices} from './scannerPortfolio.js';
+import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
 import {MAX_TICKERS,tickerChips} from './tickerChips.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
@@ -47,18 +48,19 @@ const sideOf = r => r.kind==='CALL' ? 'call' : 'put';
 const contractName = r => dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · $'+number(r.strike)+(r.kind==='CALL'?'C':'P');
 const annualized = r => r.actual!==null && r.dte>0 ? r.actual*365/r.dte : null;
 const probOtm = r => Number.isFinite(r.delta) ? 100*(1-Math.abs(r.delta)) : null;
-const breakeven = r => r.bid!=null ? (r.kind==='CALL'?r.spot:r.strike)-r.bid : null;
 
 const STRATEGIES=[['AUTO','Smart Wheel (Auto)'],['CALL','Covered Calls'],['PUT','Cash-Secured Puts']];
 const DELTAS=[[.2,'Conservative (≤ 0.20Δ)'],[.3,'Standard (≤ 0.30Δ)'],[.4,'Income (≤ 0.40Δ)']];
 const WINDOWS=[[1,10,'Weekly 1–10d'],[10,35,'Sweet Spot 10–35d'],[0,45,'Monthly 0–45d']];
 const FILTERS=[['low','Min target %',{min:0,step:'any'}],['high','Max target %',{min:0,step:'any'}],['from','First DTE',{min:0,max:45,step:1}],['to','Last DTE',{min:0,max:45,step:1}],
   ['minDays','Min rec DTE',{min:0,max:45,step:1}],['spread','Max spread %',{min:0,step:'any'}],['oi','Min open interest',{min:0,step:1}],['volume','Min volume',{min:0,step:1}]];
+// [title, sort value, cell lines, alignment, help]
 const TABLE=[
-  ['Contract',r=>r.ticker+keyOf(r),r=>r.ticker+' '+contractName(r)],['DTE',r=>r.dte,r=>String(r.dte)],['Bid / Ask',r=>r.bid,r=>dollars(r.bid)+' / '+dollars(r.ask)],
-  ['Delta',r=>Number.isFinite(r.delta)?Math.abs(r.delta):null,r=>(r.delta?.toFixed(2) ?? '—')+(r.deltaSource==='modeled'?' est.':'')],['Prob OTM',probOtm,r=>(probOtm(r)?.toFixed(0) ?? '—')+'%'],
-  ['Term yield',r=>r.actual,r=>pct(r.actual)],['30-day yield',r=>r.monthly,r=>pct(r.monthly)],['Credit',r=>r.premium,r=>dollars(r.premium)],['Capital',r=>r.collateral,r=>dollars(r.collateral)],
-  ['Spread',r=>r.spread,r=>pct(r.spread)],['OI',r=>r.openInterest,r=>number(r.openInterest)],['Volume',r=>r.volume,r=>number(r.volume)]];
+  ['Contract',r=>r.ticker+keyOf(r),r=>[contractTitle(r),dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · '+r.dte+'d']],
+  ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.bid)+' / sh'],'number','Cash collected at the bid, before fees'],
+  ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
+  ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(r.deltaSource==='modeled'?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
+  ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
 /** onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
 export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
@@ -66,9 +68,9 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   const group=(label,className='scan-pills')=>{const g=node('div',undefined,className);g.setAttribute('role','group');g.setAttribute('aria-label',label);return g;};
   const field=(parent,label,input)=>{const wrap=node('label',label+' ');wrap.append(input);parent.append(wrap);return input;};
   const toned=([text,tone],title)=>{const b=node('span',text,'badge');b.dataset.tone=tone;if(title)b.title=title;return b;};
-  const feed=(r,now=Date.now())=>{const {text,tone,title}=quoteBadge(r,now);return toned([text,tone],title);};
+  const badgeOf=r=>{const {text,tone,title}=quoteBadge(r);return toned([text,tone],title);};
   const inputs={};
-  let strategy='AUTO',accounts=[],raw=null,loaded=null,rows=[],selected=[],sort=null,showRejected=false,showAll=false,restore=null;
+  let strategy='AUTO',accounts=[],raw=null,loaded=null,rows=[],selected=[],opened='',sort=null,showRejected=false,showAll=false,restore=null;
   let active,expiryTimer,generation=0,prices=new Map(),pricesAt=0,pricesFor='',history=new Map(),historyRequest;
 
   // Portfolio import bar
@@ -107,7 +109,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   form.append(tickerBox,strategies,scan,second,snapshot,advanced);
 
   // Results
-  const diagnosis=node('div',undefined,'scan-diagnosis'),cards=node('div',undefined,'scan-cards'),output=node('div'),compare=node('section',undefined,'scan-compare');
+  const diagnosis=node('div',undefined,'scan-diagnosis'),cards=node('div',undefined,'scan-cards'),output=node('div',undefined,'scan-results'),compare=node('section',undefined,'scan-compare');
   compare.setAttribute('aria-label','Compare two contracts');
   const notes=node('details',undefined,'scan-notes'),summary=node('p'),decision=node('p'),historyNote=node('p');
   const scanHistory=button('Scan my traded tickers',()=>{
@@ -130,6 +132,9 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   root.append(importBar,ribbon,form,status,diagnosis,cards,output,compare,notes,manual);
 
   const chosen=()=>chosenAccounts(accounts,account.value);
+  const details=createContractDetails({
+    context:r=>({position:position(r,chosen()),snapshot:chosen().length?capacitySource(chosen()):'',history:r.kind==='CALL'?null:history.get(r.ticker)}),
+    actions:(r,close)=>[...actions(r,opening(r)).children].map(b=>{const go=b.onclick;b.onclick=()=>{close();go();};return b;})});
   function setStrategy(value){strategy=value;manual.hidden=value==='CALL';for(const b of strategies.children)b.setAttribute('aria-pressed',String(b.dataset.value===value));}
   function markPresets(){for(const [b,values] of presets)b.setAttribute('aria-pressed',String(Object.entries(values).every(([key,value])=>inputs[key].valueAsNumber===value)));}
   function limits(){
@@ -208,7 +213,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
 
   function basisBadge(r){
     if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?['Breakeven '+dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below spot','']:['Breakeven unknown',''];
-    if(!(r.basis>0))return ['Avg cost unknown','warning'];
+    if(!(r.basis>0))return [position(r,chosen()).text,''];
     return r.strike>=r.basis?['+'+money(r.strike-r.basis)+' above avg cost','positive']:['Below avg cost','warning'];
   }
   function opening(r){
@@ -220,8 +225,8 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const box=node('div',undefined,'scan-actions');
     if(onReview){
       const review=button('Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:Math.max(1,open.best?.contracts ?? 1)}),'button-primary');
-      review.disabled=r.lastClose||r.source==='manual';
-      if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':'Manual snapshots cannot open a ticket.';
+      review.disabled=r.lastClose||r.source==='manual'||r.reasons.length>0;
+      if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':r.source==='manual'?'Manual snapshots cannot open a ticket.':'This contract is filtered out. See the takeaway above.';
       box.append(review);
     }
     if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker)));
@@ -233,11 +238,11 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
     cards.replaceChildren(...top.map(({r,open},i)=>{
       const card=node('article',undefined,'scan-card'),count=Math.max(1,open.contracts ?? 1),head=node('header');
-      head.append(node('h3',r.ticker+' · '+contractName(r)),toned([r.pick?r.pick.replace('★ ',''):'Next best','']));
+      head.append(node('h3',r.ticker+' · '+contractName(r)),toned(r.pick?statusPill(r):['Next best','']));
       const spread=node('dd'),meter=node('meter');
-      Object.assign(meter,{min:0,max:20,low:5,high:10,optimum:0,value:Math.min(20,r.spread)});
+      Object.assign(meter,{min:0,max:20,low:5,high:WIDE_SPREAD,optimum:0,value:Math.min(20,r.spread)});
       meter.setAttribute('aria-label','Bid-ask spread');
-      spread.append(meter,' '+(r.spread<=5?'Tight':r.spread<=10?'Fair':'Wide')+' · '+pct(r.spread));
+      spread.append(meter,' '+liquidity(r.spread)[0]+' · '+pct(r.spread));
       const list=node('dl');
       list.append(metric('Max contracts',open.label),
         metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'),
@@ -245,27 +250,10 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(r.deltaSource==='modeled'?'. Delta is modeled from the feed’s implied volatility.':'')),
         metric('Spread quality',spread));
       const tags=node('div',undefined,'scan-tags');
-      tags.append(toned(basisBadge(r)),feed(r));
+      tags.append(toned(basisBadge(r)),badgeOf(r));
       card.append(head,node('p','#'+(i+1)+' · '+(r.kind==='CALL'?'Covered call':'Cash-secured put')+' · '+r.dte+' DTE'),list,tags,actions(r,open));
       return card;
     }));
-  }
-  function detailsFor(r,marks,source){
-    const details=node('details');details.append(node('summary',marks.filter(Boolean).join(' · ')));
-    const {contracts}=opening(r);
-    const metrics=['Source '+r.provider+' ('+r.source+')','Spot '+dollars(r.spot),'Gross premium '+dollars(r.premium),'Loss at expiration if shares fall to zero '+dollars(r.collateral!=null&&r.premium!=null?r.collateral-r.premium:null),'Premium/day '+dollars(r.premium!=null&&r.dte>0?r.premium/r.dte:null),'Breakeven '+dollars(breakeven(r)),'Strike vs spot '+pct(r.spot>0?100*(r.strike/r.spot-1):null),'Intrinsic/share '+dollars(r.intrinsic),'Extrinsic/share '+dollars(r.intrinsic!=null&&r.bid!=null?r.bid-r.intrinsic:null),'IV '+pct(r.iv!=null?100*r.iv:null),'Earnings '+(r.earnings??'unknown'),r.kind==='CALL'?'Coverage requires 100 available shares':contracts===null?'Buying power unknown':contracts+' affordable contracts'];
-    if(source)metrics.push(source);
-    metrics.push('If the stock falls 20% by expiration, estimated position P&L '+dollars(r.stress));
-    if(r.kind==='CALL')metrics.push('If called away: receive '+dollars(r.strike*100)+' for the shares plus the premium. Stock gain/loss versus current value '+dollars((r.strike-r.spot)*100)+'.');
-    else metrics.push('Effective purchase price per assigned share '+dollars(r.bid!=null?r.strike-r.bid:null));
-    details.append(node('p',metrics.join(' · ')),node('p',r.reasons.join('. ') || 'Ranked by target distance, tighter spread, lower downside at a 20% stock drop, strike distance, open interest, volume, then normalized return. Distance '+r.gap.toFixed(3)+' percentage points.'));
-    const h=r.kind!=='CALL' && history.get(r.ticker);
-    if(h){
-      details.append(node('p',h.ticker+' · '+h.closed+' closed put cycles, '+h.wins+' gains, '+h.losses+' losses, '+(h.closed-h.wins-h.losses)+' flat. Net option premium after recorded fees '+dollars(h.net)+'. Other cycles (open or involving shares): '+h.other+'.'));
-      if(h.worst) details.append(node('p','Across closed put cycles: '+pct(100*h.net/h.capital)+' net premium on summed peak collateral; worst cycle '+pct(100*h.worst.netPremium/h.worst.capital)+'. Median observed holding time '+(h.medianDays??'unknown')+' days. Entry delta and cash coverage at entry are unverified.'));
-      if(h.latest) details.append(node('p','Latest put cycle closed '+h.latest.closedAt.slice(0,10)+': '+dollars(h.latest.netPremium)+' on peak reserved cash '+dollars(h.latest.capital)+' ('+pct(100*h.latest.netPremium/h.latest.capital)+' over the cycle).'));
-    }
-    return details;
   }
   function renderNotes(){
     const free=chosen().map(cspCash).filter(cash=>cash!==null),affordable=r=>r.kind==='CALL'||!free.length||free.some(cash=>cash>=r.collateral);
@@ -280,7 +268,6 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     summary.textContent=picks.map(r=>r.ticker+' '+dollars(r.strike)+' '+sideOf(r)+', '+r.expiration+' · '+r.pick+' · '+pct(r.actual)+' contract / '+pct(r.monthly)+' per 30 days').join(' | ') ||
       (rows.length?'No eligible recommendation. '+[...new Set(rows.flatMap(r=>r.reasons))].join('. '):'');
     if(picks.length && picks.every(r=>r.gap>0))summary.textContent='No eligible contracts meet the target. '+summary.textContent;
-    return {efficient,familiar};
   }
   function renderDiagnosis(v){
     const found=[...new Set(rows.map(r=>r.ticker))].map(ticker=>scanDiagnosis(ticker,rows,v)).filter(Boolean);
@@ -295,37 +282,53 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   }
   function render(){
     const matches=rows.filter(r=>!r.reasons.length),pool=showRejected?rows:matches;
-    const {efficient,familiar}=renderNotes();
+    renderNotes();
     renderCards(matches);
-    const column=sort&&TABLE.find(([title])=>title===sort.key);
-    const data=column?sortRows(pool,column[1],sort.dir):pool, shown=showAll?data:data.slice(0,PAGE_ROWS);
-    const list=chosen(),source=list.length?capacitySource(list):'';
+    const accountsNow=chosen(),column=sort&&TABLE.find(([title])=>title===sort.key);
+    const placed=pool.map(r=>({...r,at:position(r,accountsNow)}));
+    const data=column?sortRows(placed,column[1],sort.dir):placed, shown=showAll?data:data.slice(0,PAGE_ROWS);
     const table=node('table'),head=table.createTHead().insertRow();
     table.setAttribute('aria-label','Ranked contracts');
-    const header=(title,numeric)=>{const th=node('th',title);th.scope='col';if(numeric)th.dataset.align='number';head.append(th);return th;};
-    header('Compare');
-    TABLE.forEach(([title],i)=>{
-      const th=header('',i>0);th.setAttribute('aria-sort',ariaSort(sort,title));
-      const b=button(title+' ',()=>{sort=nextSort(sort,title);render();output.querySelectorAll('.wheel-sort')[i]?.focus();},'wheel-sort');
-      b.append(node('span',sortGlyph(sort,title),'wheel-sort-glyph'));th.append(b);
-    });
-    for(const title of ['Vs cost / breakeven','Quote','Verdict'])header(title);
-    const body=table.createTBody(),now=Date.now();
+    for(const [title,value,,align,help] of [...TABLE,['Status'],['Action',null,null,'number']]){
+      const th=node('th',value?undefined:title);th.scope='col';if(align)th.dataset.align=align;if(help)th.title=help;head.append(th);
+      if(!value)continue;
+      th.setAttribute('aria-sort',ariaSort(sort,title));
+      const b=button(title+' ',()=>{sort=nextSort(sort,title);render();[...output.querySelectorAll('.wheel-sort')].find(x=>x.dataset.sort===title)?.focus();},'wheel-sort');
+      b.dataset.sort=title;b.append(node('span',sortGlyph(sort,title),'wheel-sort-glyph'));th.append(b);
+    }
+    // The feed and time are shown once above the table. Only a row from another feed names its own.
+    const quotes=new Map(shown.map(r=>[r,quoteBadge(r)])),feeds=new Map();
+    for(const {feed} of quotes.values())feeds.set(feed,(feeds.get(feed) ?? 0)+1);
+    const mainFeed=[...feeds].sort((a,b)=>b[1]-a[1])[0]?.[0];
+    const oldest=[...quotes.values()].filter(q=>q.feed===mainFeed).sort((a,b)=>(a.at ?? 0)-(b.at ?? 0))[0];
+    const body=table.createTBody();
     shown.forEach((r,index)=>{
-      const tr=body.insertRow(),box=node('input'),key=keyOf(r);box.type='checkbox';box.checked=selected.includes(key);box.disabled=!box.checked&&selected.length===2;
+      const tr=body.insertRow(),key=keyOf(r),box=node('input');
+      const open=()=>{opened=key;details.open(r);};
+      tr.onclick=event=>{if(!event.target.closest('input,button,label'))open();};
+      box.type='checkbox';box.checked=selected.includes(key);box.disabled=!box.checked&&selected.length===2;box.title='Compare';
       box.setAttribute('aria-label','Compare '+r.ticker+' '+sideOf(r)+' '+r.expiration+' '+r.strike);
       box.onchange=()=>{selected=box.checked?[...selected,key]:selected.filter(x=>x!==key);render();output.querySelectorAll('tbody input')[index]?.focus({preventScroll:true});if(selected.length===2)compare.scrollIntoView({block:'nearest'});};
-      tr.insertCell().append(box);
-      TABLE.forEach(([,,text],i)=>{const cell=tr.insertCell();cell.textContent=text(r);if(i)cell.dataset.align='number';});
-      tr.insertCell().append(toned(basisBadge(r)));tr.insertCell().append(feed(r,now));
-      tr.insertCell().append(detailsFor(r,[r.pick==='Closest match'?r.pick+' ('+r.gap.toFixed(2)+' pp away)':r.pick,r.reasons.length?'Filtered out':r.status,r===familiar?'History match':'',r===efficient?'Efficiency pick':'',r.dte>0&&r.dte<7?'Short term: normalization magnified':'',r.intrinsic>0?'ITM':''],source));
+      TABLE.forEach(([title,,lines,align],i)=>{
+        const cell=tr.insertCell(),stack=node('div',undefined,'scan-cell'),[main,note]=lines(r);
+        cell.dataset.label=title;if(align)cell.dataset.align=align;
+        stack.append(node('strong',main),...(note?[node('small',note)]:[]));
+        if(i===0){const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
+        else cell.append(stack);
+      });
+      const status=tr.insertCell();status.dataset.label='Status';status.append(toned(statusPill(r)));
+      const action=tr.insertCell(),review=button('Review',open);action.dataset.align='number';
+      review.setAttribute('aria-label','Review '+contractTitle(r)+' '+dateLabel(r.expiration));action.append(review);
     });
     const scroller=node('div',undefined,'table-scroll scan-table');
     scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Ranked contracts');scroller.append(table);
-    const bar=node('div',undefined,'scan-actions'),filteredOut=rows.length-matches.length;
-    bar.append(node('p',(matches.length===1?'1 match':matches.length+' matches')+' of '+plural(rows.length,'contract')+(data.length>shown.length?' · showing '+shown.length:'')));
-    if(filteredOut)bar.append(button(showRejected?'Hide filtered out':'Show '+filteredOut+' filtered out',()=>{showRejected=!showRejected;render();}));
-    if(data.length>PAGE_ROWS)bar.append(button(showAll?'Show first '+PAGE_ROWS:'Show all '+data.length,()=>{showAll=!showAll;render();}));
+    const bar=node('div',undefined,'scan-actions scan-summary'),filteredOut=rows.length-matches.length;
+    const count=node('p',(matches.length===1?'1 match':matches.length+' matches')+' of '+rows.length+(oldest?' · '+mainFeed+' · '+oldest.time:'')+(data.length>shown.length?' · showing '+shown.length:''));
+    if(oldest)count.title='Oldest quote in the table. '+oldest.title;
+    bar.append(count);
+    if(filteredOut)bar.append(button(showRejected?'Hide filtered out':'Show '+filteredOut+' filtered out',()=>{showRejected=!showRejected;render();},'scan-quiet'));
+    if(data.length>PAGE_ROWS)bar.append(button(showAll?'Show first '+PAGE_ROWS:'Show all '+data.length,()=>{showAll=!showAll;render();},'scan-quiet'));
+    if(shown.length>1)bar.append(node('p','Tick two contracts to compare.'));
     output.replaceChildren(...(rows.length?[bar]:[]),...(shown.length?[scroller]:[]));
     renderCompare();
   }
@@ -355,6 +358,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}).map(row=>({...row,basis:basis.get(row.ticker) ?? null})),v,now);
     selected=selected.filter(key=>rows.some(r=>keyOf(r)===key));
     renderDiagnosis(v);render();
+    if(details.isOpen)details.refresh(rows.find(r=>keyOf(r)===opened));
     const next=rows.reduce((min,row)=>Math.min(min,row.freshUntil ?? Infinity),Infinity);
     if(Number.isFinite(next)){
       const id=generation;
@@ -366,7 +370,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   async function run(targets,prefix=''){
     clearTimeout(expiryTimer);
     const id=++generation;active?.abort();active=new AbortController();const signal=active.signal;
-    raw=null;rows=[];selected=[];showRejected=showAll=false;
+    details.close();raw=null;rows=[];selected=[];showRejected=showAll=false;
     decision.textContent=summary.textContent=status.textContent='';compare.hidden=diagnosis.hidden=true;cards.replaceChildren();output.replaceChildren();
     const request=async path=>{
       try{return await api(path,'GET',signal);}
@@ -399,7 +403,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
             await Promise.all(dates.slice(i,i+3).map(async e=>{
               try{const chain=e.date===first.expiration?first:await get(e.date);
                 if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
-                data.push(...(kind==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,kind),earnings:earnings?.date && earnings.date<=e.date?earnings.date+' ('+earnings.status+')':null})));
+                data.push(...(kind==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,kind),earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
               }catch(err){errors.push(ticker+' '+e.date+': '+err.message);}
             }));
           }
@@ -428,7 +432,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
     setStrategy('PUT');return run([{ticker:symbol,kind:'PUT'}]);
   },setAccounts,reset(){
-    generation++;clearTimeout(expiryTimer);active?.abort();raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
+    details.close();generation++;clearTimeout(expiryTimer);active?.abort();raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
     for(const [key,input] of Object.entries(inputs))input.value=defaults[key];
     chips.set([]);tickerInput.value='';setStrategy('AUTO');markPresets();setAccounts([]);
     cards.replaceChildren();output.replaceChildren();compare.hidden=diagnosis.hidden=true;

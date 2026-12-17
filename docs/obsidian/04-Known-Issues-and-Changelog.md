@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Claude · Options Scanner table fits one screen
+- Seven columns replace sixteen. The feed and time show once above the table, the Verdict text wall is now a four-card Contract Details drawer, and tables narrower than 820px become cards.
+- Typecheck and build passed. 391 tests passed, two Postgres skips. Desktop and mobile 51 checks each, full QA 52 at each of four widths, zero errors. The paper agent reconciled. The audits now fail on sideways scroll, repeated quote pills, ranking jargon or clipped pills at 1280×800, 1440×900, 1920×1080 and 390×844. See [[research/latest-change-report]].
+- Open: the signed-in Preview check in `Scan-live` still applies. Spread, OI, volume, IV and breakeven are no longer sortable.
 ## 2026-12-17 · Claude · Options Scanner repair and portfolio-first redesign
 - Root cause: Cboe, the only chain feed on Preview, now redirects every ticker to a host that answers 403, so every scan failed, not only FIGR. Added Yahoo with cookie and crumb ahead of it, distinct outage and filter messages, fuzzy ticker chips, a 0.40 default delta, account balances, portfolio import, Top Picks and a two-contract comparison.
 - Typecheck and build passed. 389 tests passed, two Postgres skips. Desktop and mobile 50 checks each, full QA 51 at each of four widths, zero errors. The paper agent reconciled. Real FIGR, SPY, NVDA and BRK.B chains ranked locally through Yahoo. See [[research/latest-change-report]].

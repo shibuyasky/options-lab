@@ -5,7 +5,9 @@ import {createMarketDataEngine} from '../src/services/marketDataEngine.ts';
 // @ts-ignore Browser ES module
 import {chainContract,defaults,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from '../public/csp.js';
 // @ts-ignore Browser ES module
-import {accountOption,accountSummary,maxContracts,portfolioPlan} from '../public/scannerPortfolio.js';
+import {accountOption,accountSummary,maxContracts,portfolioPlan,position} from '../public/scannerPortfolio.js';
+// @ts-ignore Browser ES module
+import {liquidity,statusPill,takeaway} from '../public/scannerReview.js';
 // @ts-ignore Browser ES module
 import {normalizeTicker,parseTickers,readTickers} from '../public/tickerChips.js';
 // @ts-ignore Browser ES module
@@ -112,6 +114,34 @@ test('delayed quotes expire after 20 minutes and after hours rank as the last cl
   assert.equal(quoteBadge(fresh,now).text,'Delayed · Yahoo · 12:29 PM ET · 1m old');
   assert.match(quoteBadge({source:'live',provider:'Tradier',quoteAt:iso()},now).text,/^Live · Tradier · /);
   assert.match(quoteBadge({source:'live',provider:'Robinhood',quoteAt:iso()},now).text,/^Local · Robinhood · /);
+});
+
+test('the position cell says what a contract means for the synced shares and cash',()=>{
+  const call={kind:'CALL',ticker:'FIGR',strike:27.5,spot:27.44,bid:.45,premium:45,collateral:2744}, text=(row:object,accounts:object[])=>position(row,accounts).text;
+  const held=(quantity:string,averageCost:string|null,extra:object[]=[])=>[account('a',{positions:[{kind:'equity',ticker:'FIGR',currency:'USD',quantity,averageCost,marketValue:'2744'},...extra]})];
+  assert.equal(text(call,held('100','25.40')),'100 sh · +$255 max profit');
+  const two=position(call,held('200','25.40'));
+  assert.deepEqual([two.count,two.credit,two.maxProfit.toFixed(2),two.note],[2,90,'510.00','Avg $25.40']);
+  assert.equal(text(call,held('100','30')),'100 sh · -$205 if called');
+  assert.equal(text(call,held('100',null)),'100 sh held · 1 CC ready');
+  assert.equal(text(call,held('100','25.40',[{kind:'option',ticker:'FIGR',currency:'USD',putCall:'CALL',quantity:'-1',strike:30,multiplier:100}])),'100 sh held · already covering calls');
+  assert.equal(text(call,held('40','25.40')),'Needs 60 more sh ($1,646)');
+  assert.equal(text(call,[]),'Needs 100 sh ($2,744)');
+  const put={kind:'PUT',ticker:'F',strike:11,spot:12,bid:.2,premium:20,collateral:1100}, cash=(amount:string)=>[account('a',{balances:[{currency:'USD',netValue:'9000',cash:amount,buyingPower:amount}],positions:[]})];
+  assert.deepEqual([text(put,cash('2500')),text(put,cash('500')),text(put,[])],['Fits cash · 2x','$1,100 cash needed','$1,100 collateral']);
+});
+
+test('the drawer takeaway is plain English and warns only about real risks',()=>{
+  const [calm]=rankPuts([call()],research,now);
+  assert.deepEqual(statusPill(calm),['Top Pick','positive']);
+  assert.deepEqual(statusPill(rankPuts([call({bid:.9,ask:.95})],research,now)[0]),['Below Target',''],'the closest match is not a top pick');
+  assert.deepEqual(takeaway(calm,25.4),{text:'Within your target yield. Strike is $2.60 above current price ($27.40).',warnings:[]});
+  const [risky]=rankPuts([call({bid:1,ask:1.3,basis:32})],research,now);
+  assert.deepEqual(statusPill(risky),['Filtered Out','']);
+  const {text,warnings}=takeaway(risky,32);
+  assert.match(warnings.join(' '),/below your average cost \(\$32\.00\).*Wide spread \(26\.1%\).*Outside your filters: spread\./);
+  assert.doesNotMatch(text+warnings.join(' '),/percentage points|fall to zero|normaliz/);
+  assert.deepEqual([4,12,28.6,NaN].map(spread=>liquidity(spread)[0]),['Good','Fair','Wide','Unknown']);
 });
 
 // Provider waterfall

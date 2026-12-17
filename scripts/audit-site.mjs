@@ -164,8 +164,9 @@ try{
     if(m.method==='Fetch.requestPaused')void send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/css'}],body:''}).catch(e=>addError(step,e.message));
   };
   for(const domain of ['Page','Runtime','Network','Log'])await send(domain+'.enable');
-  if(mobile)await send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
-  else await send('Emulation.setDeviceMetricsOverride',{width:width||1440,height:({1920:1080,1024:768})[width]||900,deviceScaleFactor:1,mobile:false});
+  const setViewport=()=>send('Emulation.setDeviceMetricsOverride',mobile?{width:390,height:844,deviceScaleFactor:2,mobile:true}:
+    {width:width||1440,height:({1920:1080,1024:768})[width]||900,deviceScaleFactor:1,mobile:false});
+  await setViewport();
   await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
   const until=async(expr)=>{for(let i=0;i<80;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
@@ -211,6 +212,27 @@ try{
   };
   // Chips persist between scans, so clear them before typing the next list.
   const setTickers=(root,text)=>evaluate("(()=>{const form=document.querySelector('"+root+" form');while(form.querySelector('.ticker-chip'))form.querySelector('.ticker-chip').click();form.querySelector('input').value="+JSON.stringify(text)+"})()");
+  const scanDrawer="document.querySelector('dialog.scan-review[open]')";
+  const closeDrawer=()=>evaluate(scanDrawer+".querySelector('.review-close').click()");
+  // The results table must fit its wrapper, say the feed once, and keep ranking jargon out of the rows.
+  const verifyScannerTable=async(root,where)=>{
+    const problems=await evaluate(`(()=>{
+      const root=document.querySelector('${root}'),wrap=root.querySelector('.scan-table'),body=wrap.querySelector('tbody'),out=[];
+      if(!wrap.offsetWidth)out.push('table not visible');
+      if(document.documentElement.scrollWidth>innerWidth)out.push('page scrolls sideways');
+      if(wrap.scrollWidth>wrap.clientWidth+1)out.push('table scrolls sideways '+wrap.scrollWidth+' > '+wrap.clientWidth);
+      if(wrap.querySelectorAll('thead th').length!==7||[...body.rows].some(row=>row.cells.length!==7))out.push('expected 7 columns');
+      if(/Avg cost unknown|percentage points|fall to zero|normaliz|Ranked by/i.test(body.innerText))out.push('jargon in rows');
+      if(/(Delayed|Live|Local|Last close) · |(Yahoo|Tradier|Cboe|fixture) (delayed|live|last close)/i.test(body.innerText))out.push('feed repeated in rows');
+      if(body.querySelector('details'))out.push('expanding details in a row');
+      const edge=wrap.getBoundingClientRect();
+      for(const item of body.querySelectorAll('.badge,button,strong,small')){const r=item.getBoundingClientRect();
+        if(item.scrollWidth>item.clientWidth+1&&getComputedStyle(item).display!=='inline'||r.right>edge.right+1||r.left<edge.left-1)out.push('clipped '+item.textContent);}
+      if([...body.rows].some(row=>!['Top Pick','In Target','Above Target','Below Target','Filtered Out'].includes(row.cells[5].innerText.trim())))out.push('status is not one pill');
+      if(!/match(es)? of [0-9]+ · .+ ET/.test(root.querySelector('.scan-summary').innerText))out.push('summary lacks feed and time');
+      return out;})()`);
+    for(const problem of problems)addError(where,problem);
+  };
   async function verifyScannerFreshness(root){
     step='Reject a stale stock and expire aging option picks in '+root;
     const form="document.querySelector('"+root+" form')";
@@ -282,7 +304,7 @@ try{
     step='Analyze reviewed snapshot on deployed Research page';
     const row='TEST,'+dates[1]+',50,2.5,2.6,100,'+new Date().toISOString()+',55,100,200,-0.25';
     await evaluate("const root=document.querySelector('#research-csp');root.querySelector('textarea').value="+JSON.stringify(row)+";root.querySelector('.scan-manual input').checked=true;root.querySelector('.scan-manual button').click()");
-    await until("document.querySelector('#research-csp tbody')?.textContent.includes('Best target match')");
+    await until("document.querySelector('#research-csp tbody')?.textContent.includes('Top Pick')");
     report.checks.push(step);
   }else{
   step='Open workspace and scanner';await send('Page.navigate',{url:origin});await until("document.querySelector('#workspace')?.hidden===false");await evaluate("document.querySelector('#tab-scanner').click()");report.checks.push(step);
@@ -413,16 +435,23 @@ try{
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
   const winnerText = "Array.from(document.querySelector('#csp-workspace tbody tr').cells, cell => cell.querySelector('summary')?.textContent ?? cell.textContent).join('')";
-  const winner=await evaluate(winnerText);assert.match(winner,/5.00%5.00%.*Best target match/);
-  await evaluate("document.querySelector('#csp-workspace tbody summary').click()");await until("document.querySelector('#csp-workspace tbody details[open]')?.textContent.includes('Gross premium $250.00')");report.checks.push(step);
-  const values=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>[row.cells[6].textContent,row.cells[7].textContent])");
-  assert.deepEqual(values,[['5.00%','5.00%'],['5.00%','10.00%']]);
+  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$250.*5\.00%5\.0% \/ 30d75% safe0\.25Δ.*Top PickReview$/);
+  await evaluate("document.querySelector('#csp-workspace tbody button').click()");await until(scanDrawer+"?.textContent.includes('Credit collected$250')");
+  const cards=await evaluate(scanDrawer+".innerText");
+  assert.match(cards,/Your Profit Upfront[^]*Your Holdings & Total Upside[^]*Simple Takeaway[^]*Within your target yield\. Strike is \$5\.00 below current price \(\$55\.00\)\.[^]*Market & Liquidity Check[^]*Good[^]*Spread 2\.0% · OI 100 · Vol 50[^]*Audit fixture live · .+ ET/);
+  assert.doesNotMatch(cards,/percentage points|fall to zero|normaliz|Ranked by/i);
+  await renderCheck('Options Scanner contract details');
+  await closeDrawer();await until("!"+scanDrawer);
+  await evaluate("document.querySelector('#csp-workspace tbody tr').cells[2].click()");await until(scanDrawer+"?.textContent.includes('AAPL $50 Put')");await closeDrawer();
+  await verifyScannerTable('#csp-workspace',step);report.checks.push(step);
+  const values=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>row.cells[2].textContent)");
+  assert.deepEqual(values,['5.00%5.0% / 30d','5.00%10.0% / 30d']);
   const before=chainRequests;
   step='Autopilot routes a CSP request to the same winner';await evaluate("document.querySelector('#scanner-autopilot input').value='Find the best CSP on AAPL for my 5–10% monthly target';document.querySelector('#scanner-autopilot form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");assert.equal(await evaluate(winnerText),winner);assert.ok(chainRequests>before);report.checks.push(step);
   step='Compare two tickers and inspect their contract tradeoff';
   await setTickers('#csp-workspace','aapl, msft');await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");
   await until("document.querySelectorAll('#csp-workspace tbody tr').length===4");
-  assert.equal(await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody summary')).filter(item=>item.textContent.includes('Best target match')).length"),2);
+  assert.equal(await evaluate("Array.from(document.querySelectorAll('#csp-workspace .scan-table .badge')).filter(item=>item.textContent==='Top Pick').length"),2);
   await evaluate("document.querySelector('#csp-workspace tbody tr input').click();document.querySelectorAll('#csp-workspace tbody tr input')[2].click()");
   await until("document.querySelectorAll('#csp-workspace .scan-compare tbody tr').length===9");
   report.checks.push(step);
@@ -431,17 +460,19 @@ try{
   await evaluate("document.querySelector('#csp-workspace .scan-manual > summary').click();document.querySelector('#csp-workspace textarea').value="+JSON.stringify(manualRow)+";document.querySelector('#csp-workspace .scan-manual button').click()");
   await until("document.querySelector('#csp-workspace .scan-status').textContent.includes('confirm')");
   await evaluate("document.querySelector('#csp-workspace .scan-manual input').click();document.querySelector('#csp-workspace .scan-manual button').click()");
-  await until("document.querySelectorAll('#csp-workspace tbody tr').length===1 && document.querySelector('#csp-workspace tbody').textContent.includes('Reviewed manual snapshot')");
+  await until("document.querySelectorAll('#csp-workspace tbody tr').length===1 && document.querySelector('#csp-workspace .scan-summary').textContent.includes('Manual snapshot')");
   report.checks.push(step);
   step='Scan synced account history and inspect losing cycles';
   await evaluate("const sel=document.querySelector('#csp-workspace [data-scan=account]');sel.value='fixture';sel.dispatchEvent(new Event('change'))");
   await until("!document.querySelector('#csp-workspace .scan-notes button').disabled");
   await evaluate("document.querySelector('#csp-workspace .scan-notes button').click()");
-  await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('1 losses') && document.querySelector('#csp-workspace tbody')?.textContent.includes('History match')");
+  await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('TEST') && document.querySelector('#csp-workspace .scan-notes').textContent.includes('History match')");
+  await evaluate("document.querySelector('#csp-workspace tbody button').click()");await until(scanDrawer+"?.textContent.includes('1 losses')");await closeDrawer();
   report.checks.push(step);
   step='Search covered calls and inspect premium yield and assignment proceeds';
   await evaluate("document.querySelector('#csp-workspace [data-value=CALL]').click()");
-  await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('If called away: receive $6,000.00')");
+  await until("document.querySelector('#csp-workspace tbody')?.textContent.includes('Needs 100 sh ($5,500)')");
+  await evaluate("document.querySelector('#csp-workspace tbody button').click()");await until(scanDrawer+"?.textContent.includes('Max total profit if called away$775')");await closeDrawer();
   assert.match(await evaluate(winnerText),/5.00%/);
   report.checks.push(step);
   step='Options Scanner: typo search, 0.40 delta, account balances, portfolio import, Top Picks and comparison';
@@ -463,7 +494,12 @@ try{
   await renderCheck('Options Scanner relax filters');
   await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Relax Filters').click()");
   await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
-  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Restore my filters').click();[...document.querySelectorAll('#csp-workspace .scan-pills button')].find(b=>b.textContent.startsWith('Income')).click()");
+  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Restore my filters').click()");
+  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-summary button')].find(b=>b.textContent==='Show 2 filtered out').click();document.querySelector('#csp-workspace tbody button').click()");
+  await until(scanDrawer+"?.textContent.includes('Outside your filters: delta.')");
+  assert.equal(await evaluate(scanDrawer+".querySelector('footer .button-primary').disabled"),true,'a filtered contract cannot open a ticket');
+  await closeDrawer();
+  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-pills button')].find(b=>b.textContent.startsWith('Income')).click()");
   await evaluate("document.querySelector('#csp-workspace [data-scan=account]').value='all';document.querySelector('#csp-workspace [data-scan=account]').dispatchEvent(new Event('change'))");
   assert.match(await evaluate("document.querySelector('#csp-workspace .scan-ribbon').innerText"),/NVDA[^]*100 sh · Avg \$48\.00 · 1 CC[^]*CC Ready · 1 contract/);
   await evaluate("[...document.querySelectorAll('#csp-workspace button')].find(b=>b.textContent==='Import & Scan My Portfolio').click()");
@@ -472,6 +508,16 @@ try{
   assert.match(await evaluate("document.querySelector('#csp-workspace .scan-cards').innerText"),/NVDA[^]*\+\$12\.00 above avg cost[^]*Live · Audit fixture/);
   assert.ok(await evaluate("document.querySelectorAll('#csp-workspace .scan-table tbody tr').length>=2"));
   await renderCheck('Options Scanner portfolio results');
+  assert.match(await evaluate("document.querySelector('#csp-workspace tbody').innerText"),/100 sh · \+\$1,475 max profit/);
+  for(const [w,h] of mobile?[[390,844]]:[[1280,800],[1440,900],[1920,1080]]){
+    if(!mobile)await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
+    await until('innerWidth==='+w);
+    await evaluate("document.querySelector('#csp-workspace .scan-summary').scrollIntoView({block:'start'})");
+    await verifyScannerTable('#csp-workspace','Options Scanner table '+w+'x'+h);
+    await renderCheck('Options Scanner table '+w+'x'+h);
+  }
+  await setViewport();
+  report.checks.push('Options Scanner table: 7 columns, no sideways scroll at '+(mobile?'390×844':'1280×800, 1440×900 and 1920×1080'));
   await evaluate("document.querySelectorAll('#csp-workspace .scan-table tbody input')[0].click();document.querySelectorAll('#csp-workspace .scan-table tbody input')[1].click()");
   await until("document.querySelectorAll('#csp-workspace .scan-compare tbody tr').length===9");
   await evaluate("document.querySelector('#csp-workspace .scan-compare').scrollIntoView({block:'end'})");
@@ -906,9 +952,11 @@ try{
   step='Research Autopilot changes target and calculates account capacity';
   await until("document.querySelector('#research-csp [data-scan=account] option[value=fixture]')!==null");
   await evaluate("document.querySelector('#research-csp [data-scan=account]').value='fixture';document.querySelector('#research-autopilot input').value='Find CSP on AAPL for my 9-10% target';document.querySelector('#research-autopilot form').requestSubmit()");
-  await until("document.querySelector('#research-csp tbody tr details')?.textContent.includes('2 affordable contracts')");
-  assert.match(await evaluate("document.querySelector('#research-csp tbody tr details').textContent"),/Broker snapshot as of .+Stale\. Sync before relying on capacity/);
-  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5.00%10.00%.*Best target match/);
+  await until("document.querySelector('#research-csp tbody')?.textContent.includes('Fits cash · 2x')");
+  await evaluate("document.querySelector('#research-csp tbody button').click()");await until(scanDrawer);
+  assert.match(await evaluate(scanDrawer+".textContent"),/Broker snapshot as of .+Stale\. Sync before relying on capacity/);
+  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5\.00%10\.0% \/ 30d.*Top Pick/);
+  await closeDrawer();await verifyScannerTable('#research-csp',step);
   report.checks.push(step);
   await verifyScannerFreshness('#research-csp');
   }
