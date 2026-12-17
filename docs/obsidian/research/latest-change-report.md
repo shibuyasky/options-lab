@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Post-Change User Handoff Report
 [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) · `feat/astra-6-3-revamp` · `ac56180` · `dpl_EB7m2QKGxARMRQqAnVbHYemcqB6C`
 
-The Windows network proxy blocked direct Git and Vercel CLI access. GitHub published the verified tree and Vercel deployed that commit using the connectors. The alias returned HTTP 200 for the page and Builder, ladder and notification modules. Signed-out alert status returned 401.
+The Windows network proxy blocked direct Git and Vercel CLI access. GitHub published the verified tree and Vercel deployed that commit using the connectors. The authorized Preview check returned HTTP 200 for the page and Builder, ladder and notification modules. Signed-out alert status returned 401. The anonymous browser reached Vercel sign-in, so interactive tests ran on the same code in the verification sandbox.
 
 ## 1. What Moved & Where to Find It
 
@@ -20,7 +20,7 @@ The Windows network proxy blocked direct Git and Vercel CLI access. GitHub publi
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
 
-1. Open [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Select **Wheel Finder** → **Covered calls**, enter **FIGR**, then **Find contracts**. Confirm the Practice label.
+1. Open [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). Sign in to Vercel if prompted. Select **Wheel Finder** → **Covered calls**, enter **FIGR**, then **Find contracts**. Confirm the Practice label.
 2. Switch from **Top Picks** to **Strike Ladder**. Choose an expiration, click **Jump to ATM**, then **Matches only**. Open a matching row and check its strike and date. Close it and choose **Payoff & Compare**.
 3. Return to Live, sign in and open **Strategy Builder**. Search **FIGR** and compare calls and puts. If no contracts match, read the reasons. When offered, **Show best available contracts** widens liquidity filters. Verify the delta cap stays fixed and **Review Ticket** cannot confirm a Live order.
 4. In **Overview** or Paper **Positions & Risk**, use the bell to watch **FIGR**. When an unsnoozed ticker shows **OPEN TODAY**, click **View Opportunity** in the toast. Verify free contracts, open the review and close it. Click **Snooze Today** and check the bell count drops. A quiet market may show only waiting rows.
