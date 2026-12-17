@@ -20,6 +20,10 @@ export function inspect(){
     if(table?.offsetWidth&&table.scrollWidth>table.clientWidth+1)errors.add('Scanner table scrolls sideways');
     if(/Avg cost unknown|percentage points|fall to zero|normaliz|Delayed · Yahoo/i.test(body?.innerText??''))errors.add('Scanner table jargon or repeated quote');
   }
+  const ladder=document.querySelector('.strike-scroll');
+  if(ladder?.offsetWidth&&ladder.scrollWidth>ladder.clientWidth)errors.add('Strike ladder scrolls sideways');
+  const views=[...document.querySelectorAll('#wheel-view > [role=tabpanel]')].filter(e=>e.offsetWidth);
+  if(document.querySelector('.wheel-tabs')?.offsetWidth&&(views.length!==1||document.querySelector('.wheel-tabs [aria-selected=true]')?.getAttribute('aria-controls')!==views[0].id))errors.add('Strategy Builder tab and panel disagree');
   if(paper?.offsetWidth){
     const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
     const panels=paper.querySelectorAll('[data-desk]:not([hidden])');
@@ -81,7 +85,7 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
     const ran=name=>result.checks.some(check=>check.startsWith(name));
-    return code!==0 || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || result.errors.length;
+    return code!==0 || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
   }));
   if(results.some(Boolean)) process.exitCode=1;
 }

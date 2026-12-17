@@ -158,7 +158,7 @@ export function contractDetails(contract: FeedContract, spot: number, years: num
   const model = iv === null ? null : blackScholes(kind, {spot, strike, years, volatility: iv, riskFreeRate});
   const itm = kind === 'CALL' ? spot > strike : spot < strike;
   return {
-    ...contract, mark, deltaSource: contract.delta != null ? 'reported' : 'modeled', delta: contract.delta ?? model?.delta ?? null, gamma: contract.gamma ?? model?.gamma ?? null,
+    ...contract, mark, deltaSource: contract.delta != null ? 'reported' : 'estimated_bs', delta: contract.delta ?? model?.delta ?? null, gamma: contract.gamma ?? model?.gamma ?? null,
     theta: contract.theta ?? model?.theta ?? null, vega: contract.vega ?? model?.vega ?? null,
     rho: contract.rho ?? model?.rho ?? null, pop: mark !== null && iv !== null ?
       probabilityOfProfit(kind, spot, strike, mark, years, iv) : null,

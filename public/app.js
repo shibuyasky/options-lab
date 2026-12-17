@@ -696,6 +696,7 @@ async function loadBrokerage(snapshot) {
     ccAlerts.update();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts, portfolio.usd);
+    optionLab.syncHolding();
     const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
       .filter(p=>p.kind==='equity' && Number(p.quantity)>0 && /^[A-Z][A-Z0-9.-]{0,14}$/.test(p.ticker))
       .map(p=>{
@@ -1159,8 +1160,10 @@ const stagedGuardrail = setupStagedGuardrail(stagedGuardrailRoot, {onClose() {
 }});
 
 function openOptionLab(stack = 'chain') {
-  if (!workspace.hidden) strategyTab.click();
-  else showStack(stack);
+  if (!workspace.hidden) {
+    strategyTab.click();
+    optionLab.showView(stack === 'chain' ? 'payoff' : 'picks');
+  } else showStack(stack);
   optionLab.open();
   const heading = document.getElementById('lab-heading');
   heading.focus({preventScroll: true});
@@ -1171,6 +1174,16 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
   paperDesk,
   // Cash that can still secure a new put: the synced account's unreserved cash, or Paper buying power.
   availableCash: () => paperWorkspace.hidden ? liveCash : paper.snapshot().power,
+  // Synced shares of a ticker: free covered calls, and the highest average cost across accounts so no lot is called away at a loss.
+  holding(symbol) {
+    if (workspace.hidden || !syncedAccounts.length) return null;
+    const lot = liveLots(syncedAccounts).find(item => item.ticker === symbol);
+    const costs = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'equity' && p.ticker === symbol && p.currency === 'USD' && Number(p.quantity) > 0)
+      .map(p => Number(p.averageCost));
+    const basis = lot?.capacity ? lot.basis : costs.length && costs.every(cost => cost > 0) ? Math.max(...costs) : null;
+    return {shares: lot?.shares ?? 0, capacity: lot?.capacity ?? 0, basis};
+  },
+  openChart(symbol) { terminal.selectSymbol(symbol); showMarketHome(); },
   api: brokerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
   onInspect() { if (workspace.hidden) showStack('chain'); },

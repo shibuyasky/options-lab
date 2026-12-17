@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import {optionValue} from '../public/components/optionMath.js';
 
 const preview=process.env.AUDIT_PREVIEW_URL ? new URL(process.env.AUDIT_PREVIEW_URL) : null;
 const width=Number(process.env.QA_WIDTH);
@@ -19,7 +20,7 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
-let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null;
+let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
 const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposal',ticker:'NVDA',strategy:'Cash-secured put',tradedOn:'2026-12-11',tags:[],note:'',
@@ -44,6 +45,7 @@ const api=(route,q)=>{
         buyingPower:13000,putCollateral:5200,unreservedCash:10000},accounts:[{account_id:'fixture',synced_at:syncedAt,account:{id:'fixture',name:'Test USD',number:'****8855',
           dataFreshness:{balancesAsOf:syncedAt,positionsAsOf:new Date(Date.now()-86400000).toISOString()}},
       positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:dayChange == null ? 100 : 350,averageCost:48,marketValue:5500},
+        ...(figr ? [{kind:'equity',ticker:'FIGR',currency:'USD',quantity:200,averageCost:25,marketValue:5438}] : []),
         ...(dayChange == null ? [] : [{kind:'option',ticker:'NVDA',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:65,expiration:dates[1],marketValue:-100,averageCost:1}])],
       balances:[{currency:'USD',netValue:6641.68,cash:10000,buyingPower:10000}]},
       // A separate account holds the short put so it does not consume the fixture account's cash-secured capacity.
@@ -98,6 +100,13 @@ const api=(route,q)=>{
       assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
+      if(figr && q.get('symbol')==='FIGR'){
+        // What the server sends for Yahoo: no option time, volume sometimes missing, and an estimated delta.
+        const spot=27.19,iv=.8,at=new Date().toISOString(),years=(expiration===dates[0]?15:30)/365;
+        const side=kind=>Array.from({length:19},(_,i)=>18+i).map(strike=>{const {price,delta}=optionValue(kind,spot,strike,years,iv),bid=Math.round(price*100)/100;
+          return {symbol:kind+strike+expiration,kind,strike,expiration,bid,ask:Math.round((bid+Math.max(.02,bid*(figr.thin?.4:.04)))*100)/100,iv,delta,deltaSource:'estimated_bs',multiplier:100,volume:strike%2?3:null,openInterest:figr.thin?2:120,quoteAt:null};});
+        return {symbol:'FIGR',provider:'Yahoo',dataSource:'delayed',marketState:'open',asOf:at,retrievedAt:at,spot,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),calls:side('CALL'),puts:side('PUT')};
+      }
       return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
@@ -275,11 +284,11 @@ try{
           await until("document.querySelector('#wheel-best-card').textContent.includes("+JSON.stringify(label)+")");
           await evaluate("document.querySelector('#wheel-only-good').click()");
           // The covered-call roll comparator also renders rows, independently of the ranked-contract filter.
-          const ranked='#wheel-best-card .wheel-ranked-table:not(.wheel-roll-table) tbody tr';
+          const ranked='#wheel-compare .wheel-ranked-table:not(.wheel-roll-table) tbody tr';
           await until("document.querySelectorAll('"+ranked+"').length>0");
           assert.ok(await evaluate("Array.from(document.querySelectorAll('"+ranked+"')).some(r=>Number(r.cells[4].textContent)*"+sign+">0)"));
           await evaluate("document.querySelector('#wheel-only-good').click()");
-          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('"+ranked+"') && !document.querySelector('#wheel-best-card [data-panel=ranked]')");
+          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('"+ranked+"') && !document.querySelector('#wheel-compare [data-panel=ranked]')");
           await renderCheck(step);
           report.checks.push(step);
         }
@@ -547,7 +556,7 @@ try{
   assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')).every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent))"),'IV strip lines');
   report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
   assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/quoted .* · bid \$[\d.]+ \/ ask \$/);
-  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-duel').textContent"),/5–10%|5% floor/,'no yield-target copy under the IV Rank gate');
+  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-top').textContent"),/5–10%|5% floor/,'no yield-target copy under the IV Rank gate');
   // Wheel Radar: a fresh live ticker ranks; a ticker whose option quotes are 5 minutes old is "not ranked", never a pick.
   await evaluate("{const r=document.querySelector('#wheel-radar');r.open=true;const f=document.querySelector('#wheel-radar-form');f.elements.tickers.value='nvda, STALE nvda';f.requestSubmit()}");
   await until("/1 of 2 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
@@ -583,7 +592,8 @@ try{
   report.checks.push(step);
   step='Sortable ranked columns and preserved state across re-renders';
   // Show all contracts so the ranked table renders directly in the card.
-  const table='#wheel-best-card > .wheel-ranked-table';
+  await evaluate("document.querySelector('#wheel-tab-payoff').click()");
+  const table='#wheel-compare > .wheel-ranked-table';
   await evaluate("document.querySelector('#wheel-cat-csp').click()");
   await evaluate("document.querySelector('#wheel-only-good').click()");
   await until("document.querySelector('"+table+"')!==null");
@@ -606,14 +616,14 @@ try{
   assert.equal(await evaluate("document.querySelector('"+table+" [data-sort=\"strike\"]').closest('th').getAttribute('aria-sort')"),'descending');
   await evaluate("document.querySelector('#wheel-only-good').click()");
   await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true'");
-  const ranked=await evaluate("Boolean(document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]'))");
+  const ranked=await evaluate("Boolean(document.querySelector('#wheel-compare details[data-panel=\"ranked\"]'))");
   assert.ok(ranked,"Compare ranked alternatives panel is present");{
-    await evaluate("const d=document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]');d.open=true");
-    await until("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] .wheel-sort')!==null");
-    await evaluate("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] [data-sort=\"monthly\"]').click()");
-    await until("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]')?.open===true && document.querySelector('#wheel-best-card details[data-panel=\"ranked\"] [data-sort=\"monthly\"]')?.closest('th').getAttribute('aria-sort')==='ascending'");
+    await evaluate("const d=document.querySelector('#wheel-compare details[data-panel=\"ranked\"]');d.open=true");
+    await until("document.querySelector('#wheel-compare details[data-panel=\"ranked\"] .wheel-sort')!==null");
+    await evaluate("document.querySelector('#wheel-compare details[data-panel=\"ranked\"] [data-sort=\"monthly\"]').click()");
+    await until("document.querySelector('#wheel-compare details[data-panel=\"ranked\"]')?.open===true && document.querySelector('#wheel-compare details[data-panel=\"ranked\"] [data-sort=\"monthly\"]')?.closest('th').getAttribute('aria-sort')==='ascending'");
     await evaluate("document.querySelector('#wheel-cat-csp').click()");
-    assert.equal(await evaluate("document.querySelector('#wheel-best-card details[data-panel=\"ranked\"]')?.open"),true,'ranked panel stays open after re-render');
+    assert.equal(await evaluate("document.querySelector('#wheel-compare details[data-panel=\"ranked\"]')?.open"),true,'ranked panel stays open after re-render');
   }
   await renderCheck(step);report.checks.push(step);
   await evaluate("document.querySelector('#wheel-cat-cc').click()");
@@ -765,7 +775,7 @@ try{
   await renderCheck(step);report.checks.push(step);
   step='Expire the displayed Wheel pick without a reload and keep keyboard focus';
   quoteAge=118000;
-  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-cat-csp').click();document.querySelector('#lab-symbol').value='INTC';document.querySelector('#lab-symbol-form').requestSubmit()");
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-tab-picks').click();document.querySelector('#wheel-cat-csp').click();document.querySelector('#lab-symbol').value='INTC';document.querySelector('#lab-symbol-form').requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for INTC')");
   await evaluate("document.querySelector('#wheel-best-card .copy-plan').focus()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for INTC') && !document.querySelector('#wheel-best-card .copy-plan')");
@@ -776,6 +786,81 @@ try{
   await evaluate("document.querySelector('#tab-strategy').click(); document.querySelector('#wheel-cat-csp').click();document.querySelector('#lab-symbol').value='MSFT';document.querySelector('#lab-symbol-form').requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for MSFT') && document.querySelector('#wheel-best-card').textContent.includes('older than two minutes')");
   quoteAge=0;
+  report.checks.push(step);
+  step='Live Strategy Builder: FIGR covered calls and cash-secured puts on delayed Yahoo quotes';
+  figr={};
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  await until("document.querySelector('#wheel-holdings option[value=FIGR]')");
+  const picksCard="document.querySelector('#wheel-best-card')", tabTo=name=>evaluate("document.querySelector('#wheel-tab-"+name+"').click()");
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#lab-symbol').value='FIGR';document.querySelector('#lab-symbol-form').requestSubmit()");
+  for(const [id,label,sign] of [['cc','covered call',1],['csp','cash-secured put',-1]]){
+    await tabTo('picks');
+    await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");
+    await until(picksCard+".textContent.includes('Best "+label+" for FIGR') && "+picksCard+".textContent.includes('2 of 2 listed expirations checked')");
+    const picks=await evaluate(picksCard+".innerText");
+    assert.match(picks,/Best research match/i);assert.match(picks,/Research only/i);assert.doesNotMatch(picks,/Copy trade plan/i);assert.match(picks,/Delayed · Yahoo/);assert.match(picks,/Est\. Δ/);assert.match(picks,/#1 Trap to avoid/i);
+    assert.ok(await evaluate(picksCard+".querySelectorAll('.wheel-runner').length")>=2,'runner-ups for '+label);
+    assert.ok(await evaluate("!document.querySelector('#option-lab .lab-grid').offsetWidth && !document.querySelector('#wheel-strikes').offsetWidth && !document.querySelector('#wheel-compare').offsetWidth"),'only Top Picks is open');
+    await evaluate("document.querySelector('#option-lab').scrollIntoView({block:'start'})");
+    const fold=await evaluate("Math.round(document.querySelector('.wheel-top').getBoundingClientRect().bottom)-innerHeight");
+    if(!mobile&&(width||1440)>=1440&&fold>0)addError(step,'Top Picks end '+fold+' px below the fold for '+label);
+    await renderCheck(step+' · '+id+' picks');
+    await evaluate(picksCard+".querySelector('.review-wheel').click()");
+    await until("document.querySelector('dialog.contract-review[open]')?.innerText.includes('Review only')");
+    assert.match(await evaluate("document.querySelector('dialog.contract-review[open]').innerText"),/Est\. Δ/);
+    assert.equal(await evaluate("[...document.querySelectorAll('dialog.contract-review[open] button')].some(b=>/confirm/i.test(b.textContent)&&b.checkVisibility()&&!b.disabled)"),false,'Live can never confirm a fill');
+    if(width)await renderCheck(step+' · '+id+' review');
+    await evaluate("document.querySelector('dialog.contract-review[open]').close()");
+
+    await tabTo('ladder');
+    await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===38");
+    assert.equal(await evaluate("document.querySelector('#wheel-tab-ladder').textContent.trim()"),'Strike Ladder (38)');
+    assert.equal(await evaluate(picksCard+".offsetWidth"),0,'Top Picks is hidden while the ladder is open');
+    const ladder=await evaluate(`(()=>{const scroll=document.querySelector('.strike-scroll'),box=scroll.getBoundingClientRect(),spot=scroll.querySelector('.strike-spot').getBoundingClientRect(),cells=[...scroll.querySelectorAll('thead th')];
+      return {over:scroll.scrollWidth-scroll.clientWidth,page:document.documentElement.scrollWidth-innerWidth,sticky:Math.abs(cells[0].getBoundingClientRect().top-box.top)<=2,spotText:scroll.querySelector('.strike-spot').innerText,
+        centered:spot.top>=box.top&&spot.bottom<=box.bottom,heads:cells.map(c=>c.textContent),bottom:Math.round(box.bottom)-innerHeight,signs:[...scroll.querySelectorAll('tbody td.strike-delta')].every(c=>Number(c.textContent)*${sign}>=0),
+        qualified:scroll.querySelectorAll('tr[data-match="true"] .strike-status').length};})()`);
+    assert.deepEqual([ladder.over<=0,ladder.page<=0,ladder.sticky,ladder.centered,ladder.signs],[true,true,true,true,true],'ladder layout '+JSON.stringify(ladder));
+    assert.match(ladder.spotText,/Spot \$27\.19/);
+    assert.deepEqual(ladder.heads,['Strike','Bid','Ask','Mid','Est. Δ','IV','30d Yield','OI / Vol','Status','Action']);
+    assert.ok(ladder.qualified>=1,'qualified strikes for '+label);
+    if(!mobile&&(width||1440)>=1440&&ladder.bottom>0)addError(step,'Ladder ends '+ladder.bottom+' px below the fold');
+    await renderCheck(step+' · '+id+' ladder');
+    await evaluate("document.querySelector('.strike-scroll').scrollTop=0;document.querySelector('#strike-atm').click()");
+    assert.ok(await evaluate("document.querySelector('.strike-spot').getBoundingClientRect().top<document.querySelector('.strike-scroll').getBoundingClientRect().bottom"),'Jump to ATM');
+    await evaluate("document.querySelector('#strike-qualified').click()");
+    assert.equal(await evaluate("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length"),ladder.qualified,'Qualified only');
+    await evaluate("document.querySelector('.strike-table tbody tr:not(.strike-spot) td').click()");
+    await until("document.querySelector('dialog.contract-review[open]')?.innerText.includes('Review only')");
+    await evaluate("document.querySelector('dialog.contract-review[open]').close();document.querySelector('#strike-all').click();{const e=document.querySelector('#strike-expiration');e.value="+JSON.stringify(dates[1])+";e.dispatchEvent(new Event('change'))}");
+    await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===19 && document.querySelector('#lab-expirations [data-expiration=\""+dates[1]+"\"]').getAttribute('aria-pressed')==='true'");
+    await evaluate("{const e=document.querySelector('#strike-expiration');e.value='';e.dispatchEvent(new Event('change'))}");
+    await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===38");
+    await tabTo('payoff');
+    await until("document.querySelector('#option-lab .lab-grid').offsetWidth>0 && document.querySelector('.wheel-scenarios').offsetWidth>0");
+    await renderCheck(step+' · '+id+' payoff');
+  }
+  await evaluate("document.querySelector('#wheel-cat-cc').click()");
+  assert.equal(await evaluate("document.querySelector('#wheel-holding').textContent"),'200 sh · 2 CCs available · Basis $25.00');
+  assert.equal(await evaluate("document.querySelector('#wheel-terminal-controls input[type=number]').value"),'25','cost basis from the synced lot');
+  await evaluate("{const i=document.querySelector('#wheel-terminal-controls input[type=number]');i.value='1';i.dispatchEvent(new Event('input'))}");
+  assert.match(await evaluate(picksCard+".textContent"),/Strikes below your \$25\.00 basis are excluded/,'typed basis cannot lower the synced floor');
+  assert.equal(await evaluate("sessionStorage.getItem('options-lab.strategy-view')"),'payoff','sub-tab kept for the session');
+  report.checks.push(step);
+  step='Live Strategy Builder: delta cap and 1-click relaxed filters';
+  await tabTo('picks');
+  await evaluate("document.querySelector('#wheel-delta-caps [data-cap=\"0.3\"]').click()");
+  assert.ok(await evaluate("[...document.querySelectorAll('#wheel-best-card .wheel-runner span')].every(e=>Math.abs(Number(e.textContent.split('Δ ').pop()))<=.3)"),'0.30 cap applies to every pick');
+  await evaluate("document.querySelector('#wheel-delta-caps [data-cap=\"0.4\"]').click()");
+  figr={thin:true};
+  await evaluate("document.querySelector('#lab-symbol-form').requestSubmit()");
+  await until("[...document.querySelectorAll('.relax-wheel')].some(b=>b.textContent==='Show best available contracts')");
+  await renderCheck(step+' · none');
+  await evaluate("document.querySelector('.relax-wheel').click()");
+  await until(picksCard+".textContent.includes('Best available') && "+picksCard+".textContent.includes('Relaxed filters') && "+picksCard+".querySelector('.review-wheel')");
+  await renderCheck(step+' · relaxed');
+  figr=null;
   report.checks.push(step);
   step='Direct #paper load opens the Paper workspace and mode';
   await send('Page.navigate',{url:'about:blank'});

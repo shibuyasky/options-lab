@@ -1,8 +1,10 @@
 import {node} from '../ui.js';
-import {wheelDecision, closingComparison, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
+import {builderComparison, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
-import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, pickBestWorst, rateContracts, scoreTier, scoreTone} from './wheelScore.js';
+import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTier, scoreTone} from './wheelScore.js';
+import {quoteBadge} from '../csp.js';
+import {qualified, renderStrikeLadder, shortDay} from './strikeLadder.js';
 import {contractPlan, copyText} from './tradePlan.js';
 import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
 import {CEILING_DTE, ceilingPlan, dividendGuardrail, NEAR_ITM_PCT, rollCandidates, rollChecks, rollGuardrail, rollSources, selectCeilings} from './coveredCallPlaybook.js';
@@ -20,44 +22,94 @@ function stat(label, value) {
   return box;
 }
 
-function verdictPanel(kind, title, row, side, chain) {
-  const panel = node('section', undefined, 'wheel-verdict wheel-verdict-' + kind);
+/** What the strike means for the cost basis: calls against the entered cost, puts against the price paid if assigned. */
+function basisCheck(row, side, costBasis) {
+  if (side === 'PUT') return usd(row.strike - row.bid) + ' net if assigned';
+  if (!(costBasis > 0)) return 'Enter your cost basis';
+  const gap = row.strike - costBasis;
+  return (gap < 0 ? '−' : '+') + usd(Math.abs(gap)) + (gap < 0 ? ' below ' : ' above ') + usd(costBasis);
+}
+
+function bestPanel(title, row, side, chain, costBasis) {
+  const panel = node('section', undefined, 'wheel-verdict wheel-verdict-best');
   panel.setAttribute('aria-label', title);
   const header = node('header', undefined, 'wheel-best-header');
   header.append(node('h3', title));
   panel.append(header);
   if (!row) {
-    panel.append(node('p', kind === 'best'
-      ? 'No target match clears the quality and quote checks for ' + chain.symbol + '.'
-      : 'No priced contract stands out as a trap.'));
+    panel.append(node('p', 'No target match clears the quality and quote checks for ' + chain.symbol + '.'));
     return panel;
+  }
+  const estimated = row.deltaSource === 'estimated_bs', quote = quoteBadge(row);
+  const badges = node('span', undefined, 'wheel-badges');
+  if (row.lastClose) badges.append(badge({label: 'Market Closed · Last Close · ' + closeTime(row.closeAt), tone: 'warn'}));
+  else if (row.practice) badges.append(badge({label: 'Practice · Simulated Quote', tone: 'warn'}));
+  else {
+    const source = badge({label: quote.text, tone: quote.tone === 'positive' ? 'good' : 'warn'});
+    source.title = quote.title;
+    badges.append(source);
+  }
+  if (row.repair) badges.append(badge({label:'Repair call',tone:'warn'}));
+  if (row.researchOnly) badges.append(badge({label:'Research only',tone:'warn'}));
+  if (estimated) {
+    const label = badge({label: 'Est. Δ', tone: 'warn'});
+    label.title = row.provider + ' sends no Greeks. This delta is Black-Scholes from its implied volatility, not a broker Greek.';
+    badges.append(label);
   }
   const ring = node('span', undefined, 'quality-ring wheel-score-' + scoreTone(row.score));
   ring.style.setProperty('--quality', row.score + '%');
   ring.append(node('strong', row.score + '%'));
   ring.setAttribute('aria-label', 'Wheel quality ' + row.score + '% · ' + scoreTier(row.score));
   ring.title = ring.getAttribute('aria-label');
-  header.append(ring);
+  header.append(badges, ring);
   const grid = node('div', undefined, 'wheel-best-grid');
-  grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'), stat('Estimated bid credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'),
-    stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)), stat('Delta', fixed(row.delta, 2)));
-  const rationale = row.practice && kind === 'best'
-    ? 'Practice model · Simulated volume, open interest and spread cannot verify market liquidity.'
-    : row.lastClose && kind === 'best'
-    ? 'At the last close this bid scored ' + row.score + '% with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
-    : kind === 'best' ? explainBest(row, side) : explainWorst(row, side);
-  const badges = [row.lastClose && {label: 'Market Closed · Last Close · ' + closeTime(row.closeAt), tone: 'warn'},
-    row.practice && {label: 'Practice · Simulated Quote', tone: 'warn'}].filter(Boolean);
-  if (badges.length) { const p = node('p', undefined, 'wheel-note'); p.append(...badges.map(badge)); panel.append(p); }
-  panel.append(grid, node('p', rationale, 'wheel-rationale'));
+  grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'),
+    stat('Upfront credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'), stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)),
+    stat((estimated ? 'Est. Δ' : 'Delta') + ' · Prob. OTM', fixed(row.delta, 2) + ' · ' + (Number.isFinite(row.delta) ? Math.round(100 * (1 - Math.abs(row.delta))) + '%' : '—')),
+    stat('Cost basis check', basisCheck(row, side, costBasis)));
+  panel.append(grid);
   if (row.earningsFlag) {
     const p = node('p', undefined, 'wheel-note wheel-earnings');
-    p.append(badge({label: row.earningsFlag.label, tone: 'warn'}), document.createTextNode(' ' + row.earningsFlag.detail));
+    p.append(badge({label: row.earningsFlag.label, tone: 'warn'}), document.createTextNode(' ' + row.earningsFlag.date + '. Expect a larger move and wider quotes.'));
     panel.append(p);
   }
-  if(kind === 'best' && row.collateral > 0 && row.dte > 0){
-    panel.append(node('p', (row.provider??chain.provider)+' · '+row.source+' · quoted '+(row.quoteAt ? closeTime(row.quoteAt) : 'time unavailable')+' · bid '+usd(row.bid)+' / ask '+usd(row.ask)+'.'));
+  const more = node('details');
+  more.dataset.panel = 'contract';
+  more.append(node('summary', 'Contract details'), node('p', row.practice
+    ? 'Practice model · Simulated volume, open interest and spread cannot verify market liquidity.'
+    : row.lastClose ? 'At the last close this bid scored ' + row.score + '% with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
+    : explainBest(row, side), 'wheel-rationale'));
+  if (row.lowVolume) more.append(node('p', 'Low recent volume: ' + (row.volume ?? 'no') + ' contracts reported today. Check the bid before selling.', 'wheel-note'));
+  more.append(node('p', row.provider + ' · ' + row.source + ' · quoted ' + (row.quoteAt ? closeTime(row.quoteAt) : 'with the chain at ' + closeTime(row.asOf)) +
+    ' · bid ' + usd(row.bid) + ' / ask ' + usd(row.ask) + '.', 'wheel-note'));
+  panel.append(more);
+  return panel;
+}
+
+function runnerUps(rows, side, review) {
+  const panel = node('section', undefined, 'wheel-verdict wheel-runners');
+  panel.append(node('h3', 'Runner-ups'));
+  if (!rows.length) panel.append(node('p', 'No other contract passes the same checks.'));
+  for (const row of rows) {
+    const line = node('div', undefined, 'wheel-runner');
+    line.append(node('strong', (row.repair ? 'Repair call · ' : '') + (row.researchOnly ? 'Research · ' : '') + usd(row.strike) + ' · ' + shortDay(row.expiration)),
+      node('span', usd(row.premium) + ' · ' + percent(row.monthly) + ' / 30d · ' + (row.deltaSource === 'estimated_bs' ? 'Est. Δ ' : 'Δ ') + fixed(row.delta, 2)));
+    if (review) {
+      const button = node('button', 'Review');
+      button.type = 'button';
+      button.dataset.row = row.expiration + '/' + row.strike;
+      button.setAttribute('aria-label', 'Review ' + usd(row.strike) + (side === 'PUT' ? ' put ' : ' call ') + row.expiration);
+      button.onclick = () => review(row);
+      line.append(button);
+    }
+    panel.append(line);
   }
+  return panel;
+}
+
+function trapPanel(row, side) {
+  const panel = node('section', undefined, 'wheel-verdict wheel-verdict-worst');
+  panel.append(node('h3', '#1 Trap to avoid'), node('p', row ? explainWorst(row, side, true) : 'No priced contract stands out as a trap.'));
   return panel;
 }
 
@@ -404,7 +456,7 @@ const col = (key, title, display, value, numeric = true) => ({key, title, displa
 const money = key => r => Number.isFinite(r[key]) ? usd(r[key]) : '—';
 const expirationCol = col('expiration', 'Expiration', r => r.expiration, r => r.expiration, false);
 const strikeCol = col('strike', 'Strike', r => usd(r.strike), r => finiteOrNull(r.strike));
-const deltaCol = col('delta', 'Delta', r => fixed(r.delta, 2), r => finiteOrNull(r.delta));
+const deltaCol = col('delta', 'Delta', r => (r.deltaSource === 'estimated_bs' ? 'Est. ' : '') + fixed(r.delta, 2), r => finiteOrNull(r.delta));
 const guideColumns = [
   expirationCol, strikeCol, col('bid', 'Bid', money('bid'), r => finiteOrNull(r.bid)),
   col('premium', 'Credit', money('premium'), r => finiteOrNull(r.premium)), deltaCol,
@@ -492,8 +544,13 @@ function rankedTable(rows, sort, onSort) {
   return table;
 }
 
-export function setupWheelTerminal(root, inspect, shortCalls = () => [], review) {
+const VIEW_KEY = 'options-lab.strategy-view';
+export function setupWheelTerminal(root, inspect, shortCalls = () => [], review, {onWeek, openChart} = {}) {
   const find = id => root.querySelector('#wheel-' + id);
+  const view = find('view'), compare = find('compare'), strikesPane = find('strikes'), strikeCount = find('strike-count');
+  const panes = {picks: find('best-card'), ladder: strikesPane, payoff: compare}, tabs = [...root.querySelectorAll('.wheel-tabs [role=tab]')];
+  const capButtons = [...root.querySelectorAll('#wheel-delta-caps button')], strikeState = {qualified: false};
+  let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false;
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
   let side = 'PUT', goodOnly = true, snapshot;
   const controls = find('terminal-controls');
@@ -509,14 +566,15 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
   premiumInput.placeholder = 'e.g. 4.20';
   const premiumLabel = node('label', 'Net premium collected / share ', 'wheel-file'); premiumLabel.append(premiumInput);
   premiumLabel.title = 'Optional. With shares below cost basis, allows a repair call down to the adjusted break-even (basis − premium).';
-  let costBasis = null, premium = null, ceilingKey = 'medium';
+  let syncedBasis = null, costBasis = null, premium = null, ceilingKey = 'medium';
   const rollState = {open: null, key: null, advanced: false};
   // Survives every re-render, including 60-second background refreshes.
   let sort = null, sortFor = null, lastTable = null;
   const openPanels = new Set();
   basisInput.oninput = () => {
+    basisEdited = true;
     const value = Number(basisInput.value);
-    costBasis = basisInput.value !== '' && Number.isFinite(value) && value > 0 ? value : null;
+    costBasis = Math.max(syncedBasis ?? 0, Number.isFinite(value) ? value : 0) || null;
     render(snapshot);
   };
   premiumInput.oninput = () => {
@@ -525,8 +583,12 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
     render(snapshot);
   };
   const imports = node('details', undefined, 'wheel-imports');
-  imports.append(node('summary', 'Quote snapshot'), fileLabel, symbols, message);
-  controls.append(basisLabel, premiumLabel, imports);
+  imports.append(node('summary', 'More inputs'), premiumLabel, fileLabel, symbols, message);
+  const holdingChip = node('span', undefined, 'wheel-rule-pill');
+  holdingChip.id = 'wheel-holding';
+  holdingChip.hidden = true;
+  holdingChip.title = 'From your synced portfolio. Calls already open keep their shares locked.';
+  controls.append(basisLabel, holdingChip, imports);
   let imported = new Map();
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -559,7 +621,41 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
       button.classList.toggle('button-primary', on);
     }
     filter.setAttribute('aria-pressed', String(goodOnly));
+    for (const button of capButtons) button.setAttribute('aria-pressed', String(Number(button.dataset.cap) === maxDelta));
     basisLabel.hidden = side !== 'CALL';
+  }
+
+  /** Top Picks, Strike Ladder or Payoff & Compare. Kept for this browser session. */
+  function show(name) {
+    if (!panes[name]) name = 'picks';
+    root.dataset.view = name;
+    for (const tab of tabs) {
+      const on = tab.dataset.view === name;
+      tab.setAttribute('aria-selected', String(on));
+      tab.tabIndex = on ? 0 : -1;
+    }
+    for (const [key, pane] of Object.entries(panes)) pane.hidden = key !== name;
+    try { sessionStorage.setItem(VIEW_KEY, name); } catch { /* Storage can be blocked; the tab still works. */ }
+    drawStrikes();
+    root.dispatchEvent(new Event('viewchange'));
+  }
+  for (const [i, tab] of tabs.entries()) {
+    tab.onclick = () => show(tab.dataset.view);
+    tab.onkeydown = event => {
+      const next = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      const target = tabs[(next + tabs.length) % tabs.length];
+      show(target.dataset.view);
+      target.focus();
+    };
+  }
+  // Only the open tab draws its table: SPY can list thousands of contracts.
+  function drawStrikes() {
+    strikeCount.textContent = strikes ? '(' + strikes.rows.length.toLocaleString('en-US') + ')' : '';
+    if (strikesPane.hidden) return;
+    if (strikes) renderStrikeLadder(strikesPane, {...strikes, state: strikeState, onReview: row => review?.(row)});
+    else strikesPane.replaceChildren(node('p', card.textContent || 'Search a ticker to see its strikes.', 'wheel-note'));
   }
 
   let search, expiryTimer;
@@ -575,61 +671,70 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
     chain = manual ?? chain;
     syncControls();
     // Remember what the user had open and where they were, so a refresh never collapses or jumps the page.
-    for (const panel of card.querySelectorAll('details[data-panel]')) if (panel.open) openPanels.add(panel.dataset.panel); else openPanels.delete(panel.dataset.panel);
+    for (const panel of view.querySelectorAll('details[data-panel]')) if (panel.open) openPanels.add(panel.dataset.panel); else openPanels.delete(panel.dataset.panel);
     const scrollY = window.scrollY;
     const tableKey = [chain?.symbol, side].join('|');
-    if (sortFor !== [chain?.symbol, side].join('|')) { sort = null; sortFor = [chain?.symbol, side].join('|'); }
-    const shock = tableKey === lastTable ? card.querySelector('.wheel-scenarios input')?.value : null;
+    if (sortFor !== tableKey) { sort = null; relaxed = false; sortFor = tableKey; }
+    const shock = tableKey === lastTable ? compare.querySelector('.wheel-scenarios input')?.value : null;
     lastTable = tableKey;
-    const focused = card.contains(document.activeElement) ? document.activeElement : null;
+    const focused = view.contains(document.activeElement) ? document.activeElement : null;
     const panelKey = focused?.closest('details')?.dataset.panel;
     const selector = focused?.id ? '#' + CSS.escape(focused.id)
       : focused?.dataset.sort ? '[data-sort="' + CSS.escape(focused.dataset.sort) + '"]'
+      : focused?.dataset.row ? '[data-row="' + CSS.escape(focused.dataset.row) + '"]'
       : panelKey && focused.matches('summary') ? '[data-panel="' + CSS.escape(panelKey) + '"] > summary'
-      : ['.wheel-roll-compare > summary','.copy-plan','.inspect-wheel','.wheel-scenarios input']
+      : ['.wheel-roll-compare > summary','.copy-plan','.review-wheel','.chart-wheel','.inspect-wheel','.wheel-scenarios input']
         .find(key => focused?.matches(key));
     card.replaceChildren();
+    compare.replaceChildren();
+    strikes = null;
     delete card.dataset.ivRank;
     queueMicrotask(() => {
       // A paper roll can switch tabs before this refresh finishes.
-      const visible = card.getClientRects().length > 0;
+      const visible = view.getClientRects().length > 0;
       if (visible && Math.abs(window.scrollY - scrollY) > 1) window.scrollTo({top: scrollY, behavior: 'instant'});
-      const slider = card.querySelector('.wheel-scenarios input');
+      const slider = compare.querySelector('.wheel-scenarios input');
       if (slider && shock && slider.value !== shock) {
         slider.value = shock;
         slider.dispatchEvent(new Event('input'));
       }
       if (visible && focused && document.activeElement === document.body) {
-        const control = selector && card.querySelector(selector);
+        const control = selector && [...view.querySelectorAll(selector)].find(item => item.getClientRects().length);
         (control || filter).focus({preventScroll: true});
       }
     });
     if (!chain) {
       card.textContent = search?.loading ? 'Loading option quotes…' : search?.failure
         ? 'No ranking available. ' + search.failure : 'Search a ticker to rank its contracts.';
+      drawStrikes();
       return;
     }
     const horizon = manual ? 45 : search?.horizon ?? 45;
-    if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through '+horizon+' days…'));return;}
+    if(!manual && search?.loading){card.append(node('p','Comparing listed expirations through '+horizon+' days…'));drawStrikes();return;}
     if(!manual && search?.limited)card.append(node('p','Quote rate limit reached. Wait a minute before refreshing the scan.','wheel-note'));
-    if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));return;}
+    if(!manual && search?.error){card.append(node('p','Could not load the expiration calendar. Refresh the option chain to retry.'));drawStrikes();return;}
     const history = isLastClose(chain);
     const chains = manual || !search ? [chain] : selectedChains(search.chains, search.week);
     const now = Date.now();
+    // Practice chains keep the 0.30 rules of the Paper desk. Real feeds use the chosen cap and label estimated deltas.
+    const builder = manual || chain.dataSource === 'simulated' ? null : {maxDelta, relaxed};
+    find('delta-caps').hidden = !builder;
+    find('delta-rule').hidden = Boolean(builder);
     const gate = {ivRank: search?.volatility?.ivRank ?? null, premium, horizon};
     if (!manual && Number.isFinite(gate.ivRank)) card.dataset.ivRank = String(gate.ivRank);
-    const rated = history ? closingComparison(chains,side,costBasis,gate) : wheelDecision(chains, side, now, costBasis, gate);
+    const rated = builderComparison(chains,side,now,costBasis,gate,builder);
     // Expire a recommendation even when a background request stalls or fails.
-    if (chain.dataSource === 'live') {
+    if (history || ['live', 'delayed'].includes(chain.dataSource)) {
       let nextExpiry = Infinity;
       for (const row of rated.rows) {
-        if (Number.isFinite(row.freshUntil)) nextExpiry = Math.min(nextExpiry, row.freshUntil + 1);
+        if (row.freshUntil >= now) nextExpiry = Math.min(nextExpiry, row.freshUntil + 1);
       }
       if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(()=>render(snapshot),Math.max(1,nextExpiry-now));
     }
     const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
     const chainFor = new Map(chains.map(c => [c.expiration, c]));
-    for (const row of rows) {
+    const annotated = builder ? [...rows, ...rated.strictRows] : rows;
+    for (const row of annotated) {
       const source = chainFor.get(row.expiration) ?? chain;
       row.feed = row.provider ?? source.provider;
       row.stockAt = source.asOf;
@@ -639,16 +744,64 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
     const earnings = !manual && /^\d{4}-\d\d-\d\d$/.test(search?.earnings?.date ?? '') && (['estimated', 'confirmed'].includes(search.earnings.status) ||
       (search.earnings.status === 'simulated' && chain.dataSource === 'simulated')) ? search.earnings : null;
     const reviewAt = history ? rated.reviewAt : null;
+    // From 4 to 8 PM the chain is not "closed" yet, but its quotes are already the last close.
+    const closedAt = reviewAt ?? rows.find(row => row.lastClose)?.closeAt, closed = history || Boolean(closedAt);
     const from = reviewAt ? marketToday(Date.parse(reviewAt)) : marketToday();
-    for (const row of rows) row.earningsFlag = earningsInWindow(row.expiration, earnings, from);
+    for (const row of annotated) row.earningsFlag = earningsInWindow(row.expiration, earnings, from);
     const best = rated.match;
     const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
     if(chain.dataSource==='simulated')card.append(node('p','Practice · Simulated Quote · modeled bids and delta for practice only. Sign in for brokerage-market quotes.','wheel-note'));
-    if(history) card.append(node('strong','Market Closed · Last Close · '+(reviewAt ? closeTime(reviewAt) : 'close time unavailable')+'. Re-check bid and ask at the open.','wheel-headline'));
-    card.append(node('strong', best ? (history ? 'Best at last close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
+    if(closed && !best && !rated.closest) card.append(node('strong','Market Closed · Last Close · '+(closedAt ? closeTime(closedAt) : 'close time unavailable')+'. Re-check bid and ask at the open.','wheel-headline'));
+    const headline = node('div', undefined, 'wheel-summary');
+    card.append(headline);
+    headline.append(node('strong', best ? (closed ? 'Best at last close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
-    if(!manual && search)card.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–'+horizon+' days · '+(search.week || 'All in range')+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
+    if (rated.gateNote) card.append(node('p', 'No pick · ' + rated.gateNote + '. The Wheel picks only when IV Rank is 30–70; contracts are still scored below.', 'wheel-note'));
+    if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
+      rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
+    if (relaxed) {
+      const p = node('p', 'Relaxed filters · Includes wide spreads and low open interest. ', 'wheel-note');
+      p.append(relaxButton('Restore filters', () => { relaxed = false; }));
+      headline.append(p);
+    }
+    const preview = best ?? rated.closest;
+    if (!preview) card.append(whyNone(rows, label, builder));
+    const title = !preview ? 'No eligible contract' : !best ? rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Best available · scores below ' + GOOD_SCORE + '%'
+      : relaxed && best.researchOnly ? 'Best available · relaxed filters' : best.researchOnly ? 'Best research match' : 'Best qualifying contract' + (closed ? ' · Last Close' : '');
+    const main = bestPanel(title, preview, side, chain, costBasis);
+    if (preview) {
+      const actions = node('footer', undefined, 'wheel-actions');
+      const action = (text, run, css) => {
+        const button = node('button', text, css);
+        button.type = 'button';
+        button.onclick = run;
+        actions.append(button);
+      };
+      if (!manual && review && preview.bid > 0) action('Review Ticket', () => review(preview), 'button-primary review-wheel');
+      if (!manual && openChart) action('Open Chart', () => openChart(chain.symbol), 'chart-wheel');
+      if (!manual && !history && !preview.reviewOnly) action('Inspect payoff ↗', () => inspect(preview, side, costBasis), 'inspect-wheel');
+      const note = node('span', '', 'copy-plan-status');
+      note.setAttribute('role', 'status');
+      if (best && !preview.reviewOnly) action('Copy trade plan', async () => {
+        const ok = await copyText(contractPlan(preview, {side, symbol: chain.symbol, dataSource: chain.dataSource, provider: chain.provider, costBasis: side === 'CALL' ? costBasis : null}));
+        note.textContent = ok ? ' Copied.' : ' Copy failed. Your browser blocked clipboard access.';
+      }, 'copy-plan');
+      actions.append(note);
+      main.querySelector('details').before(actions);
+    }
+    const top = node('div', undefined, 'wheel-top'), beside = node('div', undefined, 'wheel-beside');
+    beside.append(runnerUps(rows.filter(row => row !== preview && !row.gateNote && !row.reasons.length && row.dte > 0 && (!goodOnly || row.score >= GOOD_SCORE)).slice(0, 3), side, manual ? null : review),
+      trapPanel(worst, side));
+    top.append(main, beside);
+    card.append(top);
+
+    const context = node('details', undefined, 'wheel-method');
+    context.dataset.panel = 'context';
+    const facts = [rated.ivWarning && 'IV Rank unknown', earnings && rows.some(row => row.earningsFlag) && 'earnings ahead', search?.missing?.length && 'partial scan'].filter(Boolean);
+    context.append(node('summary', 'Scan details · ' + chain.provider + ' · ' + chain.dataSource + (facts.length ? ' · ' + facts.join(' · ') : '')));
+    if (rated.ivWarning) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' The pick is the top score; check the volatility regime yourself.')); context.append(p); }
+    if(!manual && search)context.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–'+horizon+' days · '+(search.week || 'All in range')+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
     if (!manual && search) {
       // Volatility context: informational only, never part of the score or the pick.
       // A close review uses its own clock, as scoring does; today's IV rank would not belong next to a past close.
@@ -658,89 +811,67 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
         const strip = node('div', undefined, 'wheel-iv-strip');
         if (vol) strip.append(node('p', vol, 'wheel-note'));
         if (shape) { const p = node('p', shape, 'wheel-note' + (term.inverted ? ' wheel-term-inverted' : '')); p.prepend(sparkline(term.points)); strip.append(p); }
-        card.append(strip);
+        context.append(strip);
       }
     }
-
-    if (earnings && rows.some(row => row.earningsFlag)) card.append(node('p', 'Earnings ' + ({simulated: '(simulated) ', confirmed: 'on '}[earnings.status] ?? 'expected ') + earnings.date +
+    if (earnings && rows.some(row => row.earningsFlag)) context.append(node('p', 'Earnings ' + ({simulated: '(simulated) ', confirmed: 'on '}[earnings.status] ?? 'expected ') + earnings.date +
       ': ' + rows.filter(row => row.earningsFlag).length + ' of ' + rows.length + ' contracts span the report and are badged. Scores are unchanged; weigh the gap risk yourself.', 'wheel-note'));
-    else if (!manual && search?.earnings && !earnings && search.earnings.status !== 'not-applicable') card.append(node('p', 'Earnings date unavailable for ' + chain.symbol + '. Check the next report date before selling.', 'wheel-note'));
-    if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
-      rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
-    const duel = node('div', undefined, 'wheel-duel');
-    if (!best && !rated.closest) {
-      const counts = new Map();
-      for (const row of rows) for (const reason of row.reasons) counts.set(reason,(counts.get(reason)??0)+1);
-      card.append(node('p', rows.length ? 'Why no match? ' + [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3)
-        .map(([reason,n])=>n+' of '+rows.length+' · '+reason).join(' / ') :
-        'No usable '+label+' quotes returned. Check the feed and retry during regular market hours.', 'wheel-note'));
-    }
-    if (rated.gateNote) card.append(node('p', 'No pick · ' + rated.gateNote + '. The Wheel picks only when IV Rank is 30–70; contracts are still scored below.', 'wheel-note'));
-    if (rated.ivWarning) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' The pick is the top score; check the volatility regime yourself.')); card.append(p); }
-    duel.append(verdictPanel('best', !best ? rated.closest ? (rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Closest eligible · misses quality') : 'No eligible contract' : history ? '#1 Eligible contract · Last Close' : '#1 Best contract',
-      best ?? rated.closest, side, chain), verdictPanel('worst', '#1 Trap to avoid', worst, side, chain));
-    const preview = best ?? rated.closest;
-    if (preview) {
-      const copy = node('button', 'Copy trade plan (Markdown)', 'copy-plan');
-      copy.type = 'button';
-      const note = node('span', '', 'copy-plan-status');
-      note.setAttribute('role', 'status');
-      copy.onclick = async () => {
-        const ok = await copyText(contractPlan(preview, {side, symbol: chain.symbol, dataSource: chain.dataSource, provider: chain.provider, costBasis: side === 'CALL' ? costBasis : null}));
-        note.textContent = ok ? ' Copied.' : ' Copy failed. Your browser blocked clipboard access.';
-      };
-      duel.firstElementChild.append(copy, note);
-    }
-    if (preview && !manual) {
-      const button = node('button', 'Inspect payoff ↗', 'inspect-wheel');
-      button.type = 'button';
-      button.onclick = () => inspect(preview, side, costBasis);
-      if (!history) duel.firstElementChild.append(button);
-      if (review && preview.bid > 0) {
-        const trade = node('button', 'Review trade', 'inspect-wheel');
-        trade.type = 'button';
-        trade.onclick = () => review(preview);
-        duel.firstElementChild.append(trade);
-      }
-    }
-    if (!worst) duel.classList.add('no-trap');
-    card.append(duel);
-    if (preview) card.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
-    if (side === 'CALL') {
-      card.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
-        (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
-      const playbookRows = chain.dataSource === 'live' && !history ? rows.filter(row => row.freshUntil >= now) : rows;
-      if (rollState.symbol !== chain.symbol) {
-        rollState.symbol = chain.symbol;
-        rollState.dividend = null;
-        rollState.key = null;
-      }
-      card.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
-        ceilingKey = key;
-        render(snapshot);
-        card.querySelector('#wheel-ceiling-pick-' + key)?.focus();
-      }, rollState, () => {
-        render(snapshot);
-        card.querySelector('#wheel-roll-source')?.focus();
-      }, shortCalls(chain.symbol)));
-    }
+    else if (!manual && search?.earnings && !earnings && search.earnings.status !== 'not-applicable') context.append(node('p', 'Earnings date unavailable for ' + chain.symbol + '. Check the next report date before selling.', 'wheel-note'));
+    if (side === 'CALL') context.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
+      (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected under More inputs to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
+    context.append(node('p', 'Delta contributes 35 points, 30-day premium yield 45, and liquidity 20. Failed quote checks cap the score at 44. Delta is a rough guide to assignment risk.' +
+      (rows.some(row => row.deltaSource === 'estimated_bs') ? ' Est. Δ is Black-Scholes from the feed’s implied volatility, because ' + chain.provider + ' sends no Greeks.' : ''), 'wheel-note'));
+    card.append(context);
 
-    const visible = goodOnly ? rows.filter(r => r.score >= GOOD_SCORE && !r.reasons.length) : rows;
-    card.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
+    if (preview) compare.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
+    const visible = goodOnly ? rows.filter(qualified) : rows;
+    compare.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
       : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
     if (visible.length && goodOnly) {
       const more=node('details');more.dataset.panel='ranked';more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
       more.addEventListener('toggle',()=>{if(more.open)openPanels.add('ranked');else openPanels.delete('ranked');if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,sort,onSort));});
       if(openPanels.has('ranked')){more.open=true;more.append(rankedTable(visible,sort,onSort));}
-      card.append(more);
-    } else if (visible.length) card.append(rankedTable(visible, sort, onSort));
-    else card.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.'));
-    const scoring = node('details', undefined, 'wheel-method');
-    scoring.dataset.panel = 'method';
-    scoring.open = openPanels.has('method');
-    scoring.append(node('summary', chain.provider + ' · ' + chain.dataSource + ' · How scoring works'),
-      node('p', 'Delta contributes 35 points, 30-day premium yield 45, and liquidity 20. Failed quote checks cap the score at 44. Delta is a rough guide to assignment risk.'));
-    card.append(scoring);
+      compare.append(more);
+    } else if (visible.length) compare.append(rankedTable(visible, sort, onSort));
+    else compare.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.', 'wheel-note'));
+    if (side === 'CALL') {
+      const playbookRows = rated.gateNote ? [] : rated.strictRows.filter(row => chain.dataSource !== 'live' || row.freshUntil >= now);
+      if (rollState.symbol !== chain.symbol) {
+        rollState.symbol = chain.symbol;
+        rollState.dividend = null;
+        rollState.key = null;
+      }
+      compare.append(playbookPanel(playbookRows, chain, costBasis, ceilingKey, key => {
+        ceilingKey = key;
+        render(snapshot);
+        compare.querySelector('#wheel-ceiling-pick-' + key)?.focus();
+      }, rollState, () => {
+        render(snapshot);
+        compare.querySelector('#wheel-roll-source')?.focus();
+      }, shortCalls(chain.symbol)));
+    }
+    for (const panel of card.querySelectorAll('details[data-panel]')) panel.open = openPanels.has(panel.dataset.panel);
+    strikes = {rows, side, spot: chain.spot, dates: manual ? [...new Set(rows.map(row => row.expiration))].sort() : (search?.chains ?? [chain]).map(c => c.expiration),
+      week: manual ? null : search?.week ?? null, onWeek: manual ? null : onWeek};
+    drawStrikes();
+  }
+  function relaxButton(text, change) {
+    const button = node('button', text, 'relax-wheel');
+    button.type = 'button';
+    button.onclick = () => { change(); render(snapshot); };
+    return button;
+  }
+  /** Why nothing is eligible, with the one click that helps when a filter, not the quote, is the cause. */
+  function whyNone(rows, label, builder) {
+    const counts = new Map();
+    for (const row of rows) for (const reason of row.reasons) counts.set(reason,(counts.get(reason)??0)+1);
+    const box = node('p', rows.length ? 'Why no match? ' + [...counts].sort((a,b)=>b[1]-a[1]).slice(0,3)
+      .map(([reason,n])=>n+' of '+rows.length+' · '+reason).join(' / ') + ' ' :
+      'No usable '+label+' quotes returned. Check the feed and retry during regular market hours.', 'wheel-note');
+    const near = builder ? rows.filter(row => row.relaxable && !row.reasons.some(reason => /cost basis|break-even/.test(reason))) : [];
+    if (!relaxed && near.some(row => !row.failed.includes('maxDelta'))) box.append(relaxButton('Show best available contracts', () => { relaxed = true; }));
+    else if (maxDelta < .40 && near.some(row => Math.abs(row.delta) <= .40)) box.append(relaxButton('Use |Δ| 0.15–0.40', () => { maxDelta = .40; }));
+    return box;
   }
   function onSort(key) {
     sort = nextSort(sort, key);
@@ -748,6 +879,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
   }
   puts.onclick = () => { side = 'PUT'; render(snapshot); };
   calls.onclick = () => { side = 'CALL'; render(snapshot); };
+  for (const button of capButtons) button.onclick = () => { maxDelta = Number(button.dataset.cap); render(snapshot); };
   filter.onclick = () => { goodOnly = !goodOnly; render(snapshot); };
   render.resetRoll = () => { rollState.key = null; rollState.open = null; };
   render.resetBasis = () => {
@@ -756,8 +888,26 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review)
     basisInput.value = '';
     premiumInput.value = '';
     premium = null;
+    syncedBasis = null;
     costBasis = null;
+    basisEdited = false;
     symbols.value = '';
   };
+  /** Synced shares of the ticker on screen ({shares, capacity, basis}), or null without a synced portfolio. Never overwrites a typed basis. */
+  render.setHolding = holding => {
+    holdingChip.hidden = !holding;
+    syncedBasis = holding?.basis > 0 ? holding.basis : null;
+    if (holding) holdingChip.textContent = holding.shares.toLocaleString('en-US') + ' sh' + (holding.shares > 0 ? ' · ' + holding.capacity + (holding.capacity === 1 ? ' CC' : ' CCs') + ' available' : ' held') +
+      (syncedBasis ? ' · Basis ' + usd(syncedBasis) : holding.shares ? ' · Basis unknown' : '');
+    const basis = Math.max(syncedBasis ?? 0, basisEdited ? Number(basisInput.value) : 0) || null;
+    if (basis === costBasis) return;
+    if (!basisEdited) basisInput.value = basis ?? '';
+    costBasis = basis;
+    if (snapshot) render(snapshot);
+  };
+  render.show = show;
+  let saved = null;
+  try { saved = sessionStorage.getItem(VIEW_KEY); } catch { /* Storage can be blocked. */ }
+  show(saved);
   return render;
 }

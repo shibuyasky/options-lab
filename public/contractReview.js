@@ -6,7 +6,7 @@ import {wheelScore, spreadPct} from './components/wheelScore.js';
 import {feedTimes} from './components/wheelTerminal.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
-const greeks = r => [['Delta',format(r.delta)], ['Theta',format(r.theta)],
+const greeks = r => [[r.deltaSource === 'estimated_bs' ? 'Est. Δ (Black-Scholes)' : 'Delta',format(r.delta)], ['Theta',format(r.theta)],
   ['IV',Number.isFinite(r.iv) ? (100*r.iv).toFixed(1)+'%' : '—'], ['OI',r.openInterest ?? '—']];
 
 function metrics(items) {
@@ -118,8 +118,8 @@ function payoffPlot(spot, payoff) {
 }
 
 export function watchQuote(r, badge, confirm, message) {
-  if (r.source !== 'live' && !r.lastClose && r.source !== 'simulated') return;
-  const deadline = r.lastClose ? closeReviewUntil(r,Date.now()) : Math.min(r.freshUntil ?? Infinity,
+  if (r.source !== 'live' && !r.lastClose && r.source !== 'simulated' && !r.freshUntil) return;
+  const deadline = r.lastClose ? closeReviewUntil(r,Date.now()) : r.source === 'delayed' ? r.freshUntil : Math.min(r.freshUntil ?? Infinity,
     ...[r.quoteAt,r.asOf,r.retrievedAt].map(Date.parse).filter(Number.isFinite).map(t => t + QUOTE_MAX_AGE_MS));
   function expire() {
     badge.textContent = 'Stale quote';
@@ -163,13 +163,13 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const close = node('button','×','review-close');
     close.setAttribute('aria-label','Close review');
     close.onclick = dismiss;
-    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : r.source === 'delayed' ? 'Delayed quote' : 'Quote unavailable';
+    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : r.source === 'delayed' ? 'Delayed · '+r.provider : 'Quote unavailable';
     const header = node('header');
     const badge = node('span',source,'review-source');
     const company = symbolName(r.ticker);
     header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
     if (r.reviewOnly) header.append(node('strong', (r.repair ? 'Repair call · ' : '') +
-      (r.watch ? 'Watchlist · needs 100 sh' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
+      (r.watch ? 'Watchlist · needs 100 sh' : r.needsCoverage ? 'Requires 100 free shares' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
     const preview = node('section',undefined,'review-payoff');
     const slider = node('input');
     slider.type = 'range';
@@ -189,7 +189,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
     preview.append(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
       metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',(put ? 'Buy ' : 'Sell ')+shares],
-        ['Total shares after assignment',r.watch ? 'Requires shares' : owned+(put ? 1 : -1)*contracts*100],
+        ['Total shares after assignment',r.watch || r.needsCoverage ? 'Requires shares' : owned+(put ? 1 : -1)*contracts*100],
         ['Remaining available cash',Number.isFinite(remaining) ? money(remaining) : 'Paper only'],['Spot',money(r.spot)]]));
     if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-r.bid)));
     const message = node('p');

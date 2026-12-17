@@ -1,7 +1,8 @@
 import {optionClose} from './sessionHours.js';
 import {rateContracts, GOOD_SCORE, TARGET_30D, IVR_BAND, ivrInBand} from './wheelScore.js';
 import {chainIv, expectedMove} from './chainData.js';
-import {calendarDays} from './optionMath.js';
+import {calendarDays, closeReviewUntil, optionValue} from './optionMath.js';
+import {builderLimits} from '../csp.js';
 
 export const finderHorizon = value => [45,90,180,365].includes(value) ? value : 45;
 export const toggleWeek = (current, date) => !date || current === date ? null : date;
@@ -67,19 +68,33 @@ export async function scanWheelDates(first, load, signal, horizon = 45, continue
 export const IV_RANK_UNAVAILABLE = 'IV Rank unavailable (regime unverified)';
 const MODELED = ['Modeled quote', 'Reported delta'];
 
+/** Black-Scholes delta, signed by side, for contracts the feed sent without one. A reported delta always wins. */
+function withEstimates(chain, side, now) {
+  const key = side === 'PUT' ? 'puts' : 'calls';
+  return {...chain, [key]: (chain[key] ?? []).map(c => {
+    if (c.deltaSource === 'modeled') c = {...c, deltaSource:'estimated_bs'};
+    const days = calendarDays(c.expiration, now);
+    if (Number.isFinite(c.delta) || !(c.iv > 0 && chain.spot > 0 && c.strike > 0 && days > 0)) return c;
+    return {...c, delta: optionValue(side, chain.spot, c.strike, days / 365, c.iv).delta, deltaSource: 'estimated_bs'};
+  })};
+}
+
 /**
+ * `builder` ({maxDelta, relaxed}) is the Strategy Builder on real feeds: see builderLimits in csp.js. Radar, Paper and alerts never set it.
  * The pick needs score >= GOOD_SCORE and an IV Rank inside 30–70. A known IV Rank outside the band blocks the pick;
  * an unknown one only warns. 30-day yield feeds the score but does not gate. Simulated (Paper) rows skip the
  * reported-quote checks and keep |Δ| <= 0.30, tagged practice. Calls below the cost basis are excluded, except a
  * repair call: shares under water (spot < basis) and strike at or above basis - net premium per share.
  */
-export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null, horizon = 45} = {}) {
+export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null, horizon = 45, builder = null} = {}) {
   horizon = finderHorizon(horizon);
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
-    return rateContracts(chain, side, now, horizon).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
+    return rateContracts(builder ? withEstimates(chain, side, now) : chain, side, now, horizon, builder ? builderLimits(builder) : undefined).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
   });
   for (const row of rows) {
+    if (row.lastClose) row.closeAt ??= row.quoteAt ?? row.asOf;
+    if (builder) row.lowVolume = !(row.volume >= 10);
     if (row.source !== 'simulated') continue;
     row.practice = true;
     row.reasons = row.reasons.filter(reason => !MODELED.some(prefix => reason.startsWith(prefix)));
@@ -98,6 +113,10 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
   const ivWarning = Number.isFinite(ivRank) ? null : IV_RANK_UNAVAILABLE;
   const gateNote = !Number.isFinite(ivRank) || ivrInBand(ivRank) ? null :
     'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
+  return selectMatch(rows, gateNote, ivWarning, horizon);
+}
+
+function selectMatch(rows, gateNote, ivWarning, horizon) {
   const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= horizon);
   eligible.sort((a,b) => b.score-a.score || a.gap-b.gap || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
   const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
@@ -113,6 +132,7 @@ export const isLastClose = chain => chain?.dataSource === 'close' || (chain?.mar
 /**
  * Last-close review, scored on its own clock. Robinhood close snapshots carry reviewAt (quotes within 2 minutes of it);
  * other feeds use their latest quote time, keeping quotes from the 20 minutes before it, from one provider.
+ * In the Strategy Builder a delayed feed without option times (Yahoo) is timed by its chain.
  */
 export function closingComparison(chains, side, costBasis, gate = {}) {
   const robinhood = chains[0]?.dataSource === 'close';
@@ -124,13 +144,42 @@ export function closingComparison(chains, side, costBasis, gate = {}) {
   const window = robinhood ? 120000 : 20 * 60000;
   const end = robinhood ? optionClose(chains[0].symbol,clock) : clock;
   const valid = (t,at=clock) => at - Date.parse(t) >= (at === clock ? -5000 : 0) && at - Date.parse(t) <= window;
+  const timed = (c, quotes) => quotes.map(q => gate.builder && c.dataSource === 'delayed' && !q.quoteAt ? {...q, snapshotTimed: true} : q)
+    .filter(q => valid(q.snapshotTimed ? c.asOf : q.quoteAt, end));
   const snapshots = chains.filter(c => (robinhood ? c.provider === 'Robinhood' && c.dataSource === 'close' && c.reviewAt === reviewAt :
     isLastClose(c) && c.provider === provider) && valid(c.asOf)).map(c => ({
-      ...c, dataSource:'manual', calls:c.calls.filter(q=>valid(q.quoteAt,end)), puts:c.puts.filter(q=>valid(q.quoteAt,end)),
+      ...c, dataSource:'manual', calls:timed(c,c.calls), puts:timed(c,c.puts),
     }));
   const decision = wheelDecision(snapshots,side,end,costBasis,gate);
-  for (const row of decision.rows) Object.assign(row, {source: 'historical close', lastClose: true, closeAt: reviewAt});
+  for (const row of decision.rows) {
+    Object.assign(row, {source: 'historical close', lastClose: true, closeAt: reviewAt});
+    if (gate.now != null) row.freshUntil = closeReviewUntil(row, gate.now);
+  }
+  if (gate.now != null) {
+    const rows = decision.rows.filter(row => row.freshUntil > gate.now);
+    return {...selectMatch(rows,decision.gateNote,decision.ivWarning,finderHorizon(gate.horizon)),reviewAt};
+  }
   return {...decision, reviewAt};
+}
+
+// Never pass research limits to the playbook, fill checks or trade plans.
+export function builderComparison(chains, side, now, costBasis, gate, builder) {
+  const decide = options => isLastClose(chains[0]) ? closingComparison(chains,side,costBasis,{...options, now})
+    : wheelDecision(chains,side,now,costBasis,options);
+  const strict = decide(gate);
+  const rated = builder ? decide({...gate, builder}) : strict;
+  const key = r => JSON.stringify([r.provider,r.expiration,r.strike,r.symbol]);
+  const picks = new Set(strict.rows.filter(r => !strict.gateNote && !r.reasons.length && r.score >= GOOD_SCORE).map(key));
+  for (const row of rated.rows) {
+    row.gateNote = rated.gateNote;
+    row.researchOnly = Boolean(builder && !picks.has(key(row)));
+    if (row.researchOnly || row.gateNote || row.reasons.length || row.score < GOOD_SCORE || row.lastClose) row.reviewOnly = true;
+  }
+  if (strict.match && builder) {
+    const pick = rated.rows.find(r => key(r) === key(strict.match) && !r.reasons.length);
+    if (pick) rated.match = pick;
+  }
+  return {...rated, strictRows: strict.rows};
 }
 
 export function termTarget(row) {

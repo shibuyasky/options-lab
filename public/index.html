@@ -211,11 +211,6 @@
             <div id="wheel-radar-results"></div>
           </details>
         </header>
-        <div id="wheel-feed" class="wheel-feed">
-          <span id="wheel-feed-status" role="status">Practice chain · Sign in for brokerage quotes</span>
-          <button type="button" id="wheel-access">Sign in for quotes</button>
-          <select id="wheel-holdings" hidden aria-label="Scan a synced holding"></select>
-        </div>
         <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
           <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
             <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-secured puts</button>
@@ -231,7 +226,12 @@
               </select>
             </label>
             <span id="wheel-horizon-badge" role="status" hidden></span>
-            <span class="wheel-rule-pill" title="Safety delta band">Target <strong>|Δ| 0.15–0.30</strong></span>
+            <span id="wheel-delta-rule" class="wheel-rule-pill" title="Safety delta band">Target <strong>|Δ| 0.15–0.30</strong></span>
+            <div id="wheel-delta-caps" class="wheel-delta-caps" role="group" aria-label="Target absolute delta" hidden>
+              <span>Target |Δ|</span>
+              <button type="button" data-cap="0.3" aria-pressed="false" title="Safer: about 70% or more chance to expire out of the money">0.15–0.30</button>
+              <button type="button" data-cap="0.4" aria-pressed="true" title="More income and more assignment risk. Matches the Options Scanner.">0.15–0.40</button>
+            </div>
             <span class="wheel-rule-pill" title="Pick gate: one-year IV Rank for the ticker; unknown shows a warning">IV Rank <strong>30–70</strong></span>
             <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good contracts only ≥65%</button>
           </div>
@@ -248,12 +248,28 @@
           <span id="lab-source" class="lab-source">Option quotes</span>
           <button id="lab-refresh" type="button" aria-label="Refresh option chain" title="Refresh option chain">↻</button>
         </div>
-        <div id="wheel-best-card" class="wheel-best-card" aria-live="polite"></div>
+        <div class="wheel-tab-row">
+          <div class="wheel-tabs" role="tablist" aria-label="Strategy Builder views">
+            <button type="button" role="tab" id="wheel-tab-picks" data-view="picks" aria-controls="wheel-best-card">Top Picks</button>
+            <button type="button" role="tab" id="wheel-tab-ladder" data-view="ladder" aria-controls="wheel-strikes">Strike Ladder <span id="wheel-strike-count"></span></button>
+            <button type="button" role="tab" id="wheel-tab-payoff" data-view="payoff" aria-controls="wheel-compare">Payoff &amp; Compare</button>
+          </div>
+          <div id="wheel-feed" class="wheel-feed">
+            <span id="wheel-feed-status" role="status">Practice chain · Sign in for brokerage quotes</span>
+            <button type="button" id="wheel-access">Sign in for quotes</button>
+            <select id="wheel-holdings" hidden aria-label="Scan a synced holding"></select>
+          </div>
+        </div>
+        <div id="wheel-view" class="wheel-view">
+          <div id="wheel-best-card" class="wheel-best-card" role="tabpanel" aria-labelledby="wheel-tab-picks" aria-live="polite"></div>
+          <div id="wheel-strikes" class="wheel-strikes" role="tabpanel" aria-labelledby="wheel-tab-ladder" hidden></div>
+          <div id="wheel-compare" class="wheel-best-card" role="tabpanel" aria-labelledby="wheel-tab-payoff" hidden></div>
+        </div>
         <p id="lab-status" class="feedback" role="status"></p>
         <div class="lab-grid">
           <section class="lab-panel lab-chain" aria-labelledby="lab-chain-heading">
             <div class="lab-panel-header">
-              <div><h2 id="lab-chain-heading">Strike ladder</h2><p id="lab-chain-date">Choose an expiration</p></div>
+              <div><h2 id="lab-chain-heading">Pick legs from the chain</h2><p id="lab-chain-date">Choose an expiration</p></div>
               <button id="lab-center" type="button">Center on spot</button>
             </div>
             <div class="lab-ladder-key"><span>Bid <strong>Sell</strong></span><span>Ask <strong>Buy</strong></span><span class="lab-itm-key">In the money</span></div>

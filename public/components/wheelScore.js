@@ -94,9 +94,10 @@ export function explainBest(row, side) {
   const first = 'The ' + contractName(row, side) + ' pays ' + money(row.premium) + ' on ' + money(row.collateral) + ' of ' + collateral +
     ', a ' + pct(row.actual) + ' contract return that works out to ' + pct(row.monthly) + ' per 30 days' +
     (row.flags.includes('poor-yield') ? ', a thin premium for the capital' : row.flags.includes('rich-yield') ? ', rich enough that the market may expect a big move' : '') + '.';
-  const second = 'Its ' + Math.abs(row.delta).toFixed(2) + ' delta ' +
+  const thin = row.flags.includes('wide-spread') || row.flags.includes('low-liquidity');
+  const second = 'Its ' + Math.abs(row.delta).toFixed(2) + (row.deltaSource === 'estimated_bs' ? ' estimated' : '') + ' delta ' +
     (row.flags.includes('assignment-risk') ? 'is above the 0.30 safety line' : 'sits in the safety band') + ' and the ' +
-    pct(row.spread) + ' bid-ask spread with ' + (row.openInterest ?? 0).toLocaleString('en-US') + ' open interest means a fill near the quote is realistic.';
+    pct(row.spread) + ' bid-ask spread with ' + (row.openInterest ?? 0).toLocaleString('en-US') + ' open interest ' + (thin ? 'make a fill near the quote less certain.' : 'means a fill near the quote is realistic.');
   return first + ' ' + second;
 }
 
@@ -111,14 +112,14 @@ const flaws = {
 };
 const flawOrder = ['assignment-risk', 'no-quote', 'wide-spread', 'low-liquidity', 'poor-yield', 'rich-yield', 'delta-unknown'];
 
-/** Two plain-English sentences on why to avoid this contract. */
-export function explainWorst(row, side) {
+/** Two plain-English sentences on why to avoid this contract, or only the first when `brief`. */
+export function explainWorst(row, side, brief = false) {
   const found = flawOrder.filter(flag => row.flags.includes(flag));
   const primary = found[0] ? flaws[found[0]](row) : (row.reasons?.[0] ?? 'it scores poorly on delta, yield and liquidity').replace(/^./, c => c.toLowerCase());
   const secondary = found[1] ? 'On top of that, ' + flaws[found[1]](row) + '.' :
     row.reasons?.length ? 'It also fails a quote check: ' + row.reasons[0].replace(/\.$/, '') + '.' :
     'Of every priced contract here it has the lowest Wheel score, so other strikes give a better trade-off.';
-  return 'Skip the ' + contractName(row, side) + ' (' + row.score + '%): ' + primary + '. ' + secondary;
+  return 'Skip the ' + contractName(row, side) + ' (' + row.score + '%): ' + primary + '.' + (brief ? '' : ' ' + secondary);
 }
 
 /**
@@ -173,9 +174,9 @@ export function pickBestWorst(rows) {
 }
 
 /** Rank one side of a chain with the CSP quote checks, then attach Wheel scores. Failed checks cap a score at 44 (Avoid). */
-export function rateContracts(chain, side, now = Date.now(), horizon = 45) {
+export function rateContracts(chain, side, now = Date.now(), horizon = 45, limits) {
   const contracts = (side === 'PUT' ? chain.puts : chain.calls) ?? [];
-  const rows = rankPuts(contracts.map(c => chainContract(chain,c,side)), undefined, now, horizon);
+  const rows = rankPuts(contracts.map(c => chainContract(chain,c,side)), limits, now, horizon);
   for (const row of rows) {
     const rated = wheelScore({absDelta: finite(row.delta) ? Math.abs(row.delta) : NaN, return30dPct: row.monthly,
       spreadPct: row.spread, openInterest: row.openInterest, volume: row.volume});

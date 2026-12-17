@@ -13,6 +13,10 @@ export const MAX_DELTA = 0.80;
 /** Relaxing widens liquidity only. The delta cap is the user's risk limit, so it is never raised for them. */
 const {maxDelta:_cap, ...wheelDefaults} = defaults;
 export const relaxedLimits = {...wheelDefaults, spread:200, oi:0, volume:0};
+/** The feed sent no delta: this one is Black-Scholes from the feed's IV. Always labelled, never shown as a broker Greek. */
+export const estimatedDelta = c => c.deltaSource === 'estimated_bs' || c.deltaSource === 'modeled';
+/** Strategy Builder: research rules with a chosen |delta| cap. Low volume is a note; relaxing widens spread and liquidity, never the cap. */
+export const builderLimits = ({maxDelta = 0.40, relaxed = false} = {}) => ({...wheelLimits, maxDelta, volume:0, research:true, ...(relaxed && {spread:200, oi:0})});
 export const cspSymbol = prompt => {
   if (!/\b(csp[s]?|cash[- ]secured puts?)\b/i.test(prompt ?? '')) return null;
   return (prompt.match(/\b(?:on|for|ticker)\s+\$?([a-z][a-z0-9.-]{0,14})(?=\s|$|[?!,])/i)?.[1] ??
@@ -47,7 +51,7 @@ export function capacity(account, collateral) {
 }
 
 /**
- * `limits.research` is the Options Scanner mode, for delayed feeds without greeks or a time per option quote. It accepts a
+ * `limits.research` is the Options Scanner and Strategy Builder mode, for delayed feeds without greeks or a time per option quote. It accepts a
  * delta modeled from the provider's IV, times the quote by its chain, and ranks the last close after hours. All are labelled.
  */
 export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=45) {
@@ -63,26 +67,30 @@ export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=
     const monthly = actual !== null && dte > 0 ? actual*30/dte : null;
     const spread = c.ask > 0 && priced ? 200*(c.ask-c.bid)/(c.ask+c.bid) : null;
     const intrinsic = c.spot > 0 ? Math.max(0,call ? c.spot-c.strike : c.strike-c.spot) : null;
-    const quoteAt = c.quoteAt ?? (research && c.source === 'delayed' ? c.asOf : null);
+    const quoteAt = c.quoteAt ?? (research && (c.source === 'delayed' || c.snapshotTimed) ? c.asOf : null);
     const closeUntil = research && ['delayed','close'].includes(c.source) ?
-      closeReviewUntil({...c, ticker:c.quoteAt ? c.ticker : '', quoteAt},now) : 0;
+      closeReviewUntil({...c, quoteAt},now) : 0;
     const lastClose = closeUntil > 0;
     const age = now-Date.parse(quoteAt);
     const reasons = [], failed = [];
     let filters = 0;
     // Filters the user can relax, as opposed to contracts that cannot be priced or ranked at all.
     const filtered = (reason, ...keys) => { filters++; reasons.push(reason); failed.push(...keys); };
-    const signed = Number.isFinite(c.delta) && (call ? c.delta >= 0 : c.delta <= 0) && (c.deltaSource !== 'modeled' || research && c.iv > 0);
+    const signed = Number.isFinite(c.delta) && (call ? c.delta >= 0 : c.delta <= 0) && (!estimatedDelta(c) || research && c.iv > 0);
     const deltaRule = 'Reported delta must have the correct sign and absolute value at most ' + limits.maxDelta;
-    if (!signed) reasons.push(deltaRule);
-    else if (Math.abs(c.delta) > Math.min(MAX_DELTA, limits.maxDelta)) filtered(deltaRule,'maxDelta');
+    if (!signed) reasons.push(research ? 'No usable delta or implied volatility' : deltaRule);
+    else if (Math.abs(c.delta) > Math.min(MAX_DELTA, limits.maxDelta)) filtered(research ? '|Δ| above ' + limits.maxDelta.toFixed(2) : deltaRule,'maxDelta');
     if (call && research && c.basis > 0 && c.strike < c.basis) reasons.push('Strike below your average cost');
     if (dte > horizon || dte < 0) reasons.push('Outside the 0–' + horizon + ' DTE strategy');
     if (!standard) reasons.push('Standard 100-share deliverable unverified');
     if (!['live','delayed','manual'].includes(c.source) && !lastClose) reasons.push('Modeled quote');
     const freshness = c.source === 'live' ? QUOTE_MAX_AGE_MS : 20*60000;
     let freshUntil = lastClose ? closeUntil : null;
-    if (research && !lastClose && c.source === 'delayed') freshUntil = Math.min(Date.parse(quoteAt),Date.parse(c.retrievedAt)) + freshness || null;
+    if (research && !lastClose && c.source === 'delayed') {
+      const stamps = [quoteAt, c.asOf, c.retrievedAt].map(Date.parse);
+      if (stamps.every(t => now-t >= -CLOCK_SKEW_MS && now-t <= freshness)) freshUntil = Math.min(...stamps) + freshness;
+      else if (age >= -CLOCK_SKEW_MS && age <= freshness) reasons.push('Delayed snapshot older than 20 minutes or invalid timestamp');
+    }
     if (c.source === 'live') {
       if (!quotesFresh({dataSource:'live',asOf:c.asOf,retrievedAt:c.retrievedAt},now)) {
         reasons.push('Quotes older than two minutes or invalid timestamp');

@@ -17,7 +17,7 @@ const headed = Boolean(flags.headed) && !flags.headless, slowMo = Number(flags.s
 if (!Number.isFinite(slowMo) || slowMo < 0) throw Error('--slowmo takes milliseconds');
 const target = flags.url ? new URL(flags.url) : null;
 if (target && target.protocol !== 'https:' && target.hostname !== 'localhost' && target.hostname !== '127.0.0.1') throw Error('--url must be https or localhost');
-const REPORT = 'docs/obsidian/research/figr-visual-agent-audit.md', SHOTS = 'dist/audit/figr-agent', STEPS = 11;
+const REPORT = 'docs/obsidian/research/figr-visual-agent-audit.md', SHOTS = 'dist/audit/figr-agent', STEPS = 13;
 const shotDir = path.posix.join(SHOTS, flags.label.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
 
 /** Serves public/ with the production CSP, real market data from the app's own engine, and a made-up margin account. */
@@ -185,7 +185,8 @@ const fold = () => page.evaluate(() => {
 const app = target ? null : await localApp(), origin = target?.origin ?? app.origin;
 await mkdir(shotDir, {recursive: true});
 let context, browser;
-const started = new Date(), options = {channel: 'chrome', headless: !headed, slowMo, args: ['--window-size=1456,1010', '--window-position=0,0'], ignoreDefaultArgs: ['--enable-automation']};
+const browserPath = process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {channel: 'chrome'};
+const started = new Date(), options = {...browserPath, headless: !headed, slowMo, args: ['--window-size=1456,1010', '--window-position=0,0'], ignoreDefaultArgs: ['--enable-automation']};
 const view = {viewport: {width: 1440, height: 900}, colorScheme: 'dark'};
 try {
   // A deployed run keeps its own profile outside the repository, so one sign-in lasts between runs. It never reads your normal Chrome profile.
@@ -256,9 +257,21 @@ try {
   await click(scanner.locator('.scan-form > .button-primary'), 'Scanning FIGR covered calls…');
   await page.waitForFunction(() => /Scan complete|Partial scan|Scan failed|No listed|limit reached/.test(document.querySelector('#csp-workspace .scan-status').textContent), null, {timeout: 120000});
   const status = await scanner.locator('.scan-status').textContent(), summary = await scanner.locator('.scan-summary p').first().textContent().catch(() => '');
-  check('FIGR contracts loaded', /Scan complete/.test(status) && /matches? of [1-9]/.test(summary), pageText(status + ' ' + summary));
-  facts.push(['Scan result', summary.match(/\d+ match(es)? of \d+ · [^·]+ · [^·]+ ET/)?.[0] ?? 'no ranked contracts']);
-  if (!await cards.count()) throw Error('No FIGR contract matched the default filters, so the remaining steps cannot run. ' + await scanner.locator('.scan-diagnosis').textContent());
+  const matches = Number(summary.match(/([\d,]+) match(?:es)? of [1-9]/)?.[1].replaceAll(',', ''));
+  check('FIGR contracts loaded', /Scan complete/.test(status) && Number.isFinite(matches), pageText(status + ' ' + summary));
+  facts.push(['Scan result', summary.match(/\d+ match(es)? of \d+ · [^·]+ · [^·]+ ET/)?.[0] ?? summary]);
+  if (matches === 0) {
+    const diagnosis = await scanner.locator('.scan-diagnosis').innerText();
+    check('No default matches explained with filters intact', !await cards.count() && /0 matched|no match|none can be ranked/i.test(diagnosis), pageText(diagnosis));
+    const skip = 'Skipped steps 6–10 (picks, table, review, chart and comparison). No contract matched the default filters.';
+    facts.push(['Scanner', skip]);
+    await say(skip);
+    await shot('no-match');
+    step += 5;
+  } else await inspectMatches();
+
+  async function inspectMatches() {
+  if (!await cards.count()) throw Error('Expected cards for the matching FIGR contracts.');
   await breathe(1100);
 
   await begin('Inspect the Top Pick cards');
@@ -320,7 +333,11 @@ try {
 
   await begin('Compare two FIGR contracts side by side');
   const boxes = scanner.locator('.scan-table tbody input[type=checkbox]');
-  if (await boxes.count() < 2) check('Two contracts are available to compare', false, 'Only one match');
+  if (matches === 1 && await boxes.count() === 1) {
+    const detail = 'Skipped comparison because only one contract met the filters.';
+    facts.push(['Comparison', detail]);
+    await say(detail);
+  } else if (await boxes.count() < 2) check('Matching contracts have comparison controls', false, 'Fewer than two controls');
   else {
     await click(boxes.nth(0), 'Selecting the first contract');
     await click(boxes.nth(1), 'Selecting the second contract');
@@ -332,6 +349,56 @@ try {
     await breathe(1200);
     await shot('compare');
     await click(compare.getByRole('button', {name: 'Close comparison'}), 'Closing the comparison');
+  }
+
+  }
+
+  const card = page.locator('#wheel-best-card'), strikes = page.locator('.strike-scroll');
+  for (const [id, side, sign] of [['cc', 'covered calls', 1], ['csp', 'cash-secured puts', -1]]) {
+    await begin('Strategy Builder: FIGR ' + side);
+    if (id === 'cc') {
+      await click(page.locator('#tab-strategy'), 'Opening the Strategy Builder');
+      await page.locator('#lab-symbol').fill('FIGR');
+      await page.locator('#lab-symbol').press('Enter');
+    }
+    await click(page.locator('#wheel-cat-' + id), 'Ranking FIGR ' + side);
+    await click(page.locator('#wheel-tab-picks'), 'Top Picks');
+    await page.waitForFunction(label => { const text = document.querySelector('#wheel-best-card').textContent; return text.includes(label + ' for FIGR') && text.includes('listed expirations checked'); }, side.slice(0, -1), {timeout: 120000});
+    const expand = card.getByRole('button', {name:'Show best available contracts'});
+    if (await expand.count()) {
+      check('Builder explains why the default filters returned no matches', (await card.innerText()).includes('Why no match?'));
+      facts.push([side, 'No default match. Tested the relaxed liquidity view.']);
+      await click(expand, 'Inspecting wider spreads for research only');
+      check('Relaxed research cannot copy a trade plan', (await card.innerText()).includes('Relaxed filters') && !await card.locator('.copy-plan').count());
+    }
+    const eligible = await card.locator('.review-wheel').count();
+    const badges = eligible ? await card.locator('.wheel-badges').first().innerText() : '';
+    const reason = eligible ? '' : (await card.innerText()).match(/Why no match\?.*/)?.[0] ?? 'no reason shown';
+    check('Reviewable FIGR ' + side.slice(0, -1), eligible === 1, reason);
+    if (eligible) {
+      check('Review has a quote source', /Live|Delayed|Last Close/.test(badges), badges);
+      if (/Yahoo/.test(await card.textContent())) check('Yahoo estimates are review only', /Est\. Δ/.test(badges) && /Research only/.test(badges));
+    }
+    await page.evaluate(() => document.querySelector('#option-lab').scrollIntoView({block: 'start', behavior: 'instant'}));
+    const bottom = await page.locator('.wheel-top').evaluate(e => Math.round(e.getBoundingClientRect().bottom));
+    check('Best contract, runner-ups and trap fit the screen', bottom <= 900, 'cards end at ' + bottom + ' px of 900');
+    await shot('builder-' + id + '-picks');
+    if (eligible) {
+      await click(card.locator('.review-wheel'), 'Checking the review-only drawer');
+      const review = page.locator('dialog.contract-review[open]');
+      check('Live review cannot confirm', (await review.innerText()).includes('Review only') && await review.getByRole('button',{name:'Confirm paper trade'}).isDisabled());
+      if (!target && id === 'cc') check('40 simulated shares cannot cover a call', (await review.innerText()).includes('Requires 100 free shares'));
+      await page.keyboard.press('Escape');
+    }
+    await click(page.locator('#wheel-tab-ladder'), 'Opening the Strike Ladder tab');
+    await strikes.waitFor({state: 'visible'});
+    const view = await strikes.evaluate(e => ({over: e.scrollWidth - e.clientWidth, rows: e.querySelectorAll('tbody tr:not(.strike-spot)').length, spot: e.querySelector('.strike-spot')?.innerText ?? '', bottom: Math.round(e.getBoundingClientRect().bottom),
+      deltas: [...e.querySelectorAll('tbody .strike-delta')].map(c => parseFloat(c.textContent)).filter(Number.isFinite), qualified: e.querySelectorAll('tr[data-match="true"]').length}));
+    check('Strike Ladder has no sideways scroll and fits the screen', view.over <= 0 && view.bottom <= 900 && !await card.isVisible(), view.rows + ' strikes, ' + view.over + ' px overflow, ends at ' + view.bottom + ' px');
+    check('Spot divider is shown', /Spot \$/.test(view.spot), view.spot);
+    check('Delta signs match the side', view.deltas.length > 0 && view.deltas.every(value => value * sign >= 0), view.deltas.length + ' deltas');
+    facts.push(['Strategy Builder ' + side, view.qualified + ' matches of ' + view.rows + ' strikes shown']);
+    await shot('builder-' + id + '-ladder');
   }
 
   await begin('Write the audit report');

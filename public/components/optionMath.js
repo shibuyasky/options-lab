@@ -18,6 +18,7 @@ export function quotesFresh(chain, now, ahead = 0) {
   });
 }
 export function closeReviewUntil(row, now) {
+  if (row.snapshotTimed && row.provider === 'Yahoo' && !row.quoteAt) row = {...row, quoteAt:row.asOf};
   let day = Date.parse(marketDay(now));
   const hour = (date,h) => date + (20+h-Number(nyHour.format(date+20*3600000)))*3600000;
   const current = sessionHours(day);

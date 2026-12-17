@@ -3,7 +3,7 @@ import {calendarDays} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
 import {liveLots} from './components/ccSignals.js';
 import {breakeven,contractTitle,createContractDetails,liquidity,statusPill,WIDE_SPREAD} from './scannerReview.js';
-import {chainContract,cspCash,defaults,efficiencyPick,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
+import {chainContract,cspCash,defaults,efficiencyPick,estimatedDelta,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
 import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
 import {MAX_TICKERS,tickerChips} from './tickerChips.js';
 import {accountLabel} from './formatters.js';
@@ -60,7 +60,7 @@ const TABLE=[
   ['Contract',r=>r.ticker+keyOf(r),r=>[contractTitle(r),dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · '+r.dte+'d']],
   ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.bid)+' / sh'],'number','Cash collected at the bid, before fees'],
   ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
-  ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(r.deltaSource==='modeled'?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
+  ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
 /** onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
@@ -263,7 +263,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
         count?metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'):
           metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.bid)+' × 100, before fees'),
         metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
-        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(r.deltaSource==='modeled'?'. Delta is modeled from the feed’s implied volatility.':'')),
+        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(estimatedDelta(r)?'. Delta is modeled from the feed’s implied volatility.':'')),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');
       tags.append(badgeOf(r));

@@ -51,6 +51,9 @@ async function checkFinder(page) {
   const field=page.locator('#wheel-horizon'), strip=page.locator('#lab-expirations');
   const all=strip.getByRole('button',{name:/All in range/});
   const card=page.locator('#wheel-best-card');
+  await page.click('#wheel-tab-picks');
+  // Scan details are collapsed under the cards; the checks below read them.
+  await card.locator('[data-panel=context] > summary').click();
   assert.ok(await page.locator('.lab-header #wheel-radar').isVisible());
   assert.ok(await page.locator('#wheel-terminal-controls + .lab-expiry-bar').isVisible());
   assert.equal(await field.inputValue(),'45');
@@ -87,12 +90,15 @@ async function probeChain(page, symbol, side) {
   const button = page.locator(side==='PUT'?'#wheel-cat-csp':'#wheel-cat-cc');
   await button.click();
   const good=page.locator('#wheel-only-good');
-  const card=page.locator('#wheel-best-card');
+  const card=page.locator('#wheel-best-card'), compare=page.locator('#wheel-compare');
+  await page.click('#wheel-tab-picks');
   await card.getByText(new RegExp('for '+symbol+'\\b','i')).first().waitFor({state:'visible'});
   // "Showing N Good contracts (≥65%) of M." Counted before switching to all contracts.
-  const goodCount=Number((await card.innerText()).match(/Showing (\d+) Good contracts/)?.[1] ?? 0);
+  const labels=await card.innerText();
+  await page.click('#wheel-tab-payoff');
+  const goodCount=Number((await compare.innerText()).match(/Showing (\d+) Good contracts/)?.[1] ?? 0);
   if(await good.getAttribute('aria-pressed')==='true')await good.click();
-  const table=page.locator('#wheel-best-card > .wheel-ranked-table');
+  const table=page.locator('#wheel-compare > .wheel-ranked-table');
   await table.locator('tbody tr').first().waitFor();
   await table.locator('[data-sort="delta"]').click();
   const sample=await table.evaluate(el=>{
@@ -104,9 +110,9 @@ async function probeChain(page, symbol, side) {
   const keys=['strike','expiration','bid','delta','monthly','quoteAt','score'];
   const missing=keys.filter(k=>!sample.fields.includes(k));
   if(missing.length)gap('Wheel Finder','Absent columns '+missing.join(', '),'Restore stable column labels.');
-  const simulated=/simulat|preview model|practice/i.test(await page.locator('#lab-source').innerText()+' '+await card.innerText());
+  const simulated=/simulat|preview model|practice/i.test(await page.locator('#lab-source').innerText()+' '+labels);
   // Paper practice picks may pass the quality filter (2026-12-13), but only labelled as simulated practice.
-  if(simulated && goodCount && !(await card.innerText()).includes('Practice · Simulated Quote'))
+  if(simulated && goodCount && !labels.includes('Practice · Simulated Quote'))
     bug('Wheel','Simulated contracts passed the quality filter without the practice label.','Badge every simulated pick "Practice · Simulated Quote".',0);
   if(await good.getAttribute('aria-pressed')==='false')await good.click();
   return {simulated,goodCount,rows:sample.rows.map(r=>({
@@ -672,6 +678,7 @@ async function audit(browser,width) {
     if(local)await step('Needs Attention, atomic rolls and close',()=>manageQueue(page,result));
     await step('R5 dividend reminder',async()=>{
       await tab(page,'finder');
+      await page.click('#wheel-tab-payoff');
       const drawer=page.locator('.wheel-roll-compare');
       if(!await drawer.evaluate(d=>d.open))await drawer.locator(':scope > summary').click();
       const select=drawer.locator('#wheel-roll-source');

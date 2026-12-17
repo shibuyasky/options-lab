@@ -17,7 +17,7 @@ const dayMs = 86_400_000;
 const quoteTtl = 30_000;
 const maxLegs = 20;
 
-export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}, availableCash = () => null}) {
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}, availableCash = () => null, holding = () => null, openChart}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
   const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
@@ -26,7 +26,14 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
   let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
-  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, row => paperDesk.openReview(row));
+  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart});
+  // Live is review only: the drawer can never confirm a fill from here.
+  function openReview(row) {
+    const lot = mode === 'live' ? holding(row.ticker) : null;
+    paperDesk.openReview(mode === 'live' ? {...row, reviewOnly: true, liveShares: lot?.shares,
+      needsCoverage: row.kind === 'CALL' && !(lot?.capacity > 0)} : row);
+  }
+  const syncHolding = () => renderWheel.setHolding(mode === 'live' ? holding(symbol) : null);
   const horizonField = root.querySelector('#wheel-horizon');
   const horizonBadge = root.querySelector('#wheel-horizon-badge');
   const main = root.closest('main');
@@ -86,7 +93,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const snapshot = draft.chains.get(leg.expiration);
     const decision = isLastClose(snapshot) ? closingComparison([snapshot],leg.kind) : wheelDecision([snapshot],leg.kind);
     const row = decision.rows.find(r => contractKey(r) === contractKey(leg));
-    if (row && row.bid > 0) paperDesk.openReview(row);
+    if (row && row.bid > 0) openReview(row);
     else feedback(strategyStatus,'This quote is unavailable. Refresh the chain.', 'error');
   };
 
@@ -137,12 +144,16 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }) : allDates();
     expirationPills(expiry, dates, finder ? week : chain?.expiration, chain?.spot, chain && chainIv(chain), date => {
       if (!finder) return void pickExpiration(date);
-      week = toggleWeek(week, date);
-      renderExpirations();
-      renderFinder();
-      if (week) void pickExpiration(week, Boolean(context.wheelScan?.missing?.includes(week)));
+      pickWeek(toggleWeek(week, date));
     }, finder);
   }
+  function pickWeek(date) {
+    week = date;
+    renderExpirations();
+    renderFinder();
+    if (week) void pickExpiration(week, Boolean(context.wheelScan?.missing?.includes(week)));
+  }
+  root.addEventListener('viewchange', () => table?.center());
   main?.addEventListener('stackchange', renderExpirations);
   horizonField.addEventListener('change', () => {
     horizon = finderHorizon(Number(horizonField.value));
@@ -370,6 +381,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     if (!drafts.has(symbol)) drafts.set(symbol, newDraft());
     draft = drafts.get(symbol);
     context.spot = referenceSpot(symbol);
+    syncHolding();
     if (opened) {
       renderMarket();
       void pickExpiration(draft.expiration, true);
@@ -553,6 +565,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       drafts.set(symbol, draft);
       sampleAvailable = false;
       opened = false;
+      syncHolding();
       renderMarket();
     }
   }
@@ -586,6 +599,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }
     const inspection = context;
     onInspect();
+    if (mode === 'live') renderWheel.show('payoff');
     await pickExpiration(row.expiration);
     if (inspection !== context || chain?.symbol !== row.ticker || chain.expiration !== row.expiration) return;
     if (chain.provider !== row.provider || (!row.lastClose && chain.dataSource !== row.source)) {
@@ -806,5 +820,5 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const amount=expectedMove(chain.spot,chainIv(chain),calendarDays(chain.expiration,Date.now()));
     return amount ? {spot:chain.spot,amount,expiration:chain.expiration,modeled:chain.dataSource==='simulated'} : null;
   }
-  return {chartMove, open, setMode, setSymbol, selectTicker, inspectWheel, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
+  return {showView: renderWheel.show, syncHolding, chartMove, open, setMode, setSymbol, selectTicker, inspectWheel, applyPreset, coveredCall, setHoldingBasis, updateReference, paperPositionChanged};
 }

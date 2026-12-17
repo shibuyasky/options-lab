@@ -14,6 +14,12 @@ import {normalizeTicker,parseTickers,readTickers} from '../public/tickerChips.js
 import {suggestMatches} from '../public/tickerSuggest.js';
 // @ts-ignore Browser ES module
 import {rateContracts} from '../public/components/wheelScore.js';
+// @ts-ignore Browser ES module
+import {builderComparison,closingComparison,wheelDecision} from '../public/components/wheelSearch.js';
+// @ts-ignore Browser ES module
+import {qualified,strikeStatus} from '../public/components/strikeLadder.js';
+// @ts-ignore Browser ES module
+import {closeReviewUntil} from '../public/components/optionMath.js';
 
 const directory=JSON.parse(readFileSync(new URL('../public/symbols.json',import.meta.url),'utf8')).map(([symbol,name]:string[])=>({symbol,name}));
 const suggested=(query:string)=>suggestMatches(query,directory).map((m:{symbol:string})=>m.symbol);
@@ -187,7 +193,7 @@ test('Yahoo answers when Tradier is not configured, with a cookie and crumb reus
   const chain=await engine.chain(' figr ',null,true);
   assert.deepEqual([chain.symbol,chain.provider,chain.dataSource,chain.expiration,chain.calls.length],['FIGR','Yahoo','delayed',expiry,1]);
   const [option]=chain.calls;
-  assert.deepEqual([option.bid,option.ask,option.iv,option.openInterest,option.volume,option.multiplier,option.quoteAt,option.deltaSource],[1.4,1.5,.8,200,40,100,null,'modeled']);
+  assert.deepEqual([option.bid,option.ask,option.iv,option.openInterest,option.volume,option.multiplier,option.quoteAt,option.deltaSource],[1.4,1.5,.8,200,40,100,null,'estimated_bs']);
   assert.ok(option.delta!==null&&option.delta>0&&option.delta<1);
   assert.deepEqual([chain.puts[0].multiplier,chain.puts[0].iv,chain.puts[0].delta],[null,null,null],'adjusted roots and empty IV stay unverified');
   assert.equal((await engine.chain('BRK.B',null,true)).calls[0].multiplier,100);
@@ -226,4 +232,106 @@ test('an outage and a ticker without options are reported differently',async()=>
   const none=await createMarketDataEngine({env:{},now:()=>now,fetcher:yahooServer(200,{optionChain:{result:[{expirationDates:[],quote:{regularMarketPrice:10,regularMarketTime:now/1000},options:[]}]}}).fetcher})
     .chain('SPY',null,true) as typeof down;
   assert.deepEqual(none.unavailable,{code:'no_listed_options',message:'SPY has no listed options.'});
+});
+
+// Strategy Builder on a delayed feed: no greeks, no time per option quote, last trades that are old or missing.
+type Row={kind:string;strike:number;delta:number;deltaSource:string;reasons:string[];failed:string[];lastClose:boolean;closeAt?:string};
+const builder={maxDelta:.4};
+async function yahooChain(symbol:string,spot:number,at=now,marketTime=at){
+  const step=spot*.02, strikes=Array.from({length:21},(_,i)=>Math.round((spot+(i-10)*step)*100)/100);
+  const side=(letter:string)=>strikes.map((strike,i)=>({contractSymbol:symbol+'270115'+letter+String(Math.round(strike*1000)).padStart(8,'0'),strike,bid:spot*.05,ask:spot*.051,
+    ...(i%2?{lastTradeDate:at/1000-5*86400,volume:3}:{}),openInterest:200,impliedVolatility:.45,contractSize:'REGULAR'}));
+  const calls=side('C'),puts=side('P');
+  // The first two out-of-the-money strikes inside the cap: one crossed, one without a bid.
+  calls[14].ask=calls[14].bid-.01;calls[15].bid=0;puts[6].ask=puts[6].bid-.01;puts[5].bid=0;
+  const body={optionChain:{result:[{expirationDates:[epoch],quote:{regularMarketPrice:spot,regularMarketTime:marketTime/1000},options:[{expirationDate:epoch,calls,puts}]}]}};
+  return createMarketDataEngine({env:{},now:()=>at,fetcher:yahooServer(200,body).fetcher}).chain(symbol,null,true);
+}
+
+test('Strategy Builder finds covered calls and cash-secured puts on a delayed Yahoo chain with estimated deltas',async()=>{
+  for(const [symbol,spot] of [['FIGR',27.19],['SPY',680]] as const)for(const side of ['CALL','PUT']){
+    const chain=await yahooChain(symbol,spot), name=symbol+' '+side;
+    const strict=wheelDecision([chain],side,now);
+    assert.equal(strict.match??strict.closest,undefined,name+': Radar, Paper and alerts still need a reported delta');
+    const {match,rows}=wheelDecision([chain],side,now,null,{builder}) as {match:Row;rows:Row[]};
+    assert.ok(match,name);
+    assert.equal(match.deltaSource,'estimated_bs');
+    assert.ok(side==='CALL'?match.delta>0&&match.delta<=.4:match.delta<0&&match.delta>=-.4,name+' '+match.delta);
+    assert.ok(rows.every(r=>r.deltaSource==='estimated_bs'&&(side==='CALL'?r.delta>=0&&r.delta<=1:r.delta<=0&&r.delta>=-1)));
+    const broken=rows.filter(r=>r.reasons.includes('Missing, crossed or wide quote'));
+    assert.equal(broken.length,2,name+': crossed and zero-bid quotes stay out');
+    // The tighter preset is a subset, and a snapshot older than 20 minutes ranks nothing.
+    const eligible=(maxDelta:number)=>(wheelDecision([chain],side,now,null,{builder:{maxDelta}}).rows as Row[]).filter(r=>!r.reasons.length);
+    assert.ok(eligible(.3).length<eligible(.4).length&&eligible(.3).every(r=>Math.abs(r.delta)<=.3));
+    const late=wheelDecision([chain],side,now+21*60000,null,{builder});
+    assert.equal(late.match??late.closest,undefined,name+': stale snapshot');
+  }
+});
+
+test('Strategy Builder keeps a broker delta, estimates only a missing one, and relaxes liquidity but never the cap',()=>{
+  const option=(over:object)=>({strike:30,expiration:expiry,bid:1.4,ask:1.45,multiplier:100,volume:40,openInterest:200,iv:.45,quoteAt:iso(),...over});
+  const decide=(over:object,options:object=builder)=>wheelDecision([{symbol:'FIGR',expiration:expiry,dataSource:'live',provider:'Tradier',spot:27.4,asOf:iso(),retrievedAt:iso(),puts:[],calls:[option(over)]}],'CALL',now,null,{builder:options}).rows[0] as Row;
+  assert.deepEqual([decide({delta:.22,deltaSource:'reported'}).delta,decide({delta:.22,deltaSource:'reported'}).deltaSource],[.22,'reported']);
+  assert.equal(decide({delta:null}).deltaSource,'estimated_bs');
+  assert.ok(decide({delta:-.22,deltaSource:'reported'}).reasons.length,'a reported delta with the wrong sign is rejected, not replaced');
+  assert.deepEqual(decide({delta:null,iv:null}).reasons,['No usable delta or implied volatility']);
+  const wide={delta:.22,ask:2.2,openInterest:2,volume:0};
+  assert.deepEqual(decide(wide).failed,['spread','oi']);
+  assert.deepEqual(decide(wide,{maxDelta:.4,relaxed:true}).reasons,[]);
+  assert.deepEqual(decide({...wide,delta:.45},{maxDelta:.4,relaxed:true}).failed,['maxDelta']);
+});
+
+test('after the close the Strategy Builder times a Yahoo chain by its snapshot and labels it last close',async()=>{
+  const close=Date.parse('2026-12-17T21:00:01Z'),night=close+5*3600000;
+  const chain=await yahooChain('FIGR',27.19,night,close);
+  for(const side of ['CALL','PUT']){
+    assert.equal(closingComparison([chain],side,null,{}).match,undefined);
+    const {match}=closingComparison([chain],side,null,{builder}) as {match:Row};
+    assert.ok(match?.lastClose&&match.closeAt);
+  }
+  // Between 4 and 8 PM the market state is "after", not "closed".
+  const evening=close+2*3600000,after=wheelDecision([await yahooChain('FIGR',27.19,evening,close)],'PUT',evening,null,{builder});
+  assert.ok(after.match.lastClose&&Number.isFinite(Date.parse(after.match.closeAt)));
+});
+
+test('Builder separates research rows from strict picks and honors the IV Rank veto',async()=>{
+  const chain=await yahooChain('FIGR',27.19);
+  const compare=(ivRank:number)=>builderComparison([chain],'CALL',now,25,{ivRank},builder);
+  const rated=compare(45);
+  assert.ok(rated.match?.researchOnly && rated.match.reviewOnly);
+  assert.ok(rated.strictRows.every((row:Row)=>row.reasons.length));
+  assert.equal(strikeStatus(rated.match)[0],'Research');
+  const blocked=compare(71);
+  assert.equal(blocked.match,undefined);
+  assert.equal(blocked.rows.filter(qualified).length,0);
+  assert.equal(strikeStatus(blocked.closest)[0],'IV Rank');
+  assert.ok(blocked.closest.reviewOnly);
+  const reported={...chain,dataSource:'live',marketState:'open',calls:[
+    {strike:30,expiration:expiry,bid:1.4,ask:1.45,multiplier:100,volume:40,openInterest:200,iv:.45,quoteAt:iso(),delta:.22,deltaSource:'reported'},
+    ...chain.calls]};
+  const repair=builderComparison([reported],'CALL',now,31,{ivRank:50,premium:1},builder);
+  assert.ok(repair.match?.repair && !repair.match.researchOnly);
+  assert.equal(strikeStatus(repair.match)[0],'Repair call');
+  assert.equal(builderComparison([reported],'CALL',now,31,{ivRank:50,premium:.99},builder).match,undefined);
+});
+
+test('Builder rejects bad snapshot times, clears expired deadlines and drops close reviews at reopen',async()=>{
+  const chain=await yahooChain('FIGR',27.19);
+  for (const stamp of [null,iso(-1200001),iso(5001)]) {
+    const stale=builderComparison([{...chain,retrievedAt:stamp}],'CALL',now,25,{},builder);
+    assert.equal(stale.match??stale.closest,undefined);
+    assert.ok(stale.rows.every((r:{freshUntil:unknown})=>r.freshUntil==null));
+  }
+  const night=Date.parse('2026-12-18T02:00:00Z'), open=Date.parse('2026-12-18T14:30:00Z');
+  const snapshot=await yahooChain('FIGR',27.19,night,Date.parse('2026-12-17T21:00:01Z'));
+  const review=(at:number)=>builderComparison([{...snapshot,marketState:'closed'}],'CALL',at,25,{},builder);
+  assert.equal(review(night).match?.freshUntil,open);
+  assert.equal(review(open).rows.length,0);
+});
+
+test('Yahoo stock snapshot cannot stand in for the later SPY options close',()=>{
+  for (const asOf of ['2026-12-17T21:00:01Z','2026-11-27T18:00:01Z']) {
+    const snapshot={ticker:'SPY',provider:'Yahoo',snapshotTimed:true,asOf,retrievedAt:asOf};
+    for (const minutes of [1,16]) assert.equal(closeReviewUntil(snapshot,Date.parse(asOf)+minutes*60000),0);
+  }
 });
