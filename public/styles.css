@@ -617,6 +617,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .scan-table tbody tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem .6rem; padding: .8rem; margin-bottom: .6rem; border: 1px solid var(--line); border-radius: var(--radius); }
   .scan-table td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; text-align: left; }
   .scan-table td > .scan-cell { justify-items: start; }
+  .scan-table td > .scan-cell small { white-space: normal; }
   .scan-table td:is(:first-child, :nth-child(5), :last-child) { grid-column: 1 / -1; }
   .scan-table td:nth-child(5) { grid-column: 1 / 3; }
   .scan-table td:nth-child(6) { justify-self: end; }
@@ -900,7 +901,7 @@ main:is([data-mode=live], [data-stack=finder]) .option-lab:not([data-view=payoff
 .wheel-badges { flex: 1; }
 .wheel-actions button { min-height: 2.25rem; margin: 0; }
 .wheel-runners h3, .wheel-verdict-worst h3 { margin-bottom: .45rem; }
-.wheel-runner { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem .6rem; padding: .4rem 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.wheel-runner { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .1rem .6rem; padding: .3rem 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .wheel-runner strong { font-weight: 600; }
 .wheel-runner span { grid-column: 1; color: var(--muted); font-size: 12px; }
 .wheel-runner button { grid-area: 1 / 2 / span 2; min-height: 2.1rem; padding: .2rem .65rem; font-size: 12px; }
@@ -1304,3 +1305,52 @@ body:has(.contract-review[open]) { overflow: hidden; }
   #wheel-radar-results tr[data-status] td:nth-child(5)::before { content: '|Δ| '; }
   #wheel-radar-results tr[data-status] td:nth-child(6)::before { content: 'Score '; }
 }
+/* Price negotiator, pricing toggle and live trade stats */
+.wheel-extras { display: flex; flex-wrap: wrap; gap: 0 1rem; }
+.wheel-extras > details { flex: 0 1 auto; min-width: 0; }
+.wheel-extras > details[open] { flex: 1 0 100%; }
+.pricing-toggle { display: flex; align-items: center; gap: .35rem; color: var(--muted); font-size: 12px; }
+.pricing-toggle button { font-size: 12px; min-height: 2.25rem; padding: .3rem .6rem; white-space: nowrap; }
+.pricing-toggle button[aria-pressed=true], .negotiator-chips button[aria-pressed=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
+.negotiator { display: grid; gap: .6rem; min-width: 0; margin: .8rem 0; padding: .9rem 1rem; background: var(--inset); border: 1px solid var(--line); border-radius: var(--radius); font-variant-numeric: tabular-nums; }
+.negotiator > * { min-width: 0; margin: 0; }
+.negotiator header, .trade-stats-badges { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+.negotiator h3 { flex: 1 1 auto; margin: 0; font-size: 1rem; }
+.negotiator-bar { position: relative; height: 8px; margin: 1.6rem 8px 0; border-radius: 4px; background: linear-gradient(90deg, #f59e0b66, #10b98188 50%, #f43f5e66); }
+.negotiator-bar span { position: absolute; top: -3px; width: 2px; height: 14px; margin-left: -1px; background: var(--muted); }
+.negotiator-bar i { position: absolute; top: -4px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 12px var(--mint); }
+.negotiator-ends { display: flex; justify-content: space-between; gap: .5rem; color: var(--muted); font-size: 12px; }
+.negotiator-bar strong { position: absolute; bottom: 14px; transform: translateX(-50%); color: var(--mint); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.negotiator-chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+.negotiator-chips button { padding: .4rem .3rem; font-variant-numeric: tabular-nums; }
+.negotiator-stepper { display: grid; grid-template-columns: 2.75rem 6rem 2.75rem minmax(0, 1fr); gap: .4rem; align-items: center; }
+.negotiator-stepper button { padding: 0; min-height: 2.5rem; }
+.negotiator-stepper input { width: 100%; min-width: 0; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.negotiator .review-metrics { margin: 0; }
+.negotiator dd + .badge { margin-top: .3rem; }
+.negotiator li { margin: .25rem 0; color: var(--muted); font-size: 12px; }
+.negotiator ul { margin: .4rem 0; padding-left: 1.1rem; }
+.negotiator-playbook { color: var(--muted); }
+.trade-stats h2 { overflow-wrap: anywhere; }
+.trade-stats dd { font-variant-numeric: tabular-nums; }
+.trade-stats dd[data-sign=positive] { color: var(--mint); }
+.trade-stats dd[data-sign=negative] { color: #fb8296; }
+.trade-stats .scan-warning { color: var(--warning); }
+.capture-bar { height: 10px; overflow: hidden; border-radius: 5px; background: linear-gradient(90deg, #94a3b822 50%, #10b98133 50% 75%, #10b98155 75%); }
+.capture-bar i { display: block; height: 100%; background: #5eead4aa; }
+.capture-bar[data-zone="50"] i, .capture-bar[data-zone="75"] i { background: var(--mint); }
+.capture-scale { position: relative; height: 1.2rem; color: var(--muted); font-size: 12px; }
+.capture-scale span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.capture-scale span:nth-child(1) { left: 0; transform: none; }
+.capture-scale span:nth-child(2) { left: 50%; }
+.capture-scale span:nth-child(3) { left: 75%; }
+.capture-scale span:nth-child(4) { left: 100%; transform: translateX(-100%); }
+.trade-stats-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.trade-stats-actions button { flex: 1 1 12rem; }
+.roll-list { display: grid; gap: .5rem; margin: .6rem 0; padding: 0; list-style: none; }
+.roll-list li { display: grid; gap: .15rem; padding-top: .5rem; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.roll-list strong { font-weight: 600; }
+.roll-list span { color: var(--muted); }
+.trade-stats-form :is(input, select) { width: 100%; box-sizing: border-box; }
+.wheel-open-legs { display: grid; gap: .4rem; }
+.wheel-open-legs > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; font-variant-numeric: tabular-nums; }

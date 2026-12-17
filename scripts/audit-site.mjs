@@ -46,6 +46,7 @@ const api=(route,q)=>{
           dataFreshness:{balancesAsOf:syncedAt,positionsAsOf:new Date(Date.now()-86400000).toISOString()}},
       positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:dayChange == null ? 100 : 350,averageCost:48,marketValue:5500},
         ...(figr ? [{kind:'equity',ticker:'FIGR',currency:'USD',quantity:200,averageCost:25,marketValue:5438}] : []),
+        ...(figr?.short ? [{kind:'option',ticker:'FIGR',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:29,expiration:dates[0],averageCost:1.2,marketValue:-100}] : []),
         ...(dayChange == null ? [] : [{kind:'option',ticker:'NVDA',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:65,expiration:dates[1],marketValue:-100,averageCost:1}])],
       balances:[{currency:'USD',netValue:6641.68,cash:10000,buyingPower:10000}]},
       // A separate account holds the short put so it does not consume the fixture account's cash-secured capacity.
@@ -68,6 +69,8 @@ const api=(route,q)=>{
       // Server-side source filter and one entry per page, so the audit exercises Load more.
       const source=q.get('source')??'all',start=Number(q.get('cursor')??0);
       journalQueries.push(Object.fromEntries(q));
+      if(figr?.short)return {data:{entries:[{...journalFixture[0],id:'33333333-3333-4333-8333-333333333333',source:'broker',ticker:'FIGR',strategy:'Covered call',
+        trade:{...journalFixture[0].trade,ticker:'FIGR',side:'CALL',action:'Sold to open',strike:29,expiration:dates[0],price:1.2}}],hasMore:false,nextCursor:null,summary:{total:1,auto:1,manual:0,closed:0,wins:0,netCents:0}}};
       const rows=journalFixture.filter(e=>source==='all'||(source==='manual')===(e.source==='manual'));
       if(q.get('sort')==='date_asc'||q.get('sort')==='ticker_asc')rows.reverse(); // AAPL (12-10) before NVDA (12-11)
       const hasMore=start+1<rows.length;
@@ -109,7 +112,10 @@ const api=(route,q)=>{
       }
       return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
-    case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[{
+    case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[...(figr?.short?[{
+      id:'short',accountId:'fixture',account:{name:'Test USD',number:'****8855'},ticker:'FIGR',currency:'USD',status:'call_open',netPremium:120,capital:5000,
+      shares:200,tracked:true,positionsMatch:true,rolledContracts:0,openOptions:[{kind:'CALL',strike:29,expiration:dates[0],multiplier:100,contracts:1}],startedAt:'2026-11-02T15:00:00Z',closedAt:null
+    }]:[]),{
       id:'historical',accountId:'fixture',account:{name:'Test USD'},ticker:'TEST',currency:'USD',status:'put_closed',netPremium:-30,capital:5000,
       shares:0,tracked:false,rolledContracts:0,openOptions:[],startedAt:'2026-01-05T18:00:00Z',closedAt:'2026-01-15T18:00:00Z'
     },{
@@ -323,7 +329,7 @@ try{
   await until("document.querySelector('#rh-connect').closest('details').open");
   await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-holdings').value='NVDA';document.querySelector('#wheel-holdings').dispatchEvent(new Event('change'))");
   await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for NVDA')");
-  assert.equal(await evaluate("document.querySelector('#wheel-terminal-controls input[type=number]').value"),'48');
+  assert.equal(await evaluate("document.querySelector('#wheel-cost-basis').value"),'48');
   report.checks.push(step);
   step='Synced USD equity, account collateral and manual SnapTrade pull';
   await until("document.querySelector('#account-net').textContent==='$6,082.00' && document.querySelector('#account-cycles').textContent==='1'");
@@ -453,8 +459,12 @@ try{
   await closeDrawer();await until("!"+scanDrawer);
   await evaluate("document.querySelector('#csp-workspace tbody tr').cells[2].click()");await until(scanDrawer+"?.textContent.includes('AAPL $50 Put')");await closeDrawer();
   await verifyScannerTable('#csp-workspace',step);report.checks.push(step);
-  const values=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>row.cells[2].textContent)");
-  assert.deepEqual(values,['5.00%5.0% / 30d','5.00%10.0% / 30d']);
+  const returns=()=>evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>row.cells[2].textContent)");
+  assert.deepEqual(await returns(),['5.00%5.0% / 30d','5.20%10.4% / 30d'],'target pricing by default');
+  assert.match(await evaluate("document.querySelectorAll('#csp-workspace tbody tr')[1].innerText"),/\$2\.60 \/ sh · bid \$2\.50/,'a target never hides the bid');
+  await evaluate("document.querySelector('#csp-workspace [data-pricing=bid]').click()");
+  assert.deepEqual(await returns(),['5.00%5.0% / 30d','5.00%10.0% / 30d'],'bid pricing, same ranking');
+  await evaluate("document.querySelector('#csp-workspace [data-pricing=target]').click()");
   const before=chainRequests;
   step='Autopilot routes a CSP request to the same winner';await evaluate("document.querySelector('#scanner-autopilot input').value='Find the best CSP on AAPL for my 5–10% monthly target';document.querySelector('#scanner-autopilot form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");assert.equal(await evaluate(winnerText),winner);assert.ok(chainRequests>before);report.checks.push(step);
   step='Compare two tickers and inspect their contract tradeoff';
@@ -646,7 +656,7 @@ try{
     assert.ok(date,'verdict shows an expiration and day count');
     assert.equal(await evaluate("document.querySelector('#lab-expirations [data-expiration=\""+date+"\"] span')?.textContent"),days+' DTE');
   }
-  await evaluate("const basis=document.querySelector('#wheel-terminal-controls input[type=number]');basis.value='50';basis.dispatchEvent(new Event('input'))");
+  await evaluate("const basis=document.querySelector('#wheel-cost-basis');basis.value='50';basis.dispatchEvent(new Event('input'))");
   await until("document.querySelector('.wheel-playbook').textContent.includes('Using your cost basis of $50.00') && document.querySelector('.wheel-ceiling-medium').textContent.includes('$47.25')");
   await renderCheck(step);
   report.checks.push(step);
@@ -688,7 +698,7 @@ try{
   await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Sell CC NVDA\"]').click()");
   await until("document.querySelector('.position-drawer').open");
   await evaluate("document.querySelector('.position-drawer .button-primary').click()");
-  await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-terminal-controls input[type=number]').value==='48'");
+  await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-cost-basis').value==='48'");
   report.checks.push(step);
   step='Manage a short option: 50% take-profit and 21 DTE alerts prefilled';
   await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Manage AMD\"]').click()");
@@ -843,8 +853,8 @@ try{
   }
   await evaluate("document.querySelector('#wheel-cat-cc').click()");
   assert.equal(await evaluate("document.querySelector('#wheel-holding').textContent"),'200 sh · 2 CCs available · Basis $25.00');
-  assert.equal(await evaluate("document.querySelector('#wheel-terminal-controls input[type=number]').value"),'25','cost basis from the synced lot');
-  await evaluate("{const i=document.querySelector('#wheel-terminal-controls input[type=number]');i.value='1';i.dispatchEvent(new Event('input'))}");
+  assert.equal(await evaluate("document.querySelector('#wheel-cost-basis').value"),'25','cost basis from the synced lot');
+  await evaluate("{const i=document.querySelector('#wheel-cost-basis');i.value='1';i.dispatchEvent(new Event('input'))}");
   assert.match(await evaluate(picksCard+".textContent"),/Strikes below your \$25\.00 basis are excluded/,'typed basis cannot lower the synced floor');
   assert.equal(await evaluate("sessionStorage.getItem('options-lab.strategy-view')"),'payoff','sub-tab kept for the session');
   report.checks.push(step);
@@ -860,6 +870,80 @@ try{
   await evaluate("document.querySelector('.relax-wheel').click()");
   await until(picksCard+".textContent.includes('Best available') && "+picksCard+".textContent.includes('Relaxed filters') && "+picksCard+".querySelector('.review-wheel')");
   await renderCheck(step+' · relaxed');
+  report.checks.push(step);
+  step='Price negotiator: chips, stepper, clamped input and the Bid / Target pricing toggle';
+  figr={};
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  await until("document.querySelector('#wheel-holdings option[value=FIGR]')");
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#lab-symbol').value='FIGR';document.querySelector('#lab-symbol-form').requestSubmit();document.querySelector('#wheel-cat-cc').click()");
+  await tabTo('picks');
+  await until(picksCard+".textContent.includes('Best covered call for FIGR') && "+picksCard+".textContent.includes('2 of 2 listed expirations checked') && "+picksCard+".querySelector('details[data-panel=price]')!==null");
+  const creditBox="document.querySelectorAll('#wheel-best-card .wheel-stat-box')[1].innerText";
+  const pickPrices=(await evaluate("document.querySelector('#wheel-best-card details[data-panel=price] summary').textContent")).match(/[\d.]+/g).map(Number);
+  const shownCredit=async()=>Number((await evaluate(creditBox)).split('$').pop().replace(',',''));
+  assert.equal(await shownCredit(),Math.round(pickPrices[1]*100),'target pricing by default');
+  await evaluate("document.querySelector('.wheel-terminal-bar [data-pricing=bid], #panel-strategy [data-pricing=bid]').click()");
+  assert.equal(await shownCredit(),Math.round(pickPrices[0]*100),'bid pricing');
+  await evaluate("document.querySelector('#panel-strategy [data-pricing=target]').click();document.querySelector('#wheel-best-card details[data-panel=price]').open=true");
+  await renderCheck(step+' · inline');
+  await evaluate(picksCard+".querySelector('.negotiator [data-price=stretch]').click()");
+  const stretch=Number(await evaluate(picksCard+".querySelector('.negotiator input[type=number]').value"));
+  assert.ok(stretch>=pickPrices[1]);assert.equal(await shownCredit(),Math.round(stretch*100),'the pick follows the chosen price');
+  await evaluate(picksCard+".querySelector('.review-wheel').click()");
+  const deal="document.querySelector('dialog.contract-review[open] .negotiator')";
+  await until(deal+"!==null");
+  assert.equal(Number(await evaluate(deal+".querySelector('input[type=number]').value")),stretch,'the ticket opens at the chosen price');
+  const typed=async value=>{await evaluate("{const e="+deal+".querySelector('input[type=number]');e.value="+value+";e.dispatchEvent(new Event('change'))}");return Number(await evaluate(deal+".querySelector('input[type=number]').value"));};
+  const high=await typed(999),low=await typed(.001);
+  assert.ok(low===pickPrices[0]&&high>=stretch,'typed prices stay inside the quote');
+  await evaluate(deal+".querySelector('[aria-label=\"Raise the limit one tick\"]').click()");
+  assert.ok(Number(await evaluate(deal+".querySelector('input[type=number]').value"))>low,'one tick up');
+  assert.match(await evaluate(deal+".innerText"),/\+\$[\d.]+ \(\+\d+% vs Bid\)/);
+  await renderCheck(step+' · ticket');
+  await evaluate("document.querySelector('dialog.contract-review[open]').close()");
+  report.checks.push(step);
+  step='Live trade stats: Overview, Wheel Ledger, Journal, chart lines, roll preview and inspect link';
+  figr={short:true};
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  const statsDrawer="document.querySelector('dialog.trade-stats[open]')", statsReady=()=>until(statsDrawer+"?.dataset.state==='ready'");
+  const statsButtons="[...document.querySelectorAll('#broker-tables button')].filter(b=>b.textContent==='Stats'&&/FIGR/.test(b.ariaLabel))";
+  await until(statsButtons+".length===1");
+  await evaluate(statsButtons+"[0].click()");
+  await statsReady();
+  const statsText=await evaluate(statsDrawer+".innerText");
+  assert.match(statsText,/Synced position/);assert.match(statsText,/average cost of \$25\.00/);assert.match(statsText,/Est\. Δ/);
+  assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=entry]').textContent"),'$120.00');
+  assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=breakeven]').textContent"),'$23.80');
+  assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=max-profit]').textContent"),'$520.00');
+  assert.ok(await evaluate("[..."+statsDrawer+".querySelectorAll('.capture-scale span')].every(e=>e.offsetHeight<24)"),'scale labels stay on one line');
+  await renderCheck(step+' · drawer');
+  await evaluate("[..."+statsDrawer+".querySelectorAll('button')].find(b=>b.textContent==='Preview Roll Candidates').click()");
+  await until(statsDrawer+".querySelector('.roll-list li')");
+  await renderCheck(step+' · rolls');
+  await evaluate("[..."+statsDrawer+".querySelectorAll('button')].find(b=>b.textContent.startsWith('Open Chart')).click()");
+  await until("document.querySelector('#market-symbol').textContent==='FIGR' && document.querySelector('#market-card .trading-chart')?.dataset.strikes==='29.00 23.80'");
+  await evaluate("document.querySelector('#market-hide').click()");
+  for(const [tab,selector] of [['wheel','.wheel-open-legs button'],['journal','.journal-card .builder-actions button']]){
+    await evaluate("document.querySelector('#tab-"+tab+"').click()");
+    const find="[...document.querySelectorAll('"+selector+"')].find(b=>b.textContent==='Stats')";
+    await until(find+"?.disabled===false");
+    await renderCheck(step+' · '+tab);
+    await evaluate(find+".click()");
+    await statsReady();
+    assert.match(await evaluate(statsDrawer+".innerText"),/FIGR \$29\.00 Call[^]*Synced position|Synced position[^]*FIGR \$29\.00 Call/);
+    await evaluate(statsDrawer+".close()");
+  }
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin+'/?inspectTrade=FIGR:'+dates[1]+':31:C:0.45'});
+  await statsReady();
+  assert.match(await evaluate(statsDrawer+".innerText"),/Manual \/ Unsynced Preview/);
+  assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=entry]').textContent"),'$45.00');
+  await evaluate("[..."+statsDrawer+".querySelectorAll('button')].find(b=>b.textContent==='Inspect Any Trade').click()");
+  await until(statsDrawer+"?.querySelector('form')");
+  await renderCheck(step+' · form');
+  await evaluate(statsDrawer+".close()");
   figr=null;
   report.checks.push(step);
   step='Direct #paper load opens the Paper workspace and mode';
@@ -1051,7 +1135,7 @@ try{
   await until("document.querySelector('#research-csp tbody')?.textContent.includes('Fits cash · 2x')");
   await evaluate("document.querySelector('#research-csp tbody button').click()");await until(scanDrawer);
   assert.match(await evaluate(scanDrawer+".textContent"),/Broker snapshot as of .+Stale\. Sync before relying on capacity/);
-  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5\.00%10\.0% \/ 30d.*Top Pick/);
+  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5\.20%10\.4% \/ 30d.*Top Pick/);
   await closeDrawer();await verifyScannerTable('#research-csp',step);
   report.checks.push(step);
   await verifyScannerFreshness('#research-csp');

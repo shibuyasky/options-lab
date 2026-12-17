@@ -4,6 +4,7 @@ import {symbolName} from './tickerSuggest.js';
 import {closeReviewUntil, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {wheelScore, spreadPct} from './components/wheelScore.js';
 import {feedTimes} from './components/wheelTerminal.js';
+import {priceNegotiator, targetPrice} from './components/priceNegotiator.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
 const greeks = r => [[r.deltaSource === 'estimated_bs' ? 'Est. Δ (Black-Scholes)' : 'Delta',format(r.delta)], ['Theta',format(r.theta)],
@@ -28,7 +29,7 @@ export function decisionPanel(r,account,dte = r.dte,{strip = false} = {}) {
   const panel = node('div',undefined,'decision-panel');
   const chip = (text,extra = '') => node('span',text,('chip '+extra).trim());
   const source = r.source === 'simulated' ? 'Modeled · ' : r.lastClose ? 'Last close · ' : '';
-  if (!strip) panel.append(node('strong',percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Score '+score+'/100'));
+  if (!strip) panel.append(node('strong','At the bid · '+percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Score '+score+'/100'));
   if (r.source === 'simulated') panel.append(chip('IV Rank unknown · Practice gate'));
   panel.append(chip('Capital committed '+(impact ? percent(impact.allocation) : '· Paper only')),
     chip('Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' ('+percent(spread)+' of mid)')),
@@ -156,8 +157,12 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     selectTicker(row.ticker);
     const r = selection.select(row);
     const put = r.kind === 'PUT', dte = calendarDays(r.expiration, Date.now());
-    const {credit, reserve, remaining, payoff, basis} = reviewValues(r,account);
     const contracts = r.contracts ?? 1, shares = contracts*100+' shares';
+    // Paper starts at the bid, which fills at once. Live starts at the suggested target, because nothing is ordered here.
+    let limit = r.limit ?? (account.trades ? r.bid : targetPrice(r));
+    const {basis} = reviewValues(r,account);
+    const negotiator = priceNegotiator({...r,dte,contracts,avgCostBasis:basis ?? r.heldBasis},{price:limit,onPrice(price){limit=price;draw();}});
+    limit = negotiator.price ?? r.bid;
     const title = node('h2',r.ticker+' · '+(put ? 'Sell Put' : 'Covered Call')+' '+money(r.strike));
     title.id = 'review-title';
     const close = node('button','×','review-close');
@@ -170,7 +175,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
     if (r.reviewOnly) header.append(node('strong', (r.repair ? 'Repair call · ' : '') +
       (r.watch ? 'Watchlist · needs 100 sh' : r.needsCoverage ? 'Requires 100 free shares' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
-    const preview = node('section',undefined,'review-payoff');
+    const terms = node('div'), preview = node('section',undefined,'review-payoff');
     const slider = node('input');
     slider.type = 'range';
     slider.min = -30;
@@ -178,6 +183,10 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     slider.value = 0;
     slider.setAttribute('aria-label','Underlying change at expiration, percent');
     const output = node('output');
+    const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
+    // Every dollar figure follows the chosen limit. Eligibility and the panel below keep the bid.
+    function draw() {
+    const {credit, reserve, remaining, payoff} = reviewValues({...r,bid:limit},account);
     const plot = payoffPlot(r.spot,payoff);
     slider.oninput = () => {
       plot.move(Number(slider.value)+30);
@@ -186,12 +195,17 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
       slider.setAttribute('aria-valuetext',output.textContent);
     };
     slider.oninput();
-    const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
-    preview.append(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
+    terms.replaceChildren(metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit at '+money(limit),money(credit)],
+      ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
+      [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*limit)],
+      ...greeks(r)]));
+    preview.replaceChildren(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
       metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',(put ? 'Buy ' : 'Sell ')+shares],
         ['Total shares after assignment',r.watch || r.needsCoverage ? 'Requires shares' : owned+(put ? 1 : -1)*contracts*100],
         ['Remaining available cash',Number.isFinite(remaining) ? money(remaining) : 'Paper only'],['Spot',money(r.spot)]]));
-    if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-r.bid)));
+    if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-limit)));
+    }
+    draw();
     const message = node('p');
     message.setAttribute('role','status');
     const full = node('button','Full chain'), confirm = node('button','Confirm paper trade','button-primary');
@@ -207,7 +221,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     expiry = watchQuote(r,badge,confirm,message);
     confirm.onclick = () => {
       if (!dialog.open) return;
-      if (!selection.confirm(r, row => fill(row,origin))) {
+      if (!selection.confirm(r, row => fill(row,origin,limit))) {
         confirm.disabled = true;
         message.textContent = 'Quote, eligibility or coverage changed. Rescan before trading.';
         return;
@@ -218,17 +232,15 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     actions.append(full,confirm);
     const times = node('small','Stock / option · '+feedTimes(r.asOf,r.quoteAt));
     times.title = 'Stock '+(r.asOf ?? '—')+' · Option '+(r.quoteAt ?? '—');
-    dialog.replaceChildren(header,metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit',money(credit)],
-      ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
-      [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*r.bid)],
-      ...greeks(r)]),decisionPanel(r,account,dte),preview,times,message,actions);
+    if (account.trades) negotiator.root.append(node('small','Paper fills at the limit you choose. The bid is the only price someone is offering now; a real order at a higher limit may wait or never fill.'));
+    dialog.replaceChildren(header,negotiator.root,terms,decisionPanel(r,account,dte),preview,times,message,actions);
     if (account.trades) {
       const {count,reason}=sizeContracts(r,account);
       const controls=node('div',undefined,'desk-actions');
       const step=(label,n)=>{
         const button=node('button',label);
         button.disabled=n<1 || (n>contracts && !eligible({...r,contracts:n}));
-        button.onclick=()=>open({...r,contracts:n},account,origin);
+        button.onclick=()=>open({...r,contracts:n,limit},account,origin);
         return button;
       };
       controls.append(step('−',contracts-1),node('strong',contracts+' contracts'),step('+',contracts+1),

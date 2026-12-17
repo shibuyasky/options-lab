@@ -10,6 +10,7 @@ import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/whee
 import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
 import {alignStrike,feedTimes} from './components/wheelTerminal.js';
 import {decisionMetrics} from './portfolioImpact.js';
+import {snapPrice} from './components/spreadNegotiator.js';
 
 // Tickers the practice model prices; an empty paper account scans these for cash-secured puts.
 export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
@@ -36,6 +37,13 @@ function ticketDelta(r) {
 }
 const modeName = r => r.source === 'simulated' ? 'Practice model · Simulated Quote · modeled Δ' :
   r.lastClose ? 'Market Closed · Last Close ' + r.closeAt + ' · ' + r.provider + ' · reported Δ' : r.provider + ' · reported Δ';
+
+/** Eligibility is judged on the real bid first. A chosen limit must then be a tradable price inside the quote. */
+export function negotiatedFill(trade, limit) {
+  const price = limit ?? trade.bid;
+  if (limit !== undefined && snapPrice(limit,trade.bid,trade.ask) !== limit) return null;
+  return {...trade,bid:price,limit:price,quotedBid:trade.bid};
+}
 
 // This sandbox never changes a contract's provenance or the market screener's eligibility.
 export function checkPaper(row, account, now = Date.now()) {
@@ -157,8 +165,8 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   let controller, refreshDecisions;
   const eligible = row => !row.reviewOnly && active() && (source.value === 'reported') === (row.source !== 'simulated') &&
     checkPaper(row,paper.snapshot());
-  const review = createReview({selectTicker, inspect, eligible, fill(row, origin) {
-    const trade = eligible(row);
+  const review = createReview({selectTicker, inspect, eligible, fill(row, origin, limit) {
+    const checked = eligible(row), trade = checked && negotiatedFill(checked,limit);
     if (!trade || origin?.signal.aborted) return false;
     trade.id = 'P-' + (paper.snapshot().journal.length + 1);
     trade.opened = marketDay(Date.now());
@@ -174,7 +182,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     render();
     selectedButton.hidden = true;
     showPaper();
-    feedback(notice,trade.id + ' · ' + label(trade) + ' filled. Manage alerts in Paper Wheel.');
+    feedback(notice,trade.id + ' · ' + label(trade) + ' filled at ' + money(trade.bid) + (trade.bid > trade.quotedBid ? ' (your simulated limit; the bid was ' + money(trade.quotedBid) + ')' : '') + '. Manage alerts in Paper Wheel.');
     return true;
   }});
   const cockpit = setupManagement(paper,api,active,render,ticker=>{

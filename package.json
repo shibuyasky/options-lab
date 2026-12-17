@@ -15,6 +15,8 @@
     "audit:mobile": "node scripts/audit-site.mjs --mobile",
     "agent:watch-figr": "node scripts/agents/watch-figr-cc-agent.mjs --headed --slowmo 550",
     "agent:watch-figr:headless": "node scripts/agents/watch-figr-cc-agent.mjs --headless",
+    "agent:watch-live-trade": "node scripts/agents/watch-live-trade-agent.mjs --headed --slowmo 550 --symbol FIGR --expiry 2026-12-24 --strike 29 --type call --credit 0.45",
+    "agent:watch-live-trade:headless": "node scripts/agents/watch-live-trade-agent.mjs --headless --symbol FIGR --expiry 2026-12-24 --strike 29 --type call --credit 0.45",
     "typecheck": "tsc --noEmit",
     "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
     "dev:vercel": "vercel dev",

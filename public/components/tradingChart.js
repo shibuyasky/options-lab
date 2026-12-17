@@ -285,8 +285,17 @@ export function createTradingChart({fetchBars, move, trades = () => [], strikes 
         axisLabelVisible:true,title:(projection.modeled?'Model ':'')+(sign===1?'+':'−')+'1σ '+projection.expiration
       }));
     }
-    if (on.strikes && symbol) for (const s of strikes(symbol)) {
-      if (Number.isFinite(s.price)) priceLines.push(main.createPriceLine({price: s.price, color: '#fbbf24', lineWidth: 1,
+    const strikeLines = on.strikes && symbol ? strikes(symbol).filter(s => Number.isFinite(s.price)) : [];
+    root.dataset.strikes = strikeLines.map(s => s.price.toFixed(2)).join(' ');
+    // Keep nearby strike lines on screen. One far from the price is left off the scale so it cannot flatten the candles.
+    const visible = strikeLines.map(s => s.price).filter(p => Math.abs(p / price - 1) <= .2);
+    if (visible.length) main.applyOptions({autoscaleInfoProvider: original => {
+      const info = original();
+      if (info?.priceRange) info.priceRange = {minValue: Math.min(info.priceRange.minValue, ...visible), maxValue: Math.max(info.priceRange.maxValue, ...visible)};
+      return info;
+    }});
+    for (const s of strikeLines) {
+      priceLines.push(main.createPriceLine({price: s.price, color: '#fbbf24', lineWidth: 1,
         lineStyle: LineStyle.SparseDotted, axisLabelVisible: true, title: s.title}));
     }
     aligned = alignTradeMarkers(on.trades && symbol ? trades(symbol) : [], bars);

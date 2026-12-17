@@ -7,6 +7,7 @@ import {chainContract,cspCash,defaults,efficiencyPick,estimatedDelta,MAX_DELTA,p
 import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
 import {MAX_TICKERS,tickerChips} from './tickerChips.js';
 import {accountLabel} from './formatters.js';
+import {pricedAt,priceNote,pricingToggle,targetPrice} from './components/priceNegotiator.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
 const dollars = n => Number.isFinite(n) ? money(n) : 'Unknown';
@@ -58,7 +59,7 @@ const FILTERS=[['low','Min target %',{min:0,step:'any'}],['high','Max target %',
 // [title, sort value, cell lines, alignment, help]
 const TABLE=[
   ['Contract',r=>r.ticker+keyOf(r),r=>[contractTitle(r),dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · '+r.dte+'d']],
-  ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.bid)+' / sh'],'number','Cash collected at the bid, before fees'],
+  ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.limit)+' / sh'+(r.limit>r.bid?' · bid '+dollars(r.bid):'')],'number','Cash collected at the price set by Pricing, before fees. A target is a limit to try, not a guaranteed fill.'],
   ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
   ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
@@ -72,6 +73,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   const badgeOf=r=>{const {text,tone,title}=quoteBadge(r);return toned([text,tone],title);};
   const inputs={};
   let strategy='AUTO',accounts=[],synced=null,raw=null,loaded=null,rows=[],selected=[],opened='',sort=null,showRejected=false,showAll=false,restore=null;
+  let pricing='target';
   let active,expiryTimer,generation=0,prices=new Map(),pricesAt=0,pricesFor='',history=new Map(),historyRequest;
 
   // Portfolio import bar
@@ -103,7 +105,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     input.dataset.filter=key;input.oninput=markPresets;input.onchange=()=>{restore=null;applyFilters();};inputs[key]=input;
   };
   addFilter(second,'maxDelta','Max absolute delta',{min:.05,max:MAX_DELTA,step:.05});
-  second.append(deltas,windows);
+  second.append(deltas,windows,pricingToggle(pricing,value=>{pricing=value;if(raw)render();}));
   field(second,'Account',account).parentElement.classList.add('scan-account');
   const advanced=node('details',undefined,'scan-advanced'),settings=node('div',undefined,'builder-fields');
   for(const [key,label,attributes] of FILTERS)addFilter(settings,key,label,attributes);
@@ -121,7 +123,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const symbols=[...history.values()].sort((a,b)=>b.total-a.total||a.ticker.localeCompare(b.ticker)).slice(0,MAX_TICKERS);
     void run(symbols.map(s=>({ticker:s.ticker,kind:'PUT'})));
   });
-  notes.append(node('summary','Ranking notes and trade history'),summary,decision,historyNote,scanHistory);
+  notes.append(node('summary','Ranking notes (at the bid) and trade history'),summary,decision,historyNote,scanHistory);
   const manual=node('details',undefined,'scan-manual'), csv=node('textarea'), reviewed=node('input'), apply=button('Analyze reviewed rows',()=>{
     try{
       if(!reviewed.checked)throw Error('Review and confirm the snapshot first.');
@@ -223,6 +225,8 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     snapshot.title=source;
   }
 
+  /** The contract with its credit and yields at the chosen pricing. Ranking, filters and the target verdict stay on the bid. */
+  const shownAt=r=>pricedAt(r,pricing==='bid'?r.bid:targetPrice(r));
   /** [text, tone]: how the strike sits against the user's cost, or a put's breakeven. */
   function basisText(r){
     if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?[dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below','']:['Unknown',''];
@@ -247,7 +251,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   }
   function renderCards(matches){
     // Best contract per ticker first, then the next ranked ones. What the account can open goes ahead of what it cannot.
-    const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(r=>({r,open:opening(r)}));
+    const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(shownAt).map(r=>({r,open:opening(r)}));
     const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
     cards.replaceChildren(...top.map(({r,open},i)=>{
       const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
@@ -260,8 +264,8 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
       spread.append(meter,' '+liquidity(r.spread)[0]+' · '+pct(r.spread));
       const list=node('dl');
       list.append(metric('Max contracts',open.label),
-        count?metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'):
-          metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.bid)+' × 100, before fees'),
+        count?metric('Est. total credit',dollars(r.premium*count),dollars(r.limit)+' × 100 × '+plural(count,'contract')+', before fees. '+priceNote(r)):
+          metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.limit)+' × 100, before fees. '+priceNote(r)),
         metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(estimatedDelta(r)?'. Delta is modeled from the feed’s implied volatility.':'')),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
@@ -301,7 +305,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     renderNotes();
     renderCards(matches);
     const accountsNow=chosen(),column=sort&&TABLE.find(([title])=>title===sort.key);
-    const placed=pool.map(r=>({...r,at:position(r,accountsNow)}));
+    const placed=pool.map(shownAt).map(r=>({...r,at:position(r,accountsNow)}));
     const data=column?sortRows(placed,column[1],sort.dir):placed, shown=showAll?data:data.slice(0,PAGE_ROWS);
     const table=node('table'),head=table.createTHead().insertRow();
     table.setAttribute('aria-label','Ranked contracts');
@@ -327,7 +331,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
       box.onchange=()=>{selected=box.checked?[...selected,key]:selected.filter(x=>x!==key);render();output.querySelectorAll('tbody input')[index]?.focus({preventScroll:true});if(selected.length===2)compare.scrollIntoView({block:'nearest'});};
       TABLE.forEach(([title,,lines,align],i)=>{
         const cell=tr.insertCell(),stack=node('div',undefined,'scan-cell'),[main,note]=lines(r);
-        cell.dataset.label=title;if(align)cell.dataset.align=align;
+        cell.dataset.label=title;if(align)cell.dataset.align=align;if(i===1||i===2)cell.title=priceNote(r);
         stack.append(node('strong',main),...(note?[node('small',note)]:[]));
         if(i===0){const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
         else cell.append(stack);
@@ -349,7 +353,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     renderCompare();
   }
   function renderCompare(){
-    const pair=selected.map(key=>rows.find(r=>keyOf(r)===key));
+    const pair=selected.map(key=>rows.find(r=>keyOf(r)===key)).map(r=>r&&shownAt(r));
     compare.hidden=!pair.length;
     if(pair.length<2){compare.replaceChildren(...pair.map(r=>node('p',r.ticker+' '+contractName(r)+' selected. Tick a second row to compare.')));return;}
     // [label, value, format, better: 1 = higher, -1 = lower, 0 = neither]
@@ -374,7 +378,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}).map(row=>({...row,basis:basis.get(row.ticker) ?? null})),v,now);
     selected=selected.filter(key=>rows.some(r=>keyOf(r)===key));
     renderDiagnosis(v);render();
-    if(details.isOpen)details.refresh(rows.find(r=>keyOf(r)===opened));
+    if(details.isOpen){const row=rows.find(r=>keyOf(r)===opened);details.refresh(row&&shownAt(row));}
     const next=rows.reduce((min,row)=>Math.min(min,row.freshUntil ?? Infinity),Infinity);
     if(Number.isFinite(next)){
       const id=generation;

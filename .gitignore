@@ -30,3 +30,6 @@ final-gemini-review.md
 
 # Python bytecode (scripts/backtest)
 __pycache__/
+
+# Signed-in browser profile of the live-trade agent
+.playwright-live-agent-profile/

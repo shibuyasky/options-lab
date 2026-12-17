@@ -2,10 +2,11 @@
 import {quoteBadge} from './csp.js';
 import {wholeMoney} from './scannerPortfolio.js';
 import {dateLabel, money, node, number} from './ui.js';
+import {pricedAt, priceNegotiator} from './components/priceNegotiator.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2) + '%' : '—';
 export const contractTitle = r => r.ticker + ' ' + wholeMoney(r.strike) + (r.kind === 'CALL' ? ' Call' : ' Put');
-export const breakeven = r => r.bid == null ? null : (r.kind === 'CALL' ? r.spot : r.strike) - r.bid;
+export const breakeven = r => r.bid == null ? null : (r.kind === 'CALL' ? r.spot : r.strike) - (r.limit ?? r.bid);
 
 /** One pill per contract. A row that cannot be picked never shows a target verdict. */
 export function statusPill(r) {
@@ -38,6 +39,7 @@ export function takeaway(r, basis = null) {
 
 /** actions(row) returns the footer buttons; context(row) returns {position, snapshot, history}. */
 export function createContractDetails({actions, context}) {
+  let current = null, picked = false;
   const dialog = node('dialog', undefined, 'contract-review scan-review');
   dialog.setAttribute('aria-label', 'Contract details');
   document.body.append(dialog);
@@ -56,17 +58,9 @@ export function createContractDetails({actions, context}) {
     section.append(node('h3', title), ...(items.length ? [list] : []), ...extra);
     return section;
   }
-  function render(r) {
+  /** The cards and buttons that depend on the chosen limit. */
+  function priced(r) {
     const {position: p, snapshot, history} = context(r), call = r.kind === 'CALL';
-    const close = node('button', '×', 'review-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Close contract details');
-    close.onclick = () => dialog.close();
-    const [status, tone] = statusPill(r), pill = node('span', status, 'badge');
-    pill.dataset.tone = tone;
-    const header = node('header');
-    header.append(close, pill, node('h2', contractTitle(r)), node('p', (call ? 'Covered call' : 'Cash-secured put') + ' · ' + dateLabel(r.expiration) + ' · ' + r.dte + (r.dte === 1 ? ' day' : ' days') + ' left'));
-
     const profit = card('Your Profit Upfront', [
       ['Credit collected', p.credit === null ? '—' : wholeMoney(p.credit) + (p.count > 1 ? ' (' + p.count + ' × ' + wholeMoney(r.premium) + ')' : '')],
       ['Return', pct(r.actual) + ' this trade' + (r.monthly === null ? '' : ' · ' + r.monthly.toFixed(1) + '% 30-day pace')],
@@ -80,7 +74,25 @@ export function createContractDetails({actions, context}) {
     ...(call && !p.owned ? [node('p', 'Assumes 100 shares at today’s price (' + wholeMoney(r.spot * 100) + ').')] : []),
     ...(history ? [node('p', 'Your past ' + r.ticker + ' puts: ' + history.closed + ' closed, ' + history.wins + ' gains, ' + history.losses + ' losses, ' + money(history.net) + ' net.')] : []),
     ...(snapshot ? [node('small', snapshot)] : []));
+    const footer = node('footer');
+    footer.append(...actions(r, () => dialog.close()));
+    return [profit, holdings, footer];
+  }
+  function render(r) {
+    const {position: p, snapshot} = context(r), call = r.kind === 'CALL';
+    const close = node('button', '×', 'review-close');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close contract details');
+    close.onclick = () => dialog.close();
+    const [status, tone] = statusPill(r), pill = node('span', status, 'badge');
+    pill.dataset.tone = tone;
+    const header = node('header');
+    header.append(close, pill, node('h2', contractTitle(r)), node('p', (call ? 'Covered call' : 'Cash-secured put') + ' · ' + dateLabel(r.expiration) + ' · ' + r.dte + (r.dte === 1 ? ' day' : ' days') + ' left'));
 
+    // The profit, upside and ticket follow the limit. The takeaway, filters and ranking keep the bid.
+    const negotiator = priceNegotiator({...r, kind: r.kind ?? 'PUT', avgCostBasis: p.basis}, {price: r.limit ?? r.bid, onPrice(price) { picked = true; current = pricedAt(r, price); draw(); }});
+    let shown = priced(current);
+    function draw() { const next = priced(current); shown.forEach((element, i) => element.replaceWith(next[i])); shown = next; }
     const {text, warnings} = takeaway(r, p.basis);
     const simple = card('Simple Takeaway', [], node('p', text, 'scan-takeaway'), ...warnings.map(warning => node('p', warning, 'scan-warning')));
 
@@ -92,14 +104,17 @@ export function createContractDetails({actions, context}) {
       node('p', 'Bid ' + money(r.bid) + ' · Ask ' + money(r.ask) + (r.iv > 0 ? ' · IV ' + (100 * r.iv).toFixed(0) + '%' : '')),
       ...(r.earnings ? [node('p', 'Earnings before expiration: ' + r.earnings)] : []), source);
 
-    const footer = node('footer');
-    footer.append(...actions(r, () => dialog.close()));
-    dialog.replaceChildren(header, profit, holdings, simple, market, footer);
+    const [profit, holdings, footer] = shown;
+    dialog.replaceChildren(header, negotiator.root, profit, holdings, simple, market, footer);
   }
+  const same = (a, b) => a && ['ticker', 'kind', 'expiration', 'strike'].every(key => a[key] === b[key]);
   return {
-    open(r) { render(r); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0; },
+    open(r) { current = r; picked = false; render(r); if (!dialog.open) dialog.showModal(); dialog.scrollTop = 0; },
     /** Redraws an open drawer after a re-rank, or closes it when its contract is gone. */
-    refresh(r) { if (dialog.open) { if (r) render(r); else dialog.close(); } },
+    refresh(r) { if (dialog.open) { if (!r) return dialog.close();
+      // A re-rank keeps the price the user picked while it still sits inside the new quote.
+      const kept = picked && same(current, r) && current.limit >= r.bid && current.limit <= r.ask ? pricedAt(r, current.limit) : r;
+      current = kept; render(kept); } },
     close() { if (dialog.open) dialog.close(); },
     get isOpen() { return dialog.open; },
   };

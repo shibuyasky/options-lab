@@ -23,7 +23,7 @@ export function ledgerKpis(data, now = Date.now()) {
       ? closed.reduce((total,c)=>total+c.netPremium,0) : null};
 }
 
-export function setupWheelTracker(api, onLedger = ()=>{}) {
+export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
   const refresh=document.getElementById('refresh-wheel');
   const status=document.getElementById('wheel-status');
   const results=document.getElementById('wheel-results');
@@ -146,7 +146,18 @@ export function setupWheelTracker(api, onLedger = ()=>{}) {
     trackCycle.setAttribute('aria-label', trackCycle.textContent + ' for ' + cycle.ticker + ' in ' + account);
     trackCycle.addEventListener('click', () =>
       run('PATCH', {accountId: cycle.accountId, cycleId: cycle.id, tracked: !cycle.tracked}, trackCycle));
-    item.append(stats, trackCycle);
+    const legs = node('div', undefined, 'wheel-open-legs');
+    if (onStats && cycle.tracked && !cycle.closedAt && cycle.currency === 'USD') for (const leg of cycle.openOptions ?? []) {
+      if (leg.multiplier !== 100) continue;
+      const line = node('div'), name = [leg.kind === 'CALL' ? 'Call' : 'Put', money(leg.strike), dateLabel(leg.expiration)].join(' · ');
+      const button = node('button', 'Stats');
+      button.type = 'button';
+      button.setAttribute('aria-label', 'Stats for ' + cycle.ticker + ' ' + name);
+      button.onclick = () => onStats({ticker: cycle.ticker, accountId: cycle.accountId, account, kind: leg.kind, strike: leg.strike, expiration: leg.expiration, contracts: leg.contracts});
+      line.append(node('span', name + ' · ' + leg.contracts + (leg.contracts === 1 ? ' contract' : ' contracts')), button);
+      legs.append(line);
+    }
+    item.append(stats, ...(legs.childElementCount ? [legs] : []), trackCycle);
     return item;
   }
 

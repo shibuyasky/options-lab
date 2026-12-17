@@ -22,6 +22,7 @@ import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
 import {tickerForm} from './tickerSuggest.js';
 import {parseTickers} from './tickerChips.js';
+import {createTradeStats, parseInspect, syncedTrade} from './components/tradeStatsDrawer.js';
 let portfolioConnected=false;
 // Signed-in state from the last session check. Paper hides the Live workspace, so its visibility cannot stand in for this.
 let sessionAuthenticated = false;
@@ -971,7 +972,7 @@ const strategyBuilder = setupStrategyBuilder(brokerApi);
 const wheelTracker = setupWheelTracker(brokerApi, ({active, realized}) => {
   document.getElementById('account-cycles').textContent = number(active);
   document.getElementById('account-premium').textContent = money(realized);
-});
+}, {onStats: openTradeStats});
 const tradeTicket = setupTradeTicket(brokerApi);
 const tabIcons = {
   portfolio: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
@@ -997,7 +998,7 @@ for (const [name, d] of Object.entries(tabIcons)) {
   icon.append(path);
   document.getElementById('tab-' + name).prepend(icon);
 }
-const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable);
+const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable, {onStats: openTradeStats});
 const scanner = setupScanner(brokerApi);
 // A stopped local connector must not block a scan: the server's delayed chain answers, and the badge names the feed that won.
 async function scannerApi(path, method, signal) {
@@ -1011,7 +1012,7 @@ const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
   onReview(row, {accountId, contracts}) {
     stagedGuardrail.clear();
     tradeTicket.prefill({ticker: row.ticker, strategy: row.kind === 'CALL' ? 'covered-call' : 'cash-secured-put', expiration: row.expiration,
-      contracts, strike: row.strike, limitPrice: row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ''}, accountId);
+      contracts, strike: row.strike, limitPrice: row.limit ?? row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ''}, accountId);
     const tab = document.getElementById('tab-ticket');
     tab.click();
     tab.focus();
@@ -1046,7 +1047,19 @@ function openAutopilotScan(input, label) {
 const positionDrawer = node('dialog', undefined, 'live-drawer position-drawer');
 positionDrawer.setAttribute('aria-labelledby', 'position-title');
 document.body.append(positionDrawer);
+let inspectedStrikes = null;
+const tradeStats = createTradeStats({api: scannerApi, lookup: trade => syncedTrade(syncedAccounts, trade), sync: () => syncBrokerage(), canSync: () => portfolioSyncAvailable,
+  openChart(ticker, lines) {
+    inspectedStrikes = {ticker, lines};
+    terminal.selectSymbol(ticker);
+    showMarketHome();
+    terminal.redrawChart();
+  }});
+function openTradeStats(trade) { void tradeStats.open(trade); }
 function inspectPosition(action, position) {
+  if (action === 'Inspect') return tradeStats.form();
+  if (action === 'Stats') return openTradeStats({ticker: position.ticker, accountId: position.accountId, account: position.account, kind: position.optionKind, strike: position.strike,
+    expiration: position.expiry, contracts: -position.units, entry: Math.abs(position.basis) || null});
   const {ticker, account, accountId, strike, expiry, optionKind, units, basis, currency, value} = position;
   const title = node('h2', action + ' · ' + ticker);
   title.id = 'position-title';
@@ -1233,7 +1246,8 @@ function paperChartTrades(ticker) {
   });
 }
 function paperChartStrikes(ticker) {
-  if (paperWorkspace.hidden) return [];
+  // Live has no strike list of its own: it shows the trade opened from the stats drawer.
+  if (paperWorkspace.hidden) return inspectedStrikes?.ticker === ticker ? inspectedStrikes.lines : [];
   return paper.snapshot().trades.filter(t => t.ticker === ticker).flatMap(t => [{price: t.strike, title: (t.kind === 'PUT' ? 'CSP ' : 'CC ') + t.strike},
     ...(t.kind === 'PUT' ? [{price: t.strike - t.bid, title: 'BE'}] : [])]);
 }
@@ -1365,4 +1379,6 @@ const ccAlerts = setupNotificationCenter({
 });
 paperSource.addEventListener('change', () => ccAlerts.update());
 document.getElementById('paper-reset').addEventListener('click', () => ccAlerts.update());
-initialize();
+// ?inspectTrade=FIGR:2026-12-24:29:C:0.45 opens the stats drawer for that contract once the session is known.
+const inspectLink = parseInspect(new URLSearchParams(location.search).get('inspectTrade'));
+void initialize().then(() => { if (inspectLink) openTradeStats(inspectLink); });

@@ -2,6 +2,7 @@ import {badge, busy, confirmAction, dateLabel, emptyState, feedback, journalSort
 import {checkMarketRules, describeMarketRule, marketAlertStore, marketConditions, readMarketRule} from './marketAlerts.js';
 import {backtestChart} from './backtestChart.js';
 import {createTradingChart} from './components/tradingChart.js';
+import {marketDay} from './components/optionMath.js';
 
 const byId = id => document.getElementById(id);
 const percent = new Intl.NumberFormat('en-US', {style: 'percent', maximumFractionDigits: 2});
@@ -277,7 +278,7 @@ function journalResult(entry) {
   return Number.isFinite(entry.trade?.realizedPnl) ? Math.round(entry.trade.realizedPnl * 100) : null;
 }
 
-function setupJournal(api) {
+function setupJournal(api, onStats) {
   const form = byId('journal-form');
   const fields = byId('journal-fields');
   const status = byId('journal-status');
@@ -478,6 +479,12 @@ function setupJournal(api) {
       });
     }, 'button-primary');
     controls.append(save);
+    // Only an unexpired short option can still be open. The drawer says when the last sync no longer lists it.
+    if (onStats && entry.source === 'broker' && trade?.action === 'Sold to open' && (trade.currency ?? 'USD') === 'USD' && trade.expiration >= marketDay(Date.now())) {
+      const stats = action('Stats', () => onStats({ticker: entry.ticker, kind: trade.side, strike: trade.strike, expiration: trade.expiration, contracts: trade.contracts, entry: trade.price}));
+      stats.setAttribute('aria-label', 'Stats for ' + entry.ticker + ' ' + money(trade.strike) + ' ' + dateLabel(trade.expiration));
+      controls.append(stats);
+    }
     if (!auto) controls.append(action('Edit', () => edit(entry)));
     controls.append(action('Delete', async () => {
       if (fields.disabled || !await confirmAction({title: auto ? 'Delete tracked trade?' : 'Delete trade note?',
@@ -668,11 +675,11 @@ function setupBacktest(api, table) {
   }};
 }
 
-export function setupWorkspaceTabs(api, table) {
+export function setupWorkspaceTabs(api, table, {onStats} = {}) {
   const tablist = document.querySelector('.workspace-tabs');
   const tabs = [...tablist.querySelectorAll('[role="tab"]')];
   const panels = tabs.map(tab => byId(tab.getAttribute('aria-controls')));
-  const tools = new Map([['tab-alerts', setupAlerts(api, table)], ['tab-journal', setupJournal(api)],
+  const tools = new Map([['tab-alerts', setupAlerts(api, table)], ['tab-journal', setupJournal(api, onStats)],
     ['tab-backtest', setupBacktest(api, table)]]);
   const mobile = matchMedia('(max-width: 760px)');
   const updateOrientation = () => tablist.setAttribute('aria-orientation', mobile.matches ? 'horizontal' : 'vertical');

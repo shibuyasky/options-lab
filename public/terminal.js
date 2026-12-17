@@ -474,5 +474,5 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
   }
 
   void poll();
-  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price};
+  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price, redrawChart: () => chart.redraw()};
 }

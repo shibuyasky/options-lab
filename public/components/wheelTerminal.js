@@ -4,6 +4,7 @@ import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTier, scoreTone} from './wheelScore.js';
 import {quoteBadge} from '../csp.js';
+import {pricedAt, priceNegotiator, priceNote, pricingToggle, targetPrice} from './priceNegotiator.js';
 import {qualified, renderStrikeLadder, shortDay} from './strikeLadder.js';
 import {contractPlan, copyText} from './tradePlan.js';
 import {ariaSort, nextSort, sortGlyph, sortRows} from './tableSort.js';
@@ -24,13 +25,14 @@ function stat(label, value) {
 
 /** What the strike means for the cost basis: calls against the entered cost, puts against the price paid if assigned. */
 function basisCheck(row, side, costBasis) {
-  if (side === 'PUT') return usd(row.strike - row.bid) + ' net if assigned';
+  if (side === 'PUT') return usd(row.strike - (row.limit ?? row.bid)) + ' net if assigned';
   if (!(costBasis > 0)) return 'Enter your cost basis';
   const gap = row.strike - costBasis;
   return (gap < 0 ? '−' : '+') + usd(Math.abs(gap)) + (gap < 0 ? ' below ' : ' above ') + usd(costBasis);
 }
 
-function bestPanel(title, row, side, chain, costBasis) {
+/** `limit` is the price shown; onLimit(price) keeps a price the user picked. The badge, score and rationale stay on the bid. */
+function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   const panel = node('section', undefined, 'wheel-verdict wheel-verdict-best');
   panel.setAttribute('aria-label', title);
   const header = node('header', undefined, 'wheel-best-header');
@@ -63,10 +65,20 @@ function bestPanel(title, row, side, chain, costBasis) {
   ring.title = ring.getAttribute('aria-label');
   header.append(badges, ring);
   const grid = node('div', undefined, 'wheel-best-grid');
-  grid.append(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'),
-    stat('Upfront credit', Number.isFinite(row.premium) ? usd(row.premium) : '—'), stat('Term premium yield', percent(row.actual)), stat('30-day equivalent', percent(row.monthly)),
-    stat((estimated ? 'Est. Δ' : 'Delta') + ' · Prob. OTM', fixed(row.delta, 2) + ' · ' + (Number.isFinite(row.delta) ? Math.round(100 * (1 - Math.abs(row.delta))) + '%' : '—')),
-    stat('Cost basis check', basisCheck(row, side, costBasis)));
+  const quoted = {...row, kind: side, spot: row.spot ?? chain.spot}, summary = node('summary');
+  function drawStats(price) {
+    const r = pricedAt(quoted, price);
+    grid.replaceChildren(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'),
+      stat('Upfront credit · at ' + usd(price), Number.isFinite(r.premium) ? usd(r.premium) : '—'), stat('Term premium yield', percent(r.actual)), stat('30-day equivalent', percent(r.monthly)),
+      stat((estimated ? 'Est. Δ' : 'Delta') + ' · Prob. OTM', fixed(row.delta, 2) + ' · ' + (Number.isFinite(row.delta) ? Math.round(100 * (1 - Math.abs(row.delta))) + '%' : '—')),
+      stat('Cost basis check', basisCheck(r, side, costBasis)));
+    for (const box of [...grid.children].slice(1, 4)) box.title = priceNote(row);
+    summary.textContent = 'Negotiate price · Bid ' + usd(row.bid) + ' · ' + (price === targetPrice(row) ? 'Target ' : 'Your limit ') + usd(price);
+  }
+  drawStats(limit);
+  const price = node('details');
+  price.dataset.panel = 'price';
+  price.append(summary, priceNegotiator({...quoted, avgCostBasis: side === 'CALL' ? costBasis : null}, {price: limit, onPrice(value) { drawStats(value); onLimit(value); }}).root);
   panel.append(grid);
   if (row.earningsFlag) {
     const p = node('p', undefined, 'wheel-note wheel-earnings');
@@ -82,18 +94,22 @@ function bestPanel(title, row, side, chain, costBasis) {
   if (row.lowVolume) more.append(node('p', 'Low recent volume: ' + (row.volume ?? 'no') + ' contracts reported today. Check the bid before selling.', 'wheel-note'));
   more.append(node('p', row.provider + ' · ' + row.source + ' · quoted ' + (row.quoteAt ? closeTime(row.quoteAt) : 'with the chain at ' + closeTime(row.asOf)) +
     ' · bid ' + usd(row.bid) + ' / ask ' + usd(row.ask) + '.', 'wheel-note'));
-  panel.append(more);
+  // Closed, the two share one row so the cards stay above the fold.
+  const extras = node('div', undefined, 'wheel-extras');
+  extras.append(price, more);
+  panel.append(extras);
   return panel;
 }
 
-function runnerUps(rows, side, review) {
+function runnerUps(rows, side, review, priced) {
   const panel = node('section', undefined, 'wheel-verdict wheel-runners');
   panel.append(node('h3', 'Runner-ups'));
   if (!rows.length) panel.append(node('p', 'No other contract passes the same checks.'));
   for (const row of rows) {
     const line = node('div', undefined, 'wheel-runner');
     line.append(node('strong', (row.repair ? 'Repair call · ' : '') + (row.researchOnly ? 'Research · ' : '') + usd(row.strike) + ' · ' + shortDay(row.expiration)),
-      node('span', usd(row.premium) + ' · ' + percent(row.monthly) + ' / 30d · ' + (row.deltaSource === 'estimated_bs' ? 'Est. Δ ' : 'Δ ') + fixed(row.delta, 2)));
+      node('span', usd(priced(row).premium) + ' · ' + percent(priced(row).monthly) + ' / 30d · ' + (row.deltaSource === 'estimated_bs' ? 'Est. Δ ' : 'Δ ') + fixed(row.delta, 2)));
+    line.title = priceNote(row);
     if (review) {
       const button = node('button', 'Review');
       button.type = 'button';
@@ -550,7 +566,9 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
   const view = find('view'), compare = find('compare'), strikesPane = find('strikes'), strikeCount = find('strike-count');
   const panes = {picks: find('best-card'), ladder: strikesPane, payoff: compare}, tabs = [...root.querySelectorAll('.wheel-tabs [role=tab]')];
   const capButtons = [...root.querySelectorAll('#wheel-delta-caps button')], strikeState = {qualified: false};
-  let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false;
+  let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false, pricing = 'target', chosen = null;
+  // The first toolbar row has room. The filter row below does not, and a third row would push the cards off screen.
+  find('terminal-controls').querySelector('.wheel-mode-switch').after(pricingToggle(pricing, value => { pricing = value; chosen = null; render(snapshot); }));
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
   let side = 'PUT', goodOnly = true, snapshot;
   const controls = find('terminal-controls');
@@ -559,7 +577,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
   const symbols = node('select'); symbols.setAttribute('aria-label', 'Wheel quote source');
   symbols.add(new Option('Use current chain', ''));
   const message = node('span'); message.setAttribute('role', 'status');
-  const basisInput = node('input'); basisInput.type = 'number'; basisInput.min = '0'; basisInput.step = '0.01'; basisInput.inputMode = 'decimal';
+  const basisInput = node('input'); basisInput.id = 'wheel-cost-basis'; basisInput.type = 'number'; basisInput.min = '0'; basisInput.step = '0.01'; basisInput.inputMode = 'decimal';
   basisInput.placeholder = 'e.g. 182.50';
   const basisLabel = node('label', 'Cost basis / share ', 'wheel-file'); basisLabel.append(basisInput);
   const premiumInput = node('input'); premiumInput.type = 'number'; premiumInput.min = '0'; premiumInput.step = '0.01'; premiumInput.inputMode = 'decimal';
@@ -588,7 +606,8 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
   holdingChip.id = 'wheel-holding';
   holdingChip.hidden = true;
   holdingChip.title = 'From your synced portfolio. Calls already open keep their shares locked.';
-  controls.append(basisLabel, holdingChip, imports);
+  controls.append(basisLabel, holdingChip);
+  controls.querySelector('.pricing-toggle').after(imports);
   let imported = new Map();
   picker.onchange = async () => {
     const file = picker.files[0];
@@ -683,7 +702,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
       : focused?.dataset.sort ? '[data-sort="' + CSS.escape(focused.dataset.sort) + '"]'
       : focused?.dataset.row ? '[data-row="' + CSS.escape(focused.dataset.row) + '"]'
       : panelKey && focused.matches('summary') ? '[data-panel="' + CSS.escape(panelKey) + '"] > summary'
-      : ['.wheel-roll-compare > summary','.copy-plan','.review-wheel','.chart-wheel','.inspect-wheel','.wheel-scenarios input']
+      : ['.wheel-roll-compare > summary','.copy-plan','.review-wheel','.chart-wheel','.inspect-wheel','.wheel-scenarios input','.negotiator input[type=range]','.negotiator input[type=number]']
         .find(key => focused?.matches(key));
     card.replaceChildren();
     compare.replaceChildren();
@@ -769,7 +788,11 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     if (!preview) card.append(whyNone(rows, label, builder));
     const title = !preview ? 'No eligible contract' : !best ? rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Best available · scores below ' + GOOD_SCORE + '%'
       : relaxed && best.researchOnly ? 'Best available · relaxed filters' : best.researchOnly ? 'Best research match' : 'Best qualifying contract' + (closed ? ' · Last Close' : '');
-    const main = bestPanel(title, preview, side, chain, costBasis);
+    const priced = row => pricedAt({...row, kind: side, spot: row.spot ?? chain.spot}, pricing === 'bid' ? row.bid : targetPrice(row));
+    // A price the user picked survives a refresh while it still sits inside the new quote.
+    const pickKey = preview && [chain.symbol, side, preview.expiration, preview.strike].join('|');
+    if (chosen && !(chosen.key === pickKey && chosen.price >= preview.bid && chosen.price <= preview.ask)) chosen = null;
+    const main = bestPanel(title, preview, side, chain, costBasis, chosen?.price ?? (preview && priced(preview).limit), price => { chosen = {key: pickKey, price}; });
     if (preview) {
       const actions = node('footer', undefined, 'wheel-actions');
       const action = (text, run, css) => {
@@ -778,7 +801,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
         button.onclick = run;
         actions.append(button);
       };
-      if (!manual && review && preview.bid > 0) action('Review Ticket', () => review(preview), 'button-primary review-wheel');
+      if (!manual && review && preview.bid > 0) action('Review Ticket', () => review(chosen || pricing === 'bid' ? {...preview, limit: chosen?.price ?? preview.bid} : preview), 'button-primary review-wheel');
       if (!manual && openChart) action('Open Chart', () => openChart(chain.symbol), 'chart-wheel');
       if (!manual && !history && !preview.reviewOnly) action('Inspect payoff ↗', () => inspect(preview, side, costBasis), 'inspect-wheel');
       const note = node('span', '', 'copy-plan-status');
@@ -788,10 +811,10 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
         note.textContent = ok ? ' Copied.' : ' Copy failed. Your browser blocked clipboard access.';
       }, 'copy-plan');
       actions.append(note);
-      main.querySelector('details').before(actions);
+      main.querySelector('.wheel-extras').before(actions);
     }
     const top = node('div', undefined, 'wheel-top'), beside = node('div', undefined, 'wheel-beside');
-    beside.append(runnerUps(rows.filter(row => row !== preview && !row.gateNote && !row.reasons.length && row.dte > 0 && (!goodOnly || row.score >= GOOD_SCORE)).slice(0, 3), side, manual ? null : review),
+    beside.append(runnerUps(rows.filter(row => row !== preview && !row.gateNote && !row.reasons.length && row.dte > 0 && (!goodOnly || row.score >= GOOD_SCORE)).slice(0, 3), side, manual ? null : row => review(pricing === 'bid' ? {...row, limit: row.bid} : row), priced),
       trapPanel(worst, side));
     top.append(main, beside);
     card.append(top);

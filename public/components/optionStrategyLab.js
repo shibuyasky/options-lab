@@ -30,7 +30,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   // Live is review only: the drawer can never confirm a fill from here.
   function openReview(row) {
     const lot = mode === 'live' ? holding(row.ticker) : null;
-    paperDesk.openReview(mode === 'live' ? {...row, reviewOnly: true, liveShares: lot?.shares,
+    paperDesk.openReview(mode === 'live' ? {...row, reviewOnly: true, liveShares: lot?.shares, heldBasis: lot?.basis,
       needsCoverage: row.kind === 'CALL' && !(lot?.capacity > 0)} : row);
   }
   const syncHolding = () => renderWheel.setHolding(mode === 'live' ? holding(symbol) : null);
@@ -792,7 +792,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     setHoldingBasis(basis);
   }
   function setHoldingBasis(basis) {
-    const field = root.querySelector('#wheel-terminal-controls input[type=number]');
+    const field = root.querySelector('#wheel-cost-basis');
     field.value = Number.isFinite(basis) && basis > 0 ? basis : '';
     field.dispatchEvent(new Event('input'));
   }
