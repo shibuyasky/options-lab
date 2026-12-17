@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Codex · Strategy Builder and FIGR review `ac56180`
+- Completed Claude’s Top Picks, Strike Ladder and Payoff & Compare. Research-only estimates stay separate from strict Wheel picks, plans, rolls and fills. Fixed stale timers, ETF close checks and uncovered reviews.
+- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) · Typecheck and build passed, 398 tests passed, 2 PostgreSQL skips. Site/mobile 53 each, full QA 54 per width, no errors. Four simulated fills reconciled. See [[research/latest-change-report]].
+- The FIGR run passed 35 checks with a mock account. Zero default scanner matches meant five steps were skipped. Verify signed-in accounts and delivery separately. See [[research/figr-visual-agent-audit]].
 ## 2026-12-17 · Claude · Watchable FIGR agent and Scanner fixes `1fb309e`
 - Added `agent:watch-figr` (visible cursor, click ripples, HUD, 11 steps). `Relax Filters` had been writing a 0.80 delta that stayed for later scans; it now never touches the cap. The header and Scanner share one total, negative cash reads Margin Debit, the account strip is one line, zero-capacity cards say `Est. credit (1x)`, and the cards and table start fit at 1440×900.
 - Typecheck and build passed. 392 tests passed, two Postgres skips. Desktop and mobile 51 checks each, full QA 52 at each of four widths, zero errors. The paper agent reconciled. The agent went from 9 issues to 0 on real FIGR quotes. See [[research/figr-visual-agent-audit]].
@@ -105,22 +109,5 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
 - **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
-## 2026-12-14 · Codex · Preview brokerage and Paper hardening
-- Disabled SnapTrade links reuse their authorization ID. Empty or pending syncs preserve snapshots. Direct Paper opens before Live data loads. Rolls rank by distance to 30 DTE then strike, with a reversible top-ten limit.
-- Typecheck and build passed. Tests passed 305 with one database skip. Playwright launched local Chrome after raw CDP startup timed out. Both audits passed 42/42 and the local Paper agent reconciled four rolls and closes.
-- Preview logs showed two sync 503s, a duplicate-user registration error and five successful syncs. No disabled token was confirmed. Repair used fixtures. Connector preflight passed on port 49176.
-## 2026-12-14 · Claude · Phase 3 decision metrics and Portfolio Impact
-- `5017197` (finishing Codex's uncommitted work) and `a1c383d`. Radar rows, mobile cards and the review drawer show holding-period return with DTE beside the 30-day yield, capital committed, spread and liquidity confidence, with Practice model labels. Portfolio Impact covers post-assignment concentration, all simultaneous put cash and −10%/−20% stress for the ticker. Paper stress stays separate from `stressShortPuts`, which never prices simulated quotes.
-- Typecheck and build passed, 296 tests passed and 1 skipped. Both local audits passed 39 checks each. The local paper agent verified 4 fills with no findings. At 1440 and 390×844 there was 0 px overflow, and stress, put cash, rolls and closes matched hand math. Preview `dpl_kJEG6SH6vzKi1MNiDadQpMLpuDKz` (`a1c383d`) is on the [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder).
-- Open — Stress covers the selected ticker only. The paper agent does not exercise rolls or the Needs Attention queue. Verify reported and last-close liquidity labels signed in on Preview.
-## 2026-12-14 · Codex · Phase 2 paper management
-- Added triggered alerts, exposure, buybacks and linked atomic rolls. Open option P&L uses the last ask.
-- Typecheck and build passed, 290 tests passed and 1 skipped. Local 390×844 put and call rolls reconciled. Playwright startup recovered both audits with 39 checks each and the paper agent verified 4 fills. Check authorized quotes and manual dividend inputs on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper).
-## 2026-12-14 · Codex · Phase 1 polish D1-D4
-- Changed FIFO payoff basis, live expiry, mobile scan focus, source tags and post-assignment guidance.
-- Typecheck and build passed, 287 tests passed, 1 skipped. Playwright launch recovered Chrome startup timeouts, 39 checks per width passed and 4 local fills reconciled. Verify signed-in feeds on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper).
-## 2026-12-14 · Codex · Phase 1 contract review
-- Changed — Radar, Finder and Chain share one paper review drawer with a payoff slider. Radar switches to cards below 640 px.
-- Evidence — Typecheck and build passed, 285 tests passed, 0 failed, 1 skipped. Local Chrome via Playwright passed 39 checks per width after direct launch timeouts. Four paper fills reconciled and 390×844 Radar had 0 px overflow.
-- Open — Verify authorized live and last-close handoffs on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) and test a physical phone.
+Paper review, management and brokerage hardening are in [[research/2026-12-14-paper-changelog]].
 Earlier entries in [[research/09-2026-12-13-changelog]].

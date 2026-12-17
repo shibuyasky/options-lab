@@ -8,19 +8,20 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA. Claude edited the Options Scanner in a separate worktree at the owner's request (done). Scanner Preview: `dpl_7ALqqPHj7qNATBdxQXAdGy2JgHVZ` (`1fb309e`), now on the fixed alias. Previous: `dpl_GNRapSMqRvePfxJ2zuRoV4Vh7ARB` (`0d82c4a`).
+**Code owner:** Codex · 2026-12-17 · Strategy Builder, Strike Ladder and FIGR agent shipped to Preview on `feat/astra-6-3-revamp`.
 
-Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Covered Call signals, setup and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Builder checks, Covered Call signals and delivery setup. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
-**Preview** · `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_EqV9jEpfZ39EB3TGfDKLQJNaAFdr` (`1c7fd4f`). Previous Preview was `dpl_49zYVpV1aVTyTytHAYbydPVJEhUZ` (`4675c98`). See [[04-Known-Issues-and-Changelog]].
+**Preview** · `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_EB7m2QKGxARMRQqAnVbHYemcqB6C` (`ac56180`). Previous Preview was `dpl_7ALqqPHj7qNATBdxQXAdGy2JgHVZ` (`1fb309e`). See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].
 - [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://options-lab-phase2-kevinmontoya459-5762.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
 - [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
 - [ ] Scan-feed · **User decision:** add `TRADIER_API_TOKEN` to Vercel Preview for live quotes and reported greeks · `marketDataFeeds.ts`
@@ -48,6 +49,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Codex · Strategy Builder tabs, FIGR call and put reviews, coverage and close guards. All seven checks passed. See [[research/figr-visual-agent-audit]].
 - [x] 2026-12-17 · Claude · Watchable FIGR agent, delta cap kept by Relax Filters, shared account totals, Margin Debit, above-the-fold Top Picks. See [[research/figr-visual-agent-audit]].
 - [x] 2026-12-17 · Claude · Options Scanner: seven-column table without sideways scroll and a plain-English Contract Details drawer. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-17 · Claude · Options Scanner: working chains through Yahoo, fuzzy chips, 0.40 delta, portfolio import, Top Picks, comparison. See [[04-Known-Issues-and-Changelog]].

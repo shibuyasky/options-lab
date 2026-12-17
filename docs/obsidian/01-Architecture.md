@@ -18,7 +18,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 |---|---|
 | Shell, live sync, header | `index.html`, `app.js`, `liveMode.js`, `terminal.js` |
 | Portfolio | `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js` |
-| Chain + Wheel | `components/optionStrategyLab.js`, `optionChainTable.js`, `wheelTerminal.js`, `wheelSearch.js`, `wheelScore.js`, `optionMath.js` |
+| Chain + Wheel | `components/optionStrategyLab.js` coordinates quotes, holdings and reviews. `wheelTerminal.js` switches Top Picks, `strikeLadder.js` and Payoff & Compare. `wheelSearch.js` keeps review-only research separate from strict Wheel decisions. See also `optionChainTable.js`, `wheelScore.js` and `optionMath.js`. |
 | Options Scanner | `csp.js` (ranking, diagnosis, quote badge), `cspWorkspace.js` (UI, shared with Research), `scannerReview.js` (Contract Details drawer, status pill, plain-English takeaway), `scannerPortfolio.js` (account labels, CC/CSP sizing, position text), `tickerChips.js` (multi-ticker field) |
 | Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
 | Covered Call signals | `components/ccSignals.js` shares rules with the server. `components/notificationCenter.js` renders the Live and Paper cards, bell and session toast. Daily snoozes are local to this browser. |
