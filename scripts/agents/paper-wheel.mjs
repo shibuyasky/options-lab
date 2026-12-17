@@ -22,7 +22,7 @@ export function qualify(chain, side, holding, cash, now = Date.now()) {
   return rows.filter(row => row.expiration === chain.expiration && row.dte > 0 && row.dte <= 45 &&
     row.freshUntil > now && row.reasons.length === 0 && row.score >= 65 &&
     row.deltaSource === 'reported' && Number.isFinite(row.delta) && Math.abs(row.delta) <= .30 &&
-    row.gap === 0 && row.monthly >= 5 && row.monthly <= 10 && row.multiplier === 100 &&
+    row.gap === 0 && (call || row.monthly >= 5) && row.monthly <= 10 && row.multiplier === 100 &&
     row.bid > 0 && row.strike > 0 && row.ask >= row.bid &&
     (call ? row.strike >= holding.basis : Number.isFinite(cash) && cash >= row.strike * 100));
 }
@@ -42,7 +42,7 @@ export function screenRows(rows, side, spot, holding, cash, now = Date.now()) {
     if (Number.isFinite(row.monthly) && Math.abs(row.monthly-monthly)>.011) stats.mathErrors++;
     if (!Number.isFinite(row.delta) || Math.abs(row.delta)>.30 || (call ? row.delta<0 : row.delta>0)) continue;
     stats.delta++;
-    if (monthly<5 || monthly>10) continue;
+    if ((!call && monthly<5) || monthly>10) continue;
     stats.target++;
     if (call ? holding.available>=1 && holding.basis>0 && row.strike>=holding.basis : cash>=capital*100) stats.ready++;
   }

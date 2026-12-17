@@ -20,6 +20,8 @@ test('practice checks term, bid yield, provenance, quote freshness and liquidity
     {multiplier:10},{retrievedAt:'2026-12-12T18:57:00Z'}])assert.equal(checkPaper({...put,...change},a,now),null);
   assert.equal(checkPaper(put,a,now+120000),null);
   assert.equal(checkPaper({...call,bid:11.01},a,now),null);
+  assert.equal(checkPaper({...call,bid:3.85,ask:3.95},a,now).monthly.toFixed(2),'3.50','a covered call on held shares has no 5% minimum');
+  assert.equal(checkPaper({...call,bid:2.2,ask:2.25},a,now),null,'the 65 score still rejects a call that barely pays');
 });
 
 test('paper revalidation prevents duplicate fills, insufficient collateral and below-basis calls',()=>{

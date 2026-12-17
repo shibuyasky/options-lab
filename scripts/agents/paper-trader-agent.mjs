@@ -177,7 +177,7 @@ async function batch(page,result,canTrade) {
     const pct=100*r.bid/(call?h.price:r.strike)*30/days;
     assert.ok(r.source==='simulated' && r.deltaSource==='modeled' && (!call || r.spot===h.price) &&
       days>0 && days<=45 && r.dte===days && Math.abs(r.delta)<=.30 && r.score>=65 &&
-      pct>=5 && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
+      (call || pct>=5) && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
       (call?h.available>=1 && r.strike>=h.basis:account.power>=100*r.strike));
     const cells=await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts();
     // Ticket rows use the short date; management, journal and the report keep the ISO expiration.

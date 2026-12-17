@@ -58,6 +58,13 @@ test('candidates: free lots first, locked holdings never return through the watc
   assert.deepEqual(ccCandidates(lots, ['AMD', 'FIGR', 'NVDA', 'COIN']).map(c => [c.ticker, c.watch === true]), [['NVDA', false], ['FIGR', true], ['COIN', true]]);
 });
 
+test('contracts rank by return per 30 days, with calls Paper cannot fill last', () => {
+  const near = chain('2026-12-30', [call(60, .25, {bid: 1.5, ask: 1.55}), call(58, .29, {bid: 3, ask: 3.1})]);
+  const far = chain('2027-01-08', [call(61, .25)]);
+  const {contracts} = rankCalls([far, near], held(), CC_RULES, now);
+  assert.deepEqual(contracts.map(c => [c.strike, c.monthly.toFixed(2)]), [[60, '5.84'], [61, '4.27'], [58, '11.69']], 'less premium in less time can win; above 10% is last');
+});
+
 test('contracts: 10–35 DTE, 0.20–0.30Δ, at or above average cost, at most three, and every Wheel objection still applies', () => {
   const date = '2027-01-08';
   assert.deepEqual(strikes([chain(date, [call(57, .31), call(58, .30), call(59, .27), call(60, .25), call(61, .20), call(62, .19)])]).length, 3);

@@ -3,7 +3,7 @@
 import {marketDay} from './optionMath.js';
 import {detectSupportResistance} from './chartLevels.js';
 import {isLastClose, scanWheelDates, wheelDecision} from './wheelSearch.js';
-import {GOOD_SCORE} from './wheelScore.js';
+import {GOOD_SCORE, TARGET_30D} from './wheelScore.js';
 
 export const CC_RULES = Object.freeze({greenDay: 2, nearDay: .5, ivDay: 1, ivRank: 35, nearPct: 1.5,
   minDte: 10, maxDte: 35, minDelta: .20, maxDelta: .30, belowBasis: false});
@@ -64,6 +64,10 @@ export function ccCandidates(lots, watch = []) {
     ...watch.filter(t => !round.has(t)).map(ticker => ({ticker, watch: true, shares: 0, capacity: 0, basis: null}))];
 }
 
+// Calls Paper can fill (quality score, no more than 10% per 30 days) come first, then the best return on capital for the time.
+const fillable = c => c.score >= GOOD_SCORE && c.monthly <= TARGET_30D.high;
+const byEfficiency = (a, b) => fillable(b) - fillable(a) || b.monthly - a.monthly || b.score - a.score;
+
 /** Best 1–3 calls inside the window. Rows with any Wheel quote, liquidity, delta or cost-basis objection are dropped. */
 export function rankCalls(chains, lot, rules = CC_RULES, now = Date.now(), ivRank = null) {
   const floor = lot.watch || rules.belowBasis ? null : lot.basis;
@@ -71,7 +75,7 @@ export function rankCalls(chains, lot, rules = CC_RULES, now = Date.now(), ivRan
   const {rows, gateNote, ivWarning} = wheelDecision(chains, 'CALL', now, floor, {ivRank});
   const contracts = rows.filter(r => !r.reasons.length && (r.practice || r.deltaSource === 'reported') && r.dte >= rules.minDte && r.dte <= rules.maxDte &&
     r.delta >= rules.minDelta && r.delta <= rules.maxDelta && (rules.belowBasis || !lot.covers || lot.covers(r.strike)))
-    .sort((a, b) => b.score - a.score || a.gap - b.gap || a.spread - b.spread || a.dte - b.dte || a.strike - b.strike).slice(0, 3);
+    .sort((a, b) => byEfficiency(a, b) || a.spread - b.spread || a.dte - b.dte || a.strike - b.strike).slice(0, 3);
   return {contracts, gateNote, ivWarning};
 }
 
@@ -124,7 +128,7 @@ export async function scanCcSignals({lots, watch, quotes, ivRanks, bars, chain, 
       skip(ticker, reasons[0] + ', but option quotes are unavailable');
     }
   }
-  // Shares you own come first, then the strongest contract.
-  signals.sort((a, b) => a.watch - b.watch || b.contracts[0].score - a.contracts[0].score);
+  // Shares you own come first, then the most efficient contract.
+  signals.sort((a, b) => a.watch - b.watch || byEfficiency(a.contracts[0], b.contracts[0]));
   return {signals, notes};
 }

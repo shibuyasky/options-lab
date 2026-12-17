@@ -265,7 +265,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       const change=closing?((closing.reserve/q+(spread?spread.mark:r.bid*10000))/100):short?(call?0:-cost)+r.bid*100:-cost;
       preview.replaceChildren(metricGrid(closing?[['Closing P&L',amount(change*q-closing.reserve/100-closing.cost/100)],['Buying power after',amount(a.power+change*q)]]:[['Breakeven',money(spread&&!call?other.strike+premium:be)],['Max profit',profit===Infinity?'Unlimited':amount(profit*q)],['Max loss',amount(loss*q)],['Buying power after',amount(a.power+change*q)]]));
       submit.disabled=!Number.isSafeInteger(q)||q<1||!!(short&&!checkPaper({...row,contracts:q},a));
-      status.textContent=submit.disabled?'Check Wheel gates · 1–45 DTE, 5–10% monthly yield, |Δ| ≤ 0.30, liquidity, cash and free shares.':spread?'Realized profits only. Both legs execute together.':'Simulated fill · no broker order';
+      status.textContent=submit.disabled?'Check Wheel gates · 1–45 DTE, monthly yield (puts 5–10%, calls up to 10%), |Δ| ≤ 0.30, liquidity, cash and free shares.':spread?'Realized profits only. Both legs execute together.':'Simulated fill · no broker order';
     }
     count.oninput=update;
     dialog.replaceChildren(node('h2','Order & Payoff Ticket'),node('p',c.symbol+' · '+strategy.value+' · '+c.expiration+' · '+money(r.strike)+(other?' / '+money(other.strike):'')+' · '+c.dataSource),

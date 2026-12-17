@@ -58,7 +58,7 @@ export function checkPaper(row, account, now = Date.now()) {
       ![row.bid,row.ask,row.spot,row.strike,row.delta,row.volume,row.openInterest].every(Number.isFinite) ||
       ![row.asOf,row.retrievedAt,row.quoteAt].every(t => now + CLOCK_SKEW_MS >= Date.parse(t) && (lastClose || now - Date.parse(t) < QUOTE_MAX_AGE_MS)) ||
       !(row.bid > 0 && row.spot > 0 && row.strike > 0 && spread !== null && spread <= 20 && row.volume >= 1 && row.openInterest >= 10) ||
-      !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && monthly >= 5 && monthly <= 10 && score >= GOOD_SCORE) ||
+      !(Number.isInteger(dte) && dte >= 1 && dte <= 45 && (call || monthly >= 5) && monthly <= 10 && score >= GOOD_SCORE) ||
       Math.abs(row.delta) > .30 || (call ? row.delta < 0 : row.delta > 0) ||
       (call ? !(row.strike >= row.spot && (account.coverLots ? account.coverLots(row.ticker,row.strike,qty) :
         h.available >= qty && h.shares >= qty*100 && h.basis > 0 && row.strike >= h.basis)) :
@@ -356,11 +356,11 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     }
     if(reported && target===el('candidates') && !rows.length) return fallback(unavailable.length?'Reported chains unavailable.':'No eligible reported contracts. Check expiry, delta and liquidity.');
     feedback(status,(reported ? 'Reported quotes' : 'Practice only · modeled prices and delta') + ' · ' +
-      rows.length + ' in-target put / call setups. Practice gate · 5–10% yield (IV Rank needs sign-in). ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
+      rows.length + ' in-target put / call setups. Practice gate · puts 5–10%, calls up to 10% per 30 days (IV Rank needs sign-in). ' + (!rows.length ? 'No eligible ticket. Check price, DTE, delta, coverage and access. ' : '') + unavailable.join(', '));
     paper.render();
     render();
     if (!rows.length) return;
-    const table = dataTable('Paper tickets · 5–10% per 30 days · |Δ| ≤ 0.30',
+    const table = dataTable('Paper tickets · puts 5–10%, calls up to 10% per 30 days · |Δ| ≤ 0.30',
       ['Contract','Bid / Ask','Credit','Reserve','DTE','Term / 30d','Delta','Score','Source','Action'],
       rows.map(r => {
         const sell = button('Review trade', () => {
