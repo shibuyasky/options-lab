@@ -23,8 +23,8 @@ tags: [options-lab, research, handoff]
 1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper on a trading day. Click the **bell**. Expect "Add a watched ticker, or hold 100 unlocked shares, to start."
 2. Type `FIGR` plus a ticker that is up today into **Watched CC Tickers**. Set **Green day at least** to `0.5`, click **Save settings**, wait a few seconds. Expect a signal marked **Practice · Modeled** and **Watchlist · needs 100 sh**. Open **Why other tickers are quiet** for the rest. If everything is red today, no banner is the correct result.
 3. Click **Done**, then **Trade Desk → Stocks**. Buy 100 shares of the ticker that is up. Expect **1 contract unlocked** in the banner.
-4. Click **Review & Open CC**. Expect the contract drawer. **Confirm paper trade** works only inside the Paper limits (5–10% per 30 days, score 65+). Otherwise the banner already said **Outside Paper fill limits · review only**. Volatile tickers such as COIN or TSLA pass more often than NVDA or SPY.
-5. After a fill, open the bell. Expect "All shares already cover open calls". For another signal, click **Snooze Today**. It returns tomorrow, or through **Show 1 snoozed today**.
+4. Click **Review & Open CC**. Expect the contract drawer. Expect **Confirm paper trade** to be disabled on most signals: Paper fills need 5–10% per 30 days, and a 0.20–0.30Δ call 10–35 days out usually pays less. The banner says so with **Outside Paper fill limits · review only**. On 2026-12-17 even COIN, up 6.79%, paid 4.31%. To fill a call anyway, use **Trade Desk → Options & Spreads → Covered Call** with a nearer expiration that is inside the limits.
+5. After a fill, open the bell. Expect "All shares already cover open calls". On any signal, click **Snooze Today**. It returns tomorrow, or through **Show 1 snoozed today**.
 6. Sign in, open **Live** and the bell. Expect each delivery channel as "ready" or "not configured". **Send Test Notification** reports the result per channel.
 
 ## AI Agent Trading Verification
@@ -35,6 +35,7 @@ tags: [options-lab, research, handoff]
 - PASS new browser check: Live banner → panel → test send → review (Confirm disabled in Live) → snooze → watchlist label → Paper: buy 100 AAPL, sell the call from the banner, locked shares go quiet → red day shows no banner.
 - PASS `npm run agent:paper-trade -- --local` at 1440 and 390 px: bought 100 NVDA, sold a covered call and a cash-secured put, closed the winning call, filled a bull call spread, 2 more Wheel fills per width. Cash reconciled to the cent.
 - PASS migration on the throwaway database: ran twice cleanly, the second process saw a duplicate, a failed send could retry, the auth role was refused.
+- PASS on the deployed Preview (`114edd1`), signed out, real delayed quotes, 1440×900 and 390×844: FIGR (+8.20%) as a modeled watchlist signal, AAPL (+0.79%) quiet, bought 100 COIN in Paper, 1 contract unlocked, review drawer, snooze, 0 px overflow, no console errors. Confirm was disabled as described in step 4, so no fill was made there. The cron route returned 401 without and with a wrong secret, `alerts/status` returned 401 signed out, and health was ok.
 
 Not tested: a signed-in account with real market-hours quotes, a real email, phone or webhook delivery, a browser notification popup, a real Vercel cron or GitHub Actions run, and a physical phone. `database/verify.sql` was updated but not run. Browser audits use fixture prices and accounts.
 
