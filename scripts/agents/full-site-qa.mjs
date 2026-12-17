@@ -15,7 +15,7 @@ export function inspect(){
   const scanner=document.querySelector('.scan-workspace');
   if(scanner?.offsetWidth){
     if(document.documentElement.scrollWidth>innerWidth)errors.add('Scanner viewport overflow');
-    if([...scanner.querySelectorAll('[data-scan=account] option')].some(o=>o.value&&(!/Net .+ · (Cash|BP) /.test(o.textContent)||/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(o.textContent))))errors.add('Scanner account without balances');
+    if([...scanner.querySelectorAll('[data-scan=account] option')].some(o=>o.value&&(!/Net .+ · (Cash|BP|Margin Debit) /.test(o.textContent)||/[0-9a-f]{8}-[0-9a-f]{4}-/i.test(o.textContent))))errors.add('Scanner account without balances');
     const table=scanner.querySelector('.scan-table'),body=table?.querySelector('tbody');
     if(table?.offsetWidth&&table.scrollWidth>table.clientWidth+1)errors.add('Scanner table scrolls sideways');
     if(/Avg cost unknown|percentage points|fall to zero|normaliz|Delayed · Yahoo/i.test(body?.innerText??''))errors.add('Scanner table jargon or repeated quote');

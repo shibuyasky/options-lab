@@ -10,7 +10,9 @@ const wheelLimits = {low:5, high:10, from:0, to:45, minDays:1, maxDelta:0.30, sp
 /** Options Scanner and Research start wider, at 0.40, and allow up to MAX_DELTA. */
 export const defaults = {...wheelLimits, maxDelta:0.40};
 export const MAX_DELTA = 0.80;
-export const relaxedLimits = {...defaults, maxDelta:MAX_DELTA, spread:200, oi:0, volume:0};
+/** Relaxing widens liquidity only. The delta cap is the user's risk limit, so it is never raised for them. */
+const {maxDelta:_cap, ...wheelDefaults} = defaults;
+export const relaxedLimits = {...wheelDefaults, spread:200, oi:0, volume:0};
 export const cspSymbol = prompt => {
   if (!/\b(csp[s]?|cash[- ]secured puts?)\b/i.test(prompt ?? '')) return null;
   return (prompt.match(/\b(?:on|for|ticker)\s+\$?([a-z][a-z0-9.-]{0,14})(?=\s|$|[?!,])/i)?.[1] ??
@@ -126,7 +128,8 @@ export function scanDiagnosis(ticker, rows, limits) {
   const near = own.filter(r => r.relaxable);
   if (near.length) {
     const keys = Object.keys(filterLabels).filter(key => near.some(r => r.failed.includes(key)));
-    return {relax:true, text:found+'0 matched your filters ('+keys.map(key => filterLabels[key](limits[key])).join(', ')+"). Click 'Relax Filters' to view them."};
+    const relax = near.some(r => !r.failed.includes('maxDelta'));
+    return {relax, text:found+'0 matched your filters ('+keys.map(key => filterLabels[key](limits[key])).join(', ')+(relax ? "). Click 'Relax Filters' to view them." : '). Raise Max absolute delta to view them.')};
   }
   const counts = new Map();
   for (const r of own) for (const reason of r.reasons) counts.set(reason,(counts.get(reason) ?? 0)+1);

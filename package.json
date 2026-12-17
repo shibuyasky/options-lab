@@ -13,6 +13,8 @@
     "audit:agent": "node scripts/audit-site.mjs --agent",
     "agent:paper-trade": "node scripts/agents/paper-trader-agent.mjs",
     "audit:mobile": "node scripts/audit-site.mjs --mobile",
+    "agent:watch-figr": "node scripts/agents/watch-figr-cc-agent.mjs --headed --slowmo 550",
+    "agent:watch-figr:headless": "node scripts/agents/watch-figr-cc-agent.mjs --headless",
     "typecheck": "tsc --noEmit",
     "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
     "dev:vercel": "vercel dev",

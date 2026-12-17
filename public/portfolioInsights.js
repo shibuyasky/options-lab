@@ -1,5 +1,5 @@
 import {accountLabel} from './formatters.js';
-import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {badge, busy, cashCell, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 
 const percent = value => value == null ? '—' : value.toFixed(1) + '%';
 const amount = (value, code) => code === 'Unknown' ? number(value) : money(value, code);
@@ -57,7 +57,7 @@ function renderInsights(results, {report, metrics, createdAt}, table) {
     greeksTable.querySelector('.table-scroll').before(note);
     results.append(greeksTable, table('Cash and margin',
       ['Currency', 'Cash', 'Buying power', 'Cash used for short puts (est.)', 'Margin debit', 'Margin debit / equity'],
-      metrics.currencies.map(({currency: code, capital}) => [code, amount(capital.cash, code), amount(capital.buyingPower, code),
+      metrics.currencies.map(({currency: code, capital}) => [code, code === 'Unknown' ? number(capital.cash) : cashCell(capital.cash, code), amount(capital.buyingPower, code),
         percent(capital.cashUtilizationPct), amount(capital.marginDebit, code), percent(capital.marginUtilizationPct)]),
       {numeric: [1, 2, 3, 4, 5]}));
   }

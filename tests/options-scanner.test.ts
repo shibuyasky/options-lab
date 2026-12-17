@@ -51,6 +51,16 @@ test('account options show balances and the masked number, never the account id'
   assert.equal(accountSummary([account('a'),{account_id:'c',account:{},balances:[],positions:[]}]).partial,true);
 });
 
+test('a negative balance reads as a margin debit, and the all-accounts total is the header total',()=>{
+  const owing=account('a',{balances:[{currency:'USD',netValue:'6100.50',cash:'-5250.25',buyingPower:'0'}],positions:[]}),small=account('b',{balances:[{currency:'USD',netValue:'12.5',cash:'12.5',buyingPower:'12.5'}],positions:[]});
+  assert.equal(accountOption([owing]),'Robinhood Individual (••8855) — Net $6,100.50 · Margin Debit $5,250.25 · Available Cash $0.00');
+  // The debit of one account is not netted against the cash of another.
+  const pending={...small,account_id:'c'},usd={netLiquidity:6113,incompleteAccounts:[{id:'c',name:'Pending'}]};
+  const all=accountSummary([owing,small,pending],usd);
+  assert.deepEqual([all.net,all.marginDebit,all.freeCash,all.partial],[6113,5250.25,12.5,true]);
+  assert.equal(accountOption([owing,small,pending],'All',usd),'All — Net $6,113.00 (partial) · Margin Debit $5,250.25 · Available Cash $12.50');
+});
+
 test('portfolio import sizes covered calls from free lots and puts from free cash',()=>{
   const main=account('a',{balances:[{currency:'USD',netValue:'20000',cash:'6000',buyingPower:'6000'}],positions:[
     {kind:'equity',ticker:'FIGR',currency:'USD',quantity:'250',averageCost:'25.40',marketValue:'6855'},
@@ -96,7 +106,11 @@ test('filters that hid every contract are told apart from quotes that cannot be 
   const hidden=scanDiagnosis('FIGR',strict,research);
   assert.equal(hidden.relax,true);
   assert.equal(hidden.text,"Found 2 contracts for FIGR, but 0 matched your filters (Delta ≤ 0.40, OI ≥ 10). Click 'Relax Filters' to view them.");
-  assert.equal(rankPuts([call({delta:.5}),call({openInterest:null,volume:null})],{...relaxedLimits,research:true},now).every((r:{reasons:string[]})=>!r.reasons.length),true);
+  // Relaxing shows the thin contract and keeps the delta cap.
+  assert.equal('maxDelta' in relaxedLimits,false);
+  assert.deepEqual(rankPuts([call({delta:.5}),call({openInterest:null,volume:null})],{...research,...relaxedLimits},now).map((r:{failed:string[]})=>r.failed),[[],['maxDelta']]);
+  const deltaOnly=scanDiagnosis('FIGR',rankPuts([call({delta:.5})],research,now),research);
+  assert.deepEqual([deltaOnly.relax,deltaOnly.text],[false,'Found 1 contract for FIGR, but 0 matched your filters (Delta ≤ 0.40). Raise Max absolute delta to view them.']);
   const broken=scanDiagnosis('FIGR',rankPuts([call({bid:0})],research,now),research);
   assert.equal(broken.relax,false);
   assert.match(broken.text,/none can be ranked: Missing, crossed or wide quote \(1\)/);

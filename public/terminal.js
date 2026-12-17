@@ -425,8 +425,9 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     }
   });
 
-  function setAccount({net, power, free, collateral, pnl, delta, theta, missingBeta = [], missingTheta = 0} = {}) {
+  function setAccount({net, power, free, collateral, pnl, delta, theta, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
     chart.redraw(); // Paper fills and settlements change the chart's trade markers and strike lines.
+    byId('net-label').textContent = 'Net liquidity' + scope;
     byId('account-free').textContent = usd(free);
     byId('account-collateral').textContent = usd(collateral);
     for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {

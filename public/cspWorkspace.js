@@ -6,6 +6,7 @@ import {breakeven,contractTitle,createContractDetails,liquidity,statusPill,WIDE_
 import {chainContract,cspCash,defaults,efficiencyPick,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
 import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
 import {MAX_TICKERS,tickerChips} from './tickerChips.js';
+import {accountLabel} from './formatters.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
 const dollars = n => Number.isFinite(n) ? money(n) : 'Unknown';
@@ -70,16 +71,17 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   const toned=([text,tone],title)=>{const b=node('span',text,'badge');b.dataset.tone=tone;if(title)b.title=title;return b;};
   const badgeOf=r=>{const {text,tone,title}=quoteBadge(r);return toned([text,tone],title);};
   const inputs={};
-  let strategy='AUTO',accounts=[],raw=null,loaded=null,rows=[],selected=[],opened='',sort=null,showRejected=false,showAll=false,restore=null;
+  let strategy='AUTO',accounts=[],synced=null,raw=null,loaded=null,rows=[],selected=[],opened='',sort=null,showRejected=false,showAll=false,restore=null;
   let active,expiryTimer,generation=0,prices=new Map(),pricesAt=0,pricesFor='',history=new Map(),historyRequest;
 
   // Portfolio import bar
   const importBar=node('div',undefined,'scan-import'),importText=node('p'),ribbon=group('Portfolio holdings','scan-ribbon');
   const importButton=button('Import & Scan My Portfolio',()=>void scanPortfolio(),'button-primary');
-  importBar.append(importButton,importText);
+  importBar.append(importButton,importText,ribbon);
 
   // Row 1: tickers, strategy, scan. Row 2: account, delta and expiration presets, advanced filters.
-  const form=node('form',undefined,'scan-form'),status=node('p',undefined,'scan-status');
+  const form=node('form',undefined,'scan-form');form.autocomplete='off';
+  const status=node('p',undefined,'scan-status');
   status.setAttribute('role','status');
   const tickerBox=node('div',undefined,'scan-tickers'),tickerInput=node('input');
   tickerInput.placeholder='Ticker or company, e.g. Figure';tickerInput.spellcheck=false;
@@ -88,10 +90,9 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   const chips=tickerChips(tickerInput,{onChange:list=>{scan.dataset.ready=String(list.length>0);}});
   const strategies=group('Strategy','scan-segments');
   for(const [value,label] of STRATEGIES){const b=button(label,()=>{setStrategy(value);if(raw)void run();});b.dataset.value=value;strategies.append(b);}
-  const account=node('select'),snapshot=node('dl',undefined,'scan-snapshot');
+  const account=node('select'),snapshot=node('p',undefined,'scan-meta');
   account.dataset.scan='account';
   const second=node('div',undefined,'scan-row');
-  field(second,'Account',account);
   const deltas=group('Maximum absolute delta presets'),windows=group('Days to expiration presets'),presets=[];
   const preset=(parent,label,values)=>{const b=button(label,()=>{for(const [key,value] of Object.entries(values))inputs[key].value=value;restore=null;applyFilters();});presets.push([b,values]);parent.append(b);};
   for(const [value,label] of DELTAS)preset(deltas,label,{maxDelta:value});
@@ -99,14 +100,18 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   const addFilter=(parent,key,label,attributes)=>{
     const input=field(parent,label,node('input'));
     Object.assign(input,{type:'number',required:true,value:defaults[key],...attributes});
-    input.dataset.filter=key;input.onchange=()=>{restore=null;applyFilters();};inputs[key]=input;
+    input.dataset.filter=key;input.oninput=markPresets;input.onchange=()=>{restore=null;applyFilters();};inputs[key]=input;
   };
   addFilter(second,'maxDelta','Max absolute delta',{min:.05,max:MAX_DELTA,step:.05});
   second.append(deltas,windows);
+  field(second,'Account',account).parentElement.classList.add('scan-account');
   const advanced=node('details',undefined,'scan-advanced'),settings=node('div',undefined,'builder-fields');
   for(const [key,label,attributes] of FILTERS)addFilter(settings,key,label,attributes);
   advanced.append(node('summary','Advanced Filters ('+FILTERS.length+')'),settings);
-  form.append(tickerBox,strategies,scan,second,snapshot,advanced);
+  second.append(advanced);
+  const line=node('div',undefined,'scan-line');
+  line.append(snapshot,status);
+  form.append(tickerBox,strategies,scan,second,line);
 
   // Results
   const diagnosis=node('div',undefined,'scan-diagnosis'),cards=node('div',undefined,'scan-cards'),output=node('div',undefined,'scan-results'),compare=node('section',undefined,'scan-compare');
@@ -129,7 +134,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   field(manual,'Rows',csv);field(manual,'I verified the original snapshot, contract terms, multiplier and quotes',reviewed);manual.append(apply);
   csv.oninput=()=>{reviewed.checked=false;};
   root.classList.add('scan-workspace');
-  root.append(importBar,ribbon,form,status,diagnosis,cards,output,compare,notes,manual);
+  root.append(importBar,form,diagnosis,cards,output,compare,notes,manual);
 
   const chosen=()=>chosenAccounts(accounts,account.value);
   const details=createContractDetails({
@@ -150,7 +155,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   }
   function relax(){
     restore=Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value]));
-    for(const [key,input] of Object.entries(inputs))input.value=relaxedLimits[key];
+    for(const [key,value] of Object.entries(relaxedLimits))inputs[key].value=value;
     applyFilters();
   }
 
@@ -187,6 +192,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const items=plan();
     importText.textContent=!accounts.length?'Connect and sync a brokerage in Portfolio to scan your own shares and cash.':
       items.length?'Covered calls on your free 100-share lots, cash-secured puts with your available cash. Each ticker is sized as if it used all the free cash.':'No free 100-share lot, and no watched ticker fits the available cash.';
+    importText.hidden=items.length>0;importButton.title=items.length?importText.textContent:'';
     importButton.disabled=!items.length;
     ribbon.replaceChildren(...(items.length>1?[button('Scan Entire Portfolio',()=>void scanPortfolio(),'scan-all')]:[]),...items.map(item=>{
       const call=item.kind==='CALL',chip=button('',()=>{setStrategy('AUTO');void run([item]);},'scan-holding');
@@ -201,18 +207,25 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     setStrategy('AUTO');
     await run(targets,items.length>targets.length?'First '+MAX_TICKERS+' of '+items.length+' portfolio tickers. ':'');
   }
+  /** The header's own totals, when every account is selected. */
+  const totals=()=>account.value===ALL_ACCOUNTS||accounts.length===1?synced:null;
   function metric(label,value,title){const item=node('div');if(title)item.title=title;item.append(node('dt',label),value instanceof Node?value:node('dd',value));return item;}
   function renderSnapshot(){
     const list=chosen();
     snapshot.hidden=!list.length;
     if(!list.length)return;
-    const s=accountSummary(list);
-    snapshot.replaceChildren(metric('Net Liquidity',dollars(s.net)+(s.partial&&s.net!==null?' (partial)':'')),metric('Available Cash for CSPs',dollars(s.freeCash)),
-      metric('Unlocked 100-Share Lots',number(s.lots)),metric('Last Synced',s.syncedAt?timeLabel(s.syncedAt):'Unknown',capacitySource(list)));
+    const s=accountSummary(list,totals()),source=capacitySource(list),warn=text=>{const span=node('span',text);span.dataset.tone='warning';return span;};
+    const today=s.syncedAt&&new Date(s.syncedAt).toDateString()===new Date().toDateString();
+    const name=account.value===ALL_ACCOUNTS?'All Synced Accounts':accountLabel(list[0].account);
+    const parts=['Account: '+name,...(s.marginDebit?[warn('Margin Debit '+money(s.marginDebit)),'Available Cash '+dollars(s.freeCash)]:[]),'Unlocked 100-sh lots: '+number(s.lots),
+      'Synced '+(!s.syncedAt?'time unknown':today?new Date(s.syncedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}):timeLabel(s.syncedAt)),...(source.includes('Stale')?[warn('Broker snapshot is stale')]:[])];
+    snapshot.replaceChildren(...parts.flatMap((part,i)=>i?[' · ',part]:[part]));
+    snapshot.title=source;
   }
 
-  function basisBadge(r){
-    if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?['Breakeven '+dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below spot','']:['Breakeven unknown',''];
+  /** [text, tone]: how the strike sits against the user's cost, or a put's breakeven. */
+  function basisText(r){
+    if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?[dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below','']:['Unknown',''];
     if(!(r.basis>0))return [position(r,chosen()).text,''];
     return r.strike>=r.basis?['+'+money(r.strike-r.basis)+' above avg cost','positive']:['Below avg cost','warning'];
   }
@@ -237,21 +250,24 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(r=>({r,open:opening(r)}));
     const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
     cards.replaceChildren(...top.map(({r,open},i)=>{
-      const card=node('article',undefined,'scan-card'),count=Math.max(1,open.contracts ?? 1),head=node('header');
-      head.append(node('h3',r.ticker+' · '+contractName(r)),toned(r.pick?statusPill(r):['Next best','']));
-      const spread=node('dd'),meter=node('meter');
+      const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
+      rank.title=r.kind==='CALL'?'Covered call':'Cash-secured put';
+      head.append(node('h3',r.ticker+' · '+contractName(r)),rank,toned(r.pick?statusPill(r):['Next best','']));
+      const spread=node('dd'),meter=node('meter'),[text,tone]=basisText(r),basis=node('dd',text);
+      basis.dataset.tone=tone;
       Object.assign(meter,{min:0,max:20,low:5,high:WIDE_SPREAD,optimum:0,value:Math.min(20,r.spread)});
       meter.setAttribute('aria-label','Bid-ask spread');
       spread.append(meter,' '+liquidity(r.spread)[0]+' · '+pct(r.spread));
       const list=node('dl');
       list.append(metric('Max contracts',open.label),
-        metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'),
+        count?metric('Est. total credit',dollars(r.premium*count),dollars(r.bid)+' × 100 × '+plural(count,'contract')+', before fees'):
+          metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.bid)+' × 100, before fees'),
         metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(r.deltaSource==='modeled'?'. Delta is modeled from the feed’s implied volatility.':'')),
-        metric('Spread quality',spread));
+        metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');
-      tags.append(toned(basisBadge(r)),badgeOf(r));
-      card.append(head,node('p','#'+(i+1)+' · '+(r.kind==='CALL'?'Covered call':'Cash-secured put')+' · '+r.dte+' DTE'),list,tags,actions(r,open));
+      tags.append(badgeOf(r));
+      card.append(head,list,tags,actions(r,open));
       return card;
     }));
   }
@@ -274,7 +290,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const empty=!rows.length, items=found.map(item=>node('p',item.text)), controls=node('div',undefined,'scan-actions');
     if(empty)items.push(node('p','No listed contracts expire in '+v.from+'–'+v.to+' days.'));
     if(restore){
-      items.push(node('p','Filters relaxed: wider delta, spread and liquidity. Check each contract before relying on it.'));
+      items.push(node('p','Filters relaxed: wider spread and liquidity, same delta cap. Check each contract before relying on it.'));
       controls.append(button('Restore my filters',()=>{for(const [key,value] of Object.entries(restore))inputs[key].value=value;restore=null;applyFilters();}));
     }else if(found.some(item=>item.relax)||empty&&(v.from>0||v.to<45))controls.append(button('Relax Filters',relax,'button-primary'));
     diagnosis.replaceChildren(...items,...(controls.childElementCount?[controls]:[]));
@@ -418,10 +434,10 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   form.onsubmit=e=>{e.preventDefault();void run();};
   function accountChanged(){renderSnapshot();renderRibbon();void loadHistory();if(raw)applyFilters();}
   account.onchange=accountChanged;
-  function setAccounts(list){
-    accounts=list;
-    const previous=account.value,options=list.map(a=>new Option(accountOption([a]),a.account_id));
-    if(list.length>1)options.unshift(new Option(accountOption(list,'All Synced Accounts'),ALL_ACCOUNTS));
+  function setAccounts(list,usd=null){
+    accounts=list;synced=usd;
+    const previous=account.value,options=list.map(a=>new Option(accountOption([a],undefined,list.length===1?usd:null),a.account_id));
+    if(list.length>1)options.unshift(new Option(accountOption(list,'All Synced Accounts',usd),ALL_ACCOUNTS));
     account.replaceChildren(...(options.length?options:[new Option('Sync a brokerage account','')]));
     if(options.some(option=>option.value===previous))account.value=previous;
     accountChanged();void refreshPrices();

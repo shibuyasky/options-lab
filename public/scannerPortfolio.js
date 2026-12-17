@@ -13,20 +13,25 @@ const total = values => values.some(value => value !== null) ? values.reduce((su
 
 export const chosenAccounts = (accounts, id) => id === ALL_ACCOUNTS ? accounts : accounts.filter(account => account.account_id === id);
 
-/** USD totals for one or more accounts. `partial` means at least one account reported no USD net value or cash. */
-export function accountSummary(accounts) {
+/**
+ * USD totals for one or more accounts. `partial` means at least one account reported no USD net value or cash.
+ * Pass the server's `synced` totals when every account is selected: the header shows those, so both always agree.
+ */
+export function accountSummary(all, synced = null) {
+  const accounts = synced ? all.filter(account => !synced.incompleteAccounts?.some(item => item.id === account.account_id)) : all;
   const net = accounts.map(account => amount(usd(account)?.netValue)), cash = accounts.map(account => amount(usd(account)?.cash));
   const stamps = accounts.map(account => Date.parse(account.synced_at)).filter(Number.isFinite);
-  return {net: total(net), cash: total(cash), buyingPower: total(accounts.map(account => amount(usd(account)?.buyingPower))),
-    freeCash: total(accounts.map(cspCash)), lots: liveLots(accounts).reduce((sum, lot) => sum + lot.capacity, 0),
-    syncedAt: stamps.length ? Math.min(...stamps) : null, partial: net.includes(null) || cash.includes(null)};
+  const owed = cash.reduce((sum, value) => sum + Math.max(0, -(value ?? 0)), 0);
+  return {net: synced ? amount(synced.netLiquidity) : total(net), cash: total(cash), marginDebit: owed, buyingPower: total(accounts.map(account => amount(usd(account)?.buyingPower))),
+    freeCash: total(accounts.map((account, i) => cash[i] < 0 ? 0 : cspCash(account))), lots: liveLots(all).reduce((sum, lot) => sum + lot.capacity, 0),
+    syncedAt: stamps.length ? Math.min(...stamps) : null, partial: accounts.length < all.length || net.includes(null) || cash.includes(null)};
 }
 
 /** "Robinhood Individual (••8855) — Net $6,641.68 · Cash $0.00 · 1 CC-ready". Never shows an account id. */
-export function accountOption(accounts, label = accountLabel(accounts[0]?.account)) {
-  const {net, cash, buyingPower, lots} = accountSummary(accounts);
-  return label + ' — ' + (net === null ? 'Net unavailable' : 'Net ' + money(net)) + ' · ' +
-    (cash !== null ? 'Cash ' + money(cash) : buyingPower !== null ? 'BP ' + money(buyingPower) : 'Cash unavailable') + (lots ? ' · ' + lots + ' CC-ready' : '');
+export function accountOption(accounts, label = accountLabel(accounts[0]?.account), synced = null) {
+  const {net, cash, marginDebit, freeCash, buyingPower, lots, partial} = accountSummary(accounts, synced);
+  return label + ' — ' + (net === null ? 'Net unavailable' : 'Net ' + money(net) + (partial ? ' (partial)' : '')) + ' · ' +
+    (marginDebit ? 'Margin Debit ' + money(marginDebit) + ' · Available Cash ' + money(freeCash) : cash !== null ? 'Cash ' + money(cash) : buyingPower !== null ? 'BP ' + money(buyingPower) : 'Cash unavailable') + (lots ? ' · ' + lots + ' CC-ready' : '');
 }
 
 /** How many contracts the accounts can open, and the one account that can open the most. null = unknown. */

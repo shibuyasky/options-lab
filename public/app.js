@@ -695,7 +695,7 @@ async function loadBrokerage(snapshot) {
     syncedAccounts = portfolio.accounts;
     ccAlerts.update();
     tradeTicket.setAccounts(portfolio.accounts);
-    csp.setAccounts(portfolio.accounts);
+    csp.setAccounts(portfolio.accounts, portfolio.usd);
     const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
       .filter(p=>p.kind==='equity' && Number(p.quantity)>0 && /^[A-Z][A-Z0-9.-]{0,14}$/.test(p.ticker))
       .map(p=>{
@@ -710,7 +710,8 @@ async function loadBrokerage(snapshot) {
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
     const usd = portfolio.usd;
-    const header = {net:usd?.netLiquidity, power:usd?.buyingPower, collateral:usd?.putCollateral, free:usd?.unreservedCash};
+    const header = {net:usd?.netLiquidity, power:usd?.buyingPower, collateral:usd?.putCollateral, free:usd?.unreservedCash, 
+      scope:usd?.partial ? ' · partial' : portfolio.accounts.length > 1 ? ' · all accounts' : ''};
     liveCash = Number.isFinite(usd?.unreservedCash) ? usd.unreservedCash : null;
     terminal.setAccount(header);
     liveNet = null;

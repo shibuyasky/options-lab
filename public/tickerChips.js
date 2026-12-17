@@ -37,6 +37,7 @@ export function tickerChips(input, {onChange} = {}) {
       chip.onclick = () => { set(symbols.filter(other => other !== symbol)); input.focus(); };
       return chip;
     }));
+    box.scrollLeft = box.scrollWidth; // One scrolling line on desktop: keep the newest chip in view.
     onChange?.(symbols);
   }
   function set(next) { symbols = [...new Set(next)]; render(); }

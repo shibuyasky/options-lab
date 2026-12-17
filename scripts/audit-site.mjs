@@ -486,20 +486,27 @@ try{
   await until("document.querySelector('#csp-workspace .ticker-chip')?.textContent==='FIGR ×'");
   assert.equal(await evaluate("document.querySelector('#csp-workspace [data-filter=maxDelta]').value"),'0.4');
   const accountLabels=await evaluate("Array.from(document.querySelectorAll('#csp-workspace [data-scan=account] option'),o=>o.textContent)");
-  assert.deepEqual(accountLabels,['All Synced Accounts — Net $9,461.68 · Cash $13,000.00 · 1 CC-ready','Test USD (••8855) — Net $6,641.68 · Cash $10,000.00 · 1 CC-ready','Shock USD — Net $2,820.00 · Cash $3,000.00']);
+  assert.deepEqual(accountLabels,['All Synced Accounts — Net $7,315.50 · Cash $13,000.00 · 1 CC-ready','Test USD (••8855) — Net $6,641.68 · Cash $10,000.00 · 1 CC-ready','Shock USD — Net $2,820.00 · Cash $3,000.00']);
   await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");
   await until("document.querySelector('#csp-workspace .scan-card h3')?.textContent.startsWith('FIGR')");
   await evaluate("[...document.querySelectorAll('#csp-workspace .scan-pills button')].find(b=>b.textContent.startsWith('Conservative')).click()");
   await until("document.querySelector('#csp-workspace .scan-diagnosis').textContent.includes('Found 2 contracts for FIGR, but 0 matched your filters (Delta ≤ 0.20)')");
   await renderCheck('Options Scanner relax filters');
-  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Relax Filters').click()");
-  await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
-  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Restore my filters').click()");
+  assert.equal(await evaluate("document.querySelector('#csp-workspace .scan-diagnosis button')"),null,'a delta cap is never relaxed for the user');
   await evaluate("[...document.querySelectorAll('#csp-workspace .scan-summary button')].find(b=>b.textContent==='Show 2 filtered out').click();document.querySelector('#csp-workspace tbody button').click()");
   await until(scanDrawer+"?.textContent.includes('Outside your filters: delta.')");
   assert.equal(await evaluate(scanDrawer+".querySelector('footer .button-primary').disabled"),true,'a filtered contract cannot open a ticket');
   await closeDrawer();
-  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-pills button')].find(b=>b.textContent.startsWith('Income')).click()");
+  const setFilter=(key,value)=>evaluate("(()=>{const e=document.querySelector('#csp-workspace [data-filter="+key+"]');e.value='"+value+"';e.dispatchEvent(new Event('input'));e.dispatchEvent(new Event('change'))})()");
+  const pressedDelta="document.querySelector('#csp-workspace .scan-pills[aria-label*=delta] [aria-pressed=true]')?.textContent ?? ''";
+  for(const [value,label] of [['0.3','Standard'],['0.35',''],['0.4','Income']]){await setFilter('maxDelta',value);assert.ok((await evaluate(pressedDelta)).startsWith(label)&&Boolean(label)===Boolean(await evaluate(pressedDelta)),'preset for '+value);}
+  await setFilter('oi','5000');
+  await until("document.querySelector('#csp-workspace .scan-diagnosis').textContent.includes('OI ≥ 5000')");
+  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Relax Filters').click()");
+  await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
+  assert.equal(await evaluate("document.querySelector('#csp-workspace [data-filter=maxDelta]').value"),'0.4','Relax Filters keeps the delta cap');
+  await evaluate("[...document.querySelectorAll('#csp-workspace .scan-diagnosis button')].find(b=>b.textContent==='Restore my filters').click()");
+  await setFilter('oi','10');
   await evaluate("document.querySelector('#csp-workspace [data-scan=account]').value='all';document.querySelector('#csp-workspace [data-scan=account]').dispatchEvent(new Event('change'))");
   assert.match(await evaluate("document.querySelector('#csp-workspace .scan-ribbon').innerText"),/NVDA[^]*100 sh · Avg \$48\.00 · 1 CC[^]*CC Ready · 1 contract/);
   await evaluate("[...document.querySelectorAll('#csp-workspace button')].find(b=>b.textContent==='Import & Scan My Portfolio').click()");
@@ -512,6 +519,10 @@ try{
   for(const [w,h] of mobile?[[390,844]]:[[1280,800],[1440,900],[1920,1080]]){
     if(!mobile)await send('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:false});
     await until('innerWidth==='+w);
+    if(h>=900){
+      const ends=await evaluate("(()=>{scrollTo({top:0,behavior:'instant'});return ['.scan-card','.scan-table thead'].map(s=>Math.max(...[...document.querySelectorAll('#csp-workspace '+s)].map(e=>Math.round(e.getBoundingClientRect().bottom))))})()");
+      if(!mobile&&Math.max(...ends)>h)addError('Options Scanner fold '+w+'x'+h,'cards end at '+ends[0]+', table header at '+ends[1]);
+    }
     await evaluate("document.querySelector('#csp-workspace .scan-summary').scrollIntoView({block:'start'})");
     await verifyScannerTable('#csp-workspace','Options Scanner table '+w+'x'+h);
     await renderCheck('Options Scanner table '+w+'x'+h);

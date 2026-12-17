@@ -38,7 +38,9 @@ const csp = setupCsp(document.getElementById('research-csp'), async (path,method
   return api(path,{method,signal});
 });
 void session.then(async connected => {
-  if (connected) csp.setAccounts((await api('portfolio')).accounts);
+  if (!connected) return;
+  const {accounts, usd} = await api('portfolio');
+  csp.setAccounts(accounts, usd);
 }).catch(() => csp.setAccounts([]));
 setupAutopilot(document.getElementById('research-autopilot'), {
   openCsp(prompt) {

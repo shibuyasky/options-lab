@@ -1,5 +1,5 @@
 import {accountLabel} from './formatters.js';
-import {badge, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
+import {badge, cashCell, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
 import {expiryDays} from './components/optionMath.js';
 import {liveNetLiquidity, startPortfolioMarks} from './portfolioMarks.js';
 import {SHOCKS, stressShortPuts} from './components/stressTest.js';
@@ -258,7 +258,7 @@ function stressPanel(accounts) {
     ]));
     announce.textContent = 'At a ' + Math.round(shock * 100) + '% drop, ' + result.itmCount + ' of ' + total + ' short puts are in the money; assignment needs ' + money(result.cashRequired) + '.';
     for (const row of short) output.append(node('p', (names.get(row.accountId) ?? 'An account') + ' would need ' + money(row.short) +
-      ' more than its synced USD cash (' + money(row.cash) + ') to take assignment.', 'builder-note stress-warning'));
+      ' more than its synced USD cash (' + (row.cash < 0 ? 'margin debit ' + money(-row.cash) : money(row.cash)) + ') to take assignment.', 'builder-note stress-warning'));
     for (const row of result.shortfalls.filter(row => row.short === null)) output.append(node('p', (names.get(row.accountId) ?? 'An account') +
       ' has no synced USD cash figure, so its ' + money(row.required) + ' assignment need cannot be checked.', 'builder-note'));
     const hit = result.puts.filter(put => put.itm);
@@ -318,7 +318,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       accountsDetails.append(node('summary', 'Connected accounts & balances'), dataTable('Synced account balances',
         ['Account', 'Currency', 'Net equity', 'Cash', 'Buying power', 'Broker as of', 'Last sync'],
         accounts.flatMap(item => item.balances.length ? item.balances.map(balance =>
-          [accountLabel(item.account), balance.currency, money(balance.netValue, balance.currency), money(balance.cash, balance.currency),
+          [accountLabel(item.account), balance.currency, money(balance.netValue, balance.currency), cashCell(balance.cash, balance.currency),
             money(balance.optionsBuyingPower ?? balance.buyingPower, balance.currency),
             timeLabel(item.account?.dataFreshness?.balancesAsOf), timeLabel(item.synced_at)]) :
           [[accountLabel(item.account), '—', '—', '—', '—', '—', timeLabel(item.synced_at)]]),

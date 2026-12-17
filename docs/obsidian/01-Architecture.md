@@ -56,6 +56,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 
 ## Integrations
 - Paper uses `paperWorkspace.js` and the local option model. In the signed-out shell, `tickerSuggest.js` accepts ticker symbols without protected lookups and `optionStrategyLab.js` skips the authenticated overview.
+- `scripts/agents/watch-figr-cc-agent.mjs` (`agent:watch-figr`, `:headless`) drives the signed-in Scanner with a visible cursor and HUD. Without `--url` it serves `public/` with real quotes and a made-up margin account. With `--url` it uses its own Chrome profile (`~/.options-lab-agent`) and the user signs in by hand. Its report is committed to a public repository, so it never records real balances.
 - `scripts/agents/paper-trader-agent.mjs` uses isolated desktop and mobile Playwright sessions on the fixed alias. `paper-wheel.mjs` checks the request allowlist and exact quote eligibility. No HTTP writes are permitted. Run `npm run agent:paper-trade` to regenerate [[research/03-paper-agent-ux-findings]]. A completed discovery can still report blocked fills.
 - **SnapTrade:** brokerage data, read-only. Notes in [[02-Auth-and-Preview]].
 - **Robinhood:** quotes through a localhost OAuth connector. See `docs/ROBINHOOD-QUOTES.md`.
