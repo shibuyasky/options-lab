@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Codex · Covered Call Opportunities · Today `1c7fd4f`
+- Added Live and Paper cards, WAIT groups, session toasts, quantity-aware review and ticker-specific repair limits. Hardened duplicate delivery protection.
+- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) ready. Typecheck and build passed. Tests passed 377, skipped 2. Desktop, mobile and full QA had zero errors. Four simulated fills reconciled. See [[research/latest-change-report]].
+- Background delivery is off. Verify real feeds, browser permission, provider delivery and PostgreSQL separately.
 ## 2026-12-17 · Claude · Covered calls ranked by capital efficiency
 - Owner decision: Paper no longer requires 5% per 30 days on covered calls. Signals rank fillable calls by return per 30 days. Puts, the 10% cap, score ≥ 65, delta, liquidity and cost-basis rules are unchanged.
 - Typecheck and build passed, 374 tests passed with two Postgres skips, desktop, mobile and full QA had zero errors, the paper agent reconciled. On Preview a COIN call at 4.89% per 30 days filled in Paper at 1440 and 390 px.
@@ -107,37 +111,4 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Changed — Radar, Finder and Chain share one paper review drawer with a payoff slider. Radar switches to cards below 640 px.
 - Evidence — Typecheck and build passed, 285 tests passed, 0 failed, 1 skipped. Local Chrome via Playwright passed 39 checks per width after direct launch timeouts. Four paper fills reconciled and 390×844 Radar had 0 px overflow.
 - Open — Verify authorized live and last-close handoffs on [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) and test a physical phone.
-## 2026-12-13 · Opus · Sticky tab bar and dismissible Market Snapshot
-- The tab bar pins directly under the sticky header (at the top on phones, where the header scrolls away), and switching tabs returns to the top. A phone override declared before the base rule lost the cascade; it now comes after it.
-- Market Snapshot starts closed and opens from a Watchlist ticker or the logo. It closes with ×, the active ticker again, a double-click, or Esc.
-- The first × button reused the id `market-close` (already Prev. close), so the button showed the price. It is now `market-hide`, and audit:site fails on any duplicate id.
-## 2026-12-13 · Opus · Paper / Finder / Chain tabs
-- The signed-out stack is now 3 tabs (Paper Workspace, Wheel Finder, Chain & Builder), kept in the URL hash (#paper, #finder, #chain) so a refresh stays on the same tab.
-- Option Chain and Inspect payoff go to Chain & Builder; ticker searches go to Wheel Finder; "Review paper trade" goes to Paper. Signed in, nothing changes.
-- The paper agent switches tabs as it works. Its paper boundary check now tests that Paper is launched, not that it is visible.
-## 2026-12-13 · Opus · One Wheel Finder view
-- Removed the Guide / Chain & Greeks toggle and the full Greeks table from the Wheel Finder. The Option Chain view is the single place for the full chain and Greeks.
-- Removed the remaining yield-target copy ("5–10% monthly target", "inside the 5–10% target") from the Best/Closest and Trap explanations.
-- A roll's "Check quote" status now counts only quote and data problems, not the selling rules (delta, ITM, DTE, basis).
-## 2026-12-13 · Opus · Beginner roll tools
-- The ITM guardrail list and the roll comparator now share one accordion. It opens only when the user holds a short call on the ticker.
-- The 6-row red warning wall and the per-row guardrail notes are replaced by one info tip; the red badge appears only for the selected call. The default is the held call, else the highest strike at or below spot.
-- A one-sentence takeaway sits above a 5-column table ("FOMO point" is renamed Max Profit Price, with tooltips). Raw bid/ask, upside and annualized are behind "Show advanced numbers".
-## 2026-12-13 · Opus · Paper empty start, last-close picks, IV Rank warning
-- A fresh Paper account starts with $100,000 cash and no positions (no seeded shares or history). Practice puts work on any ticker; the Paper Scan covers SPY QQQ NVDA AAPL AMD.
-- When the market is closed, a real-feed chain is scored at its last close and can be the pick or a Paper Put Ticket ("Market Closed · Last Close"). Simulated Paper rows skip the reported-quote checks ("Practice · Simulated Quote").
-- An unknown IV Rank now warns ("regime unverified") instead of blocking, in the Builder, Radar and autopilot. The filter bar shows IV Rank 30–70; the trap copy drops "5% floor".
-## 2026-12-13 · Opus · IV Rank 30–70 pick gate + repair call
-- The Wheel pick now needs IV Rank 30–70, with score ≥ 65, |Δ| ≤ 0.30 and 1–45 DTE, in the Builder, Radar and server autopilot. When IV Rank is unknown or out of band, there is no pick and the reason is shown. The 30-day yield only feeds the score.
-- Repair call: while shares are under water, a call strike may sit below the original basis down to basis − net premium (new Builder input). Paper practice keeps the 5–10% gate, labelled as such. The CSP scanner is unchanged.
-- The autopilot now fetches the overview for every non-hedge intent so it gets IV Rank, and its message names the gated tickers.
-## 2026-12-12 · Opus · Backtest v3 + Paper Wheel ship to Preview
-- **Changed:** `d7dd616` calibrated `wheel_sim.py` (4.5% T-bill carry, IVR 30–70 band gate, ITM options run to assignment at 21 DTE, repair on every gate, PMCC LEAPS held 180→60 DTE; 10 × 1M cycles) → [[research/02-wheel-backtest-results]]. Took over from Astra and shipped Astra's Paper ledger; the live Wheel ranked table now shows "Feed · stock / option time" beside Score in both views (`wheelTerminal.js`, `tableSort.test.ts`, `audit-site.mjs`). **Evidence:** see the commit message and [[research/03-paper-agent-ux-findings]] for test, build and Preview paper-trade results. Backtest: IVR 30–70 + Core ETF 20% = +3.36% net CAGR; no trading combination beats 4.5% T-bills. **Open:** B-decide (band gate, repair call, ITM-to-assignment) is a user decision; the "Review at 21 DTE" alert wording is unchanged on purpose.
-## 2026-12-12 · Astra · Paper Wheel Preview
-- Radar and Builder feed a session-only paper ledger with collateral, per-trade alerts and a Trade Journal.
-- Desktop and mobile each verified $100k cash, two modeled NVDA fills, two alert pairs and two journal entries. See [[research/03-paper-agent-ux-findings]].
-- Reported market quotes require a separate authorized check. Live orders remain blocked.
-## 2026-12-12 · Opus · $100k paper cash + Wheel backtest
-- **Changed:** Paper Mode (`paperWorkspace.js` `PAPER_STARTING_CASH`) and Autopilot sample buying power start at $100,000.00 (was $32,750); $6,082 exists only in broker fixtures. New `scripts/backtest/wheel_sim.py` Monte Carlo (1M cycles in ~15 s) → `data/backtest-summary.json` + [[research/02-wheel-backtest-results]].
-- **Evidence:** typecheck and build pass; tests 264 pass, 0 fail, 1 skip; audit:site and audit:mobile at 0 errors; `wheel_sim.py --self-test` ok; the no-edge put payoff matches BS within 0.05%. **Open:** backtest regimes are assumptions (B3); yield gate decision B1; seeded holdings still make net equity higher than $100k.
-Earlier entries in [[research/08-2026-12-12-changelog]].
+Earlier entries in [[research/09-2026-12-13-changelog]].

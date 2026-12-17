@@ -21,7 +21,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Chain + Wheel | `components/optionStrategyLab.js`, `optionChainTable.js`, `wheelTerminal.js`, `wheelSearch.js`, `wheelScore.js`, `optionMath.js` |
 | CSP ranking | `csp.js`, `cspWorkspace.js` |
 | Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
-| Covered Call signals | `components/ccSignals.js` (rules, shared with the server), `components/notificationCenter.js` (banner, bell, panel) |
+| Covered Call signals | `components/ccSignals.js` shares rules with the server. `components/notificationCenter.js` renders the Live and Paper cards, bell and session toast. Daily snoozes are local to this browser. |
 | Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` |
 | Tickets (paper) | `tradeTicket.js`, `ticketPreview.js`, `components/stagedGuardrail.js` |
 | Builder and analysis | `strategyBuilder.js`, `autopilot.js`, `backtestChart.js` |
@@ -50,7 +50,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 ## Database (Neon Postgres)
 - **Schema:** `database/migrate_all.sql`. It is idempotent and applied with `npm run db:migrate` using the owner role and the direct (non-pooler) URL.
 - **RLS:** a transaction-local `app.session_hash` scopes every tenant row. The runtime role is `options_lab_runtime` (`database/runtime-role.sql`).
-- **`alert_dispatch_log`:** one row per New York day, ticker and channel. No tenant data, so no RLS; only the runtime role can read, insert or delete. Until it is migrated, dedupe lives in server memory.
+- **`alert_dispatch_log`** has one row per New York day, ticker and channel. Only the runtime role can read, insert or delete. A failed claim on a configured database stops dispatch. Without a database, deduplication lasts for one server instance.
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).
 
 ## Integrations

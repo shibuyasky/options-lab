@@ -14,15 +14,15 @@ Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
-**Previous Preview · IV-hist** · Branch `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#finder) → `dpl_FPvzPHTwUHBdvJg8G25i3FFF1ZgC` (`cfc6295`). **Current:** `dpl_49zYVpV1aVTyTytHAYbydPVJEhUZ` (`4675c98`). See [[04-Known-Issues-and-Changelog]].
+**Preview** · `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_EqV9jEpfZ39EB3TGfDKLQJNaAFdr` (`1c7fd4f`). Previous Preview was `dpl_49zYVpV1aVTyTytHAYbydPVJEhUZ` (`4675c98`). See [[04-Known-Issues-and-Changelog]].
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
-- [ ] CC-setup · **User step:** run `npm run db:migrate`, then set the Vercel and GitHub secrets in [[02-Auth-and-Preview]] · accept when Send Test Notification reports "sent" and a manual workflow run returns counts
-- [ ] CC-live · Signed in during market hours on a green day: the banner shows real quotes, unlocked contracts match the broker, and Confirm stays disabled in Live · `notificationCenter.js`, `ccSignals.js`
+- [ ] CC-setup · Background delivery is off. Verify the dispatch migration, configure the owner-selected destinations and scheduler in [[02-Auth-and-Preview]], then verify test sends and workflow counts.
+- [ ] CC-live · During market hours sign in, compare the Live opportunity card against the broker, verify a real green-day toast and check that confirmation stays disabled. Check browser permission on a real device.
 - [ ] CC-hold · **User decision:** should the background job read synced holdings? It needs an owner-scoped database function, because RLS blocks jobs without a session · `ccOpportunityEngine.ts`
 - [ ] TV-qa · On Preview, signed out and signed in: Market Snapshot candles from Yahoo or Alpaca for SPY and BRK.B, all 9 intervals, pinch zoom and pan on a real phone, Shift+click measure, and a Paper fill marker with its confirmation time · `tradingChart.js`, `equityChart.ts`
 - [ ] TV-live · Wire Live journal and Wheel ledger fills as chart markers (Paper only today) · `tradingChart.js` `trades`, `app.js`
@@ -44,6 +44,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Codex · Live and Paper Covered Call Opportunities, quantity-aware reviews, WAIT group, daily snooze and session toast. See [[research/latest-change-report]].
 - [x] 2026-12-17 · Claude · CC-gate: no 5% minimum for Paper covered calls, signals ranked by return per 30 days.
 - [x] 2026-12-17 · Claude · Covered Call signals, bell and background delivery. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-16 · Claude · Chart polish: Vivid/Hollow/Classic palettes, gradient canvas, tighter framing, quieter S&R, near-window S&R. See [[04-Known-Issues-and-Changelog]].
