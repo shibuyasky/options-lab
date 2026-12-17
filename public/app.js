@@ -140,6 +140,8 @@ async function startLogin(reportError = false) {
       redirect_uri: redirectUri,
       audience: config.audience,
       scope: 'openid',
+      // Sign-out leaves the Auth0 and Google sessions alive; without this they silently reuse the last account.
+      prompt: 'login select_account',
       state,
       code_challenge: base64url(new Uint8Array(digest)),
       code_challenge_method: 'S256',

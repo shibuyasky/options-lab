@@ -197,7 +197,7 @@ test('browser authorization preserves exact audience and callback and rejects co
   const authorize = new URL(assigned);
   assert.equal(authorize.origin + authorize.pathname, 'https://shibuyasky.us.auth0.com/authorize');
   for (const [key, value] of Object.entries({client_id: config.clientId, redirect_uri: origin + '/',
-    audience: config.audience, response_type: 'code', scope: 'openid', code_challenge_method: 'S256'})) {
+    audience: config.audience, response_type: 'code', scope: 'openid', prompt: 'login select_account', code_challenge_method: 'S256'})) {
     assert.equal(authorize.searchParams.get(key), value);
     assert.equal(authorize.searchParams.getAll(key).length, 1);
   }
