@@ -63,7 +63,7 @@ Rerun: `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 
 **Live-trade agent note:** after the close every ladder strike on the example date failed a rule (in the money or wide spread), and the code owner's ladder disables Review on those rows. The agent then reviewed the Top Picks contract instead.
 
-**Not tested:** anything against your signed-in Preview and real brokerage account, the headed 90-second sign-in wait, and a physical phone. The audits use fixture accounts and quotes. The watch agents use real delayed quotes, taken after the close, with a made-up account. A Paper fill above the bid is covered by a unit test; the paper agent fills at the bid.
+**Not tested:** anything against your signed-in Preview and real brokerage account, the headed 90-second sign-in wait, and a physical phone. The audits use fixture accounts and quotes. The watch agents use real delayed quotes, taken after the close, with a made-up account. The paper agent fills at the bid. A separate browser check confirmed a Paper put at Stretch: it filled at $0.33 against a $0.32 bid, and the message named both.
 
 ## Data Source / Sign-In Requirements
 - **Signed out:** Paper works, with the negotiator on modeled practice quotes. The Live Scanner, Strategy Builder on real chains, and trade stats need sign-in.
