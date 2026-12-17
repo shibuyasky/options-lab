@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Claude · Watchable FIGR agent and Scanner fixes `1fb309e`
+- Added `agent:watch-figr` (visible cursor, click ripples, HUD, 11 steps). `Relax Filters` had been writing a 0.80 delta that stayed for later scans; it now never touches the cap. The header and Scanner share one total, negative cash reads Margin Debit, the account strip is one line, zero-capacity cards say `Est. credit (1x)`, and the cards and table start fit at 1440×900.
+- Typecheck and build passed. 392 tests passed, two Postgres skips. Desktop and mobile 51 checks each, full QA 52 at each of four widths, zero errors. The paper agent reconciled. The agent went from 9 issues to 0 on real FIGR quotes. See [[research/figr-visual-agent-audit]].
+- Open: the agent has not run against a signed-in Preview. Google may refuse sign-in inside an automated browser.
 ## 2026-12-17 · Claude · Options Scanner table fits one screen
 - Seven columns replace sixteen. The feed and time show once above the table, the Verdict text wall is now a four-card Contract Details drawer, and tables narrower than 820px become cards.
 - Typecheck and build passed. 391 tests passed, two Postgres skips. Desktop and mobile 51 checks each, full QA 52 at each of four widths, zero errors. The paper agent reconciled. The audits now fail on sideways scroll, repeated quote pills, ranking jargon or clipped pills at 1280×800, 1440×900, 1920×1080 and 390×844. See [[research/latest-change-report]].
