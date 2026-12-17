@@ -32,7 +32,7 @@ let page;
 // Made-up account holding the example contract in the Overview, the Wheel Ledger and the Journal.
 const opened = new Date(Date.now() - 7 * 864e5).toISOString();
 const sample = {
-  accounts: make => [make('sample', 'Sample Margin', '****0001', 1500, 4200, [...(call ? [{kind: 'equity', ticker: symbol, currency: 'USD', quantity: 100, averageCost: 25, marketValue: 2700}] : []),
+  accounts: make => [make('sample', 'Sample Margin', '****0001', 1500, 4200, [...(call ? [{kind: 'equity', ticker: symbol, currency: 'USD', quantity: 200, averageCost: 25, marketValue: 5400}] : []),
     {kind: 'option', ticker: symbol, currency: 'USD', quantity: -1, multiplier: 100, putCall: kind, strike, expiration: expiry, averageCost: credit, marketValue: -credit * 100}])],
   cycles: [{id: 'sample-cycle', accountId: 'sample', account: {name: 'Sample Margin', number: '****0001'}, ticker: symbol, currency: 'USD', status: call ? 'call_open' : 'put_open', netPremium: credit * 100, capital: 2500, shares: call ? 100 : 0,
     tracked: true, positionsMatch: true, rolledContracts: 0, openOptions: [{kind, strike, expiration: expiry, multiplier: 100, contracts: 1}], startedAt: opened, closedAt: null, rawCostBasis: call ? 25 : null, adjustedCostBasis: call ? 25 - credit : null, annualizedYield: null}],
@@ -247,9 +247,26 @@ try {
     await dates.selectOption(expiry);
     await page.waitForFunction(() => !/Loading|Comparing/.test(document.querySelector('#wheel-best-card').textContent), null, {timeout: 60000});
   }
-  const key = expiry + '/' + strike, review = page.locator('.strike-table button[data-row="' + key + '"]');
+  const key = expiry + '/' + strike;
+  let review = page.locator('.strike-table button[data-row="' + key + '"]');
   check('The ladder lists the example contract', await review.count() === 1, pageText(key));
-  await click(review, 'Opening the Review Ticket for $' + strike);
+  // The ladder disables Review on a row that fails a rule (wide spread, no free shares), so review the nearest strike that passes.
+  if (await review.count() === 1 && await review.isDisabled()) {
+    check('A row that fails a rule cannot be reviewed and says why', (await review.locator('xpath=ancestor::tr').locator('.strike-status').innerText()).trim().length > 0);
+    const open = await page.locator('.strike-table button[data-row]:not([disabled])').evaluateAll((list, k) => list.map(b => b.dataset.row).sort((a, b) => Math.abs(a.split('/')[1] - k) - Math.abs(b.split('/')[1] - k)), strike);
+    if (open.length) {
+      review = page.locator('.strike-table button[data-row="' + open[0] + '"]');
+      facts.push(['Review Ticket', 'the example contract fails a ladder rule, so the nearest strike that passes was reviewed']);
+    } else {
+      // After the close every strike can fail the spread rule; the Top Picks card still reviews the best available contract.
+      await click(page.locator('#wheel-tab-picks'), 'No ladder row passes, so back to Top Picks');
+      if (await widen.count()) await click(widen, 'Showing the best available contracts');
+      review = card.locator('.review-wheel');
+      if (!await review.count()) throw new Error('Neither the ladder nor Top Picks offered a contract to review');
+      facts.push(['Review Ticket', 'no ladder strike passed its rules, so the Top Picks contract was reviewed']);
+    }
+  }
+  await click(review, 'Opening the Review Ticket');
   await ticket.waitFor({state: 'visible'});
   await shot('review-ticket');
 

@@ -80,3 +80,88 @@ The mission never presses `Relax Filters`, so the baseline run could not show wh
 - `dist/audit/figr-agent/latest-run/11-builder-cc-ladder.png`
 - `dist/audit/figr-agent/latest-run/12-builder-csp-picks.png`
 - `dist/audit/figr-agent/latest-run/12-builder-csp-ladder.png`
+
+## Latest run
+
+- **Run:** 2026-12-17T21:56:31.023Z · 7 s · headless · slow motion 0 ms
+- **Target:** this checkout on localhost, real FIGR quotes, made-up margin account
+- **Result:** 0 issues in 55 checks
+- **Scan result:** 1 match of 130 · Yahoo last close · 4:00 PM ET
+- **Top pick #1:** FIGR · Jan 15 · $30C · Est. credit (1x) $105.00 · OTM 67%
+- **Comparison:** Skipped comparison because only one contract met the filters.
+- **Strategy Builder covered calls:** 0 matches of 130 strikes shown
+- **cash-secured puts:** No default match. Tested the relaxed liquidity view.
+- **Strategy Builder cash-secured puts:** 10 matches of 145 strikes shown
+
+### Checks
+
+| Time (UTC) | Step | Check | Result | Detail |
+|---|---|---|---|---|
+| 21:56:32 | 1 · Open Options Lab and the Options Scanner | Viewport is 1440×900 | PASS | 1440×900 |
+| 21:56:32 | 1 · Open Options Lab and the Options Scanner | No sideways page scroll | PASS | 0 px |
+| 21:56:32 | 1 · Open Options Lab and the Options Scanner | Scanner heading is clear of the sticky header | PASS |  |
+| 21:56:32 | 2 · Compare header and Scanner balances, and the notification bell | Header and Scanner total show the same net liquidity | PASS | 4 account choices, one excluded from totals |
+| 21:56:32 | 2 · Compare header and Scanner balances, and the notification bell | Negative cash is never shown as "Cash -$…" | PASS |  |
+| 21:56:32 | 2 · Compare header and Scanner balances, and the notification bell | A margin account shows Margin Debit and Available Cash | PASS |  |
+| 21:56:32 | 2 · Compare header and Scanner balances, and the notification bell | Net liquidity and cash are not repeated in a Scanner strip | PASS | 0 repeated metrics |
+| 21:56:32 | 2 · Compare header and Scanner balances, and the notification bell | Notification bell is a framed pill of readable size | PASS | button 45×38, icon 20×20, radius 999px |
+| 21:56:33 | 3 · Search "figre" and pick Figure | "figre" suggests FIGR, Figure Technology Solutions | PASS | FIGRFigure Technology Solutions Inc.Stock |
+| 21:56:33 | 3 · Search "figre" and pick Figure | FIGR chip added | PASS |  |
+| 21:56:33 | 4 · Choose Covered Calls and check the default filters | Max absolute delta defaults to 0.4 | PASS | 0.4 |
+| 21:56:33 | 4 · Choose Covered Calls and check the default filters | Income (≤ 0.40Δ) is highlighted | PASS | Income (≤ 0.40Δ), Monthly 0–45d |
+| 21:56:33 | 4 · Choose Covered Calls and check the default filters | An expiration preset is highlighted | PASS | Income (≤ 0.40Δ), Monthly 0–45d |
+| 21:56:34 | 5 · Scan real FIGR contracts | FIGR contracts loaded | PASS | Scan complete. Gross returns before fees. 1 match of 130 · Yahoo last close · 4:00 PM ET |
+| 21:56:34 | 6 · Inspect the Top Pick cards | Top Pick cards fit above the fold at 1440×900 | PASS | cards end at 792 px of 900 |
+| 21:56:34 | 6 · Inspect the Top Pick cards | The contract table starts above the fold at 1440×900 | PASS | table header ends at 877 px of 900 |
+| 21:56:34 | 6 · Inspect the Top Pick cards | Every card respects the 0.40 delta cap (OTM at least 60%) | PASS | 67% |
+| 21:56:34 | 6 · Inspect the Top Pick cards | "Max contracts" never contradicts the credit | PASS | 0 of 1 cards contradictory |
+| 21:56:34 | 6 · Inspect the Top Pick cards | Scanner text meets WCAG AA contrast | PASS |  |
+| 21:56:34 | 6 · Inspect the Top Pick cards | Cards and table start fit above the fold at 1920×1080 | PASS | cards 794, table 879 of 1080 |
+| 21:56:34 | 7 · Read the 7-column contract table | Table has 7 columns and no sideways scroll | PASS | 7 columns, 0 px overflow |
+| 21:56:34 | 7 · Read the 7-column contract table | No "Avg cost unknown" pills | PASS |  |
+| 21:56:34 | 7 · Read the 7-column contract table | No "Delayed · Yahoo" pill per row | PASS |  |
+| 21:56:34 | 7 · Read the 7-column contract table | No ranking jargon | PASS |  |
+| 21:56:34 | 7 · Read the 7-column contract table | Every listed contract is within 0.40Δ | PASS | 1 rows, highest 0.33 |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer shows Your Profit Upfront | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer shows Your Holdings & Total Upside | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer shows Simple Takeaway | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer shows Market & Liquidity Check | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer shows max profit and breakeven | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer does not overflow | PASS |  |
+| 21:56:35 | 8 · Review the #1 FIGR covered call | Drawer closes cleanly | PASS |  |
+| 21:56:35 | 9 · Open the chart for the #1 FIGR covered call | FIGR chart renders candles and S&R levels | PASS | FIGR, type candles, 6 levels |
+| 21:56:35 | 9 · Open the chart for the #1 FIGR covered call | Chart opens without console errors | PASS |  |
+| 21:56:35 | 9 · Open the chart for the #1 FIGR covered call | Chart closes and the scan is kept | PASS |  |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Reviewable FIGR covered call | PASS |  |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Review has a quote source | PASS | Market Closed · Last Close · Dec 17, 4:00 PM ET Research only Est. Δ |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Yahoo estimates are review only | PASS |  |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Best contract, runner-ups and trap fit the screen | PASS | cards end at 858 px of 900 |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Live review cannot confirm | PASS |  |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | 40 simulated shares cannot cover a call | PASS |  |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Strike Ladder has no sideways scroll and fits the screen | PASS | 130 strikes, 0 px overflow, ends at 888 px |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Spot divider is shown | PASS | ↑ ITMSpot $26.80↓ OTM |
+| 21:56:36 | 11 · Strategy Builder: FIGR covered calls | Delta signs match the side | PASS | 130 deltas |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Builder explains why the default filters returned no matches | PASS |  |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Relaxed research cannot copy a trade plan | PASS |  |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Reviewable FIGR cash-secured put | PASS |  |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Review has a quote source | PASS | Market Closed · Last Close · Dec 17, 4:00 PM ET Research only Est. Δ |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Yahoo estimates are review only | PASS |  |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Best contract, runner-ups and trap fit the screen | PASS | cards end at 879 px of 900 |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Live review cannot confirm | PASS |  |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Strike Ladder has no sideways scroll and fits the screen | PASS | 145 strikes, 0 px overflow, ends at 888 px |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Spot divider is shown | PASS | ↑ OTMSpot $26.80↓ ITM |
+| 21:56:37 | 12 · Strategy Builder: FIGR cash-secured puts | Delta signs match the side | PASS | 132 deltas |
+| 21:56:37 | 13 · Write the audit report | No console errors during the mission | PASS |  |
+
+### Screenshots
+
+- `dist/audit/figr-agent/latest-run/01-scanner.png`
+- `dist/audit/figr-agent/latest-run/03-autocomplete.png`
+- `dist/audit/figr-agent/latest-run/06-top-picks.png`
+- `dist/audit/figr-agent/latest-run/07-table.png`
+- `dist/audit/figr-agent/latest-run/08-review-drawer.png`
+- `dist/audit/figr-agent/latest-run/09-chart.png`
+- `dist/audit/figr-agent/latest-run/11-builder-cc-picks.png`
+- `dist/audit/figr-agent/latest-run/11-builder-cc-ladder.png`
+- `dist/audit/figr-agent/latest-run/12-builder-csp-picks.png`
+- `dist/audit/figr-agent/latest-run/12-builder-csp-ladder.png`

@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
+- Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.
+- Typecheck and build passed. 416 tests passed, two Postgres skips. Desktop and mobile 55 checks each, full QA 56 at each of four widths, zero errors. The paper agent reconciled. The live-trade agent had 0 issues in 87 checks on real quotes with a made-up account. Built on Codex's Strategy Builder (`ac56180`). Review fixed a contract name in signed-in reports, share cost borrowed from another account, and 0% yields on contracts without a bid.
+- Open: not run against a signed-in account. Fill odds are a rule of thumb. The broker sends no quote from the fill, so execution edge uses the quote now.
 ## 2026-12-17 · Codex · Strategy Builder and FIGR review `ac56180`
 - Completed Claude’s Top Picks, Strike Ladder and Payoff & Compare. Research-only estimates stay separate from strict Wheel picks, plans, rolls and fills. Fixed stale timers, ETF close checks and uncovered reviews.
 - [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) · Typecheck and build passed, 398 tests passed, 2 PostgreSQL skips. Site/mobile 53 each, full QA 54 per width, no errors. Four simulated fills reconciled. See [[research/latest-change-report]].

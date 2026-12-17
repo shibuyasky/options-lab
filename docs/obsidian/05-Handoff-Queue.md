@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-17 · Strategy Builder, Strike Ladder and FIGR agent shipped to Preview on `feat/astra-6-3-revamp`.
+**Code owner:** Claude · 2026-12-17 · Price negotiator, live trade stats and live-trade agent on top of Codex's Strategy Builder (`ac56180`), Preview on `feat/astra-6-3-revamp`.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Builder checks, Covered Call signals and delivery setup. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -21,6 +21,8 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
+- [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
+- [ ] Fill-quote · Save the bid and ask when a sync first sees a new fill, so execution edge uses the quote near the fill · `wheelLedger.ts`, `tradeStatsDrawer.js`
 - [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].
 - [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://options-lab-phase2-kevinmontoya459-5762.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
 - [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
@@ -49,6 +51,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-17 · Claude · Price negotiator, pricing toggle, Paper fills at the chosen limit, live trade stats and the live-trade agent. See [[research/latest-change-report]] and [[research/live-trade-agent-report]].
 - [x] 2026-12-17 · Codex · Strategy Builder tabs, FIGR call and put reviews, coverage and close guards. All seven checks passed. See [[research/figr-visual-agent-audit]].
 - [x] 2026-12-17 · Claude · Watchable FIGR agent, delta cap kept by Relax Filters, shared account totals, Margin Debit, above-the-fold Top Picks. See [[research/figr-visual-agent-audit]].
 - [x] 2026-12-17 · Claude · Options Scanner: seven-column table without sideways scroll and a plain-English Contract Details drawer. See [[04-Known-Issues-and-Changelog]].
