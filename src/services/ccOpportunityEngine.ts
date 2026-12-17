@@ -1,4 +1,4 @@
-// Background Covered Call watch. The rules live in public/components/ccSignals.js, shared with the dashboard banner.
+// Background Covered Call watch. The portfolio and job share public/components/ccSignals.js.
 import {timingSafeEqual} from 'node:crypto';
 import {CC_RULES, scanCcSignals, scoreLabel} from '../../public/components/ccSignals.js';
 import type {CcChain, CcContract, CcLot, CcSignal} from '../../public/components/ccSignals.js';
@@ -66,14 +66,17 @@ export async function runCoveredCallWatch(now = Date.now()) {
   if (marketState(now) !== 'open') return {status: 'market_closed'};
   const {signals, notes} = await scanCcSignals({lots, watch, rules: CC_RULES, chain: backgroundChain,
     quotes: async tickers => new Map((await equityTape(tickers)).quotes.map(q => [q.symbol,
-      {price: q.price, pctChange: q.pctChange ?? null, asOf: q.asOf}])),
-    ivRanks: async tickers => {
+      {price: q.price, pctChange: q.pctChange ?? null, asOf: q.asOf, dataSource: q.dataSource}])),
+    ivRanks: async (tickers, liveMarks) => {
       const {quotes} = await marketDataEngine.overview(tickers.join(','), undefined, true);
+      for (const q of quotes) if (q.dataSource === 'live' && q.asOf) liveMarks.set(q.symbol,
+        {price: q.price, pctChange: q.pctChange ?? null, asOf: q.asOf, dataSource: q.dataSource});
       return new Map(quotes.filter(q => q.analyticsSource !== 'simulated').map(q => [q.symbol, q.ivRank]));
     },
     bars: async ticker => (await equityChart(ticker, '1d', '6m'))?.bars ?? []});
   const outcomes: string[] = [];
   for (const signal of signals) {
+    if (signal.freshUntil <= Date.now() || marketState(Date.now()) !== 'open') continue;
     outcomes.push(...Object.values(await deliver(alertMessage(signal), {day: marketDate(now), ticker: signal.ticker})));
   }
   const count = (outcome: string) => outcomes.filter(o => o === outcome).length;

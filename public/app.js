@@ -303,7 +303,7 @@ async function renderSession(message, requestedView) {
   terminalHome.hidden = true;
   workspace.hidden = false;
   terminal.setMode('live');
-  ccAlerts.update();
+  // Wait for loadBrokerage before classifying a pinned symbol as unheld.
   if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
   const url = new URL(location.href);
@@ -735,6 +735,7 @@ async function loadBrokerage(snapshot) {
     if (outdated()) return;
     const initialLoad = !brokerConnection.textContent;
     if (initialLoad) {
+      ccAlerts.update();
       const retry = node('button', 'Reload portfolio');
       retry.type = 'button';
       retry.addEventListener('click', () => loadBrokerage());
@@ -1318,8 +1319,15 @@ const ccAlerts = setupNotificationCenter({
     if (!workspace.hidden) return {mode: 'live', lots: liveLots(syncedAccounts), ...reported};
     return {mode: 'preview', lots: [], ...reported};
   },
+  showOpportunities(mode) {
+    if (mode === 'paper') {
+      showStack('paper');
+      document.querySelector('[data-paper="positions"]').click();
+    } else document.getElementById('tab-portfolio').click();
+  },
   openReview: row => paperDesk.openReview(row),
   canFill: row => paperWorkspace.hidden ? null : Boolean(checkPaper(row, paper.snapshot())),
 });
 paperSource.addEventListener('change', () => ccAlerts.update());
+document.getElementById('paper-reset').addEventListener('click', () => ccAlerts.update());
 initialize();

@@ -2,16 +2,39 @@
 .cc-bell svg { width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .cc-count { min-width: 1.35rem; padding-inline: .3rem; border-radius: 1rem;
   background: #10b981; color: #03150f; font-size: 12px; line-height: 1.35rem; font-weight: 600; text-align: center; }
-.cc-banner { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start; margin: var(--space); padding: var(--space);
-  border: 1px solid #10b98180; border-radius: var(--radius); background: linear-gradient(120deg, #10b98133, #10b9810d 70%), var(--surface); }
-.cc-banner h2 { color: var(--mint); }
-.cc-summary { display: grid; gap: .55rem; min-width: 0; }
+.cc-workspace { min-width: 0; padding: .65rem .9rem; border-radius: var(--radius); border: 1px solid var(--line);
+  background: linear-gradient(115deg, #10b98112, transparent 65%), var(--surface); }
+.cc-workspace:empty { display: none; }
+.cc-heading, .cc-reason { display: flex; flex-wrap: wrap; gap: .35rem .7rem; align-items: center; }
+.cc-heading { justify-content: space-between; }
+.cc-workspace .cc-heading h2, .cc-workspace p { margin: 0; }
+.cc-workspace .cc-heading h2 { font-size: 1rem; }
+.cc-heading button { min-height: 2rem; color: var(--mint); }
+.cc-workspace .cc-quiet, .cc-waiting { color: var(--muted); padding-block: .25rem; }
+.cc-waiting summary { cursor: pointer; }
+.cc-waiting .cc-reason { padding-top: .55rem; }
+.cc-opportunity { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; align-items: center;
+  border-top: 1px solid var(--line); padding: .7rem 0 .35rem; margin-top: .45rem; scroll-margin-top: 6rem; }
+.cc-opportunity:focus { outline: 2px solid var(--mint); outline-offset: 3px; border-radius: 6px; }
+.pd-body .cc-opportunity { scroll-margin-top: .5rem; }
+.cc-open, .cc-wait { padding: .2rem .5rem; border-radius: .35rem; font-size: 12px; font-weight: 600; letter-spacing: .035em; }
+.cc-open { background: #34d399; color: #022c22; }
+.cc-wait { background: #334155; color: #e2e8f0; }
+.cc-capacity { color: var(--mint); align-self: center; }
+.cc-summary { display: grid; gap: .4rem; min-width: 0; }
+.cc-toast { position: fixed; right: 1rem; bottom: max(1rem, env(safe-area-inset-bottom)); z-index: 120;
+  display: grid; gap: .45rem; width: min(26rem, calc(100vw - 2rem)); box-sizing: border-box; padding: 1rem;
+  background: linear-gradient(125deg, #064e3b, #082b28); color: #edfff8; border: 1px solid #34d399;
+  border-radius: 14px; box-shadow: 0 10px 38px #0007; }
+.cc-toast[hidden], .cc-thresholds[hidden] { display: none; }
+.cc-toast strong { color: #a7f3d0; font-size: 1rem; }
+.cc-toast small { color: #d1fae5; }
 .cc-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
 .cc-best { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
 .cc-summary summary { min-height: 2rem; align-content: center; }
 .cc-alternate { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .45rem .7rem; border-top: 1px solid var(--line); }
 .cc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
-.cc-banner .cc-actions { max-width: 20rem; justify-content: flex-end; }
+.cc-opportunity .cc-actions { max-width: 20rem; justify-content: flex-end; }
 .cc-actions button, .cc-alternate button { min-height: 2.45rem; }
 .cc-actions small { color: var(--muted); flex-basis: 100%; text-align: end; }
 .cc-panel > * + * { margin-top: 1rem; }
@@ -26,7 +49,8 @@
 .cc-check { display: flex; align-items: center; gap: .55rem; min-height: 2rem; }
 .cc-delivery { display: grid; gap: .6rem; justify-items: start; padding-top: 1rem; border-top: 1px solid var(--line); }
 @media (max-width: 760px) {
-  .cc-banner { grid-template-columns: minmax(0, 1fr); margin: 12px; }
-  .cc-banner .cc-actions { max-width: none; justify-content: flex-start; }
-  .cc-banner .cc-actions small { text-align: start; }
+  .cc-opportunity { grid-template-columns: minmax(0, 1fr); }
+  .cc-opportunity .cc-actions { max-width: none; justify-content: flex-start; }
+  .cc-opportunity .cc-actions small { text-align: start; }
+  .cc-heading { gap: .15rem; }
 }

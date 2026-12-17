@@ -163,11 +163,13 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const close = node('button','×','review-close');
     close.setAttribute('aria-label','Close review');
     close.onclick = dismiss;
-    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : 'Quote unavailable';
+    const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : r.source === 'delayed' ? 'Delayed quote' : 'Quote unavailable';
     const header = node('header');
     const badge = node('span',source,'review-source');
     const company = symbolName(r.ticker);
     header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
+    if (r.reviewOnly) header.append(node('strong', (r.repair ? 'Repair call · ' : '') +
+      (r.watch ? 'Watchlist · needs 100 sh' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
     const preview = node('section',undefined,'review-payoff');
     const slider = node('input');
     slider.type = 'range';
@@ -187,7 +189,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
     preview.append(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
       metrics([['If underlying falls 10%',money(payoff(r.spot*.9))],['If assigned',(put ? 'Buy ' : 'Sell ')+shares],
-        ['Total shares after assignment',owned+(put ? 1 : -1)*contracts*100],
+        ['Total shares after assignment',r.watch ? 'Requires shares' : owned+(put ? 1 : -1)*contracts*100],
         ['Remaining available cash',Number.isFinite(remaining) ? money(remaining) : 'Paper only'],['Spot',money(r.spot)]]));
     if (put) preview.append(node('small','Post-assignment: '+shares+' · eligible for '+contracts+' covered call'+(contracts === 1 ? '' : 's')+' at ≥ '+money(r.strike-r.bid)));
     const message = node('p');
@@ -200,7 +202,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     };
     if (!eligible(r)) {
       confirm.disabled = true;
-      message.textContent = 'Paper fill unavailable. Check Paper mode, quote age, coverage and Wheel limits.';
+      message.textContent = r.reviewOnly ? 'Review only. No order can be placed.' : 'Paper fill unavailable. Check Paper mode, quote age, coverage and Wheel limits.';
     }
     expiry = watchQuote(r,badge,confirm,message);
     confirm.onclick = () => {

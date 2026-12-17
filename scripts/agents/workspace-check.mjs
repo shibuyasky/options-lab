@@ -34,6 +34,9 @@ export async function checkWorkspace(ctx) {
     await page.locator('#mode-live[aria-pressed=true]').waitFor({state:'attached'});
     await page.locator('#tab-portfolio').evaluate(b=>b.click());
     await page.waitForFunction(()=>document.querySelector('#broker-tables').textContent.includes('NVDA'));
+    const opportunities=page.locator('#panel-portfolio #live-cc');
+    await opportunities.getByText('Covered Call Opportunities · Today').waitFor();
+    assert.equal(await opportunities.evaluate(e=>Math.max(0,e.scrollWidth-e.clientWidth,document.documentElement.scrollWidth-innerWidth)),0);
     const net=page.locator('#account-net');
     assert.equal(await net.textContent(),'$6,082.00');
     await page.locator('#sync-broker').evaluate(b=>b.click());

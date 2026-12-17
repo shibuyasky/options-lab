@@ -155,7 +155,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   journalSort.addEventListener('change', render);
   const active = () => !el('workspace').hidden && document.getElementById('workspace').hidden;
   let controller, refreshDecisions;
-  const eligible = row => active() && (source.value === 'reported') === (row.source !== 'simulated') &&
+  const eligible = row => !row.reviewOnly && active() && (source.value === 'reported') === (row.source !== 'simulated') &&
     checkPaper(row,paper.snapshot());
   const review = createReview({selectTicker, inspect, eligible, fill(row, origin) {
     const trade = eligible(row);
@@ -192,7 +192,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       paper.render();
       cockpit.refresh();
     }
-    review.open(row,active() ? paper.snapshot() : {holdings:[]},origin);
+    review.open(row,active() ? paper.snapshot() : {holdings:row.liveShares ? [{ticker:row.ticker,shares:row.liveShares}] : []},origin);
     selectedButton.hidden = !active();
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);

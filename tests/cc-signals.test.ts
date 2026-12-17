@@ -6,7 +6,7 @@ import type {CcChain, CcLot} from '../public/components/ccSignals.js';
 // @ts-ignore Browser module
 import {previewChain} from '../public/components/chainData.js';
 // @ts-ignore Browser module
-import {ccSettings} from '../public/components/notificationCenter.js';
+import {ccSettings, dailyTickers, nextToast} from '../public/components/notificationCenter.js';
 // @ts-ignore Browser module
 import {createPaperLedger} from '../public/paperLedger.js';
 import {alertMessage, cronAuthorized, runCoveredCallWatch, watchedLots} from '../src/services/ccOpportunityEngine.ts';
@@ -30,12 +30,15 @@ const strikes = (chains: CcChain[], lot = held(), rules = CC_RULES) => rankCalls
 
 test('triggers: +2% green day, +0.5% near resistance, +1% with IV Rank 35; red, flat and unknown days never fire', () => {
   assert.ok(ccTrigger({pctChange: 2, price: 55}));
+  assert.ok(ccTrigger({pctChange: .5, price: 98, resistance: 100}));
+  assert.equal(ccTrigger({pctChange: .5, price: 97.99, resistance: 100}), null);
   assert.equal(ccTrigger({pctChange: 1.99, price: 55}), null);
   assert.match(String(ccTrigger({pctChange: .5, price: 55, resistance: 55.5})), /Near \$55\.50 resistance/);
   assert.equal(ccTrigger({pctChange: .49, price: 55, resistance: 55.5}), null);
   assert.equal(ccTrigger({pctChange: .9, price: 55, resistance: 60}), null, 'resistance 9% away is not near');
   assert.match(String(ccTrigger({pctChange: 1, price: 55, ivRank: 35})), /IV Rank 35/);
   assert.equal(ccTrigger({pctChange: 1, price: 55, ivRank: 34.9}), null);
+  assert.equal(ccTrigger({pctChange: 1, price: 55, ivRank: null}, {...CC_RULES, ivRank: 0}), null);
   for (const pctChange of [-3, 0, null, NaN]) assert.equal(ccTrigger({pctChange, price: 55, resistance: 55.1, ivRank: 90}, {...CC_RULES, greenDay: -5}), null);
 });
 
@@ -44,6 +47,10 @@ test('live lots: calls lock shares in their own account, unreadable shorts lock 
   const short = (quantity: string | null) => ({kind: 'option', ticker: 'NVDA', putCall: 'CALL', quantity, multiplier: 100});
   const pick = (...accounts: object[][]) => { const [l] = liveLots(accounts.map(positions => ({positions}))); return [l.shares, l.capacity, l.basis]; };
   assert.deepEqual(pick([equity(250, '48')]), [250, 2, 48]);
+  const [partial] = liveLots([{positions: [equity(250, '48'), short('-1')]}]);
+  assert.deepEqual([partial.unlockedShares, partial.capacity], [150, 1]);
+  assert.deepEqual(ccCandidates(liveLots([{positions: [equity(200, '48'), short('-2')]}]), ['NVDA']), []);
+  assert.equal(pick([equity(250, '48'), short('')])[1], 0);
   assert.deepEqual(pick([equity(200, '48'), short('-2')]), [200, 0, null]);
   assert.deepEqual(pick([equity(200, '48'), short(null)]), [200, 0, null]);
   assert.deepEqual(pick([equity(200, '48'), short('0'), short('1')]), [200, 2, 48]);
@@ -73,7 +80,12 @@ test('contracts: 10–35 DTE, 0.20–0.30Δ, at or above average cost, at most t
   const oneCall = [chain(date, [call(60, .25)])];
   assert.deepEqual(strikes(oneCall, held({basis: 60})), [60]);
   assert.deepEqual(strikes(oneCall, held({basis: 60.01})), []);
-  assert.deepEqual(strikes(oneCall, held({basis: 60.01}), {...CC_RULES, belowBasis: true}), [60]);
+  const repair = {...CC_RULES, belowBasis: true, repairTicker: 'NVDA', premium: 1};
+  assert.deepEqual(strikes(oneCall, held({basis: 60.01}), {...CC_RULES, belowBasis: true}), []);
+  assert.equal(rankCalls(oneCall, held({basis: 61}), repair, now).contracts[0].repair, true);
+  assert.deepEqual(strikes(oneCall, held({basis: 61.01}), repair), []);
+  assert.deepEqual(strikes(oneCall, held({basis: 61}), {...repair, repairTicker: 'FIGR'}), []);
+  assert.deepEqual(strikes(oneCall, held({basis: null}), repair), []);
   assert.deepEqual(strikes(oneCall, held({basis: null})), [], 'unknown cost fails closed');
   assert.deepEqual(strikes(oneCall, held({covers: () => false})), []);
   assert.deepEqual(strikes([chain(date, [call(60, .25)], {asOf: new Date(now - 121_000).toISOString()})]), [], 'stale live quote');
@@ -85,7 +97,34 @@ test('contracts: 10–35 DTE, 0.20–0.30Δ, at or above average cost, at most t
 
 const sources = (pctChange: number, over = {}) => ({lots: [held()], watch: [] as string[], clock: () => now,
   quotes: async (t: string[]) => new Map(t.map(s => [s, {price: 55, pctChange, asOf: iso}])), ivRanks: async () => new Map<string, unknown>(), bars: async () => [],
-  chain: async (_: string, date = '2027-01-08') => chain(date, [call(60, .25)]), ...over});
+  chain: async (symbol: string, date = '2027-01-08') => chain(date, [call(60, .25)], {symbol}), ...over});
+test('all qualifying symbols get OPEN TODAY, WAIT carries capacity, stale and future marks never fire', async () => {
+  const lots = Array.from({length: 9}, (_, i) => held({ticker: 'T' + i}));
+  const {signals} = await scanCcSignals(sources(2, {lots, watch: ['FIGR']}));
+  assert.equal(signals.length, 10);
+  assert.ok(signals.every(s => s.verdict === 'OPEN TODAY'));
+  for (const move of [-1.2, 0, .4]) {
+    const {notes: [row]} = await scanCcSignals(sources(move));
+    assert.deepEqual([row.verdict, row.capacity, row.pctChange], ['WAIT', 2, move]);
+  }
+  for (const skew of [120001, -5001]) assert.equal((await scanCcSignals(sources(2, {clock: () => now + skew}))).signals.length, 0);
+});
+
+test('toast batches unsnoozed opportunities once through polls and reloads, resetting on the New York day', t => {
+  let clock = now;
+  const memory = new Map();
+  Object.defineProperty(globalThis, 'ccTestStore', {configurable:true, value:{getItem:memory.get.bind(memory), setItem:memory.set.bind(memory)}});
+  t.after(() => { Reflect.deleteProperty(globalThis, 'ccTestStore'); });
+  const shown = () => dailyTickers('toast', () => clock, 'ccTestStore');
+  const batch = [{ticker:'NVDA'}, {ticker:'FIGR'}];
+  assert.equal(nextToast(batch, shown()), batch[0]);
+  clock += 5000;
+  assert.equal(nextToast(batch, shown()), undefined);
+  clock = Date.parse('2026-12-17T04:59:59Z');
+  assert.equal(nextToast(batch.slice(1), shown()), undefined);
+  clock += 1000;
+  assert.equal(nextToast(batch, shown()), batch[0]);
+});
 test('scan: green day signals, quiet tickers get a reason, and yesterday or a closed market never signals', async () => {
   const {signals: [found]} = await scanCcSignals(sources(2.4));
   assert.deepEqual([found.ticker, found.capacity, found.practice, found.contracts[0].expiration], ['NVDA', 2, false, '2027-01-08']);
@@ -104,6 +143,16 @@ test('practice: a pinned ticker without shares is marked for the watchlist and a
   const {signals: [found]} = await scanCcSignals(sources(2.4, {lots: [], watch: ['FIGR'], chain: modeled}));
   assert.deepEqual([found.ticker, found.watch, found.capacity, found.practice], ['FIGR', true, 0, true]);
   assert.ok(found.contracts.length >= 1 && found.contracts.every(c => c.delta >= .2 && c.delta <= .3 && c.dte >= 10 && c.dte <= 35));
+});
+
+test('a live chain requires a fresh real-time mark, even when the fallback tape is delayed', async () => {
+  const quotes = async () => new Map([['NVDA',{price:55,pctChange:2,asOf:iso,dataSource:'delayed'}]]);
+  assert.equal((await scanCcSignals(sources(2,{quotes}))).signals.length, 0);
+  const ivRanks = async (_: string[], marks: Map<string, unknown>) => {
+    marks.set('NVDA',{price:55,pctChange:3,asOf:iso,dataSource:'live'});
+    return new Map();
+  };
+  assert.equal((await scanCcSignals(sources(2,{quotes,ivRanks}))).signals[0].pctChange, 3);
 });
 
 test('settings reject out-of-range values and malformed tickers', () => {
@@ -173,12 +222,20 @@ test('delivery: the database log stops duplicates from another server instance a
   const statements: string[] = [];
   let rowCount = 0;
   t.mock.method(console, 'warn', () => {});
-  t.mock.method(pg.Pool.prototype, 'query', async (sql: string) => { statements.push(sql.split(' ')[0]); return {rowCount}; });
-  t.mock.method(globalThis, 'fetch', async () => new Response('', {status: 500}));
+  t.mock.method(pg.Pool.prototype, 'query', async (sql: string) => {
+    if (rowCount < 0) throw Error('DB offline');
+    statements.push(sql.split(' ')[0]);
+    return {rowCount};
+  });
+  const sends = t.mock.method(globalThis, 'fetch', async () => new Response('', {status: 500}));
   assert.equal((await deliver({title: 't', lines: []}, {day: '2026-12-16', ticker: 'AMD'})).push, 'duplicate');
   rowCount = 1;
   assert.equal((await deliver({title: 't', lines: []}, {day: '2026-12-16', ticker: 'COIN'})).push, 'failed');
-  assert.deepEqual(statements, ['INSERT', 'INSERT', 'DELETE']);
+  assert.equal((await deliver({title: 't', lines: []}, {day: '2026-12-16', ticker: 'AMD'})).push, 'failed');
+  assert.deepEqual(statements, ['INSERT', 'INSERT', 'DELETE', 'INSERT', 'DELETE']);
+  rowCount = -1;
+  assert.equal((await deliver({title: 't', lines: []}, {day: '2026-12-16', ticker: 'ZZZ'})).push, 'failed');
+  assert.equal(sends.mock.callCount(), 2);
 });
 
 test('test notifications share one small budget', async t => {

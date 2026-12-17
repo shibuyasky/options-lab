@@ -5,6 +5,13 @@ import {readFile,rm} from 'node:fs/promises';
 export function inspect(){
   const paper=document.getElementById('paper-workspace');
   const errors=new Set(), ids=new Set(), range=document.createRange();
+  for (const card of document.querySelectorAll('.cc-workspace, .cc-toast')) {
+    if (!card.offsetWidth) continue;
+    const rect=card.getBoundingClientRect();
+    if (rect.left<0 || rect.right>innerWidth || card.scrollWidth>card.clientWidth) errors.add('Covered call overflow '+card.id);
+    if (card.matches('.cc-workspace') && !card.querySelector('h2')?.textContent.includes('Covered Call Opportunities')) errors.add('Missing opportunity title');
+    if (card.matches('.cc-workspace') && card.querySelectorAll('.cc-open').length!==Number(document.querySelector('#cc-count')?.textContent)) errors.add('Covered call bell mismatch');
+  }
   if(paper?.offsetWidth){
     const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
     const panels=paper.querySelectorAll('[data-desk]:not([hidden])');
@@ -65,7 +72,7 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const code=await new Promise(resolve=>child.on('close',resolve));
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
-    return code!==0 || !result.checks.length || result.errors.length;
+    return code!==0 || !result.checks.some(check=>check.startsWith('Covered Call Opportunities')) || result.errors.length;
   }));
   if(results.some(Boolean)) process.exitCode=1;
 }

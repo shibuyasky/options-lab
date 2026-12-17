@@ -43,7 +43,8 @@ const api=(route,q)=>{
       return {connected:true,usd:{netLiquidity,syncedAt,balancesAsOf:syncedAt,positionsAsOf:new Date(Date.now()-86400000).toISOString(),
         buyingPower:13000,putCollateral:5200,unreservedCash:10000},accounts:[{account_id:'fixture',account:{id:'fixture',name:'Test USD',
           dataFreshness:{balancesAsOf:syncedAt,positionsAsOf:new Date(Date.now()-86400000).toISOString()}},
-      positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],
+      positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:dayChange == null ? 100 : 350,averageCost:48,marketValue:5500},
+        ...(dayChange == null ? [] : [{kind:'option',ticker:'NVDA',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:65,expiration:dates[1],marketValue:-100,averageCost:1}])],
       balances:[{currency:'USD',cash:10000,buyingPower:10000}]},
       // A separate account holds the short put so it does not consume the fixture account's cash-secured capacity.
       {account_id:'shock',account:{id:'shock',name:'Shock USD'},
@@ -784,17 +785,26 @@ try{
   assert.match(await evaluate("document.querySelector('#lab-company').textContent"),/Oscar Health Inc\./);
   assert.equal(await evaluate("document.querySelector('#lab-symbol-form .ticker-suggest').hidden"),true);
   report.checks.push(step);
-  step='Covered Call signal: banner, bell, panel, settings, test send, review, Paper fill, snooze and red-day suppression';
+  step='Covered Call Opportunities · Live and Paper, toast, bell, review, Paper fill, snooze and WAIT';
   dayChange=2.4;
   await send('Page.navigate',{url:'about:blank'});
   await send('Page.navigate',{url:origin});
-  const banner="document.querySelector('#cc-banner')", panel="document.querySelector('.cc-panel')";
+  const liveCc="document.querySelector('#live-cc')", paperCc="document.querySelector('#paper-cc')", panel="document.querySelector('.cc-panel')";
+  const toast="document.querySelector('.cc-toast')";
   const press=(root,label)=>evaluate("[..."+root+".querySelectorAll('button')].find(b=>b.textContent==="+JSON.stringify(label)+").click()");
-  await until(banner+"?.hidden===false");
-  assert.match(await evaluate(banner+".innerText"),/Open Covered Call Today[^]*NVDA \$55\.00 · Up 2\.40% today · Green day[^]*IV Rank 62[^]*Live quotes[^]*1 contract unlocked[^]*Best: \$60\.00 call/);
+  const checkCard=async (card,label)=>{
+    await until(card+"?.offsetWidth>0 && "+card+".innerText.includes('OPEN TODAY')");
+    assert.equal(await evaluate(card+".querySelector('h2').textContent"),'Covered Call Opportunities · Today');
+    assert.equal(await evaluate("Math.max(0,document.documentElement.scrollWidth-innerWidth,"+card+".scrollWidth-"+card+".clientWidth)"),0);
+    await renderCheck('Covered Call Opportunities '+label);
+  };
+  await until(toast+"?.hidden===false && "+toast+".innerText.includes('NVDA (+2.40%)')");
+  await press(toast,'View Opportunity');
+  await until("document.activeElement.dataset.ticker==='NVDA'");
+  assert.match(await evaluate(liveCc+".innerText"),/NVDA [^]*Green day[^]*IV Rank 62[^]*250 unlocked sh · 2 contracts available[^]*Live quotes[^]*Best: \$60\.00 call[^]*Bid [^]*Mid/);
   assert.equal(await evaluate("document.querySelector('#cc-count').textContent"),'1');
-  await evaluate(banner+".querySelector('details').open=true;window.scrollTo(0,0)");
-  await renderCheck('Covered Call banner Live');
+  await evaluate(liveCc+".querySelector('details').open=true");
+  await checkCard(liveCc,'Live');
   await evaluate("document.querySelector('#cc-bell').click()");
   await until(panel+".open && "+panel+".innerText.includes('Email · ready') && "+panel+".innerText.includes('needs ALERT_CC_TICKERS')");
   await renderCheck('Covered Call panel');
@@ -804,36 +814,52 @@ try{
   await evaluate("document.querySelector('#cc-watch').value='figr';"+panel+".querySelector('form').requestSubmit()");
   await until("document.querySelector('#cc-count').textContent==='2'");
   assert.match(await evaluate(panel+".innerText"),/FIGR[^]*Watchlist · needs 100 sh/);
-  await press(panel,'Done');
-  await press(banner,'Review & Open CC');
-  await until("document.querySelector('dialog.contract-review[open]')?.innerText.includes('NVDA · Covered Call $60.00')");
-  assert.equal(await evaluate("[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade').disabled"),true,'Live mode cannot fill');
+  await press(panel,'View Opportunity');
+  await until("!"+panel+".open && document.activeElement.dataset.ticker==='NVDA'");
+  await until(toast+".hidden===false && "+toast+".innerText.includes('FIGR')");
+  await press(toast,'Dismiss');
+  assert.equal(await evaluate(toast+".hidden && document.querySelector('#cc-count').textContent==='2'"),true);
+  await press(liveCc,'Review CC Ticket');
+  const drawer="document.querySelector('dialog.contract-review[open]')";
+  const confirm="[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade')";
+  await until(drawer+"?.innerText.includes('NVDA · Covered Call $60.00')");
+  assert.match(await evaluate(drawer+".innerText"),/2 contracts · Review only/);
+  assert.equal(await evaluate(confirm+".disabled"),true,'Live mode cannot fill');
   await evaluate("document.querySelector('dialog.contract-review .review-close').click()");
-  await press(banner,'Snooze Today');
-  await until(banner+".innerText.includes('FIGR') && document.querySelector('#cc-count').textContent==='1'");
+  await press(liveCc,'Snooze Today');
+  await until("!"+liveCc+".innerText.includes('NVDA') && document.querySelector('#cc-count').textContent==='1'");
   await evaluate("document.querySelector('#mode-paper').click()");
-  await until("!document.querySelector('#paper-workspace').hidden && "+banner+".innerText.includes('Watchlist · needs 100 sh')");
-  await evaluate("document.querySelector('#paper-source').value='paper';document.querySelector('#paper-source').dispatchEvent(new Event('change'));window.scrollTo(0,0)");
-  await until(banner+".innerText.includes('Practice · Modeled')");
-  await renderCheck('Covered Call banner Paper');
-  // Paper, reported quotes: buy 100 shares, sell the call from the banner, and the locked shares stop signalling.
-  await evaluate("document.querySelector('#paper-source').value='reported';document.querySelector('#paper-source').dispatchEvent(new Event('change'));document.querySelector('[data-paper=trade]').click();document.querySelector('#paper-stocks').click();document.querySelector('#paper-symbol').value='AAPL';document.querySelector('#paper-shares').value='100';document.querySelector('#paper-lookup').requestSubmit()");
+  await until("!document.querySelector('#paper-workspace').hidden && "+paperCc+".textContent.includes('Watchlist · needs 100 sh')");
+  await evaluate("document.querySelector('#paper-source').value='paper';document.querySelector('#paper-source').dispatchEvent(new Event('change'));document.querySelector('[data-paper=positions]').click()");
+  await until(paperCc+".innerText.includes('Practice · Modeled')");
+  await checkCard(paperCc,'Paper');
+  await evaluate("document.querySelector('#paper-source').value='reported';document.querySelector('#paper-source').dispatchEvent(new Event('change'));document.querySelector('[data-paper=trade]').click();document.querySelector('#paper-stocks').click();document.querySelector('#paper-symbol').value='AAPL';document.querySelector('#paper-shares').value='200';document.querySelector('#paper-lookup').requestSubmit()");
   await until("!document.querySelector('#paper-buy').disabled");
   await evaluate("document.querySelector('#paper-buy').click()");
-  await until(banner+".innerText.includes('AAPL') && "+banner+".innerText.includes('1 contract unlocked')");
-  assert.doesNotMatch(await evaluate(banner+".innerText"),/Outside Paper fill limits/);
-  await press(banner,'Review & Open CC');
-  const confirm="[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade')";
+  await until(toast+".hidden===false && "+toast+".innerText.includes('AAPL')");
+  await press(toast,'View Opportunity');
+  await until("document.activeElement.dataset.ticker==='AAPL' && "+paperCc+".innerText.includes('200 unlocked sh · 2 contracts available')");
+  await checkCard(paperCc,'Paper shares');
+  await press(paperCc,'Review & Open CC');
   await until(confirm+"?.disabled===false");
+  assert.match(await evaluate(drawer+".innerText"),/AAPL · Covered Call \$60.00[^]*2 contracts/);
   await evaluate(confirm+".click()");
   await until("document.querySelector('.cc-list').textContent.includes('AAPL · All shares already cover open calls')");
-  assert.doesNotMatch(await evaluate(banner+".textContent"),/AAPL/);
-  dayChange=-2.4;
+  assert.doesNotMatch(await evaluate(paperCc+".textContent"),/AAPL/);
   await send('Page.navigate',{url:'about:blank'});
   await send('Page.navigate',{url:origin});
-  await until("document.querySelector('.cc-list')?.textContent.includes('Red or flat day')");
-  assert.equal(await evaluate(banner+".hidden"),true);
-  await evaluate("localStorage.removeItem('options-lab.cc-alerts');localStorage.removeItem('options-lab.cc-snoozed')");
+  await until(liveCc+"?.textContent.includes('FIGR')");
+  assert.equal(await evaluate(toast+".hidden && !"+liveCc+".textContent.includes('NVDA')"),true,'daily snooze and session toast survive reload');
+  dayChange=-2.4;
+  await evaluate("localStorage.removeItem('options-lab.cc-snoozed')");
+  await send('Page.navigate',{url:'about:blank'});
+  await send('Page.navigate',{url:origin});
+  await until(liveCc+"?.textContent.includes('Waiting for green day (2)')");
+  await evaluate(liveCc+".querySelector('details').open=true");
+  assert.match(await evaluate(liveCc+".innerText"),/WAIT[^]*NVDA[^]*2 contracts available[^]*-2.40% today/);
+  assert.equal(await evaluate(toast+".hidden && document.querySelector('#cc-count').hidden"),true);
+  await renderCheck('Covered Call WAIT');
+  await evaluate("localStorage.removeItem('options-lab.cc-alerts');sessionStorage.removeItem('options-lab.cc-toast')");
   dayChange=undefined;
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);

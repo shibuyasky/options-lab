@@ -84,7 +84,6 @@
       <button type="button" role="tab" id="stack-tab-finder" data-stack="finder" aria-selected="false" tabindex="-1">Wheel Finder</button>
       <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Chain &amp; Builder</button>
     </div>
-    <section id="cc-banner" class="cc-banner" aria-labelledby="cc-banner-title" hidden></section>
     <p id="cc-live" class="sr-only" role="status"></p>
     <button id="selected-contract" type="button" hidden></button>
     <div id="terminal-home" class="terminal-home">
@@ -130,6 +129,7 @@
       <div id="paper-outcome" role="status"></div>
       <div class="pd-body">
       <section data-desk="positions">
+        <section id="paper-cc" class="cc-workspace" aria-label="Covered Call Opportunities" tabindex="-1"></section>
         <div id="paper-results"></div>
         <div class="data-card"><h2>Open Option &amp; Spread Positions</h2><div id="paper-management"></div></div>
         <details class="data-card"><summary>Portfolio Stress Simulator</summary>
@@ -346,6 +346,7 @@
             <button type="button" id="rh-connect">Connect Robinhood quotes</button>
             <button type="button" id="rh-disconnect" hidden>Disconnect quotes</button>
           </details>
+          <section id="live-cc" class="cc-workspace" aria-label="Covered Call Opportunities" tabindex="-1"></section>
           <div id="broker-tables" class="result-stack"></div>
         </section>
         <section id="panel-ticket" class="view" role="tabpanel" aria-labelledby="tab-ticket" tabindex="0" hidden>

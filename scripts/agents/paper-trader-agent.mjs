@@ -477,6 +477,7 @@ async function audit(browser,width) {
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:local});
 
   await ctx.routeWebSocket('**/*',ws=>ws.close());
+  let greenDay=false;
   await ctx.route('**/*',async route=>{
     const req=route.request(), url=new URL(req.url());
     if(!permitted(req.method(),url)){
@@ -491,7 +492,8 @@ async function audit(browser,width) {
       if (local) {
         // Practice chains anchor to a delayed quote; local runs answer it with fixed fixture prices.
         if (url.pathname === '/api/market/tape') return route.fulfill({json:{dataSource:'delayed',quotes:url.searchParams.get('symbols').split(',')
-          .map(symbol=>({symbol,price:localSpots[symbol] ?? 100,dataSource:'delayed',asOf:new Date().toISOString()}))}});
+          .map(symbol=>({symbol,price:localSpots[symbol] ?? 100,dataSource:'delayed',pctChange:greenDay ? 8.67 : undefined,
+            asOf:greenDay ? '2026-12-16T16:00:00Z' : new Date().toISOString()}))}});
         if (url.pathname.startsWith('/api/')) return route.fulfill({json:{authenticated:false,mode:'demo',
           workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}});
         return route.fulfill({path:'public'+(url.pathname==='/'?'/index.html':url.pathname)});
@@ -558,6 +560,39 @@ async function audit(browser,width) {
         'Provide a reproducible $100,000 paper balance before any fills.');
       if(result.net!==start && !await page.locator('#paper-equity-note').isVisible())idea('Opening equity','Net equity is '+usd(result.net)+' including seeded positions. Cash is '+usd(result.cash)+'.',
         'Explain how starting cash and the preloaded portfolio combine, or offer a cash-only reset.');
+    },true);
+    if(local)await step('Covered Call Opportunities',async()=>{
+      greenDay=true;
+      await page.click('[data-paper=trade]');
+      await page.click('#paper-stocks');
+      await page.fill('#paper-symbol','NVDA');
+      await page.click('#paper-lookup button');
+      await page.fill('#paper-shares','200');
+      await page.click('#paper-buy');
+      const toast=page.locator('.cc-toast'), card=page.locator('#paper-cc');
+      await toast.getByText(/NVDA .*8.67%/).waitFor();
+      await toast.getByText('View Opportunity').click();
+      await card.locator('article:focus').waitFor();
+      assert.match(await card.innerText(),/OPEN TODAY[^]*200 unlocked sh · 2 contracts available/);
+      assert.equal(await card.evaluate(e=>Math.max(0,e.scrollWidth-e.clientWidth,document.documentElement.scrollWidth-innerWidth)),0);
+      const best=await card.locator('.cc-best strong').innerText();
+      await card.getByText('Review & Open CC').click();
+      const drawer=page.locator('.contract-review[open]');
+      const review=await drawer.innerText();
+      const [,strike,date]=best.match(/(\$[\d,.]+) call · ([\d-]+)/);
+      assert.ok(review.includes('NVDA · Covered Call '+strike) && review.includes(date) && review.includes('2 contracts'));
+      await drawer.locator('.review-close').click();
+      const rescan=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/market/tape' && new URL(r.url()).searchParams.get('symbols')==='NVDA');
+      await page.clock.fastForward(110000);
+      await rescan;
+      await card.locator('article').waitFor();
+      assert.ok(await toast.isHidden());
+      await card.getByText('Snooze Today').click();
+      assert.ok(await page.locator('#cc-count').isHidden() && await card.locator('article').count()===0);
+      greenDay=false;
+      await page.reload();
+      await page.locator('#paper-workspace').waitFor();
+      result.opportunities=true;
     },true);
     if(local)await step('Paper desk',async()=>{
       await exerciseDesk(page,localSpots);
@@ -690,6 +725,7 @@ async function save(){
   }
   lines.push('','## Run evidence','');
   for(const r of runs){
+    if(r.opportunities)lines.push('- '+r.width+' px · NVDA +8.67% · 200 practice shares · two-contract drawer, toast, jump, snooze and zero overflow passed.');
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
     if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
     for(const x of r.rolls)lines.push('- '+r.width+' px · Needs Attention showed both stale legs and Hold cleared only the held one · '+x.kind+' roll '+x.from+' → '+x.to+' ('+x.choices+' choices, top 10 shown) · debit '+usd(x.debit/100)+' · credit '+usd(x.credit/100)+' · closed for '+usd(x.close/100)+' · cash, reserve, realized and journal reconciled.');

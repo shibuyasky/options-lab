@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-17 · Covered Call opportunity signals and notifications.
+**Code owner:** Codex · 2026-12-17 · Live and Paper Covered Call Opportunities, notifications and Preview QA.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Covered Call signals, setup and test steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 

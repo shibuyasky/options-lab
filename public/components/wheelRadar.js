@@ -66,13 +66,16 @@ export function radarRequests(signal, cooldown = {resumeAt:0}) {
   };
 }
 
-export async function readIvRanks(tickers, signal, api, cooldown) {
+export async function readIvRanks(tickers, signal, api, cooldown, liveMarks) {
   const request = radarRequests(signal, cooldown);
   const ivRanks = new Map();
   for (let i = 0; i < tickers.length; i += 10) {
     try {
       const quotes = (await request(() => api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(tickers.slice(i, i + 10).join(',')), 'GET', signal))).quotes ?? [];
-      for (const quote of quotes) if (quote.analyticsSource !== "simulated") ivRanks.set(quote.symbol, quote.ivRank);
+      for (const quote of quotes) {
+        if (quote.analyticsSource !== 'simulated') ivRanks.set(quote.symbol, quote.ivRank);
+        if (quote.dataSource === 'live') liveMarks?.set(quote.symbol, quote);
+      }
     } catch (error) {
       signal.throwIfAborted();
       if (rateLimited(error)) for (const ticker of tickers.slice(i,i+10)) ivRanks.set(ticker,{rateLimited:true});

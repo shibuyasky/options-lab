@@ -56,12 +56,15 @@ async function claim({day, ticker}: Once, channel: Channel) {
   if (claimed.has(key)) return false;
   for (const old of claimed) if (!old.startsWith(day)) claimed.delete(old);
   claimed.add(key); // Before the query, so a concurrent run on this instance cannot send the same alert.
-  return await dispatchLog('INSERT INTO public.alert_dispatch_log(alert_day,ticker,channel) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
-    [day, ticker, channel]) !== 0;
+  if (!setting('APP_DATABASE_URL')) return true;
+  const inserted = await dispatchLog('INSERT INTO public.alert_dispatch_log(alert_day,ticker,channel) VALUES($1,$2,$3) ON CONFLICT DO NOTHING',
+    [day, ticker, channel]);
+  if (!inserted) claimed.delete(key);
+  return inserted === null ? null : inserted > 0;
 }
 async function release({day, ticker}: Once, channel: Channel) {
+  if (setting('APP_DATABASE_URL')) await dispatchLog('DELETE FROM public.alert_dispatch_log WHERE alert_day=$1 AND ticker=$2 AND channel=$3', [day, ticker, channel]);
   claimed.delete([day, ticker, channel].join(' '));
-  await dispatchLog('DELETE FROM public.alert_dispatch_log WHERE alert_day=$1 AND ticker=$2 AND channel=$3', [day, ticker, channel]);
 }
 
 /** Sends on every configured channel. With `once`, each channel sends at most once per day and ticker; a failure can retry. */
@@ -69,7 +72,10 @@ export async function deliver(message: AlertMessage, once?: Once): Promise<Recor
   const outcomes = await Promise.all(names.map(async (name): Promise<[Channel, Outcome]> => {
     const request = channels[name](message);
     if (!request) return [name, 'off'];
-    if (once && !await claim(once, name)) return [name, 'duplicate'];
+    if (once) {
+      const reserved = await claim(once, name);
+      if (!reserved) return [name, reserved === null ? 'failed' : 'duplicate'];
+    }
     let status: number | null = null;
     try {
       const response = await fetch(request.url, {method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
