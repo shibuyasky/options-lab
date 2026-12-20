@@ -52,3 +52,5 @@ Options Scanner and Research use `cspWorkspace.js` and keep the 5–10% "Best ta
 ## Weekly Leaderboard research
 
 The weekly leaderboard is a public archive, independent of holdings. Its 35/25/20/20 score uses midpoint ROC and simple annualized yield for research only. DTE and earnings distance are measured at snapshot time. Unknown earnings dates stay visible and receive no verified earnings badge. Feed labels and Est. Δ distinguish delayed or modeled data. Review has no order or fill actions. For covered calls, Paper basis requires full eligible FIFO coverage. Verify current quotes and personal basis in Builder. Strict bid, freshness, IV Rank and execution rules above remain unchanged.
+
+Finished weeks: exit prices are real closes, never invented. An expired option is worth its intrinsic value. A contract still open at week end wins only out of the money with at least 25% decay. Called-away calls, losses and open contracts all count against the win rate. Estimated entries (`december_ohlc_backfill`) and Black–Scholes exit marks are labelled, and a missing close leaves the contract out. Lists show winners only, so always show the win rate beside them.

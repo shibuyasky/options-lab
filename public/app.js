@@ -1308,8 +1308,13 @@ window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
 if(location.hash.split('?')[0]!=='#leaderboard') showStack(location.hash.slice(1)) || showStack('paper');
-setupLeaderboard(document.getElementById('panel-leaderboard'));
-setupLeaderboard(stackBoard,()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal));
+const scanCurrent = (ticker, kind) => {
+  if (workspace.hidden) showStack('scanner');
+  else document.getElementById('tab-scanner').click();
+  void csp.run(ticker, null, kind);
+};
+setupLeaderboard(document.getElementById('panel-leaderboard'), undefined, undefined, scanCurrent);
+setupLeaderboard(stackBoard,()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal), scanCurrent);
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);

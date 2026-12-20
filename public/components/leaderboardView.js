@@ -10,9 +10,20 @@ const fields = {
 };
 const columns=[['rank_index'],['ticker'],['stock_price','day_change_pct'],['strike','expiration_date','dte'],
   ['mark_price'],['roc_pct','annualized_yield_pct'],['otm_pct','delta'],['iv_pct','open_interest'],['days_to_er'],['wheel_score']];
+// Finished weeks swap the forward-looking columns for what actually happened.
+const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Close',strike:'Contract',expiration_date:'Expiry',
+  entry_mark:'Entry',exit_mark:'Exit',decay_pct:'Time Decay',realized_profit_per_contract:'Profit / Contract',
+  realized_roc_pct:'Realized ROC',realized_annualized_yield_pct:'Ann. Yield',otm_pct:'OTM Cushion',delta:'Entry Δ',outcome_status:'Outcome',
+  iv_pct:'IV %',open_interest:'OI',wheel_score:'Wheel Score'};
+const outcomeColumns=[['rank_index'],['ticker','stock_price'],['strike','expiration_date'],['entry_mark','exit_mark'],['decay_pct'],
+  ['realized_profit_per_contract'],['realized_roc_pct','realized_annualized_yield_pct'],['otm_pct','delta'],['outcome_status']];
+const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_theta_decay:['Theta Decay · Won','teal'],
+  won_called_away:['Called Away','muted'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
 const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
   minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
 const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.40',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
+const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20};
+const settledFilters=['minStockPrice','maxStockPrice','minStrike','maxStrike','search'];
 const shortDate=value=>new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const pct=x=>x==null?'—':x.toFixed(2)+'%';
 const signed=x=>(x>0?'+':'')+pct(x);
@@ -44,7 +55,7 @@ function openDetail(r,account,chartOnly,stage){
   dialog.setAttribute('aria-label',title);
   dialog.dataset.owner=account?'paper':'live';
   dialog.append(box('lb-line',node('h2',title),button('Close',()=>dialog.close())),
-    node('p',r.source+' · '+r.expiration_date+' · '+r.dte+' DTE at snapshot · '+(stage?'Paper draft':account?'Archive review only':'Live review only')));
+    node('p',r.source+' · '+r.expiration_date+' · '+(r.outcome_status && r.exit_mark!=null?'Finished week · ':r.dte+' DTE at snapshot · ')+(stage?'Paper draft':account?'Archive review only':'Live review only')));
   let chart;
   const cover=put?null:account?.coverLots?.(r.ticker,r.strike,1);
   const basis=cover?cover.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/10000:undefined;
@@ -133,13 +144,57 @@ function row(r,account,stage){
   return tr;
 }
 
-export function setupLeaderboard(root,account,stage){
+const span=w=>{
+  const end=shortDate(w.week_end);
+  return shortDate(w.week_start)+'–'+(w.week_end.slice(5,7)===w.week_start.slice(5,7)?end.split(' ')[1]:end);
+};
+const weekName=w=>w.current?'This Week · Live Picks':span(w)+(w.snapshot_mode==='settled'?' · Winners ✓':' · Not settled');
+
+function outcomeRow(r,account,scan){
+  const tr=node('tr');
+  tr.dataset.rank=r.rank_index;
+  const chart=()=>openDetail(r,account?.(),true);
+  const cell=(...items)=>{const td=node('td');td.append(...items);tr.append(td);};
+  const part=(key,text,cls='',title='',value=r[key])=>{
+    const el=key==='ticker'?button(text,chart,'symbol'):node('span',text,cls);
+    el.dataset.field=key;el.dataset.value=value??'';el.dataset.label=outcomeFields[key];
+    if(title) el.title=title;
+    return el;
+  };
+  const gain=x=>(x<0?'-':'+')+'$'+Math.abs(x).toLocaleString('en-US',{maximumFractionDigits:0});
+  const close=r.exit_stock_price, entry=r.entry_stock_price;
+  cell(part('rank_index',r.rank_index));
+  const prices=part('stock_price',money(entry)+' → '+money(close),'','Stock at entry → real close at expiry or week end',close);
+  if(close!=null) prices.append(' ',node('span','('+signed((close/entry-1)*100)+')',tone(close-entry)));
+  cell(part('ticker',r.ticker,'',r.company_name),prices);
+  cell(part('strike',money(r.strike)+(r.strategy==='csp'?' Put':' Call')),part('expiration_date',shortDate(r.expiration_date)));
+  // One line per pair: entry and exit stay separately sortable.
+  cell(part('entry_mark',money(r.entry_mark),'',r.reason_summary),part('exit_mark','→ '+money(r.exit_mark),'',r.reason_summary));
+  cell(part('decay_pct',r.decay_pct>=100?'100% Decay':r.decay_pct==null?'—':-Math.round(r.decay_pct)+'% Decay','lb-tag up'));
+  cell(part('realized_profit_per_contract',r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),tone(r.realized_profit_per_contract)));
+  cell(part('realized_roc_pct',signed(r.realized_roc_pct),tone(r.realized_roc_pct)),
+    part('realized_annualized_yield_pct',pct(r.realized_annualized_yield_pct),'','Simple annualization of a few days. Not a forecast.'));
+  cell(part('otm_pct',pct(r.otm_pct),'','Distance from the stock price to the strike at entry'),
+    part('delta',(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(2)));
+  const [label,cls]=outcomes[r.outcome_status];
+  cell(part('outcome_status',label,'lb-tag '+cls));
+  const open=button('Chart',chart,'lb-review');
+  open.setAttribute('aria-label','Chart '+r.ticker);
+  const current=button('Scan Current',()=>scan(r.ticker,r.strategy==='csp'?'PUT':'CALL'),'lb-scan');
+  current.setAttribute('aria-label','Scan current '+r.ticker+' contracts');
+  cell(box('lb-line',open,current));
+  return tr;
+}
+
+/** scan(ticker, kind) opens the Options Scanner on current contracts. */
+export function setupLeaderboard(root,account,stage,scan){
   const hash='#leaderboard';
-  let params,request,timer;
-  const value=k=>params.get(k)??String(defaults[k]??'');
+  let params,request,timer,settled=false;
+  const base=()=>settled?settledDefaults:defaults;
+  const value=k=>params.get(k)??String(base()[k]??'');
   function update(changes,debounce=false){
     for(const [key,v] of Object.entries({page:1,...changes})){
-      if(v==='' || String(v)===String(defaults[key])) params.delete(key);
+      if(v==='' || String(v)===String(base()[key])) params.delete(key);
       else params.set(key,String(v));
     }
     history.replaceState(null,'',hash+(params.size?'?'+params:''));
@@ -156,10 +211,22 @@ export function setupLeaderboard(root,account,stage){
     b.dataset.strategy=key;
     strategy.append(b);
   }
-  const weeks=select('Week',[],week=>update({week}));
+  let archive=[];
+  // Sorts and research filters mean different things on a finished week, so they reset when the kind of week changes.
+  function openWeek(week){
+    const next=archive.find(w=>w.week_start===week) ?? archive[0];
+    const reset=(next?.snapshot_mode==='settled')===settled?{}:
+      Object.fromEntries(['sortBy','sortDir',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
+    update({...reset,week:next?.current?'':week});
+  }
+  const weeks=select('Week',[],openWeek);
+  const tabs=box('lb-line lb-weeks');
+  tabs.setAttribute('role','group');
+  tabs.setAttribute('aria-label','Leaderboard week');
+  const note=node('small'),scorecard=box('lb-scorecard');
   const pulse=box('lb-pulse'),stamp=box('lb-line muted');
   const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),node('span','Weekly Archive','lb-tag')),
-    strategy,weeks,pulse,stamp,node('small','Market research at midpoint. Rankings ignore personal holdings. Yield is annualized without compounding. ER dates may be estimates. Unknown dates (—) stay visible.'));
+    strategy,weeks,pulse,stamp,note);
   const inputs={};
   function field(key,label,type){
     const input=node('input');
@@ -176,6 +243,7 @@ export function setupLeaderboard(root,account,stage){
     const wrapper=node('label',type==='number'?label:undefined);
     wrapper.append(input);
     if(type==='checkbox') wrapper.append(label);
+    if(!settledFilters.includes(key)) wrapper.dataset.liveOnly='';
     return wrapper;
   }
   const pills=box('lb-line');
@@ -186,26 +254,34 @@ export function setupLeaderboard(root,account,stage){
   const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
     box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
     box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries(Object.keys(inputs).map(k=>[k,'']))))));
-  const sort=select('Sort by',Object.entries(fields),sortBy);
+  const sort=select('Sort by',[],sortBy);
   const arrow=button('',()=>update({sortDir:direction()}));
   arrow.setAttribute('aria-label','Reverse sort direction');
   const caption=node('strong');
   const toolbar=box('lb-line lb-toolbar',caption,'Sort by',sort,arrow);
   const table=node('table'), head=table.createTHead().insertRow(), body=table.createTBody();
-  for(const group of columns){
-    const th=node('th');
-    for(const k of group){
-      const b=button(fields[k],()=>sortBy(k));
-      b.dataset.sort=k;
-      th.append(b);
+  function layout(){
+    root.dataset.mode=settled?'settled':'active';
+    sort.replaceChildren(...Object.entries(settled?outcomeFields:fields).map(([k,text])=>new Option(text,k)));
+    head.replaceChildren();
+    for(const group of settled?outcomeColumns:columns){
+      const th=node('th');
+      for(const k of group){
+        const b=button((settled?outcomeFields:fields)[k],()=>sortBy(k));
+        b.dataset.sort=k;
+        th.append(b);
+      }
+      head.append(th);
     }
-    head.append(th);
+    head.append(node('th','Action'));
+    note.textContent=settled?'Finished week, priced at real closing prices. Only winning contracts are listed, so judge the week by its win rate. Past results do not predict the next week.':
+      'Market research at midpoint. Rankings ignore personal holdings. Yield is annualized without compounding. ER dates may be estimates. Unknown dates (—) stay visible.';
   }
-  head.append(node('th','Action'));
+  layout();
   const status=node('p');
   status.setAttribute('role','status');
   const footer=box('lb-line lb-footer');
-  root.append(box('lb-top',info,criteria),toolbar,status,box('lb-table',table),footer);
+  root.append(tabs,box('lb-top',info,criteria),scorecard,toolbar,status,box('lb-table',table),footer);
 
   function sync(){
     for(const [k,input] of Object.entries(inputs)){
@@ -218,19 +294,29 @@ export function setupLeaderboard(root,account,stage){
     arrow.textContent=value('sortDir')==='asc'?'↑':'↓';
     for(const b of head.querySelectorAll('button')){
       const active=b.dataset.sort===sort.value;
-      b.textContent=fields[b.dataset.sort]+(active?' '+arrow.textContent:'');
+      b.textContent=(settled?outcomeFields:fields)[b.dataset.sort]+(active?' '+arrow.textContent:'');
       b.setAttribute('aria-pressed',String(active));
     }
   }
   function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks}){
-    weeks.replaceChildren();
-    for(const w of availableWeeks){
-      const fri=new Date(Date.parse(w.week_start)+4*86400000);
-      const end=shortDate(fri);
-      const label=w.current?'This Week · '+shortDate(w.week_start)+'–'+(fri.getUTCDate()>4?fri.getUTCDate():end):w.week_label;
-      weeks.add(new Option(label,w.week_start));
-    }
+    archive=availableWeeks;
+    if(settled!==(s?.snapshot_mode==='settled')){settled=!settled;layout();sync();}
+    weeks.replaceChildren(...archive.map(w=>new Option(w.current?'This Week · '+span(w):w.label,w.week_start)));
     if(s) weeks.value=s.week_start;
+    // Newest four as buttons. Older weeks stay in the Week list, and the open one is always shown.
+    tabs.replaceChildren(...archive.filter((w,i)=>i<4 || w.week_start===s?.week_start).map(w=>{
+      const b=button(weekName(w),()=>openWeek(w.week_start),w.current?'lb-live':'');
+      b.dataset.week=w.week_start;
+      b.setAttribute('aria-pressed',String(w.week_start===s?.week_start));
+      return b;
+    }));
+    const stats=settled?s.summary_stats_json:null, share=x=>x==null?'—':(Math.round(x*10)/10)+'%';
+    scorecard.replaceChildren(...(stats?[
+      ['Weekly Win Rate',share(stats.winRatePct),'Winners ÷ all '+stats.trackedCount+' contracts tracked, losers included. A called-away covered call is not counted as a win.',stats.winnersCount+' of '+stats.trackedCount+' tracked'],
+      ['Winning Contracts',String(stats.winnersCount),'The top '+s.total_contracts+' by realized ROC are kept in the archive.','Top '+s.total_contracts+' listed'],
+      ['Avg Time Decay Captured',share(stats.avgDecayPct),'Average over winning contracts only.','Winners only'],
+      ['Top Realized ROC',signed(stats.topRealizedYieldPct),'Best single contract, for the week.','All tracked: '+signed(stats.avgRealizedRocPct)+' avg'],
+    ]:[]).map(([label,text,title,sub])=>{const el=box('',label,node('strong',text),node('small',sub));el.title=title;return el;}));
     pulse.replaceChildren();
     for(const [key,name] of [['sp500','S&P 500'],['nasdaq','Nasdaq'],['vix','VIX']]){
       const change=m?.[key+'Pct'];
@@ -238,15 +324,21 @@ export function setupLeaderboard(root,account,stage){
         node('span',signed(change),tone(change))));
     }
     stamp.replaceChildren();
-    if(s){
+    if(settled){
+      const live=s.settlement_source==='live_tracked';
+      const tag=node('span',live?'Verified Live Settlement':'Dec Backfill · Real Market Close (Est. Mon Entry)',live?'lb-tag up':'lb-tag');
+      tag.title=live?'Entry quotes captured during the week, settled at the real close. Contracts still open at week end use the closing option quote, or a Black–Scholes mark at the real close.':
+        'Closing stock prices are real. Monday premiums are Black–Scholes estimates from 20-day realized volatility, because no option quotes were recorded. Weeks from Dec 21 track live quotes end to end.';
+      stamp.append(tag,'Index moves are for the week');
+    } else if(s){
       const time=new Date(s.refreshed_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
       stamp.append(node('span',s.data_source,s.status==='sample'?'lb-tag warn':'lb-tag'),
         'Last refreshed '+time+' ET'+(s.status.startsWith('partial')?' · Partial scan':'')+(s.status.includes('mixed')?' · Mixed feeds':''));
     }
-    caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+' contracts';
+    caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+(settled?' winners':' contracts');
     const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
     const prepare=current && s.status!=='sample' ? stage : null;
-    body.replaceChildren(...rows.map(r=>row(r,account,prepare)));
+    body.replaceChildren(...rows.map(r=>settled?outcomeRow(r,account,scan):row(r,account,prepare)));
     status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
     if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
     const {page,pageSize,totalPages,totalItems}=p;
@@ -267,7 +359,7 @@ export function setupLeaderboard(root,account,stage){
     link('Next',page+1);
     const size=select('Per page',[[20,'20'],[50,'50']],pageSize=>update({pageSize}));
     size.value=pageSize;
-    footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+' ranked contracts'),controls,'Per page',size);
+    footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+(settled?' winning contracts':' ranked contracts')),controls,'Per page',size);
     root.dataset.page=page;
     root.dataset.source=s?.data_source??'';
     root.dataset.strategy=s?.strategy??'';
@@ -290,7 +382,7 @@ export function setupLeaderboard(root,account,stage){
       if(!controller.signal.aborted) render(data);
     } catch {
       if(!controller.signal.aborted){
-        body.replaceChildren();footer.replaceChildren();pulse.replaceChildren();stamp.replaceChildren();
+        body.replaceChildren();footer.replaceChildren();scorecard.replaceChildren();pulse.replaceChildren();stamp.replaceChildren();
         status.replaceChildren('Snapshot unavailable. ',button('Retry',load));
       }
     } finally {

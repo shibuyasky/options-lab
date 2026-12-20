@@ -12,7 +12,7 @@ import {createAlpacaMarketData, usesAlpaca, AlpacaDataError} from './alpacaMarke
 
 const defaults = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'TSLA', 'COIN', 'AMD', 'MSFT', 'META', 'IWM'];
 const ticker = /^[A-Z][A-Z0-9.\-]{0,14}$/;
-const riskFreeRate = 0.04;
+export const riskFreeRate = 0.04;
 const sparklineSize = 30;
 const expectedMoveDays = 30;
 const cents = (value: number) => Math.round(value * 100) / 100;

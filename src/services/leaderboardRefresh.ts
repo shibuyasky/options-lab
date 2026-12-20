@@ -4,13 +4,13 @@ import {funds,universe} from '../config/leaderboardUniverse.ts';
 import {createAlpacaMarketData} from './alpacaMarketData.ts';
 import {createMarketFeeds, marketDataFeeds,positive} from './marketDataFeeds.ts';
 import type {FeedContract,FeedQuote} from './marketDataFeeds.ts';
-import {daysUntil,evaluateContract,weekStart} from './leaderboardEngine.ts';
+import {activeWeek,daysUntil,evaluateContract} from './leaderboardEngine.ts';
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
 
 export function sampleSnapshots(now=Date.now()){
   const entries:Entry[]=[];
-  const monday=Date.parse(weekStart(now));
+  const monday=Date.parse(activeWeek(now));
   Object.keys(universe).forEach((ticker,i)=>{
     const price=20+(i*37)%320;
     for(const kind of ['CALL','PUT'] as const) for(let j=0;j<4;j++){
@@ -111,9 +111,9 @@ export async function refreshLeaderboard(fast=false) {
   refreshing ??= scanMarket({fast}).then(async batch=>{
     if(batch.length){
       const existing=await readSnapshots(new URLSearchParams());
-      const current=existing.find(s=>s.week_start===weekStart() && s.status!=='sample');
-      // A short HTTP scan must not displace a deep, complete worker run.
-      if(current && batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count) return [];
+      const current=existing.find(s=>s.week_start===activeWeek() && s.status!=='sample');
+      // A short HTTP scan must not displace a deeper run. A worker run may miss a few tickers, not a fifth of them.
+      if(current && batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count*(fast ? 1 : .8)) return [];
       await saveSnapshots(batch);
     }
     return batch;
@@ -137,7 +137,7 @@ function temporaryWeek(week:string) {
 
 export async function leaderboardPage(q:URLSearchParams) {
   const all=await readSnapshots(q).catch(()=>[]);
-  const week=weekStart();
+  const week=activeWeek();
   const strategy=q.get('strategy')==='cc'?'cc':'csp';
   const current=all.find(s=>s.week_start===week && s.strategy===strategy);
   const staleSample=current?.status==='sample' && Date.now()-Date.parse(current.refreshed_at)>15*60_000;

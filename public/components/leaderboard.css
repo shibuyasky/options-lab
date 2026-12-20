@@ -77,10 +77,31 @@
 .lb .lb-graph {display:grid;place-items:center;padding:6px}
 .lb-detail.lb-chart {width:min(960px,100vw);max-width:100vw}
 .lb-detail>.lb-line {justify-content:space-between}
+.lb-weeks button {border-radius:20px;padding-inline:14px}
+.lb-weeks .lb-live::before {content:'';display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:var(--mint)}
+.lb[data-mode=settled] [data-live-only] {display:none}
+.lb-scorecard:empty {display:none}
+.lb-scorecard {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--edge);border-radius:14px;background:#0d1828;color:#9eafc6;font-size:12px}
+.lb-scorecard>div {padding:10px 16px}
+.lb-scorecard>div+div {border-left:1px solid var(--edge)}
+.lb-scorecard strong {display:block;color:var(--mint);font-size:19px;line-height:1.35}
+.lb-scorecard small {display:block}
+.lb .lb-tag.up {background:#113b36;color:var(--mint)}
+.lb .lb-tag.teal {background:#0f3540;color:#5fd9e0}
+.lb:where([data-mode=settled]) :is(th,td):nth-child(2) {width:21%}
+.lb:where([data-mode=settled]) :is(th,td):nth-child(5) {width:11%}
+.lb:where([data-mode=settled]) :is(th,td):nth-child(9) {width:14%}
+.lb:where([data-mode=settled]) :is(th,td):last-child {width:150px}
+.lb[data-mode=settled] td>span.lb-tag {display:inline-block;color:var(--mint);white-space:nowrap}
+.lb[data-mode=settled] td>span.lb-tag.teal {color:#5fd9e0}
+.lb td [data-field=stock_price]>span {white-space:nowrap}
+.lb .lb-table td .lb-scan {padding:6px;white-space:nowrap}
 @container (max-width:1020px) {
   .lb table {font-size:12px}
   .lb :is(th,td) {padding-inline:2px}
   .lb-info,.lb-criteria {padding:12px}
+  .lb[data-mode=settled] td>span.lb-tag {padding:3px 4px}
+  .lb:where([data-mode=settled]) :is(th,td):last-child {width:142px}
   .lb-inputs {grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @container (max-width:885px) {
@@ -102,6 +123,7 @@
   .lb td>span[data-label] {display:block;margin:0;font-size:13px;line-height:1.2}
   .lb td>span[data-label]::before {content:attr(data-label);display:block;color:#99aec5;font-size:12px;font-weight:400}
   .lb td .symbol {font-size:16px}
+  .lb[data-mode=settled] td>span.lb-tag {padding:0;background:none}
   .lb-footer>.lb-line {flex-basis:100%;justify-content:center;order:1}
 }
 @container (max-width:480px) {
@@ -109,6 +131,9 @@
   .lb .lb-toolbar strong {width:100%}
   .lb .segmented button {padding-inline:4px}
   .lb-pulse strong {font-size:14px}
+  .lb-scorecard {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .lb-scorecard>div:nth-child(3) {border-left:0}
+  .lb-scorecard>div:nth-child(n+3) {border-top:1px solid var(--edge)}
   .lb-pulse>div+div {padding-left:6px}
   .lb table tbody tr {grid-template-columns:repeat(2,minmax(0,1fr))}
   .lb table tbody tr td:nth-child(2),.lb table tbody tr td:last-child {grid-column:2}

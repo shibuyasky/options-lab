@@ -33,8 +33,17 @@ const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposa
 // Reuse the server's actual filter and pagination code. Never query a configured DB in a local audit.
 const {pageFrom}=await import('../src/services/leaderboardStore.ts');
 const {sampleSnapshots}=await import('../src/services/leaderboardRefresh.ts');
-const leaderboard=existsSync('data/leaderboard-snapshots.json') ?
-  JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : sampleSnapshots();
+const {universe}=await import('../src/config/leaderboardUniverse.ts');
+const {activeWeek}=await import('../src/services/leaderboardEngine.ts');
+const {DECEMBER,backfillWeek}=await import('../src/services/leaderboardSettlement.ts');
+const archived=existsSync('data/leaderboard-snapshots.json') ? JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : [];
+// Synthetic weekday bars stand in when this machine has not run the December backfill.
+const auditBars=()=>new Map(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].map((ticker,i)=>[ticker,Array.from({length:56},(_,day)=>{
+  const date=new Date(Date.UTC(2026,9,26+day)), price=20+(i*37)%320, close=price*(1+.04*Math.sin(day*1.3+i));
+  return {date:date.toISOString().slice(0,10),open:close,close,day:date.getUTCDay()};
+}).filter(b=>b.day%6)]));
+const current=archived.filter(s=>s.week_start===activeWeek()), finished=archived.filter(s=>s.snapshot_mode==='settled');
+const leaderboard=[...(current.length?current:sampleSnapshots()),...(finished.length?finished:DECEMBER.flatMap(week=>backfillWeek(week,auditBars())))];
 const api=(route,q)=>{
   switch(route){
     case 'leaderboard': return pageFrom(leaderboard,q);
@@ -336,6 +345,53 @@ try{
     await until("!document.querySelector('.lb-chart')");
     report.checks.push(step+' · Chart · '+source);
   }
+  // Every finished week: scorecard, winners only, both sort directions, page 2 and no sideways scroll.
+  async function auditFinishedWeeks(selector,mode='Preview'){
+    const root="document.querySelector('"+selector+"')";
+    const ready=()=>until(root+".getAttribute('aria-busy')==='false' && "+root+".querySelectorAll('tbody tr').length>0");
+    const sortBy=async(key,desc)=>{
+      await evaluate("(()=>{const r="+root+",s=r.querySelector('[aria-label=\"Sort by\"]');if(s.value!=='"+key+"'){s.value='"+key+"';s.dispatchEvent(new Event('change'))}})()");
+      await ready();
+      if(desc!==(await evaluate(root+".querySelector('[aria-label=\"Reverse sort direction\"]').textContent")==='↓')){
+        await evaluate(root+".querySelector('[aria-label=\"Reverse sort direction\"]').click()");
+        await ready();
+      }
+    };
+    await ready();
+    await evaluate(root+".querySelector('.lb-live').click()");
+    await ready();
+    for(const [week,label] of [['2026-12-14','Dec 14–18'],['2026-12-07','Dec 7–11'],['2026-11-30','Nov 30–Dec 4']]){
+      step='Leaderboard finished week '+label+' · '+mode;
+      assert.equal(await evaluate(root+".querySelector('[data-week=\""+week+"\"]').textContent"),label+' · Winners ✓');
+      await evaluate(root+".querySelector('[data-week=\""+week+"\"]').click()");
+      await ready();
+      const view=await evaluate("(()=>{const r="+root+",t=r.querySelector('.lb-table');return {mode:r.dataset.mode,score:r.querySelector('.lb-scorecard').innerText,"+
+        "stamp:r.querySelector('.lb-info').innerText,outcomes:[...r.querySelectorAll('[data-field=outcome_status]')].map(e=>e.textContent),"+
+        "rows:r.querySelectorAll('tbody tr').length,fits:t.scrollWidth<=t.clientWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth}})()");
+      assert.equal(view.mode,'settled');
+      for(const name of ['Weekly Win Rate','Winning Contracts','Avg Time Decay Captured','Top Realized ROC']) assert.ok(view.score.includes(name),name);
+      assert.ok(view.stamp.includes('Dec Backfill · Real Market Close (Est. Mon Entry)'));
+      assert.ok(view.outcomes.length===view.rows && view.outcomes.every(t=>/^(Expired OTM|Theta Decay) · Won$/.test(t)),'winners only');
+      assert.ok(view.fits,'sideways scroll');
+      await renderCheck(step);
+      for(const key of ['realized_roc_pct','realized_annualized_yield_pct','realized_profit_per_contract','stock_price','decay_pct','strike','entry_mark']) for(const desc of [true,false]){
+        await sortBy(key,desc);
+        const nums=await evaluate("Array.from("+root+".querySelectorAll('[data-field="+key+"]'),el=>Number(el.dataset.value))");
+        assert.ok(nums.length>1 && nums.every((v,i)=>Number.isFinite(v)&&(!i||(desc?v<=nums[i-1]:v>=nums[i-1]))),key+' direction');
+      }
+      await evaluate("Array.from("+root+".querySelectorAll('.lb-footer button')).find(b=>b.textContent==='2').click()");
+      await ready();
+      assert.equal(await evaluate(root+'.dataset.page'),'2');
+      report.checks.push(step+' · '+view.score.replace(/\s+/g,' '));
+    }
+    await evaluate(root+".querySelector('tbody .lb-review').click()");
+    await until("document.querySelector('.lb-chart [data-strikes]')?.dataset.strikes.split(' ').length===2");
+    await evaluate("document.querySelector('.lb-chart').close()");
+    await evaluate(root+".querySelector('.lb-live').click()");
+    await ready();
+    assert.equal(await evaluate(root+'.dataset.mode'),'active');
+    assert.ok(await evaluate("!location.hash.includes('week=')&&!location.hash.includes('sortBy=')"),'live picks keep their own sort');
+  }
   if(!preview){
     const browserPage=context.pages()[0];
     const visibleClick=async selector=>{
@@ -365,7 +421,12 @@ try{
     await visibleClick(paperTab);
     assert.equal(await browserPage.locator(paperTab).getAttribute('aria-selected'),'true');
     await assertFront(paperTab,stackTabs);
+    await auditFinishedWeeks(paperBoard,'signed-out Paper');
     await auditLeaderboard(paperBoard,'signed-out Paper');
+    await browserPage.goto(origin+'/?scan=1#leaderboard?week=2026-12-14');
+    await browserPage.locator(paperBoard+' .lb-scan').first().waitFor({state:'visible',timeout:8000});
+    await browserPage.locator(paperBoard+' .lb-scan').first().click();
+    await browserPage.locator('#stack-scanner .scan-workspace').waitFor({state:'visible',timeout:4000});
     await browserPage.goto(origin+'/?direct=1#leaderboard?strategy=cc&page=2&sortBy=stock_price');
     await waitBoard(paperBoard,2);
     assert.equal(await browserPage.locator(paperBoard).getAttribute('data-strategy'),'cc');
@@ -403,6 +464,7 @@ try{
     await visibleClick('#tab-scanner');
     await visibleClick('#tab-leaderboard');
     assert.equal(await browserPage.locator('#tab-leaderboard').getAttribute('aria-selected'),'true');
+    await auditFinishedWeeks('#panel-leaderboard','Live sidebar');
     await auditLeaderboard('#panel-leaderboard','Live sidebar');
     await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
     await browserPage.goto('about:blank');
@@ -455,6 +517,7 @@ try{
     }
     await send('Page.navigate',{url:origin+'/#leaderboard'});
     await until("document.querySelector('#stack-leaderboard')?.hidden===false");
+    await auditFinishedWeeks('#stack-leaderboard');
     await auditLeaderboard('#stack-leaderboard');
     await send('Page.navigate',{url:origin+'/research/'});
     await until("!!document.querySelector('#research-csp form')");

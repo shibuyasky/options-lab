@@ -151,6 +151,7 @@ const routes = new Map<string, Methods>([
   ['leaderboard', {GET:null}],
   ['leaderboard/weeks', {GET:null}],
   ['leaderboard/refresh', {POST:null}],
+  ['leaderboard/settle', {POST:null}],
   ['cron/covered-call-watch', {GET: null}],
   ['backtest', {POST: backtest}],
   ['trades/proposals', {GET: null, POST: proposal}],

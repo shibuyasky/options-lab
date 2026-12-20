@@ -130,8 +130,8 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
     await saveSnapshots(data);
     for(const strategy of ['csp','cc']){
       const rows=await readSnapshots(new URLSearchParams({strategy}));
-      assert.equal(rows.length,1);
-      assert.equal(rows[0].rows.length,200);
+      assert.equal(rows.filter(s=>s.snapshot_mode==='active').length,1);
+      assert.equal(rows[0].rows.length,150);
       assert.equal(rows[0].rows[0].ticker,data.find(s=>s.strategy===strategy)!.rows[0].ticker);
     }
     // The deployed app has only APP_DATABASE_URL, whose role may not create tables.
@@ -141,7 +141,7 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
     process.env.APP_DATABASE_URL=url.href;
     const fresh='../src/services/leaderboardStore.ts?runtime';
     const runtime=await import(fresh) as typeof import('../src/services/leaderboardStore.ts');
-    assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,200);
+    assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,150);
     await runtime.saveSnapshots(data);
   } finally {
     if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;

@@ -41,7 +41,7 @@ export function lastRegularClose(now: number) {
   return sessionHours(Date.parse(marketDate(now))) && now >= close ? close : previousClose;
 }
 
-function listedFriday(friday: number) {
+export function listedFriday(friday: number) {
   while (!sessionHours(friday)) friday -= DAY_MS;
   return friday;
 }

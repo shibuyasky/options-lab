@@ -24,6 +24,7 @@ import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,databaseConnectionString,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
+import {settleFinishedWeeks} from '../src/services/leaderboardSettlement.ts';
 import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
 import {accountNameLimiter,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
@@ -73,7 +74,9 @@ async function marketRoute(engine: typeof marketDataEngine, path: string, params
 }
 
 const adminRefreshLimit=createTenantLimiter({max:2,windowMs:300_000,scope:'leaderboard-refresh'});
-async function refreshResult(){
+async function leaderboardJob(route:string){
+  // Option chains need a paced sweep that outlasts a request, so a manual settlement marks open contracts at the real close.
+  if(route==='leaderboard/settle') return {settled:await settleFinishedWeeks({quotes:false})};
   const snapshots=await refreshLeaderboard(true);
   return {updated:snapshots.map(({strategy,total_contracts,status})=>({strategy,total_contracts,status}))};
 }
@@ -152,8 +155,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const page=await leaderboardPage(url.searchParams);
    return send(200,route==='leaderboard'?page:page.availableWeeks);
   }
-  if (route==='leaderboard/refresh') {
-   if (cronAuthorized(req.headers.authorization)) return send(200,await refreshResult());
+  const boardJob = route==='leaderboard/refresh' || route==='leaderboard/settle';
+  if (boardJob) {
+   if (cronAuthorized(req.headers.authorization)) return send(200,await leaderboardJob(route));
    if (req.headers.authorization || !/(?:^|;\s*)__Host-ol=[A-Za-z0-9_-]{43}(?=;|$)/.test(req.headers.cookie??''))
     return send(401,{error:'Unauthorized'});
   }
@@ -250,7 +254,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     owner ? {} : {readIdentity:accountWorkspace});
    return send(200, owner ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
   }
-  if (path === 'leaderboard/refresh' && !owner) return ownerOnly();
+  if (boardJob && !owner) return ownerOnly();
   const open = openMarket.has(path) && !usesAlpaca();
   const u = owner ? await identity(cookie) : account && !open ? await accountWorkspace(accountSecret) : null;
   if (!u && open) {
@@ -259,10 +263,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
-  if (route==='leaderboard/refresh') {
+  if (boardJob) {
    if(u.role!=='admin') return send(401,{error:'Unauthorized'});
    await adminRefreshLimit(u.id);
-   return send(200,await refreshResult());
+   return send(200,await leaderboardJob(route));
   }
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(owner ? cookie : accountSecret);
