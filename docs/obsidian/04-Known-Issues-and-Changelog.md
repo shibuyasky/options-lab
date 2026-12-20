@@ -5,8 +5,13 @@ owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
-[[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
-Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+[[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-20 · Claude · Covered calls scored by realized ROC `28da9a2`
+- A covered call wins only if premium plus the share move, capped at the strike, is positive; a worthless call on a stock that fell more than the premium is a loss. Backfill rerun on Neon: CC Nov 30 56.4%, Dec 7 35.3%, Dec 14 78.2% (were 100%). The finished-week audit now waits for its chart dialog to close (raced under parallel QA).
+- 460 tests passed, 5 skipped; both audits, `qa:full` 71 checks at five widths twice, 337 account checks, paper agent passed. Production `options-hm8fkyec1` and Preview `options-pmv7nf99p`: routes 200, settle 401 without a key, browser at 1440/390 with 0 overflow and 0 errors. Codex's rapid-click report archived in [[research/2026-12-20-rapid-click-report]].
+## 2026-12-20 · Codex · Rapid-click safety `8900a96`
+- Fixed 13/100 observed Leaderboard 429s from paired reads on the shared tape limiter. One cached request now keeps rows visible. Independent read guards cover Scanner, Builder, Overview, Ledger and Journal.
+- Typecheck, 465 tests (0 skips), build, both audits, five QA widths, 337 account checks and four Paper fills passed. Preview and Production returned 50 ascending winners. Real broker sync remains untested. See [[research/latest-change-report]].
 ## 2026-12-20 · Claude · Leaderboard settlement and accuracy `afa7a64`
 - Contracts outliving their week are `carried_over` and settle at expiration into their original week (`settled_in_week`); win rate = winners ÷ settled. Called-away covered calls at or above entry win (LB-calls). `/api/health` reports `leaderboardSettlement`; refresh and settle log `[leaderboard] week= frozen_rows= status=`. Backfill rerun with `--force`: Nasdaq earnings weeks get raised volatility, rows store the week high/low. Show All Tracked toggle, new badges, dashed range lines. Production also carries the migration lock `9a04f29`.
 - 457 tests passed, 5 skipped; 23 of 23 Leaderboard tests on PostgreSQL 16, plus an upgrade from production's schema through a holiday Thursday settle and a January carried-over settle. Both audits, `qa:full` 67 checks at five widths, 337 account checks, paper agent passed. Production `options-7c0tlxl7c` and Preview `options-p51clyt6q`: health, weeks and `winnersOnly=false` 200; browser at 1280/1440/1920/390, 0 overflow, 0 console errors.
@@ -33,7 +38,6 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Added the Leaderboard tab in Paper and Live, one account state, Needs Attention, roll review and stress. Fixed broker share coverage, journal P&L, the Paper profit pool (call profit is sweepable only after the shares leave), archive access for the restricted database role, and phone, 1024 and 1280 px layouts.
 - [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#leaderboard) ready. Typecheck and build passed. 434 tests passed, 3 PostgreSQL skips; the Leaderboard one passed separately on a disposable PostgreSQL 16. Desktop and mobile 59 checks each, full QA 60 at each of five widths, zero errors. Paper agent reconciled. Live-trade 118 and FIGR 37 checks, 0 issues.
 - Open: the archive holds the week of Dec 14, but weekday refreshes need a GitHub secret. Stored journal option rows were checked and are correct. Not checked signed in. See [[research/latest-change-report]].
-
 ## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
 - Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.
 - Typecheck and build passed. 416 tests passed, two Postgres skips. Desktop and mobile 55 checks each, full QA 56 at each of four widths, zero errors. The paper agent reconciled. The live-trade agent had 0 issues in 87 checks on real quotes with a made-up account. Built on Codex's Strategy Builder (`ac56180`). Review fixed a contract name in signed-in reports, share cost borrowed from another account, and 0% yields on contracts without a bid.
@@ -94,21 +98,6 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Gated polling, throttled Radar exclusions, shared session hours, partial USD coverage, shared Paper marks and review checks.
 - Local verification passed after correcting a typed fixture and Git report access. 341 passed, 2 optional database tests skipped, 45 checks per viewport, 4 Paper fills with fault checks.
 - Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full` and test both connections. Verify the origin near `public/app.js:30` (currently `previewOrigin` at line 37) against the fixed Preview alias.
-## 2026-12-14 · Claude · Journal sorting (Live + Paper)
-- `GET journal?sort=` accepts `date_desc` (default), `date_asc`, `pnl_desc`, `pnl_asc`, `ticker_asc` and `strategy_asc`; anything else is a 400. Each sort orders by its key (NULLS LAST for P&L, ticker and strategy), then `created_at`, then `id`. The cursor is now base64url JSON `{s, k:[key|null, created_at µs, id]}`, tied to its sort and strictly validated; old `<ts>_<id>` cursors return 400 ("Reload the journal"). The summary is unchanged. The Live journal has a Sort select next to All/Auto/Manual; changing it reloads page 1 and the sort persists through saves and deletes. The Paper journal uses `sortPaperJournal` with the same six options.
-- Real-SQL test: 6 sorts × 3 filters, pages of 2, compared with a literal ORDER BY (opt-in `TEST_DATABASE_URL`; passed on a local PG16 cluster). A mock test covers validation and the SQL shape; a paper comparator test; an audit step at 1440 and 390 px (45 checks each); the paper agent sorts its two fills at both widths.
-- Open: the Postgres sort test skips in CI without `TEST_DATABASE_URL`. Text sorts follow the database collation, while Paper sorts by code point.
-- **Journal at 0 rows. Root cause:** `POST brokers/sync` never ran the fill import, which ran only on Wheel Refresh, and share fills were dropped. **Fix:** sync now chains `syncWithJournal` (best-effort, separate transaction) and journals `Bought/Sold shares` (share backfill v2: 365 days plus any-age fills for tickers still held, re-run once for fills already stored). Same-day holdings deltas create provisional `position:<acct>:<ticker>:<date>` rows, which the official fill replaces with the note kept. Journal copy now uses IV Rank 30–70 instead of 5–10%. **Backend fixes:**
-  - Robinhood: 5 s clock skew and 4:15 PM ET option sessions.
-  - USD totals ignore no-USD sub-accounts (`partial`/`incompleteAccounts`).
-  - `market/tape`: IP throttle (120/min); BRK.B→BRK-B for Yahoo, with a User-Agent.
-  - SnapTrade: `reconnect` on decryption failure and on zero accounts from a disabled link.
-  - Chains with no live contract downgrade to delayed. Unprofiled symbols use a real Yahoo price or report unavailable.
-  - Nasdaq retries as an ETF. Host backoff needs 3 timeouts in 10 s. Epoch and root-symbol normalization, Alpaca `liveTime`, finite `maxPrice`.
-  - Autopilot enforces |Δ| ≤ 0.30 (reported), 0–45 DTE, score ≥ 65, and live or last-close quotes.
-  - Connector accepts a JSON charset. The IV baseline is bounded by the quote's Eastern date.
-- Typecheck and build passed. Tests: 331 pass, 1 Postgres skip, including the GEMI provisional→official dedup, SPY 16:14:55 review, equity + crypto totals, BRK.B tape and throttle, disabled-link reconnect, and autopilot |Δ| and modeled-delta exclusion. Both audits passed 44 checks; the paper agent passed locally.
-- Open: GEMI/BULL/FWDI rows need a real signed-in sync on Preview (SnapTrade history lags about a day; provisional rows cover the same day). The Paper desk practice gate still says "5–10% yield" because Practice has no IV Rank.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].

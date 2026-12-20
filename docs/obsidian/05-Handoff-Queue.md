@@ -8,15 +8,15 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · 2026-12-20 · rapid-click request safety and verification on `feat/astra-6-3-revamp`.
+**Code owner:** None · Claude released covered-call ROC scoring (`28da9a2`) after Codex's rapid-click release, 2026-12-20.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-7c0tlxl7c` (`afa7a64`), the Leaderboard settlement and accuracy release Kevin asked for on 2026-12-20. Undo target: `options-czhljv8yw`. Later production releases need a new approval.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-hm8fkyec1` (`28da9a2`, includes Codex `8900a96`). Undo target `options-5t12yrm46`. Kevin requested these deployments on 2026-12-20.
 
-**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-p51clyt6q` (`afa7a64`), checked 2026-12-20.
+**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-pmv7nf99p` (`28da9a2`), checked 2026-12-20.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -25,7 +25,6 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 ## User decisions
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
-- [ ] LB-cc-rate · **User decision:** with called-away wins, every covered call in the backfill wins (entries are all above the Monday price), so CC shows 100%. Keep, or score CCs by realized ROC against holding the shares? · `leaderboardSettlement.ts` `settleRow`
 
 ## Ready for Astra (implementation / QA)
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
@@ -58,6 +57,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-20 · Claude · LB-cc-rate resolved (Kevin): covered calls scored by the position's realized ROC. Backfill rerun (backup of 662 rows kept locally); production `options-hm8fkyec1`.
+- [x] 2026-12-20 · Codex · Rapid clicks `8900a96` · 465 tests, both audits, five widths, 337 account checks and four paper fills passed. Production browser burst had zero errors. [[research/latest-change-report]]
 - [x] 2026-12-20 · Claude · LB-refresh: GitHub secret `DATABASE_URL` set (Kevin approved). Manual run 50686027158 passed: settle and refresh reached Neon, `[leaderboard] week=2026-12-21 frozen_rows=0 status=ok`. Check `/api/health` after Mon 16:30 UTC for `frozenMondayRows` > 0.
 - [x] 2026-12-20 · Claude · LB-calls resolved: a covered call assigned at or above its entry price wins ("Called Away · Max Profit"). Contracts that outlive their week carry over and settle at expiration. December backfill rerun with `--force` (backup of 8 snapshots / 700 rows kept locally). Preview and production released.
 - [x] 2026-12-20 · Claude · Finished Leaderboard weeks with verified winners, December backfill on `ep-hidden-boat` (backup of the previous 402 rows kept locally), Preview and production released. See [[research/latest-change-report]].
