@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** None · Claude released covered-call ROC scoring (`28da9a2`) after Codex's rapid-click release, 2026-12-20.
+**Code owner:** Claude · 2026-12-20 · working through [[research/claude-swarm/00-MASTER-ACTION-PLAN]] waves 1–3 (Kevin: MATH-02 code only, no re-journal; MATH-10 allow below-assignment calls when the cycle profits).
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
