@@ -707,9 +707,10 @@ export function setupWorkspaceTabs(api, table, {onStats} = {}) {
     if (load) return tools.get(tabs[index].id)?.load?.();
   }
 
-  tabs.forEach((tab, index) => {
-    tab.addEventListener('click', () => select(index));
+  function bind(tab) {
+    tab.addEventListener('click', () => select(tabs.indexOf(tab)));
     tab.addEventListener('keydown', event => {
+      const index = tabs.indexOf(tab);
       const prev = mobile.matches ? 'ArrowLeft' : 'ArrowUp';
       const next = mobile.matches ? 'ArrowRight' : 'ArrowDown';
       const destination = {[prev]: (index - 1 + tabs.length) % tabs.length, [next]: (index + 1) % tabs.length,
@@ -719,7 +720,8 @@ export function setupWorkspaceTabs(api, table, {onStats} = {}) {
       setTabStop(destination);
       tabs[destination].focus();
     });
-  });
+  }
+  tabs.forEach(bind);
   tablist.addEventListener('focusout', event => {
     if (!tablist.contains(event.relatedTarget)) setTabStop(selected);
   });
@@ -730,6 +732,12 @@ export function setupWorkspaceTabs(api, table, {onStats} = {}) {
       // Loading disables the form; move focus only once it is usable again.
       await loading;
       target.focus();
+    },
+    addTab(tab, panel, load) {
+      tabs.push(tab);
+      panels.push(panel);
+      tools.set(tab.id, {load, reset() {}});
+      bind(tab);
     },
     setUser: userId => tools.get('tab-alerts').setUser(userId),
     // A brokerage sync may have journaled new fills: reload the journal if it is on screen.

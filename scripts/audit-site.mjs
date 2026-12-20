@@ -42,6 +42,7 @@ const api=(route,q)=>{
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
     case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
+    case 'auth/me':return {authenticated:false,user:null};
     case 'brokers/sync':
       if(syncFailure)return {status:503,body:{error:syncFailure,data:{reconnect:true}}};
     // falls through

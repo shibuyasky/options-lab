@@ -1,0 +1,194 @@
+import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
+import {authPool} from '../auth.ts';
+import {databaseConnectionString} from '../db.ts';
+import {hash,token} from '../security.ts';
+
+export const SESSION_DAYS = 14;
+const sessionMs = SESSION_DAYS * 86_400_000;
+
+export class AccountError extends Error {
+  readonly status: number; readonly code: string; readonly field?: string;
+  constructor(status: number, code: string, message: string, field?: string) {
+    super(message);
+    this.status = status; this.code = code; this.field = field;
+  }
+}
+
+type Row = {id: string; username: string; display_name: string; email: string | null; password_hash: string;
+  role: 'owner' | 'member'; status: 'active' | 'disabled'; created_at: Date; last_login_at: Date | null; login_count: number};
+type Listed = Row & {active_sessions: number};
+
+const cost = {N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024};
+export function hashPassword(password: string, salt = randomBytes(16)) {
+  return 'scrypt$' + salt.toString('base64url') + '$' + scryptSync(password.normalize('NFKC'), salt, 32, cost).toString('base64url');
+}
+export function verifyPassword(password: string, stored: string) {
+  const [, salt, key] = stored.split('$');
+  const expected = Buffer.from(key, 'base64url');
+  return timingSafeEqual(scryptSync(password.normalize('NFKC'), Buffer.from(salt, 'base64url'), expected.length, cost), expected);
+}
+
+const listed = (name: string, value: string | null) =>
+  !!value && (process.env[name] ?? '').toLowerCase().split(',').some(entry => entry.trim() === value);
+const ownerListed = (user: {username: string; email: string | null}) =>
+  listed('OWNER_USERNAMES', user.username) || listed('OWNER_EMAILS', user.email);
+/** Owner needs both the stored role and a place on the server's owner list, so removing either one demotes at once. */
+const roleOf = (row: Row) => row.role === 'owner' && ownerListed(row) ? 'owner' as const : 'member' as const;
+const iso = (value: Date | null) => value && new Date(value).toISOString();
+const publicUser = (row: Row) => ({id: row.id, displayName: row.display_name, username: row.username, email: row.email,
+  role: roleOf(row), createdAt: iso(row.created_at), lastLoginAt: iso(row.last_login_at)});
+export type Account = ReturnType<typeof publicUser>;
+
+type Session = {tokenHash: string; agent: string};
+const taken = (field: string) => new AccountError(409, 'account_taken',
+  field === 'email' ? 'That email already has an account.' : 'That username is taken.', field);
+
+// Session creation shares one statement with the account change, so neither can exist without the other.
+const addSession = (n: number) => `INSERT INTO app_sessions(user_id,token_hash,expires_at,user_agent)
+  SELECT id,$${n},now()+interval '${SESSION_DAYS} days',$${n + 1} FROM u`;
+const postgres = {
+  async create(u: Row, s: Session): Promise<Row> {
+    try {
+      const {rows} = await authPool().query(`WITH u AS (INSERT INTO app_users(id,username,display_name,email,password_hash,role,last_login_at,login_count)
+        VALUES($1,$2,$3,$4,$5,$6,now(),1) RETURNING *), s AS (${addSession(7)}) SELECT * FROM u`,
+        [u.id, u.username, u.display_name, u.email, u.password_hash, u.role, s.tokenHash, s.agent]);
+      return rows[0];
+    } catch (error) {
+      const {code, constraint} = error as {code?: string; constraint?: string};
+      if (code === '23505') throw taken(constraint === 'app_users_email_key' ? 'email' : 'username');
+      throw error;
+    }
+  },
+  async find(identifier: string): Promise<Row | undefined> {
+    return (await authPool().query('SELECT * FROM app_users WHERE username=$1 OR email=$1', [identifier])).rows[0];
+  },
+  async start(id: string, s: Session): Promise<Row | undefined> {
+    return (await authPool().query(`WITH u AS (UPDATE app_users SET last_login_at=now(),login_count=login_count+1
+      WHERE id=$1 AND status='active' RETURNING *), s AS (${addSession(2)}) SELECT * FROM u`, [id, s.tokenHash, s.agent])).rows[0];
+  },
+  async read(tokenHash: string): Promise<Row | undefined> {
+    return (await authPool().query(`SELECT u.* FROM app_sessions s JOIN app_users u ON u.id=s.user_id
+      WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active'`, [tokenHash])).rows[0];
+  },
+  async revoke(tokenHash: string) {
+    await authPool().query('UPDATE app_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash]);
+  },
+  async revokeAll(id: string) {
+    await authPool().query('UPDATE app_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL', [id]);
+  },
+  async status(id: string, status: Row['status']) {
+    return (await authPool().query('UPDATE app_users SET status=$2 WHERE id=$1 RETURNING id', [id, status])).rows.length > 0;
+  },
+  // shortcut: reads every account, page and aggregate in SQL past a few thousand.
+  async all(): Promise<Listed[]> {
+    return (await authPool().query(`SELECT u.*,(SELECT count(*)::int FROM app_sessions s
+      WHERE s.user_id=u.id AND s.revoked_at IS NULL AND s.expires_at>now()) active_sessions FROM app_users u`)).rows;
+  },
+};
+
+const users = new Map<string, Row>();
+const sessions = new Map<string, {userId: string; expires: number}>();
+/** Local runs and CI without a database. Lasts for this process. */
+const memory: typeof postgres = {
+  async create(u, s) {
+    for (const other of users.values()) {
+      if (other.username === u.username) throw taken('username');
+      if (u.email && other.email === u.email) throw taken('email');
+    }
+    users.set(u.id, {...u, last_login_at: new Date(), login_count: 1});
+    sessions.set(s.tokenHash, {userId: u.id, expires: Date.now() + sessionMs});
+    return users.get(u.id)!;
+  },
+  async find(identifier) { return [...users.values()].find(u => u.username === identifier || u.email === identifier); },
+  async start(id, s) {
+    const user = users.get(id);
+    if (user?.status !== 'active') return undefined;
+    user.last_login_at = new Date();
+    user.login_count++;
+    sessions.set(s.tokenHash, {userId: id, expires: Date.now() + sessionMs});
+    return user;
+  },
+  async read(tokenHash) {
+    const session = sessions.get(tokenHash), user = session && session.expires > Date.now() ? users.get(session.userId) : undefined;
+    return user?.status === 'active' ? user : undefined;
+  },
+  async revoke(tokenHash) { sessions.delete(tokenHash); },
+  async revokeAll(id) { for (const [key, session] of sessions) if (session.userId === id) sessions.delete(key); },
+  async status(id, status) {
+    const user = users.get(id);
+    if (user) user.status = status;
+    return !!user;
+  },
+  async all() {
+    return [...users.values()].map(u => ({...u, active_sessions: [...sessions.values()].filter(s => s.userId === u.id && s.expires > Date.now()).length}));
+  },
+};
+// On Vercel a missing database must fail, never fall back to accounts that vanish.
+const store = () => process.env.VERCEL || databaseConnectionString('AUTH_DATABASE_URL') ? postgres : memory;
+
+const newSession = (agent: string) => {
+  const secret = token();
+  return {secret, session: {tokenHash: hash(secret), agent: agent.slice(0, 200)}};
+};
+
+export async function register(input: {displayName: string; username: string; password: string; email?: string | null; ownerCode?: string}, agent = '') {
+  const display_name = input.displayName.trim(), username = input.username.trim().toLowerCase(), email = input.email?.trim().toLowerCase() || null;
+  const invalid = (field: string, message: string) => new AccountError(400, 'invalid_account', message, field);
+  if (display_name.length < 2 || display_name.length > 60 || /\p{C}/u.test(display_name)) throw invalid('displayName', 'Use 2 to 60 characters for the display name.');
+  if (!/^[a-z0-9_.-]{3,24}$/.test(username)) throw invalid('username', 'Use 3 to 24 letters, numbers, dots, dashes or underscores.');
+  if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw invalid('email', 'Enter a valid email or leave it blank.');
+  if (input.password.length < 8) throw invalid('password', 'Use at least 8 characters for the password.');
+  const owner = ownerListed({username, email});
+  // Sign-up is public, so a listed name alone must not grant the role to whoever registers it first.
+  const code = process.env.OWNER_SIGNUP_CODE?.trim() ?? '';
+  if (owner && (code.length < 16 || !timingSafeEqual(Buffer.from(hash(code)), Buffer.from(hash(input.ownerCode?.trim() ?? ''))))) {
+    throw new AccountError(403, 'owner_code_required', 'This name is reserved for the site owner. Enter the owner setup code.', 'ownerCode');
+  }
+  const {secret, session} = newSession(agent);
+  const row = await store().create({id: randomUUID(), username, display_name, email, password_hash: hashPassword(input.password),
+    role: owner ? 'owner' : 'member', status: 'active', created_at: new Date(), last_login_at: null, login_count: 0}, session);
+  return {secret, user: publicUser(row)};
+}
+
+const decoy = hashPassword(token());
+export async function signIn(identifier: string, password: string, agent = '') {
+  const row = await store().find(identifier.trim().toLowerCase());
+  // Unknown accounts cost the same time as a wrong password.
+  const valid = verifyPassword(password, row?.password_hash ?? decoy);
+  if (!row || !valid) throw new AccountError(401, 'invalid_login', 'Wrong username or password.');
+  const {secret, session} = newSession(agent);
+  const user = row.status === 'active' ? await store().start(row.id, session) : undefined;
+  if (!user) throw new AccountError(403, 'account_disabled', 'This account is disabled.');
+  return {secret, user: publicUser(user)};
+}
+
+export async function readAccount(secret: string): Promise<Account | null> {
+  const row = secret ? await store().read(hash(secret)) : undefined;
+  return row ? publicUser(row) : null;
+}
+export const signOut = (secret: string) => store().revoke(hash(secret));
+
+const sorts = ['created_at', 'last_login_at', 'display_name', 'username', 'login_count'] as const;
+export async function listAccounts(params: URLSearchParams, now = Date.now()) {
+  const all = await store().all();
+  const since = (value: Date | null, days: number) => !!value && now - new Date(value).getTime() < days * 86_400_000;
+  const sortBy = sorts.find(key => key === params.get('sortBy')) ?? 'created_at', sign = params.get('sortDir') === 'asc' ? 1 : -1;
+  const search = params.get('search')?.trim().toLowerCase() ?? '';
+  const rank = (row: Row) => { const value = row[sortBy]; return value instanceof Date ? value.getTime() : typeof value === 'string' ? value.toLowerCase() : value ?? 0; };
+  return {
+    stats: {
+      totalUsers: all.length, activeUsers: all.filter(u => u.status === 'active').length,
+      membersCount: all.filter(u => roleOf(u) === 'member').length, ownersCount: all.filter(u => roleOf(u) === 'owner').length,
+      newLast7Days: all.filter(u => since(u.created_at, 7)).length, activeLast24Hours: all.filter(u => since(u.last_login_at, 1)).length,
+    },
+    users: all.filter(u => !search || [u.username, u.display_name, u.email].some(value => value?.toLowerCase().includes(search)))
+      .sort((a, b) => { const x = rank(a), y = rank(b); return (x < y ? -1 : x > y ? 1 : 0) * sign || a.username.localeCompare(b.username); })
+      .map(u => ({...publicUser(u), status: u.status, loginCount: u.login_count, activeSessions: u.active_sessions})),
+  };
+}
+
+export async function manageAccount(me: Account, id: string, status?: Row['status']) {
+  if (status === 'disabled' && id === me.id) throw new AccountError(400, 'own_account', 'You cannot disable your own account.');
+  if (status && !await store().status(id, status)) throw new AccountError(404, 'account_missing', 'Account not found.');
+  if (status !== 'active') await store().revokeAll(id);
+}

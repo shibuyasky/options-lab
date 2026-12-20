@@ -12,6 +12,8 @@ import {setupOptionStrategyLab} from './components/optionStrategyLab.js';
 import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupLeaderboard} from './components/leaderboardView.js';
+import {setupAccount, switchAccount} from './components/authModal.js';
+import {createOwnerAdmin} from './components/ownerAdminView.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {checkPaper, setupPaperDesk} from './paperDesk.js';
@@ -319,6 +321,7 @@ async function renderSession(message, requestedView) {
   stackBoard.hidden = true;
   terminal.setMode('live');
   if (new URL(location.href).hash.split('?')[0] === '#leaderboard') document.getElementById('tab-leaderboard').click();
+  if (location.hash === '#admin-users') document.getElementById('tab-admin')?.click();
   // Wait for loadBrokerage before classifying a pinned symbol as unheld.
   if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
@@ -358,6 +361,7 @@ logout.addEventListener('click', async () => {
     const response = await post('logout');
     if (response.status !== 401) await requireAuthSuccess(response, 'Could not confirm sign-out. Try again.');
     try { localQuotes.forget(); } catch { /* Storage may be disabled. */ }
+    if (document.body.dataset.account) return switchAccount(null);
     sessionAuthenticated = false;
     showQuoteSource();
     await renderSession('Signed out.');
@@ -1008,7 +1012,7 @@ const tabIcons = {
   journal: 'M5 3h14v18H5z M9 3v18 M12 8h4 M12 12h4',
   backtest: 'M3 3v17h18 M7 15v-5 M12 15V6 M17 15v-3',
 };
-for (const [name, d] of Object.entries(tabIcons)) {
+function addTabIcon(tab, d) {
   const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   icon.setAttribute('viewBox', '0 0 24 24');
   icon.setAttribute('aria-hidden', 'true');
@@ -1019,8 +1023,9 @@ for (const [name, d] of Object.entries(tabIcons)) {
   path.setAttribute('stroke-linejoin', 'round');
   path.setAttribute('d', d);
   icon.append(path);
-  document.getElementById('tab-' + name).prepend(icon);
+  tab.prepend(icon);
 }
+for (const [name, d] of Object.entries(tabIcons)) addTabIcon(document.getElementById('tab-' + name), d);
 const workspaceTabs = setupWorkspaceTabs(brokerApi, dataTable, {onStats: openTradeStats});
 const scanner = setupScanner(brokerApi);
 // A stopped local connector must not block a scan: the server's delayed chain answers, and the badge names the feed that won.
@@ -1163,16 +1168,17 @@ function showStack(name) {
   if (name !== 'leaderboard' && !(name==='paper' && location.hash.startsWith('#paper/')) && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   return true;
 }
-for (const [i, tab] of stackTabs.entries()) {
+function bindStackTab(tab) {
   tab.addEventListener('click', () => tab.dataset.stack === 'leaderboard' ? openLeaderboard() : showStack(tab.dataset.stack));
   tab.addEventListener('keydown', event => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
     if (!step) return;
-    const next = stackTabs[(i + step + stackTabs.length) % stackTabs.length];
+    const next = stackTabs[(stackTabs.indexOf(tab) + step + stackTabs.length) % stackTabs.length];
     next.click();
     next.focus();
   });
 }
+stackTabs.forEach(bindStackTab);
 function openLeaderboard() {
   if (!workspace.hidden) {
     document.getElementById('tab-leaderboard').click();
@@ -1183,7 +1189,55 @@ function openLeaderboard() {
   openPaper();
 }
 
+function openAdmin() {
+  if (workspace.hidden) showStack('admin-users');
+  else document.getElementById('tab-admin').click();
+}
+/** Built only after the server confirms the owner, so nobody else has these elements in the page. */
+function addOwnerAdmin(user) {
+  const parts = (tabId, panelId) => {
+    const tab = node('button', 'Users (Owner)'), panel = node('section');
+    Object.assign(tab, {type: 'button', id: tabId, tabIndex: -1});
+    tab.setAttribute('role', 'tab');
+    tab.setAttribute('aria-controls', panelId);
+    tab.setAttribute('aria-selected', 'false');
+    Object.assign(panel, {id: panelId, hidden: true});
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tabId);
+    return [tab, panel, createOwnerAdmin(panel, user, () => location.reload())];
+  };
+  const [tab, panel, view] = parts('stack-tab-admin', 'stack-admin');
+  tab.dataset.stack = 'admin-users';
+  stackTabs.push(tab);
+  bindStackTab(tab);
+  document.getElementById('stack-tabs').append(tab);
+  stackBoard.after(panel);
+  mainContent.addEventListener('stackchange', () => {
+    panel.hidden = mainContent.dataset.stack !== 'admin-users';
+    if (!panel.hidden) void view.load();
+  });
+  const [liveTab, livePanel, liveView] = parts('tab-admin', 'panel-admin');
+  livePanel.classList.add('view');
+  addTabIcon(liveTab, 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-1a7 7 0 0 1 14 0v1 M16 3.5a4 4 0 0 1 0 7 M18 14a7 7 0 0 1 4 6v1');
+  const sidebar = document.querySelector('.workspace-tabs');
+  sidebar.append(liveTab);
+  document.querySelector('.workspace-content').append(livePanel);
+  workspaceTabs.addTab(liveTab, livePanel, () => {
+    history.replaceState(null, '', '#admin-users');
+    void liveView.load();
+  });
+  sidebar.addEventListener('click', event => {
+    if (location.hash === '#admin-users' && event.target.closest('[role=tab]') !== liveTab) history.replaceState(null, '', location.pathname + location.search);
+  });
+}
+
 function routeHash(name) {
+  if (name === 'admin-users') {
+    if (document.getElementById('stack-tab-admin')) openAdmin();
+    else if (workspace.hidden) showStack('paper');
+    else history.replaceState(null, '', location.pathname + location.search);
+    return true;
+  }
   if (name.split('?')[0] === 'leaderboard') {
     openLeaderboard();
     return true;
@@ -1469,4 +1523,10 @@ paperSource.addEventListener('change', () => ccAlerts.update());
 document.getElementById('paper-reset').addEventListener('click', () => ccAlerts.update());
 // ?inspectTrade=FIGR:2026-12-24:29:C:0.45 opens the stats drawer for that contract once the session is known.
 const inspectLink = parseInspect(new URLSearchParams(location.search).get('inspectTrade'));
-void initialize().then(() => { if (inspectLink) openTradeStats(inspectLink); });
+const started = initialize().then(() => { if (inspectLink) openTradeStats(inspectLink); });
+void setupAccount({signOut: () => logout.click(), settled: started}).then(async user => {
+  if (user?.role !== 'owner') return;
+  addOwnerAdmin(user);
+  await started;
+  if (initialHash === 'admin-users') openAdmin();
+});

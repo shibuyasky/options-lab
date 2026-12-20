@@ -20,6 +20,7 @@ export async function localApp(sample) {
   const handle = async (route, q) => {
     switch (route) {
       case 'auth/session': return {authenticated: true, user: {id: 'sample', role: 'member'}, mode: 'live', workspace: {state: 'ready'}, capabilities: {paper: true, signIn: false, snaptrade: true}};
+      case 'auth/me': return {authenticated: false, user: null};
       case 'portfolio': case 'brokers/sync': return portfolio;
       case 'portfolio/telemetry': return {data: {currencies: [], missingBetaTickers: []}};
       case 'wheel': return {data: {connected: true, premiumHistory: [], premiumTotals: [], cycles: sample.cycles ?? []}};

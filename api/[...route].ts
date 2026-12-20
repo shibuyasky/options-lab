@@ -24,7 +24,8 @@ import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
-import {createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
+import {AccountError,listAccounts,manageAccount,readAccount,register,SESSION_DAYS,signIn,signOut} from '../src/services/userAuthStore.ts';
+import {accountNameLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -49,6 +50,9 @@ const securityHeaders = {
 const loggableMethods = new Set(['GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD']);
 const sessionCookie = '__Host-ol';
 const cookieFlags = 'Path=/; Secure; HttpOnly; SameSite=Strict';
+// Username accounts use their own cookie, so they never carry an Auth0 workspace session. Plain HTTP is for local runs only.
+const accountCookie = () => process.env.VERCEL ? '__Host-ol-user' : 'ol-user';
+const accountFlags = () => 'Path=/; HttpOnly; SameSite=Lax' + (process.env.VERCEL ? '; Secure' : '');
 const services = new Map([['brokers',brokers],['strategies',strategies],['portfolio',portfolio],
   ['journal',journal],['opportunities',opportunities],['orders',orders]]);
 
@@ -91,7 +95,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   url.searchParams.delete('__path');
   const resolved = resolveApiRoute(path);
   if (!resolved) return send(404, {error:'Not found'});
-  const {name, methods, templatePath, tradePath, journalPath, alertsPath} = resolved;
+  const {name, methods, templatePath, tradePath, journalPath, alertsPath, adminUserId} = resolved;
   route = name;
   if (!Object.hasOwn(methods,method)) {
    res.setHeader('Allow',Object.keys(methods).join(', '));
@@ -159,7 +163,43 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const {issuer,audience,clientId,appOrigin} = config;
    return send(200,{configured:true,issuer,audience,clientId,appOrigin});
   }
+  const cookie = (req.headers.cookie ?? '').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1] ?? '';
+  const accountSecret = (req.headers.cookie ?? '').match(new RegExp('(?:^|;\\s*)'+accountCookie()+'=([A-Za-z0-9_-]{43})(?=;|$)'))?.[1] ?? '';
+  const clearSession = `${sessionCookie}=; ${cookieFlags}; Max-Age=0`;
+  if (path === 'auth/logout' && schema) {
+   await readApiBody(req, route, schema);
+   await Promise.all([cookie && logout(cookie), accountSecret && signOut(accountSecret)]);
+   res.setHeader('Set-Cookie',[clearSession,...(accountSecret ? [`${accountCookie()}=; ${accountFlags()}; Max-Age=0`] : [])]);
+   return send(200,{authenticated:false});
+  }
+  if ((path === 'auth/register' || path === 'auth/login') && schema) {
+   await publicTapeLimit(req.headers, path === 'auth/register' ? registerLimiter : signInLimiter);
+   const input = await readApiBody(req, route, schema);
+   const agent = req.headers['user-agent'];
+   if (path === 'auth/login') await accountNameLimiter(String(input.identifier).trim().toLowerCase());
+   const {secret, user} = path === 'auth/register' ? await register(input as Parameters<typeof register>[0], agent)
+    : await signIn(input.identifier as string, input.password as string, agent);
+   // A member on a shared computer must not inherit the live workspace someone else left open.
+   const endLive = user.role === 'member' && cookie;
+   if (endLive) await logout(cookie);
+   if (accountSecret) await signOut(accountSecret);
+   res.setHeader('Set-Cookie',[`${accountCookie()}=${secret}; ${accountFlags()}; Max-Age=${SESSION_DAYS * 86400}`,...(endLive ? [clearSession] : [])]);
+   return send(path === 'auth/register' ? 201 : 200,{user});
+  }
+  const account = await readAccount(accountSecret);
+  if (path === 'auth/me') return send(200,{authenticated:Boolean(account),user:account});
+  if (path.startsWith('admin/')) {
+   if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
+   if (account.role !== 'owner') return send(403,{error:'Owner access required',code:'owner_required'});
+   await tenantLimit(account.id);
+   if (path === 'admin/users') return send(200,await listAccounts(url.searchParams));
+   const {status} = schema ? await readApiBody(req, route, schema) as {status?: 'active' | 'disabled'} : {};
+   await manageAccount(account, adminUserId!, status);
+   return send(200,{ok:true});
+  }
+  const member = account?.role === 'member';
   if (path === 'auth/session' && schema) {
+   if (member) return send(403,{error:'Live brokerage is available to the owner account only.',code:'owner_required'});
    await readApiBody(req, route, schema);
    const config = authConfig();
    if (!config) return send(503,{error:'Sign-in is unavailable on this deployment.',code:'auth_unconfigured'}, 'auth_unconfigured');
@@ -179,17 +219,11 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
   }
 
-  const cookie = (req.headers.cookie ?? '').match(/(?:^|;\s*)__Host-ol=([A-Za-z0-9_-]{43})(?=;|$)/)?.[1] ?? '';
   if (path === 'auth/session' && method === 'GET') {
-   return send(200, await bootstrap(cookie, url.searchParams.get('mode') === 'demo'));
+   const session = await bootstrap(member ? '' : cookie, url.searchParams.get('mode') === 'demo');
+   return send(200, member ? {...session,liveBlocked:true,capabilities:{...session.capabilities,signIn:false}} : session);
   }
-  if (path === 'auth/logout' && schema) {
-   await readApiBody(req, route, schema);
-   if (cookie) await logout(cookie);
-   res.setHeader('Set-Cookie',`${sessionCookie}=; ${cookieFlags}; Max-Age=0`);
-   return send(200,{authenticated:false});
-  }
-  const u = await identity(cookie);
+  const u = member ? null : await identity(cookie);
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
   if (route==='leaderboard/refresh') {
@@ -377,6 +411,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const result = service ? await tenant(sessionHash,c=>service(c,u,method,path,b)) : null;
   return result === null ? send(404,{error:'Not found'}) : send(method === 'POST' ? 201 : 200,{data:result});
  } catch (error) {
+  if (error instanceof AccountError) return send(error.status,{error:error.message,code:error.code,field:error.field},error.code);
   if (error instanceof AlpacaDataError) return send(503,{error:error.message,code:error.code},error.code);
   if (error instanceof InvalidBody) return send(error.status,{error:error.message}, 'invalid_body');
   if (error instanceof BrokerUnavailable) return send(503,{error:error.message,...(error.reconnect?{data:{reconnect:true}}:{})}, 'broker_unavailable');

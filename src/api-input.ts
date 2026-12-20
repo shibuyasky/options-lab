@@ -19,6 +19,10 @@ const price = z.number().min(0.01).max(1_000_000);
 const percent = z.number().min(0).max(100);
 const dte = z.int().min(0).max(2_147_483_647);
 
+const password = z.string().max(128);
+// Unknown keys are dropped, so a client can never send its own role.
+const registration = z.object({displayName: z.string().max(200), username: z.string().max(200), password,
+  email: z.string().max(300).nullish(), ownerCode: z.string().max(200).optional()});
 const template = z.strictObject({
   name: text(100), minDte: dte, maxDte: dte,
   targetDelta: z.number().min(0).max(1).nullish(), targetOtmPct: percent.nullish(),
@@ -84,6 +88,12 @@ const routes = new Map<string, Methods>([
   ['auth/config', {GET: null}],
   ['auth/session', {GET: null, POST: empty}],
   ['auth/logout', {POST: empty}],
+  ['auth/me', {GET: null}],
+  ['auth/register', {POST: registration}],
+  ['auth/login', {POST: z.object({identifier: z.string().max(300), password})}],
+  ['admin/users', {GET: null}],
+  ['admin/users/:id/status', {PATCH: z.strictObject({status: z.enum(['active', 'disabled'])})}],
+  ['admin/users/:id/revoke-sessions', {POST: empty}],
   ['risk/status', {GET: null}],
   ['wheel', {GET: null, POST: empty, PATCH: z.strictObject({
     accountId: text(200), cycleId: z.string().regex(/^[a-f0-9]{64}$/), tracked: z.boolean(),
@@ -144,16 +154,18 @@ export function resolveApiRoute(path: string) {
   const journalPath = journalEntryRoute(path);
   const templatePath = strategyTemplatePath(path);
   const tradePath = tradeProposalRoute(path);
+  const adminUser = path.match(/^admin\/users\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(status|revoke-sessions)$/);
   let name = path;
   if (alertsPath?.action === 'rule') name = 'alerts/:id';
   else if (journalPath?.id) name = 'journal/:id';
   else if (templatePath?.id) name = 'strategies/:id';
   else if (tradePath?.action) name = `trades/proposals/:id/${tradePath.action}`;
   else if (tradePath?.id) name = 'trades/proposals/:id';
+  else if (adminUser) name = 'admin/users/:id/' + adminUser[2];
   else if (path.startsWith('market/options/')) name = 'market/options/:symbol';
   const methods = routes.get(name);
   if (!methods || (name === path && name.includes(':'))) return null;
-  return {name, methods, alertsPath, journalPath, templatePath, tradePath};
+  return {name, methods, alertsPath, journalPath, templatePath, tradePath, adminUserId: adminUser?.[1]};
 }
 
 export type ApiRequest = IncomingMessage & {body?: unknown};

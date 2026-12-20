@@ -40,6 +40,8 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
     action.textContent=session?.authenticated?'Connect brokerage':aliasOnly?'Open Preview Alias':'Sign in';
     status.textContent=session?.authenticated?'Session active. Connect a brokerage to load holdings.':
       aliasOnly?'Sign-in is available at the fixed Preview address.':'Sign in to access your brokerage. Service health checks do not establish a user session.';
+    action.hidden = session?.liveBlocked === true;
+    if (action.hidden) status.textContent = 'Live brokerage is available to the owner account only. Paper and the Leaderboard work for everyone.';
     if (!drawer.open) drawer.showModal();
   }
 

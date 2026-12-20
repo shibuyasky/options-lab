@@ -10,11 +10,12 @@ if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) ||
 } else {
   let client;
   try {
-    const sql = await readFile(new URL('../database/migrate_all.sql', import.meta.url), 'utf8');
     client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
     await client.connect();
-    // Send the file as one simple query. The SQL owns the transaction boundary.
-    await client.query(sql);
+    // Send each file as one simple query. The SQL owns the transaction boundary.
+    for (const file of ['migrate_all.sql', '010_user_accounts.sql']) {
+      await client.query(await readFile(new URL('../database/' + file, import.meta.url), 'utf8'));
+    }
     console.log('Options Lab database schema and role grants are up to date.');
   } catch (error) {
     const detail = error?.severity ? error.message : error?.code ?? 'invalid connection settings or file error';

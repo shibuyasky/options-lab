@@ -71,6 +71,10 @@ export function publicTapeLimit(headers: Record<string, string | string[] | unde
   try { ip = clientIP(headers); } catch { ip = 'unverified'; } // Off Vercel (local dev) every caller shares one bucket.
   return limiter('ip:' + ip);
 }
+// Account sign-in: per address, then per account so many addresses cannot share one guess list.
+export const registerLimiter = createTenantLimiter({max: 20, windowMs: 3_600_000, scope: 'account-register'});
+export const signInLimiter = createTenantLimiter({max: 20, windowMs: 900_000, scope: 'account-sign-in'});
+export const accountNameLimiter = createTenantLimiter({max: 20, windowMs: 900_000, scope: 'account-name'});
 export function emergencyLimit(){const raw=process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE??'10000';const n=Number(raw);if(!/^[1-9][0-9]*$/.test(raw)||!Number.isSafeInteger(n)||n>1000000)throw Error('Invalid emergency limit');return n;}
 export function exchangeLimiterConfigured() {
   if (process.env.VERCEL !== '1' || !rateLimitKey() || !redisConfig()) return false;

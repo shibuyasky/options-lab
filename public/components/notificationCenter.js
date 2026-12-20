@@ -1,10 +1,11 @@
+import {userKey} from '../userScope.js';
 import {node, money, timeLabel} from '../ui.js';
 import {loadChain} from './chainData.js';
 import {readIvRanks, radarRequests} from './wheelRadar.js';
 import {marketDay} from './optionMath.js';
 import {CC_RULES, MAX_WATCH, rankCalls, scanCcSignals, scoreLabel} from './ccSignals.js';
 
-const SETTINGS = 'options-lab.cc-alerts', SNOOZED = 'options-lab.cc-snoozed', NOTIFIED = 'options-lab.cc-notified';
+const SETTINGS = userKey('options-lab.cc-alerts'), SNOOZED = userKey('options-lab.cc-snoozed'), NOTIFIED = userKey('options-lab.cc-notified');
 const SCAN_MS = 100_000, HIDDEN_SCAN_MS = 300_000;
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
 // [key, label, min, max, step]

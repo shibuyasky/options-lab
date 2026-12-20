@@ -91,5 +91,6 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const ran=name=>result.checks.some(check=>check.startsWith(name));
     return code!==0 || !['signed-out Paper','signed-in Paper','Live sidebar'].every(mode=>ran('Leaderboard · '+mode)) || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
   }));
-  if(results.some(Boolean)) process.exitCode=1;
+  const accounts=spawn(process.execPath,['scripts/agents/auth-owner-qa.mjs'],{stdio:'inherit'});
+  if(await new Promise(resolve=>accounts.on('close',resolve)) || results.some(Boolean)) process.exitCode=1;
 }

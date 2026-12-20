@@ -1,0 +1,75 @@
+.account-controls:not([hidden]) {display:flex;align-items:center;gap:.4rem;min-width:0}
+.account-controls button {font-size:12px;min-height:2.45rem;padding-inline:.65rem;white-space:nowrap}
+body[data-account] #logout {display:none}
+.user-pill {display:flex;align-items:center;gap:.4rem;min-width:0;max-width:17rem;padding:.3rem .65rem;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12px;white-space:nowrap}
+.user-pill strong,.user-handle {overflow:hidden;text-overflow:ellipsis}
+.user-handle {color:var(--muted)}
+.owner-badge {padding:.1rem .4rem;border:1px solid #287d6c;border-radius:999px;background:#113931;color:var(--mint);font-size:11px;font-weight:600}
+
+.auth-modal {width:min(calc(100% - 1.5rem),25rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto}
+.auth-modal form:not([hidden]) {display:grid;gap:.75rem}
+.auth-heading {display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem}
+.auth-heading > button {min-height:2.2rem;padding:.3rem .6rem}
+.auth-tabs {display:flex;gap:.35rem}
+.auth-tabs button {background:transparent;border-color:transparent;color:var(--muted)}
+.auth-tabs [aria-selected=true] {color:var(--mint);background:var(--nav-active);border-color:#295452}
+.auth-modal label:not([hidden]) {display:grid;gap:.3rem;font-size:13px}
+.auth-modal label[hidden], .auth-modal form[hidden] {display:none}
+.auth-input {display:flex;gap:.4rem}
+.auth-input input {flex:1;min-width:0}
+.auth-input button {flex:0 0 4rem;font-size:12px}
+.field-error {color:#ff9b9b;font-size:12px}
+.field-error:empty, .auth-modal .feedback:empty {display:none}
+.auth-modal [aria-invalid=true] {border-color:#e46a6a}
+
+main[data-mode=live] #stack-admin {display:none}
+#stack-admin {width:100%;max-width:1520px;margin-inline:auto;padding:12px 24px 24px}
+.owner-admin:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.owner-admin {container-type:inline-size}
+.owner-admin .badge {overflow-wrap:normal;white-space:nowrap}
+.owner-admin h1 {margin:0;font-size:19px}
+.owner-admin .payoff-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.owner-admin .payoff-metrics dd {font-size:20px}
+.admin-tools {display:flex;flex-wrap:wrap;gap:8px}
+.admin-tools input {flex:1 1 12rem;min-width:0}
+.admin-tools select {width:auto}
+.owner-admin table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.owner-admin :is(th,td) {padding:8px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.owner-admin th {color:var(--muted);font-weight:500;white-space:nowrap}
+.admin-name {display:grid}
+.admin-name small {color:var(--muted);font-size:12px}
+.admin-actions {display:flex;flex-wrap:wrap;gap:6px}
+.admin-actions button {min-height:32px;padding:4px 9px;font-size:12px;white-space:nowrap}
+.owner-admin pre {margin:0;white-space:pre-wrap;font-size:12px}
+
+@media (max-width: 1380px) {
+  .user-handle {display:none}
+}
+@media (max-width: 1180px) {
+  .masthead > .command-trigger {flex:0 0 auto}
+  .masthead > .command-trigger :is(span,kbd) {display:none}
+}
+@media (max-width: 900px) {
+  #stack-admin {padding-inline:12px}
+  .masthead {flex-wrap:wrap}
+  .account-controls:not([hidden]) {order:1}
+  .masthead > .command-trigger, .masthead > .cc-bell {order:2}
+  .terminal-controls {order:3;width:100%;justify-content:space-between}
+}
+/* By panel width, because the Live sidebar takes part of the screen. */
+@container (max-width: 860px) {
+  .owner-admin .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .owner-admin thead {display:none}
+  .owner-admin :is(table,tbody) {display:block}
+  .owner-admin tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:12px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px}
+  .owner-admin td {display:grid;gap:3px;justify-items:start;padding:0;border:0}
+  .owner-admin td:is([data-label=Name],[data-label=Email],[data-label=Actions]) {grid-column:1/-1}
+  .owner-admin td[data-label]::before {content:attr(data-label);color:var(--muted);font-size:12px}
+}
+@media (max-width: 515px) {
+  .account-controls button {min-height:2.2rem;padding-inline:.45rem}
+  .user-pill {max-width:8.2rem;padding-inline:.5rem}
+  body[data-account] .brand > span:last-child {display:none}
+  .stack-tabs:has(#stack-tab-admin) {gap:.15rem;padding-inline:.3rem}
+  .stack-tabs:has(#stack-tab-admin) [role=tab] {font-size:11px;padding-inline:.1rem}
+}

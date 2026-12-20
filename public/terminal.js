@@ -1,3 +1,4 @@
+import {userKey} from './userScope.js';
 import {money} from './ui.js';
 import {createTradingChart, fetchChart} from './components/tradingChart.js';
 import {loadDirectory, localMatches, lookupSymbols, rankMatches, symbolName, tickerForm} from './tickerSuggest.js';
@@ -93,11 +94,11 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
   const defaultSymbols = new Set(watch.keys());
   const pins = () => [...watch.keys()].filter(t=>!defaultSymbols.has(t));
   const persist=()=>{
-    try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}
+    try{localStorage.setItem(userKey('options-watch'),JSON.stringify([...watch.keys()]));}catch{}
     byId('watchlist').dispatchEvent(new Event('pinschange'));
   };
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
-  try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
+  try{const saved=JSON.parse(localStorage.getItem(userKey('options-watch')));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
   // Company names and typos resolve to the listed ticker before it joins the watchlist.
   const manager = byId('watch-manager');
   byId('manage-watch').onclick = () => {

@@ -53,7 +53,7 @@ export function screenRows(rows, side, spot, holding, cash, now = Date.now()) {
 export function permitted(method, url) {
   const u = new URL(url);
   if (method !== 'GET' || u.origin !== preview || u.username || u.password) return false;
-  return ['/', '/api/auth/session', '/api/auth/config', '/api/market/chain',
+  return ['/', '/api/auth/session', '/api/auth/config', '/api/auth/me', '/api/market/chain',
     '/api/market/tape','/api/market/overview','/api/market/symbols','/api/market/chart'].includes(u.pathname) ||
     /^\/(?!api\/)[\w./-]+\.(?:m?js|css|ico|svg|woff2)$/.test(u.pathname) || u.pathname === '/symbols.json';
 }
