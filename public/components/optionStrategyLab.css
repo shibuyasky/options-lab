@@ -243,3 +243,14 @@
   .lab-nav-short { display: inline; }
   #open-option-lab { padding-inline: .45rem; }
 }
+
+/* Strikes: 10 20 30 40 All, beside the chain heading and in the Strike Ladder bar. */
+.strike-count { display: inline-flex; align-items: center; gap: .15rem; font-size: 12px; }
+.strike-count span { color: var(--muted); margin-right: .25rem; }
+.strike-count button { min-width: 2rem; min-height: 2rem; padding: .1rem .45rem; font-size: 12px; font-variant-numeric: tabular-nums; }
+.strike-count button[aria-pressed="true"] { background: var(--lab-accent, #3b82f6); border-color: transparent; color: #fff; }
+.lab-strike-window { display: flex; align-items: center; flex-wrap: wrap; gap: .3rem .6rem; }
+.lab-strike-count { color: var(--muted); font-size: 12px; }
+@media (max-width: 767px) {
+  .strike-count button { min-width: 2.25rem; min-height: 2.25rem; }
+}

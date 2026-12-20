@@ -1,3 +1,4 @@
+import {parseStrikeLimit,sliceChain} from '../src/services/strikeWindow.ts';
 import {randomUUID} from 'node:crypto';
 import {appOrigins} from '../src/services/robinhoodSession.ts';
 import {marketQuotes,brokerSummary,connectBroker,credentials,disconnectBroker,disconnected,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
@@ -65,12 +66,16 @@ async function marketRoute(engine: typeof marketDataEngine, path: string, params
  if(path==='market/overview')return [200,await engine.overview(params.get('symbols'),brokerage,includeClosed)];
  if(path==='market/screener')return [200,await engine.screener(params.get('rank'),params.get('maxPrice'))];
  if(path==='market/symbols')return [200,await engine.symbols(params.get('q'),params.get('mode')==='typeahead')];
+ // ?strikes=10|20|30|40|all returns an ATM-centered window plus counter metadata. Omitted: the full chain, which
+ // scorers, draft legs and rolls need.
+ const strikes=parseStrikeLimit(params.get('strikes'));
+ if(strikes===null)return [400,{error:'strikes must be 10, 20, 30, 40 or all',code:'invalid_strikes'}];
  const chain=await engine.chain(params.get('symbol'),params.get('expiration'),includeClosed);
  if(params.get('marketOnly')==='true' && chain.dataSource==='simulated'){
   const {code,message}=(chain as {unavailable?:{code:string;message:string}}).unavailable ?? {code:'market_feed_unavailable',message:'Option quotes are temporarily unavailable. Try again shortly.'};
   return [code==='market_feed_unavailable'?503:404,{error:message,code}];
  }
- return [200,chain];
+ return [200,strikes===undefined?chain:sliceChain(chain,strikes)];
 }
 
 const boardReadLimit=createTenantLimiter({max:600,scope:'public-leaderboard'});

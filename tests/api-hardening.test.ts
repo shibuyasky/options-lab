@@ -192,6 +192,11 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   const probe = await (await call('health?probe=market', 'GET', undefined, '')).json();
   assert.equal(probe.marketProbe, undefined);
   assert.equal(probe.status, 'degraded');
+  // ?strikes= returns an ATM-centered window and its counter; a bad value is a 400.
+  assert.equal((await call('market/chain?symbol=SPY&strikes=15', 'GET', undefined, '')).status, 400);
+  const windowed = await (await call('market/chain?symbol=SPY&strikes=10', 'GET', undefined, '')).json();
+  assert.equal(new Set([...windowed.calls, ...windowed.puts].map((c: {strike: number}) => c.strike)).size, windowed.strikeWindow.displayedStrikes);
+  assert.ok(windowed.strikeWindow.displayedStrikes <= 10 && windowed.strikeWindow.totalAvailableStrikes >= windowed.strikeWindow.displayedStrikes);
   const healthHead = await call('health', 'HEAD', undefined, '');
   assert.equal(healthHead.status, 200);
   assert.equal(healthHead.headers.get('cache-control'), 'no-store');

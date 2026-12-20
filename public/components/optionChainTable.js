@@ -1,3 +1,4 @@
+import {strikeWindow} from './strikeWindow.js';
 import {node, timeLabel} from '../ui.js';
 import {contractKey, expectedMove, quotedPrice, sourceLabel} from './chainData.js';
 import {calendarDays} from './optionMath.js';
@@ -77,10 +78,12 @@ function metricCell(contract, name, depthMax) {
   return cell;
 }
 
-export function renderChainTable(target, chain, move, onQuote) {
+export function renderChainTable(target, chain, move, onQuote, limit = 'all') {
   const calls = new Map(chain.calls.map(contract => [contract.strike, contract]));
   const puts = new Map(chain.puts.map(contract => [contract.strike, contract]));
-  const strikes = [...new Set([...calls.keys(), ...puts.keys()])].sort((a, b) => a - b);
+  // Only the ATM-centered window is drawn; the full chain stays loaded for legs, scoring and rolls.
+  const span = strikeWindow([...calls.keys(), ...puts.keys()], chain.spot, limit);
+  const strikes = span.strikes;
   const buttons = [];
   const depthMax = {volume: 1, openInterest: 1};
   for (const contract of [...chain.calls, ...chain.puts]) {
@@ -141,6 +144,7 @@ export function renderChainTable(target, chain, move, onQuote) {
   }
   target.replaceChildren(table);
   return {
+    span,
     sync(legs) {
       const selected = new Map(legs.map(leg => [contractKey(leg), leg.side]));
       for (const {control, side, key} of buttons) control.setAttribute('aria-pressed', String(selected.get(key) === side));

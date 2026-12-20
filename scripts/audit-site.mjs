@@ -21,6 +21,7 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
+let spyChain=false;
 let signedOut=false, burst=false;
 const boardReads=[];
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
@@ -129,6 +130,13 @@ const api=(route,q)=>{
       assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
+      if(spyChain && q.get('symbol')==='SPY'){
+        // 141 strikes from $500 to $850 around $728.41, so the strike window has real bloat to trim.
+        const spot=728.41,at=new Date().toISOString(),years=(expiration===dates[0]?15:30)/365,iv=.18;
+        const side=kind=>Array.from({length:141},(_,i)=>500+i*2.5).map(strike=>{const {price,delta}=optionValue(kind,spot,strike,years,iv),bid=Math.max(.01,Math.round(price*100)/100);
+          return {symbol:'SPY'+kind+strike+expiration,kind,strike,expiration,bid,ask:Math.round((bid+.05)*100)/100,iv,delta,deltaSource:'reported',multiplier:100,volume:20,openInterest:200,quoteAt:at};});
+        return {symbol:'SPY',provider:'Audit fixture',dataSource:'live',marketState:'open',asOf:at,retrievedAt:at,spot,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),calls:side('CALL'),puts:side('PUT')};
+      }
       if(figr && q.get('symbol')==='FIGR'){
         // What the server sends for Yahoo: no option time, volume sometimes missing, and an estimated delta.
         const spot=27.19,iv=.8,at=new Date().toISOString(),years=(expiration===dates[0]?15:30)/365;
@@ -921,6 +929,45 @@ try{
   assert.equal(await evaluate("document.querySelector('#wheel-tab-picks').getAttribute('aria-selected')"),'true');
   assert.match(await evaluate("document.querySelector('#lab-chain-date').textContent"),/30 DTE/);
   report.checks.push(step);
+  step='Strike count 10/20/30/40/All on SPY: Option Chain and Strike Ladder';{
+    spyChain=true; // Only this step: other steps keep the small default SPY chain.
+    const previous=await evaluate("document.querySelector('#lab-symbol-label').textContent");
+    const chainRows="document.querySelectorAll('#lab-ladder .lab-chain-table tbody tr:not(.lab-spot-row):not(.lab-boundary)')";
+    const shownStrikes=async()=>evaluate("[..."+chainRows+"].map(r=>Number(r.querySelector('th').textContent.replace(/,/g,'')))");
+    await evaluate("localStorage.removeItem('ol-strike-count');{const i=document.querySelector('#lab-symbol');i.value='SPY';i.form.requestSubmit()}");
+    await until("document.querySelector('#lab-symbol-label').textContent==='SPY' && document.querySelector('#lab-spot').textContent==='$728.41' && "+chainRows+".length>0");
+    const fallback=mobile?10:20;
+    let strikes=await shownStrikes();
+    assert.equal(strikes.length,fallback,(mobile?'phones':'desktop')+' default');
+    assert.ok(!strikes.includes(850) && !strikes.includes(500),'$850 and $500 are not rendered by default');
+    assert.equal(strikes.filter(k=>k<=727.5).length,fallback/2,'centered on ATM $727.50');
+    assert.equal(await evaluate("document.querySelector('.lab-strike-count').textContent"),fallback+' of 141 · ATM $727.5');
+    for(const n of [10,20,30,40,'all']){
+      await evaluate("document.querySelector('#lab-strike-window [data-strikes=\""+n+"\"]').click()");
+      const expected=n==='all'?141:n;
+      await until(chainRows+".length==="+expected);
+      strikes=await shownStrikes();
+      if(n!=='all')assert.equal(strikes.filter(k=>k<=727.5).length,n/2,n+' strikes centered');
+      assert.equal(await evaluate("document.querySelector('#lab-strike-window [data-strikes=\""+n+"\"]').getAttribute('aria-pressed')"),'true');
+      assert.equal(await evaluate("Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)"),0,'no page overflow at '+n);
+    }
+    assert.equal(await evaluate("localStorage.getItem('ol-strike-count')"),'40','All is not saved');
+    await evaluate("document.querySelector('#lab-strike-window [data-strikes=\"10\"]').click()");
+    await evaluate("document.querySelector('#wheel-tab-ladder').click()");
+    await until("document.querySelector('#strike-count-ladder [data-strikes=\"10\"]')?.getAttribute('aria-pressed')==='true' && document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length>0");
+    const ladderStrikes="new Set([...document.querySelectorAll('.strike-table tbody tr:not(.strike-spot) th')].map(t=>t.firstChild.textContent)).size";
+    assert.equal(await evaluate(ladderStrikes),10,'Strike Ladder shares the count');
+    await evaluate("document.querySelector('#strike-count-ladder [data-strikes=\"30\"]').click()");
+    await until(ladderStrikes+"===30");
+    assert.ok(await evaluate("(()=>{const s=document.querySelector('.strike-scroll'),l=document.querySelector('.strike-spot').getBoundingClientRect(),b=s.getBoundingClientRect();return l.top>=b.top&&l.bottom<=b.bottom})()"),'ladder opens at the spot line');
+    await renderCheck(step);
+    spyChain=false;
+    await evaluate("localStorage.removeItem('ol-strike-count');document.querySelector('#wheel-tab-picks').click();{const i=document.querySelector('#lab-symbol');i.value="+JSON.stringify(previous)+";i.form.requestSubmit()}");
+    await until("document.querySelector('#lab-symbol-label').textContent==="+JSON.stringify(previous)+" && !document.querySelector('#option-lab').dataset.loading");
+    await evaluate("document.querySelector('#lab-expirations .lab-expiry[data-expiration=\""+dates[1]+"\"]')?.click()");
+    await until("document.querySelector('#lab-expirations [aria-pressed=true]')?.dataset.expiration==="+JSON.stringify(dates[1])+" && !document.querySelector('#option-lab').dataset.loading");
+    report.checks.push(step);
+  }
   step='Covered Call Ceiling switch (Low/Medium/High) and cost basis';
   // The burst ends at the 30-day fixture expiration.
   await until("document.querySelector('.wheel-ceiling-medium')?.textContent.includes('FOMO point')");
@@ -1116,6 +1163,13 @@ try{
     await evaluate("document.querySelector('dialog.contract-review[open]').close()");
 
     await tabTo('ladder');
+    if(mobile){
+      // Phones open on the 10 strikes nearest the money (2 expirations here), then widen for the full-ladder checks.
+      // The first pass opens on the phone default; "All" from that pass lasts until reload, so pick 10 explicitly.
+      await evaluate("document.querySelector('#strike-count-ladder [data-strikes=\"10\"]').click()");
+      await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===20");
+      await evaluate("document.querySelector('#strike-count-ladder [data-strikes=\"40\"]').click()");
+    }
     await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===38");
     assert.equal(await evaluate("document.querySelector('#wheel-tab-ladder').textContent.trim()"),'Strike Ladder (38)');
     assert.equal(await evaluate(picksCard+".offsetWidth"),0,'Top Picks is hidden while the ladder is open');
@@ -1135,7 +1189,7 @@ try{
     assert.equal(await evaluate("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length"),ladder.qualified,'Qualified only');
     await evaluate("document.querySelector('.strike-table tbody tr:not(.strike-spot) td').click()");
     await until("document.querySelector('dialog.contract-review[open]')?.innerText.includes('Review only')");
-    await evaluate("document.querySelector('dialog.contract-review[open]').close();document.querySelector('#strike-all').click();{const e=document.querySelector('#strike-expiration');e.value="+JSON.stringify(dates[1])+";e.dispatchEvent(new Event('change'))}");
+    await evaluate("document.querySelector('dialog.contract-review[open]').close();document.querySelector('#strike-count-ladder [data-strikes=\"all\"]').click();document.querySelector('#strike-all').click();{const e=document.querySelector('#strike-expiration');e.value="+JSON.stringify(dates[1])+";e.dispatchEvent(new Event('change'))}");
     await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===19 && document.querySelector('#lab-expirations [data-expiration=\""+dates[1]+"\"]').getAttribute('aria-pressed')==='true'");
     await evaluate("{const e=document.querySelector('#strike-expiration');e.value='';e.dispatchEvent(new Event('change'))}");
     await until("document.querySelectorAll('.strike-table tbody tr:not(.strike-spot)').length===38");

@@ -1,3 +1,4 @@
+import {preferredStrikeLimit, strikePills, windowLabel} from './strikeWindow.js';
 import {latestRequest} from '../lib/safeFetch.js';
 import {cardDetails, decisionPanel} from '../contractReview.js';
 import {setupWheelTerminal} from './wheelTerminal.js';
@@ -204,7 +205,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     read('ladder-empty').hidden = Boolean(chain);
     ladder.hidden = !chain;
     read('center').disabled = !chain;
-    table = chain ? renderChainTable(ladder, chain, move, toggleQuote) : null;
+    const limit = preferredStrikeLimit();
+    table = chain ? renderChainTable(ladder, chain, move, toggleQuote, limit) : null;
+    read('strike-window').replaceChildren(...(table ? [strikePills(limit, () => renderMarket()),
+      node('span', windowLabel(table.span), 'lab-strike-count')] : []));
     if (!chain) ladder.replaceChildren();
     if (keep && table) {
       ladder.scrollTop = keep.top;

@@ -1,3 +1,4 @@
+import {preferredStrikeLimit, strikePills, strikeWindow, windowLabel} from './strikeWindow.js';
 import {node} from '../ui.js';
 import {usd} from './optionChainTable.js';
 import {GOOD_SCORE} from './wheelScore.js';
@@ -28,7 +29,8 @@ export const qualified = row => !row.gateNote && !row.reasons.length && row.scor
 /** One side of the chain, strikes ascending, with a spot line between in and out of the money. Every row opens the review. */
 export function renderStrikeLadder(pane, options) {
   const {rows, side, spot, dates, week, state, onWeek, onReview} = options;
-  const previous = pane.querySelector('.strike-scroll'), key = [rows[0]?.ticker, side, week, state.qualified].join('|');
+  state.limit = preferredStrikeLimit(); // One choice drives both chain views.
+  const previous = pane.querySelector('.strike-scroll'), key = [rows[0]?.ticker, side, week, state.qualified, state.limit].join('|');
   const keep = previous && state.key === key ? previous.scrollTop : null;
   state.key = key;
   const bar = node('div', undefined, 'strike-bar');
@@ -55,11 +57,15 @@ export function renderStrikeLadder(pane, options) {
   jump.type = 'button';
   jump.id = 'strike-atm';
   let shown = state.qualified ? rows.filter(qualified) : [...rows];
+  // ATM-centered strike window (10/20/30/40/All); every expiration at a kept strike stays.
+  const span = strikeWindow(shown.map(row => row.strike), spot, state.limit), inSpan = new Set(span.strikes);
+  shown = shown.filter(row => inSpan.has(row.strike));
   const total = shown.length, cut = total > MAX_ROWS;
   if (cut) shown = shown.sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot)).slice(0, MAX_ROWS);
   shown.sort((a, b) => a.strike - b.strike || a.expiration.localeCompare(b.expiration));
-  bar.append(expiry, choice, jump, node('span', (cut ? 'Nearest ' + MAX_ROWS + ' of ' : '') + total.toLocaleString('en-US') + (side === 'PUT' ? ' puts' : ' calls') +
-    (cut ? '. Pick an expiration to see every strike.' : ''), 'wheel-note'));
+  const pills = strikePills(state.limit, limit => { renderStrikeLadder(pane, options); pane.querySelector('[data-strikes="' + limit + '"]')?.focus(); }, 'strike-count-ladder');
+  bar.append(expiry, choice, pills, jump, node('span', windowLabel(span) + ' strikes · ' + (cut ? 'nearest ' + MAX_ROWS + ' of ' : '') + total.toLocaleString('en-US') + (side === 'PUT' ? ' puts' : ' calls') +
+    (cut ? '. Pick an expiration to see every strike.' : ''), 'wheel-note strike-window-note'));
 
   const estimated = rows.length && rows.every(row => row.deltaSource === 'estimated_bs');
   const table = node('table', undefined, 'strike-table');
