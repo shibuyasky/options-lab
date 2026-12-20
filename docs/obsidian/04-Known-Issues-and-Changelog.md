@@ -1,12 +1,17 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-19 · Codex, Claude · Weekly Leaderboard, shared account state, rolls and Paper accounting `50cf53c`
+- Added the Leaderboard tab in Paper and Live, one account state, Needs Attention, roll review and stress. Fixed broker share coverage, journal P&L, the Paper profit pool (call profit is sweepable only after the shares leave), archive access for the restricted database role, and phone, 1024 and 1280 px layouts.
+- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#leaderboard) ready. Typecheck and build passed. 434 tests passed, 3 PostgreSQL skips; the Leaderboard one passed separately on a disposable PostgreSQL 16. Desktop and mobile 59 checks each, full QA 60 at each of five widths, zero errors. Paper agent reconciled. Live-trade 118 and FIGR 37 checks, 0 issues.
+- Open: the archive tables do not exist yet, so Preview shows a live scan and keeps no history. Old journal rows keep their earlier P&L. Not checked signed in. See [[research/latest-change-report]].
+
 ## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
 - Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.
 - Typecheck and build passed. 416 tests passed, two Postgres skips. Desktop and mobile 55 checks each, full QA 56 at each of four widths, zero errors. The paper agent reconciled. The live-trade agent had 0 issues in 87 checks on real quotes with a made-up account. Built on Codex's Strategy Builder (`ac56180`). Review fixed a contract name in signed-in reports, share cost borrowed from another account, and 0% yields on contracts without a bid.
@@ -43,7 +48,6 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Replaced stacked cards with five Paper tabs, integrated stock and option tickets, source recovery, a profit planner and journal CSV. Added the permanent handoff rule in both agent guides.
 - 357 tests passed with two PostgreSQL skips. Desktop and mobile each reported 48 checks without errors. Full QA reported zero errors in 196 checks. See [[research/latest-change-report]] for trading evidence.
 - Verify signed-in market-hours quotes and expiry management separately. Sample allocations cannot fund trades. Orders are simulated and reset on reload.
-
 ## 2026-12-16 · Codex · Astra
 - Integrated through c488eb7. Added account controls, stock and spread accounting, chart overlays and responsive audits. See [[research/08-astra-revamp-and-qa-report]].
 - 355 tests passed, two Postgres skips. Desktop/mobile passed 48 each, full QA 196 checks with zero reported errors. Local agent reconciled four journal entries.
@@ -100,18 +104,13 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Typecheck and build passed, 300 tests passed and 1 skipped (new: SnaptradeError shape, multi-lot covered-call roll + close, Hold vs later R5/stale/expiry, zero-equity impact). Both local audits passed 41 checks each, adding failed-sync preservation, direct `/#paper` and double-click dismiss. The failed-sync check fails on the pre-fix `app.js`. `agent:paper-trade --local` passed at 1440 and 390: Needs Attention, Hold, put roll (95 choices, 10 shown), covered-call roll, both closes, with cash, reserve, realized and journal reconciled. Preview `dpl_7bAnaG2hTkLwG3YA2HecZWksk346` is on the [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). The Preview audit passed 6 checks, `/#paper` was verified on the alias at both widths, and there were 0 runtime errors.
 - Open — Reconnecting SnapTrade needs one signed-in Connect through the SnapTrade portal (interactive OAuth). The orphaned `ol_<hash>` SnapTrade user is left in place, not deleted. Why this tenant's `broker_users` row disappeared is unknown without a DB read. `npm run quotes:local` must be running on this PC for Robinhood quotes; it has no startup task.
 ## 2026-12-13 · Astra · Paper assignment and R5
-- Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits.
-- `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]].
-- Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
+- Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits. `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]]. Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
-- Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
-- `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].
-- The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
+- Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards. `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]]. The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).
 - **Preview sign-in.** Probed 2026-12-12 without a login: the alias `/api/auth/config` is configured with `appOrigin` = alias; Auth0 accepts the alias callback and lists it as a web origin; an invalid token gets 401; health shows DB, RLS and encryption OK. Raw deployment and branch URLs match the Open Preview Alias redirect. The failure is not reproduced; it needs the exact error text from a real attempt. Trusted origins stay alias-only.
 - **npm audit:** 35 advisories in the `vercel` 69.1.0 devDependency tree (CLI only, never in the function bundle). Runtime `zod` 4.6.7 is not affected.
-Paper review, management and brokerage hardening are in [[research/2026-12-14-paper-changelog]].
-Earlier entries in [[research/09-2026-12-13-changelog]].
+Paper review, management and brokerage hardening are in [[research/2026-12-14-paper-changelog]]. Earlier entries in [[research/09-2026-12-13-changelog]].

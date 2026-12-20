@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,17 +8,21 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-17 · Price negotiator, live trade stats and live-trade agent on top of Codex's Strategy Builder (`ac56180`), Preview `dpl_9bKHDUMYBZbzAh2VrNLFeczDxMwX` on `feat/astra-6-3-revamp`.
+**Code owner:** none · 2026-12-19 · Claude released `50cf53c` to Preview. Claim this line before editing.
 
-Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for Builder checks, Covered Call signals and delivery setup. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
-**Preview** · `feat/astra-6-3-revamp` · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) → `dpl_EB7m2QKGxARMRQqAnVbHYemcqB6C` (`ac56180`). Previous Preview was `dpl_7ALqqPHj7qNATBdxQXAdGy2JgHVZ` (`1fb309e`). See [[04-Known-Issues-and-Changelog]].
+**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-k32j2wxmr` (`50cf53c`), checked 2026-12-19.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
+
+## User decisions
+- [ ] LB-archive · Create the Leaderboard tables on the app database and store the first week. Run `scripts/refresh-leaderboard.mjs` with the owner `DATABASE_URL`, then add that secret to GitHub Actions for weekday refreshes · `leaderboardStore.ts` · acceptance: `leaderboard/weeks` on Preview keeps past weeks
+- [ ] Re-journal stored rows after the P&L fix. Old rows keep their wrong P&L until then. Back up first · `wheelLedger.ts`
 
 ## Ready for Astra (implementation / QA)
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
@@ -51,6 +55,9 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-19 · Claude · Released the Leaderboard and the paused 6.3 work to Preview. See [[04-Known-Issues-and-Changelog]].
+- [x] 2026-12-19 · Codex · Implemented Leaderboard and seeded local Yahoo Delayed rankings for the week of Dec 14. Preview unchanged.
+- [x] 2026-12-19 · Codex · Local implementation and fixture checks for shared balances, delayed CC/CSP analysis, alerts, pricing, stress, Stats, Paper rolls and Ctrl+K. Browser and deployment work remains open.
 - [x] 2026-12-17 · Claude · Price negotiator, pricing toggle, Paper fills at the chosen limit, live trade stats and the live-trade agent. See [[research/latest-change-report]] and [[research/live-trade-agent-report]].
 - [x] 2026-12-17 · Codex · Strategy Builder tabs, FIGR call and put reviews, coverage and close guards. All seven checks passed. See [[research/figr-visual-agent-audit]].
 - [x] 2026-12-17 · Claude · Watchable FIGR agent, delta cap kept by Relax Filters, shared account totals, Margin Debit, above-the-fold Top Picks. See [[research/figr-visual-agent-audit]].
