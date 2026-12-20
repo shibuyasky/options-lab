@@ -8,13 +8,13 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-19 · ACTIVE · Leaderboard as a front primary tab on `feat/astra-6-3-revamp`.
+**Code owner:** none · 2026-12-19 · Claude released `3641b0a` to Preview. Claim this line before editing.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
-**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-k32j2wxmr` (`50cf53c`), checked 2026-12-19.
+**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-9m3x29z5l` (`3641b0a`), checked 2026-12-19.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -41,7 +41,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
 - [x] M-qa · Automated in `audit:site`/`audit:mobile` (×, active ticker, double-click, Esc) at 1440×900 and 390×844 emulation; a physical phone is still untested · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
-- [ ] T-qa · Click through the 3 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
+- [ ] T-qa · Click through the 4 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#leaderboard/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
 - [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
 - [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
 - [x] R5 · ITM short calls compare remaining time value with an upcoming per-share dividend. Missing inputs show a reminder. The roll drawer accepts manual scenarios.
