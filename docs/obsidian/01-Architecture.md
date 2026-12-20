@@ -43,6 +43,9 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
 - `leaderboardView.js` is mounted twice on the one route `#leaderboard`: the front tab `#stack-leaderboard` outside Live and `#panel-leaderboard` in Live. Old `#paper/leaderboard` links redirect on load. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
+- Access: `market/chain`, `market/overview`, `market/screener` and `market/symbols` are public on free delayed feeds (`publicMarketEngine`, 90 requests a minute per address). Every other workspace route needs the owner account and an Auth0 session.
+- GET and PUT `account/state` hold one account's Paper trades and watchlist (`app_user_state`, `accountSync.js`). `revision` stops an old tab from overwriting newer trades.
+- `data-owner-only` marks Live markup. `account.css` hides it until the owner is confirmed, and `openVisitor()` in `app.js` removes it for everyone else.
 - Accounts: POST `auth/register`, `auth/login` and `auth/logout`, GET `auth/me`. Owner only: GET `admin/users`, PATCH `admin/users/:id/status`, POST `admin/users/:id/revoke-sessions`. `authModal.js` draws the header controls and dialog. `ownerAdminView.js` is mounted in the front tabs and the Live sidebar only after the server confirms the owner. `userScope.js` keys saved settings by account.
 ## API and services
 - **One router:** `api/[...route].ts`.
