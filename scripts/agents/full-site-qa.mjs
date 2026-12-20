@@ -15,6 +15,7 @@ export function inspect(){
   for(const table of document.querySelectorAll('.lb-table')){
     if(table.offsetWidth && table.scrollWidth>table.clientWidth) errors.add('Leaderboard overflow');
   }
+  if([...document.querySelectorAll('button,a')].filter(e=>e.offsetWidth && e.textContent.trim()==='Leaderboard').length>1) errors.add('Duplicate Leaderboard tab');
   const scanner=document.querySelector('.scan-workspace');
   if(scanner?.offsetWidth){
     if(document.documentElement.scrollWidth>innerWidth)errors.add('Scanner viewport overflow');
@@ -30,7 +31,7 @@ export function inspect(){
   if(paper?.offsetWidth){
     const tabs=paper.querySelectorAll('[data-paper]'),selected=paper.querySelector('[data-paper][aria-pressed=true]');
     const panels=paper.querySelectorAll('[data-desk]:not([hidden])');
-    if(tabs.length!==6||panels.length!==1||panels[0].dataset.desk!==selected?.dataset.paper)errors.add('Paper tab and panel disagree');
+    if(tabs.length!==5||panels.length!==1||panels[0].dataset.desk!==selected?.dataset.paper)errors.add('Paper tab and panel disagree');
     if(document.documentElement.scrollWidth>innerWidth)errors.add('Paper viewport overflow');
   }
   for(const e of document.querySelectorAll('[id]')){

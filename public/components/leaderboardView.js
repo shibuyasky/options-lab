@@ -42,7 +42,7 @@ function openDetail(r,account,chartOnly,stage){
   const dialog=node('dialog',undefined,'contract-review lb-detail'+(chartOnly?' lb-chart':''));
   const title=(chartOnly?'Chart':'Review Ticket')+' · '+r.ticker+' '+money(r.strike)+(put?' Put':' Call');
   dialog.setAttribute('aria-label',title);
-  dialog.dataset.owner=account?'#paper/leaderboard':'#leaderboard';
+  dialog.dataset.owner=account?'paper':'live';
   dialog.append(box('lb-line',node('h2',title),button('Close',()=>dialog.close())),
     node('p',r.source+' · '+r.expiration_date+' · '+r.dte+' DTE at snapshot · '+(stage?'Paper draft':account?'Archive review only':'Live review only')));
   let chart;
@@ -133,7 +133,8 @@ function row(r,account,stage){
   return tr;
 }
 
-export function setupLeaderboard(root,hash,account,stage){
+export function setupLeaderboard(root,account,stage){
+  const hash='#leaderboard';
   let params,request,timer;
   const value=k=>params.get(k)??String(defaults[k]??'');
   function update(changes,debounce=false){
@@ -299,13 +300,15 @@ export function setupLeaderboard(root,hash,account,stage){
   function activate(){
     const container=root.closest('#workspace,#paper-workspace');
     if(root.hidden || container?.hidden){
-      if(params) root.ownerDocument.querySelector('.lb-detail[open][data-owner="'+hash+'"]')?.close();
+      if(params) root.ownerDocument.querySelector('.lb-detail[open][data-owner="'+(account?'paper':'live')+'"]')?.close();
       clearTimeout(timer);request?.abort();
       if(params && !account && !container?.hidden && location.hash.split('?')[0]===hash) history.replaceState(null,'',location.pathname+location.search);
       return;
     }
-    params=new URLSearchParams(location.hash.split('?')[0]===hash?location.hash.split('?')[1]:'');
-    if(location.hash.split('?')[0]!==hash) history.replaceState(null,'',hash);
+    // Coming back from another tab keeps the last sort, filters and page.
+    if(location.hash.split('?')[0]===hash) params=new URLSearchParams(location.hash.split('?')[1]);
+    else history.replaceState(null,'',hash+(params?.size?'?'+params:''));
+    params??=new URLSearchParams();
     void load();
   }
   const observer=new MutationObserver(activate);

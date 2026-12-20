@@ -340,22 +340,46 @@ try{
       assert.ok(await control.isEnabled(),selector);
       await control.click({timeout:4000});
     };
-    const paperTab='[data-paper=leaderboard]',paperBoard='[data-desk=leaderboard]';
+    const paperTab='#stack-tab-leaderboard',paperBoard='#stack-leaderboard';
+    // One Leaderboard button, in view on load, in line with the other front tabs.
+    const assertFront=async(tab,peers)=>{
+      assert.deepEqual(await browserPage.evaluate(({tab,peers})=>{
+        const seen=[...document.querySelectorAll('button,a')].filter(e=>e.checkVisibility({checkVisibilityCSS:true})&&/^(Weekly )?Leaderboard$/.test(e.textContent.trim()));
+        const boxes=[...document.querySelectorAll(peers)].filter(e=>e.offsetWidth), at=boxes.indexOf(document.querySelector(tab)), r=boxes[at]?.getBoundingClientRect();
+        const strip=boxes[at]?.parentElement;
+        return {one:seen.length===1&&seen[0].matches(tab),front:at>=0&&at<4,inView:!!r&&r.top>=0&&r.bottom<=innerHeight&&r.left>=0&&r.right<=innerWidth,
+          fits:boxes[at]?.scrollWidth<=boxes[at]?.clientWidth&&(strip.id!=='stack-tabs'||strip.scrollWidth<=strip.clientWidth),page:document.documentElement.scrollWidth<=innerWidth};
+      },{tab,peers}),{one:true,front:true,inView:true,fits:true,page:true},'front Leaderboard tab '+tab);
+    };
+    const stackTabs='#stack-tabs [role=tab]',liveTabs='.workspace-tabs [role=tab]';
     const waitBoard=async (selector,page)=>browserPage.locator(selector+'[aria-busy=false][data-page="'+page+'"] tbody tr').first().waitFor({state:'visible',timeout:8000});
     step='Leaderboard · signed-out entry';
     signedOut=true;
     await browserPage.goto(origin+'/');
-    await visibleClick('#launch-leaderboard');
+    await browserPage.locator(paperTab).waitFor();
+    await assertFront(paperTab,stackTabs);
     await visibleClick(paperTab);
+    assert.equal(await browserPage.locator(paperTab).getAttribute('aria-selected'),'true');
+    await assertFront(paperTab,stackTabs);
     await auditLeaderboard(paperBoard,'signed-out Paper');
     await browserPage.goto(origin+'/?direct=1#leaderboard?strategy=cc&page=2&sortBy=stock_price');
     await waitBoard(paperBoard,2);
     assert.equal(await browserPage.locator(paperBoard).getAttribute('data-strategy'),'cc');
+    await browserPage.locator(paperBoard+' .lb-review').first().click();
+    await browserPage.locator('.lb-detail[open]').waitFor();
+    await browserPage.evaluate(()=>{location.hash='#paper'});
+    await browserPage.waitForFunction(()=>!document.querySelector('.lb-detail[open]'),null,{timeout:3000});
+    await browserPage.goto(origin+'/?old=1#paper/leaderboard?strategy=cc&page=2&sortBy=stock_price');
+    await waitBoard(paperBoard,2);
+    assert.match(browserPage.url(),/#leaderboard\?/,'old Paper links still open the Leaderboard');
+    await visibleClick('#stack-tab-paper');
     await visibleClick('[data-paper=positions]');
+    await assertFront(paperTab,stackTabs);
     await browserPage.keyboard.press('Control+k');
     await browserPage.fill('#command-input','Open Weekly Leaderboard');
     await visibleClick('#command-results button:first-child');
-    await waitBoard(paperBoard,1);
+    await waitBoard(paperBoard,2);
+    assert.match(browserPage.url(),/#leaderboard\?.*sortBy=stock_price/,'sort and page survive a tab change');
     signedOut=false;
     step='Leaderboard · signed-in Paper entry';
     await browserPage.goto(origin+'/?signed=1#paper');
@@ -366,12 +390,14 @@ try{
     assert.match(browserPage.url(),/#leaderboard\?.*page=3/);
     await visibleClick('#mode-paper');
     await waitBoard(paperBoard,3);
-    assert.match(browserPage.url(),/#paper\/leaderboard\?.*page=3/);
+    assert.match(browserPage.url(),/#leaderboard\?.*page=3/);
     step='Leaderboard · Live deep link';
     await browserPage.goto(origin+'/?signed=2#leaderboard');
     await waitBoard('#panel-leaderboard',1);
+    await assertFront('#tab-leaderboard',liveTabs);
     await visibleClick('#tab-scanner');
     await visibleClick('#tab-leaderboard');
+    assert.equal(await browserPage.locator('#tab-leaderboard').getAttribute('aria-selected'),'true');
     await auditLeaderboard('#panel-leaderboard','Live sidebar');
     await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
     await browserPage.goto('about:blank');
@@ -429,9 +455,9 @@ try{
         }
       }
     }
-    await send('Page.navigate',{url:origin+'/#paper/leaderboard'});
-    await until("document.querySelector('[data-desk=leaderboard]')?.hidden===false");
-    await auditLeaderboard('[data-desk=leaderboard]');
+    await send('Page.navigate',{url:origin+'/#leaderboard'});
+    await until("document.querySelector('#stack-leaderboard')?.hidden===false");
+    await auditLeaderboard('#stack-leaderboard');
     await send('Page.navigate',{url:origin+'/research/'});
     await until("!!document.querySelector('#research-csp form')");
     step='Analyze reviewed snapshot on deployed Research page';
@@ -862,7 +888,7 @@ try{
   const key=async name=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name});await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name});};
   await evaluate("document.getElementById('tab-portfolio').click();document.getElementById('tab-portfolio').focus()");
   await key(mobile?'ArrowRight':'ArrowDown');
-  await until("document.activeElement?.id==='tab-scanner'");
+  await until("document.activeElement?.id==='tab-leaderboard'");
   await key('End');await until("document.activeElement?.id==='tab-backtest'");
   await key('Home');await until("document.activeElement?.id==='tab-portfolio'");
   report.checks.push(step);
@@ -1074,10 +1100,9 @@ try{
   await renderCheck(step);
   if (width) {
     const browserPage=context.pages()[0];
-    for(const name of ['positions','trade','scanner','leaderboard','reinvest','journal']){
+    for(const name of ['positions','trade','scanner','reinvest','journal']){
       await browserPage.click('[data-paper="'+name+'"]',{timeout:3000});
       assert.ok(await browserPage.locator('[data-desk="'+name+'"]').isVisible());
-      if(name==='leaderboard') await browserPage.locator('[data-desk=leaderboard] tbody tr').first().waitFor();
       if(name==='trade'){
         await browserPage.fill('#paper-symbol','AAPL');
         await browserPage.press('#paper-symbol','Enter');

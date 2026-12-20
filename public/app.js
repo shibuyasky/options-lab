@@ -241,14 +241,13 @@ function openPaper() {
   liveMode.cancel();
   if (!paperWorkspace.hidden) return;
   const signedIn = sessionAuthenticated;
-  const target = new URL(location.href).hash;
-  if (target.split('?')[0] === '#leaderboard') history.replaceState(null, '', '#paper/'+target.slice(1));
+  const board = new URL(location.href).hash.split('?')[0] === '#leaderboard';
   resetWorkspace();
   sessionControls.hidden = !signedIn;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   paperWorkspace.hidden = false;
-  showStack('paper');
+  showStack(board ? 'leaderboard' : 'paper');
   terminal.setMode('paper');
   paper.open(terminal.selectedSymbol());
   paperDesk.reset(signedIn || robinhoodSelected());
@@ -317,8 +316,7 @@ async function renderSession(message, requestedView) {
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   workspace.hidden = false;
-  const target = new URL(location.href).hash;
-  if (target.split('?')[0] === '#paper/leaderboard') history.replaceState(null, '', target.replace('#paper/','#'));
+  stackBoard.hidden = true;
   terminal.setMode('live');
   if (new URL(location.href).hash.split('?')[0] === '#leaderboard') document.getElementById('tab-leaderboard').click();
   // Wait for loadBrokerage before classifying a pinned symbol as unheld.
@@ -1140,15 +1138,19 @@ const paper = setupPaperWorkspace(account => terminal.setAccount(account), (tick
   document.querySelector('#wheel-radar-form textarea').value = ticker;
   void paperDesk.scan([ticker],document.getElementById('wheel-radar-results'),document.getElementById('wheel-radar-status'),null,'CALL');
 });
+// Links saved before the Leaderboard had its own front tab.
+if (location.hash.startsWith('#paper/leaderboard')) history.replaceState(null, '', '#' + location.hash.slice(7));
 // Read before showStack's default rewrites the hash: only a hash the user opened should route on load.
 const initialHash = location.hash.slice(1).split('/')[0];
 const mainContent = document.getElementById('main-content');
 const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
-/** Signed-out stack tab: paper | finder | chain. Kept in the URL hash so a refresh stays put. */
+const stackBoard = document.getElementById('stack-leaderboard');
+/** Front tab outside Live: paper | leaderboard | finder | chain. Kept in the URL hash so a refresh stays put. */
 function showStack(name) {
   if (!stackTabs.some(tab => tab.dataset.stack === name)) return false;
   const changed = mainContent.dataset.stack !== name;
   mainContent.dataset.stack = name;
+  stackBoard.hidden = name !== 'leaderboard';
   if (changed) mainContent.dispatchEvent(new Event('stackchange'));
   // A new tab opens at the top, just below the pinned header and tab bar.
   if (changed) window.scrollTo({top: 0, behavior: name === 'paper' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
@@ -1157,16 +1159,17 @@ function showStack(name) {
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
   }
-  if (!(name==='paper' && location.hash.startsWith('#paper/')) && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
+  // The Leaderboard writes its own hash, with its sort, filters and page.
+  if (name !== 'leaderboard' && !(name==='paper' && location.hash.startsWith('#paper/')) && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   return true;
 }
 for (const [i, tab] of stackTabs.entries()) {
-  tab.addEventListener('click', () => showStack(tab.dataset.stack));
+  tab.addEventListener('click', () => tab.dataset.stack === 'leaderboard' ? openLeaderboard() : showStack(tab.dataset.stack));
   tab.addEventListener('keydown', event => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
     if (!step) return;
     const next = stackTabs[(i + step + stackTabs.length) % stackTabs.length];
-    showStack(next.dataset.stack);
+    next.click();
     next.focus();
   });
 }
@@ -1175,15 +1178,13 @@ function openLeaderboard() {
     document.getElementById('tab-leaderboard').click();
     return;
   }
-  if (paperWorkspace.hidden) openPaper();
-  else showStack('paper');
-  document.querySelector('[data-paper="leaderboard"]').click();
+  if (!paperWorkspace.hidden) return showStack('leaderboard');
+  if (location.hash.split('?')[0] !== '#leaderboard') history.replaceState(null, '', '#leaderboard');
+  openPaper();
 }
-document.getElementById('launch-leaderboard').onclick = openLeaderboard;
 
 function routeHash(name) {
   if (name.split('?')[0] === 'leaderboard') {
-    if (workspace.hidden) history.replaceState(null, '', '#paper/'+name);
     openLeaderboard();
     return true;
   }
@@ -1201,9 +1202,8 @@ window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
 if(location.hash.split('?')[0]!=='#leaderboard') showStack(location.hash.slice(1)) || showStack('paper');
-setupLeaderboard(document.getElementById('panel-leaderboard'),'#leaderboard');
-setupLeaderboard(document.querySelector('[data-desk="leaderboard"]'),'#paper/leaderboard',
-  ()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal));
+setupLeaderboard(document.getElementById('panel-leaderboard'));
+setupLeaderboard(stackBoard,()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal));
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
@@ -1435,7 +1435,7 @@ const liveMode = setupLiveMode({
   },
   readHealth: () => brokerApi('health'),
   readPortfolio: () => brokerApi('portfolio'),
-  leaderboardActive: () => location.hash.split('?')[0] === '#paper/leaderboard',
+  leaderboardActive: () => location.hash.split('?')[0] === '#leaderboard',
   activate: () => renderSession(''),
   signIn: () => startLogin(true),
   async connect() {

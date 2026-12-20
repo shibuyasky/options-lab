@@ -15,7 +15,7 @@ body, .chip, label {font-weight:400}
 td, [role=tab], .watch-item {font-weight:500}
 h1,h2,h3,h4,strong,b,button {font-weight:600}
 .watch-item:hover {background:#192638}
-#paper-workspace,#terminal-home,.stack-tabs,.watch-strip {
+#paper-workspace,#stack-leaderboard,#terminal-home,.stack-tabs,.watch-strip {
   width:100%; max-width:1520px; margin-inline:auto; padding-inline:24px;
 }
 #paper-summary .payoff-metrics {
@@ -33,7 +33,7 @@ h1,h2,h3,h4,strong,b,button {font-weight:600}
 .paper-alert {flex-basis:100%}
 .table-scroll thead th {position:sticky;top:0;z-index:1;background:#101c2c}
 @media(max-width:760px) {
-  #paper-workspace,#terminal-home,.stack-tabs,.watch-strip {padding-inline:12px}
+  #paper-workspace,#stack-leaderboard,#terminal-home,.stack-tabs,.watch-strip {padding-inline:12px}
   #paper-summary .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
   #paper-summary .payoff-metrics > div {padding:10px}
   #paper-summary .payoff-metrics > div:nth-child(3),#paper-summary .payoff-metrics > div:nth-child(4) {grid-row:3}

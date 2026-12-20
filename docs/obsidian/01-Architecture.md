@@ -41,7 +41,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Public GET `/api/leaderboard` and `/api/leaderboard/weeks` serve shared research. POST `/api/leaderboard/refresh` requires the cron bearer or a rate-limited admin session with the registered origin. It has a short scan budget.
 - `leaderboardStore.ts` initializes `weekly_leaderboard_snapshots` and `weekly_leaderboard_entries` when they are missing, which needs the owner's `DATABASE_URL`, and grants `options_lab_runtime` access. The deployed app falls back to `APP_DATABASE_URL`, whose role cannot create tables. Until the owner has run it once, Preview serves a short live scan per server instance. One transaction replaces both current New York week rankings. Prior weeks are read-only. Local JSON is ignored by Git and ephemeral on Vercel.
 - Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
-- `leaderboardView.js` shares one view across `#paper/leaderboard` and `#leaderboard`. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
+- `leaderboardView.js` is mounted twice on the one route `#leaderboard`: the front tab `#stack-leaderboard` outside Live and `#panel-leaderboard` in Live. Old `#paper/leaderboard` links redirect on load. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
 ## API and services
 - **One router:** `api/[...route].ts`.

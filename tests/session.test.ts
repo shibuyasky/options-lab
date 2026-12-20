@@ -310,7 +310,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
       element.textContent = text;
       element.state = state;
     },
-    showStack(name: string) {stacks.push(name); return true;},
+    stackBoard: {hidden: true}, showStack(name: string) {stacks.push(name); return true;},
     robinhoodSelected: () => false, paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
     resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, csp: tool, strategyBuilder: tool,
     localQuotes: {async restore(){return false;}},

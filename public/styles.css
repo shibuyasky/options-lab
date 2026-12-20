@@ -850,7 +850,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .pos-unmoved-hidden { display: none; }
 #toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */
-/* Signed-out stack in 3 tabs (#paper, #finder, #chain). Signed in, the lab lives in the workspace and the bar is hidden. */
+/* Signed-out stack in 4 tabs (#paper, #leaderboard, #finder, #chain). Signed in, the lab lives in the workspace and the bar is hidden. */
 .stack-tabs {
   /* Pinned directly under the sticky header (its measured height); below the header's own dropdowns, above page content. */
   position: sticky; top: var(--header-height); z-index: 19;
@@ -864,11 +864,12 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
    Declared after the base rule so it wins the cascade. */
 @media (max-width: 515px) {
   .stack-tabs { top: 0; padding: .4rem .6rem; }
-  .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: 12px; padding: .35rem .4rem; }
+  .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: 12px; padding: .35rem .15rem; }
 }
 .stack-tabs [role=tab][aria-selected=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
 main[data-mode=live] .stack-tabs { display: none; }
 main:not([data-mode=live])[data-stack=paper] #option-lab-home,
+main:not([data-mode=live])[data-stack=leaderboard] :is(#terminal-home, #paper-workspace, #option-lab-home),
 main:not([data-mode=live])[data-stack=finder] :is(#terminal-home, #paper-workspace, #option-lab-home .lab-grid, #lab-staged),
 main:not([data-mode=live])[data-stack=chain] :is(#terminal-home, #paper-workspace, .wheel-tabs, #wheel-view, #wheel-radar, #wheel-terminal-controls > .wheel-mode-switch, #wheel-terminal-controls > .wheel-filter-pills) { display: none !important; }
 .wheel-terminal-bar, .wheel-filter-pills {
