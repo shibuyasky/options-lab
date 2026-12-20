@@ -178,7 +178,7 @@ function outcomeRow(r,account,scan){
   cell(part('decay_pct',r.decay_pct==null?'—':Math.round(r.decay_pct)+'% Decay','lb-tag '+(r.decay_pct>0?'up':'down'),
     open?'Value lost so far, at the week-end mark':''));
   cell(part('realized_profit_per_contract',r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),tone(r.realized_profit_per_contract),
-    open?'Still open: settles at expiration':r.outcome_status==='won_called_away'?'Premium plus the shares’ gain to the strike':''));
+    open?'Still open: settles at expiration':r.strategy==='cc'?'Premium plus the shares’ move, capped at the strike':''));
   cell(part('realized_roc_pct',signed(r.realized_roc_pct),tone(r.realized_roc_pct)),
     part('realized_annualized_yield_pct',pct(r.realized_annualized_yield_pct),'','Simple annualization of a few days. Not a forecast.'));
   cell(part('otm_pct',pct(r.otm_pct),'','Distance from the stock price to the strike at entry'),
@@ -335,7 +335,7 @@ export function setupLeaderboard(root,account,stage,scan){
     scorecard.replaceChildren(...(stats?[
       ['Weekly Win Rate',share(stats.winRatePct),'Winners ÷ settled contracts, losses included. Contracts still open are left out until they expire.',
         stats.winnersCount+'/'+(stats.settledCount??stats.trackedCount)+' settled'+(stats.carriedOverCount?' · '+stats.carriedOverCount+' carried over':'')],
-      ['Winning Contracts',String(stats.winnersCount),'Expired out of the money, or a covered call assigned at or above its entry price. The archive keeps the top 50 winners and the largest losses.',
+      ['Winning Contracts',String(stats.winnersCount),'Puts that expired out of the money, and covered calls whose position made money: premium plus the shares\u2019 move, capped at the strike. The archive keeps the top 50 winners and the largest losses.',
         (stats.expiredOtmWins??stats.winnersCount)+' expired OTM · '+(stats.calledAwayWins??0)+' called away'],
       ['Avg Time Decay Captured',share(stats.avgDecayPct),'Average over winning contracts only.','Winners only'],
       ['Top Realized ROC',signed(stats.topRealizedYieldPct),'Best single contract. The average covers every settled contract, losses included.','All settled: '+signed(stats.avgRealizedRocPct)+' avg'],

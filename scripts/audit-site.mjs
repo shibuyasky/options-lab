@@ -405,6 +405,7 @@ try{
     await evaluate(root+".querySelector('tbody .lb-review').click()");
     await until("document.querySelector('.lb-chart [data-strikes]')?.dataset.strikes.split(' ').length===4"); // strike, breakeven, week high and low
     await evaluate("document.querySelector('.lb-chart').close()");
+    await until("!document.querySelector('.lb-chart')");
     await evaluate(root+".querySelector('.lb-live').click()");
     await ready();
     assert.equal(await evaluate(root+'.dataset.mode'),'active');

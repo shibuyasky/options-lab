@@ -44,9 +44,14 @@ test('short puts: at or above the strike wins all premium, below it is a loss',(
   assert.equal(queryEntries([lost],new URLSearchParams(),true).rows.length,0);
   assert.equal(queryEntries([lost],new URLSearchParams('winnersOnly=false'),true).rows.length,1);
 });
-test('covered calls (LB-calls): worthless or assigned at or above entry is a win, assigned below entry is a loss',()=>{
+test('covered calls are scored by the position\'s realized ROC: premium plus the share move capped at the strike',()=>{
   const kept=settleRow(opened('cc',110,friday),friday,110);
   assert.deepEqual([kept.outcome_status,kept.is_winner,kept.decay_pct],['won_expired_otm',true,100]);
+  near(kept.realized_roc_pct,12); // $2 premium + $10 share gain on $100
+  const fell=settleRow(opened('cc',110,friday),friday,97);
+  assert.deepEqual([fell.outcome_status,fell.is_winner,fell.exit_mark],['assigned_or_loss',false,0],'call expired worthless but the shares lost more than the premium');
+  near(fell.realized_profit_per_contract,-100);
+  assert.equal(settleRow(opened('cc',110,friday),friday,99).is_winner,true,'a $1 drop is covered by the $2 premium');
   const away=settleRow(opened('cc',110,friday),friday,115);
   assert.deepEqual([away.outcome_status,away.is_winner,away.exit_mark,away.decay_pct],['won_called_away',true,5,100]);
   near(away.realized_profit_per_contract,(2+110-100)*100); // premium plus the shares' gain to the strike

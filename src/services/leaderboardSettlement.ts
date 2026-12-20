@@ -27,10 +27,12 @@ export function settleRow(r:Row, end:string, exit_stock_price:number|null, exitM
   if(r.expiration_date>end) return {...r,...marks,exit_mark:exitMark,decay_pct:exitMark===null ? null : Math.max(-100,Math.min(100,(entry-exitMark)/entry*100)),
     realized_profit_per_contract:null,realized_roc_pct:null,realized_annualized_yield_pct:null,outcome_status:'carried_over',is_winner:false,settled_in_week:null};
   const intrinsic=Math.max(0,put ? r.strike-exit_stock_price : exit_stock_price-r.strike);
-  // A call assigned at or above the entry price is the covered call's best case: the premium plus the shares' gain to the strike.
-  const outcome_status=intrinsic===0 ? 'won_expired_otm' : !put && r.strike>=stock ? 'won_called_away' : 'assigned_or_loss';
-  const called=outcome_status==='won_called_away';
-  const profit=called ? entry+r.strike-stock : entry-intrinsic;
+  // A covered call is scored as the whole position: premium plus the shares' move, capped at the strike.
+  // It wins only if that is positive, so a stock that fell more than the premium is a loss even when the call expires worthless.
+  const profit=put ? entry-intrinsic : entry+Math.min(exit_stock_price,r.strike)-stock;
+  const outcome_status=put ? (intrinsic===0 ? 'won_expired_otm' : 'assigned_or_loss')
+    : profit<=0 ? 'assigned_or_loss' : intrinsic===0 ? 'won_expired_otm' : 'won_called_away';
+  const called=!put && intrinsic>0;
   const roc=profit/(put ? r.strike : stock)*100;
   return {...r,...marks,exit_mark:intrinsic,
     // Called away, all the time value is gone even though the option ends in the money.
