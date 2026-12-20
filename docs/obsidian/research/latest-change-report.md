@@ -41,6 +41,6 @@ Why the Leaderboard was invisible: it existed only as uncommitted local code. It
 ## 4. Data Source / Sign-In Requirements
 
 - Signed out: Paper and the Leaderboard work. Rankings use Yahoo Delayed quotes and estimated delta.
-- The Leaderboard archive is not set up. Preview scans the market on demand, may miss a few symbols, and keeps no past weeks until the owner creates the tables.
+- The Leaderboard archive holds the week of Dec 14 (62 symbols). Later weeks need the owner `DATABASE_URL` as a GitHub Actions secret, or a manual refresh.
 - Live balances, positions and alerts need a signed-in, synced brokerage account.
 - Every fill is simulated. No broker order was or can be placed.

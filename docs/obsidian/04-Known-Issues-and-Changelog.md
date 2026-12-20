@@ -10,7 +10,7 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 ## 2026-12-19 · Codex, Claude · Weekly Leaderboard, shared account state, rolls and Paper accounting `50cf53c`
 - Added the Leaderboard tab in Paper and Live, one account state, Needs Attention, roll review and stress. Fixed broker share coverage, journal P&L, the Paper profit pool (call profit is sweepable only after the shares leave), archive access for the restricted database role, and phone, 1024 and 1280 px layouts.
 - [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#leaderboard) ready. Typecheck and build passed. 434 tests passed, 3 PostgreSQL skips; the Leaderboard one passed separately on a disposable PostgreSQL 16. Desktop and mobile 59 checks each, full QA 60 at each of five widths, zero errors. Paper agent reconciled. Live-trade 118 and FIGR 37 checks, 0 issues.
-- Open: the archive tables do not exist yet, so Preview shows a live scan and keeps no history. Old journal rows keep their earlier P&L. Not checked signed in. See [[research/latest-change-report]].
+- Open: the archive holds the week of Dec 14, but weekday refreshes need a GitHub secret. Stored journal option rows were checked and are correct. Not checked signed in. See [[research/latest-change-report]].
 
 ## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
 - Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.

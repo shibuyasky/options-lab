@@ -21,8 +21,7 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] LB-archive · Create the Leaderboard tables on the app database and store the first week. Run `scripts/refresh-leaderboard.mjs` with the owner `DATABASE_URL`, then add that secret to GitHub Actions for weekday refreshes · `leaderboardStore.ts` · acceptance: `leaderboard/weeks` on Preview keeps past weeks
-- [ ] Re-journal stored rows after the P&L fix. Old rows keep their wrong P&L until then. Back up first · `wheelLedger.ts`
+- [ ] LB-refresh · Archive tables exist and hold the week of Dec 14. Weekday refreshes and later weeks need the owner `DATABASE_URL` as a GitHub Actions secret · `leaderboard-refresh.yml`
 
 ## Ready for Astra (implementation / QA)
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
@@ -55,6 +54,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-19 · Claude · Created the Leaderboard archive on `ep-hidden-boat`. Read-only check of stored journal option rows found none with wrong P&L, so no re-journaling is needed.
 - [x] 2026-12-19 · Claude · Released the Leaderboard and the paused 6.3 work to Preview. See [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-19 · Codex · Implemented Leaderboard and seeded local Yahoo Delayed rankings for the week of Dec 14. Preview unchanged.
 - [x] 2026-12-19 · Codex · Local implementation and fixture checks for shared balances, delayed CC/CSP analysis, alerts, pricing, stress, Stats, Paper rolls and Ctrl+K. Browser and deployment work remains open.
