@@ -400,8 +400,9 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
     try {
       const {data} = await api('alerts/status');
       channels.replaceChildren(...Object.entries(channelNames).map(([key, label]) => node('li', label + ' · ' + (data.channels[key] ? 'ready' : 'not configured'))),
-        node('li', 'Background checks · ' + (data.background.cronSecret && data.background.tickers ? 'configured (Preview needs an external scheduler)'
-          : 'off (needs ' + [!data.background.cronSecret && 'CRON_SECRET', !data.background.tickers && 'ALERT_CC_TICKERS'].filter(Boolean).join(' and ') + ')')));
+        node('li', 'Background checks · ' + (data.background.cronSecret && data.background.tickers && data.background.greeksFeed !== false ? 'configured (Preview needs an external scheduler)'
+          : 'off (needs ' + [!data.background.cronSecret && 'CRON_SECRET', !data.background.tickers && 'ALERT_CC_TICKERS',
+            data.background.greeksFeed === false && 'an option feed with Greeks, such as a Tradier key'].filter(Boolean).join(' and ') + ')')));
     } catch (error) {
       channels.replaceChildren(node('li', 'Channel status unavailable. ' + error.message));
     }

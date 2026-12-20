@@ -10,6 +10,8 @@ import {equityChart} from './equityChart.ts';
 import {equityTape} from './equityTape.ts';
 import {marketState} from './marketCalendar.ts';
 import {marketDataEngine} from './marketDataEngine.ts';
+import {tradierKey} from './marketDataFeeds.ts';
+import {usesAlpaca} from './alpacaMarketData.ts';
 
 const MAX_TICKERS = 10;
 
@@ -33,9 +35,11 @@ export function watchedLots(raw = process.env.ALERT_CC_TICKERS ?? '') {
 }
 
 /** For the settings readout. Booleans only. */
+/** Alerts need reported delta. Yahoo sends none, so without Tradier or Alpaca every contract is rejected. */
+export const greeksFeed = () => Boolean(tradierKey()) || usesAlpaca();
 export function watchConfigured() {
   const {lots, watch} = watchedLots();
-  return {cronSecret: (process.env.CRON_SECRET?.trim() ?? '').length >= 16, tickers: lots.length + watch.length > 0};
+  return {cronSecret: (process.env.CRON_SECRET?.trim() ?? '').length >= 16, tickers: lots.length + watch.length > 0, greeksFeed: greeksFeed()};
 }
 
 const contractLine = (c: CcContract) => `Sell $${c.strike} call · ${c.expiration} · ${c.dte} DTE · Δ ${c.delta.toFixed(2)} · bid $${c.bid.toFixed(2)} · ` +
@@ -80,5 +84,6 @@ export async function runCoveredCallWatch(now = Date.now()) {
     outcomes.push(...Object.values(await deliver(alertMessage(signal), {day: marketDate(now), ticker: signal.ticker})));
   }
   const count = (outcome: string) => outcomes.filter(o => o === outcome).length;
-  return {status: 'ok', signals: signals.length, skipped: notes.length, sent: count('sent'), duplicates: count('duplicate'), failed: count('failed')};
+  // A quiet run without a Greeks feed is not healthy: nothing could have qualified.
+  return {status: signals.length || greeksFeed() ? 'ok' : 'no_greeks_feed', signals: signals.length, skipped: notes.length, sent: count('sent'), duplicates: count('duplicate'), failed: count('failed')};
 }

@@ -9,7 +9,7 @@ import {previewChain} from '../public/components/chainData.js';
 import {ccSettings, dailyTickers, nextToast} from '../public/components/notificationCenter.js';
 // @ts-ignore Browser module
 import {createPaperLedger} from '../public/paperLedger.js';
-import {alertMessage, cronAuthorized, runCoveredCallWatch, watchedLots} from '../src/services/ccOpportunityEngine.ts';
+import {alertMessage, cronAuthorized, greeksFeed, runCoveredCallWatch, watchConfigured, watchedLots} from '../src/services/ccOpportunityEngine.ts';
 import {deliver, deliveryStatus, testDeliveryLimit} from '../src/services/alertDelivery.ts';
 import {resolveApiRoute} from '../src/api-input.ts';
 import {Throttled} from '../src/rate-limit.ts';
@@ -163,7 +163,7 @@ test('settings reject out-of-range values and malformed tickers', () => {
 
 function environment(t: {after: (fn: () => void) => void}, values: Record<string, string>) {
   const names = ['CRON_SECRET', 'ALERT_CC_TICKERS', 'RESEND_API_KEY', 'ALERT_EMAIL_TO', 'ALERT_NTFY_TOPIC', 'ALERT_WEBHOOK_URL', 'APP_DATABASE_URL',
-    'UPSTASH_REDIS_REST_URL', 'OPTION_CHAIN_PROVIDER'];
+    'UPSTASH_REDIS_REST_URL', 'OPTION_CHAIN_PROVIDER', 'OPTION_CHAIN_API_KEY', 'TRADIER_ACCESS_TOKEN', 'TRADIER_API_TOKEN'];
   const saved = names.map(name => [name, process.env[name]] as const);
   for (const name of names) delete process.env[name];
   Object.assign(process.env, values);
@@ -189,6 +189,26 @@ test('background watch: parses tickers, waits for the session, and does nothing 
   assert.deepEqual(watchedLots(), {watch: ['FIGR'], lots: [{ticker: 'NVDA', shares: 250, capacity: 2, basis: 48.1}]});
   for (const closed of ['2026-12-16T14:29:00Z', '2026-12-16T21:00:00Z', '2026-12-19T16:00:00Z', '2026-12-25T16:00:00Z'])
     assert.deepEqual(await runCoveredCallWatch(Date.parse(closed)), {status: 'market_closed'});
+});
+
+test('background watch reports a missing Greeks feed instead of a quiet ok (SEC-03)', t => {
+  environment(t, {CRON_SECRET: 'a-long-enough-secret', ALERT_CC_TICKERS: 'FIGR'});
+  assert.deepEqual(watchConfigured(), {cronSecret: true, tickers: true, greeksFeed: false});
+  assert.equal(greeksFeed(), false, 'Yahoo alone sends no delta');
+  process.env.TRADIER_API_TOKEN = 'token';
+  assert.equal(watchConfigured().greeksFeed, true);
+  delete process.env.TRADIER_API_TOKEN;
+  process.env.OPTION_CHAIN_PROVIDER = 'alpaca';
+  assert.equal(greeksFeed(), true);
+});
+
+test('a session with no qualifying contract and no Greeks feed is not reported as ok', async t => {
+  environment(t, {ALERT_CC_TICKERS: 'FIGR'});
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(globalThis, 'fetch', async () => new Response('{}', {status: 503}));
+  assert.equal((await runCoveredCallWatch(Date.parse('2026-12-16T16:00:00Z'))).status, 'no_greeks_feed');
+  process.env.TRADIER_API_TOKEN = 'token';
+  assert.equal((await runCoveredCallWatch(Date.parse('2026-12-16T16:00:00Z'))).status, 'ok');
 });
 
 const secrets = {RESEND_API_KEY: 're_secret', ALERT_EMAIL_TO: 'owner@example.com', ALERT_NTFY_TOPIC: 'private-topic', ALERT_WEBHOOK_URL: 'https://discord.com/api/webhooks/1/hook-secret'};
