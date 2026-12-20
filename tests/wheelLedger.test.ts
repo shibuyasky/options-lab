@@ -29,6 +29,23 @@ test('put and covered call premium reduce the raw assignment cost per share',()=
   assert.equal(metrics.annualizedYield,300/5000*365/30);
 });
 
+test('break-even counts stock P&L on shares already called away (MATH-08)',()=>{
+  const low={kind:'CALL',strike:45,expiration:'2026-10-16',multiplier:100} as const;
+  const history=[event('put','2026-09-01','open',put,400,2),event('assign','2026-09-18','assign',put,0,2),
+    event('call','2026-09-21','open',low,100)];
+  // 200 shares at $50 with $500 premium; 100 called away at $45 loses $500 on stock.
+  const [called]=reconcileWheelCycles([...history,event('away','2026-10-16','assign',low)]);
+  assert.deepEqual([called.shares,called.shareCost,called.realizedStock],[100,5000,-500]);
+  assert.equal(wheelMetrics(called).adjustedCostBasis,50,'cash out 10,000 − 500 − 4,500 for 100 shares');
+  // A gain on the called-away shares lowers it instead.
+  const high={...low,strike:60};
+  const [gain]=reconcileWheelCycles([...history.slice(0,2),event('call','2026-09-21','open',high,100),event('away','2026-10-16','assign',high)]);
+  assert.equal(gain.realizedStock,1000);
+  assert.equal(wheelMetrics(gain).adjustedCostBasis,(5000-500-1000)/100);
+  // No partial call-away: unchanged from the simple formula.
+  assert.equal(wheelMetrics(reconcileWheelCycles(history)[0]).adjustedCostBasis,(10000-500)/200);
+});
+
 test('the premium curve records allocated credits and buybacks on their transaction dates',()=>{
   const [cycle]=reconcileWheelCycles([
     event('put','2026-09-01','open',put,200),

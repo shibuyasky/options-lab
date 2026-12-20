@@ -25,6 +25,8 @@ type Status='put_open'|'shares_held'|'call_open'|ClosedStatus;
 interface Cycle {
   id:string; ticker:string; currency:string; startedAt:string; closedAt:string|null;
   status:Status; shares:number; shareCost:number; capital:number; netPremium:number;
+  /** Stock gain or loss on shares already called away in this cycle. */
+  realizedStock:number;
   rolledContracts:number; openOptions:OpenOption[]; closedBy?:string;
 }
 interface CyclePremium { date:string; netPremium:number }
@@ -221,7 +223,7 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
           } else {
             active={
               id:hash(event.id),ticker:event.ticker,currency:event.currency,startedAt:event.date,closedAt:null,
-              closingStatus:null,shares:0,shareCost:0,capital:option.strike*option.multiplier*remaining,
+              closingStatus:null,shares:0,shareCost:0,realizedStock:0,capital:option.strike*option.multiplier*remaining,
               netPremium:0,rolledContracts:0,legs:new Map(),
               ...(includePremiumEvents?{premiumEvents:[]}:{}),
             };
@@ -276,7 +278,9 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
             cycle.shares+=shares;
             cycle.shareCost+=shares*option.strike;
           } else {
-            const remainingShares=Math.max(0,cycle.shares-shares);
+            const remainingShares=Math.max(0,cycle.shares-shares), sold=cycle.shares-remainingShares;
+            const removedCost=cycle.shares>0?cycle.shareCost*(sold/cycle.shares):0;
+            cycle.realizedStock+=sold*option.strike-removedCost;
             cycle.shareCost=cycle.shares>0?cycle.shareCost*(remainingShares/cycle.shares):0;
             cycle.shares=remainingShares;
           }
@@ -329,20 +333,21 @@ export function cumulativeWheelPremium(events:readonly {currency:string;date:str
   });
 }
 
-export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>,now=Date.now()) {
+export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>&{realizedStock?:number},now=Date.now()) {
   const end=cycle.closedAt?tradeDate(cycle.closedAt):marketDate(now);
   const days=Math.max(1,(Date.parse(end)-Date.parse(tradeDate(cycle.startedAt)))/DAY_MS);
   const annualizedYield=cycle.capital>0?cycle.netPremium/cycle.capital*365/days:null;
   return {
     rawCostBasis:cycle.shares>0?cycle.shareCost/cycle.shares:null,
-    adjustedCostBasis:cycle.shares>0?(cycle.shareCost-cycle.netPremium)/cycle.shares:null,
+    // Whole-cycle break-even: what the remaining shares must sell for so the cycle, including shares already called away, nets zero.
+    adjustedCostBasis:cycle.shares>0?(cycle.shareCost-cycle.netPremium-(cycle.realizedStock??0))/cycle.shares:null,
     annualizedYield:Number.isFinite(annualizedYield)?annualizedYield:null,
   };
 }
 
 interface LedgerRow {
   account_id:string; cycle_id:string; ticker:string; currency:string; status:Status;
-  started_at:Date; closed_at:Date|null; shares:string; share_cost:string; capital:string;
+  started_at:Date; closed_at:Date|null; shares:string; share_cost:string; realized_stock:string; capital:string;
   net_premium:string; rolled_contracts:string; open_options:OpenOption[]; tracked:boolean;
 }
 
@@ -368,7 +373,7 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
   const {accounts,connected}=await readPortfolio(c,tenantId);
   const byAccount=new Map(accounts.map(account=>[account.account_id,account]));
   const {rows}=await c.query<LedgerRow>(`SELECT account_id,cycle_id,ticker,currency,status,started_at,closed_at,
-    shares,share_cost,capital,net_premium,rolled_contracts,open_options,tracked
+    shares,share_cost,realized_stock,capital,net_premium,rolled_contracts,open_options,tracked
     FROM wheel_ledger WHERE tenant_id=$1 AND reconciled ORDER BY started_at DESC,account_id,cycle_id`,[tenantId]);
   const now=Date.now();
   const totals=new Map<string,number>();
@@ -376,7 +381,7 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
     const cycle:Cycle={
       id:row.cycle_id,ticker:row.ticker,currency:row.currency,status:row.status,
       startedAt:row.started_at.toISOString(),closedAt:row.closed_at?.toISOString()??null,shares:Number(row.shares),
-      shareCost:Number(row.share_cost),capital:Number(row.capital),netPremium:Number(row.net_premium),
+      shareCost:Number(row.share_cost),realizedStock:Number(row.realized_stock??0),capital:Number(row.capital),netPremium:Number(row.net_premium),
       rolledContracts:Number(row.rolled_contracts),openOptions:row.open_options,
     };
     if(row.tracked) totals.set(cycle.currency,(totals.get(cycle.currency)??0)+cycle.netPremium);
@@ -430,16 +435,16 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
     WHERE tenant_id=$1 AND account_id=$2 AND reconciled AND NOT (cycle_id=ANY($3::text[]))`,
     [tenantId,accountId,cycles.map(cycle=>cycle.id)]);
   await c.query(`INSERT INTO wheel_ledger
-    (tenant_id,account_id,cycle_id,ticker,currency,status,started_at,closed_at,shares,share_cost,capital,net_premium,
+    (tenant_id,account_id,cycle_id,ticker,currency,status,started_at,closed_at,shares,share_cost,realized_stock,capital,net_premium,
       rolled_contracts,open_options)
-    SELECT $1,$2,id,ticker,currency,status,"startedAt","closedAt",shares,"shareCost",capital,"netPremium",
+    SELECT $1,$2,id,ticker,currency,status,"startedAt","closedAt",shares,"shareCost","realizedStock",capital,"netPremium",
       "rolledContracts","openOptions"
     FROM jsonb_to_recordset($3::jsonb) AS cycle(id text,ticker text,currency text,status text,
-      "startedAt" timestamptz,"closedAt" timestamptz,shares bigint,"shareCost" numeric,capital numeric,
+      "startedAt" timestamptz,"closedAt" timestamptz,shares bigint,"shareCost" numeric,"realizedStock" numeric,capital numeric,
       "netPremium" numeric,"rolledContracts" bigint,"openOptions" jsonb)
     ON CONFLICT (tenant_id,account_id,cycle_id) DO UPDATE SET
       ticker=EXCLUDED.ticker,currency=EXCLUDED.currency,status=EXCLUDED.status,started_at=EXCLUDED.started_at,
-      closed_at=EXCLUDED.closed_at,shares=EXCLUDED.shares,share_cost=EXCLUDED.share_cost,capital=EXCLUDED.capital,
+      closed_at=EXCLUDED.closed_at,shares=EXCLUDED.shares,share_cost=EXCLUDED.share_cost,realized_stock=EXCLUDED.realized_stock,capital=EXCLUDED.capital,
       net_premium=EXCLUDED.net_premium,rolled_contracts=EXCLUDED.rolled_contracts,open_options=EXCLUDED.open_options,
       reconciled=true,reconciled_at=statement_timestamp()`,[tenantId,accountId,JSON.stringify(cycles)]);
   const recent=(event:LedgerEvent,seen:boolean)=>!known.has(event.id)&&(seen||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS);
