@@ -43,6 +43,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
 - `leaderboardView.js` is mounted twice on the one route `#leaderboard`: the front tab `#stack-leaderboard` outside Live and `#panel-leaderboard` in Live. Old `#paper/leaderboard` links redirect on load. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
+- Accounts: POST `auth/register`, `auth/login` and `auth/logout`, GET `auth/me`. Owner only: GET `admin/users`, PATCH `admin/users/:id/status`, POST `admin/users/:id/revoke-sessions`. `authModal.js` draws the header controls and dialog. `ownerAdminView.js` is mounted in the front tabs and the Live sidebar only after the server confirms the owner. `userScope.js` keys saved settings by account.
 ## API and services
 - **One router:** `api/[...route].ts`.
   - Writes need an exact `Origin === APP_ORIGIN` plus a JSON content type.

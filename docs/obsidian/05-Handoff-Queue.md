@@ -8,19 +8,20 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-19 · ACTIVE · User accounts and owner admin on `feat/astra-6-3-revamp`.
+**Code owner:** none · 2026-12-19 · Claude released `308cd57` to Preview. Claim this line before editing.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Before production, verify signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Long and spread positions need manual closing before expiry. The selected tab persists in this session. Paper balances reset on reload.
 
-**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-9m3x29z5l` (`3641b0a`), checked 2026-12-19.
+**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-nz2qupx6z` (`308cd57`), checked 2026-12-19.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel Preview, redeploy, then register the owner. Give invited people access past Vercel's Preview login · [[02-Auth-and-Preview]] · the OWNER badge and Users tab appear
 - [ ] LB-refresh · Archive tables exist and hold the week of Dec 14. Weekday refreshes and later weeks need the owner `DATABASE_URL` as a GitHub Actions secret · `leaderboard-refresh.yml`
 
 ## Ready for Astra (implementation / QA)

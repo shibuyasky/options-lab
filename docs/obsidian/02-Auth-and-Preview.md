@@ -19,6 +19,12 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 
 `app.js` reads GET `/api/auth/session` and GET `/api/auth/config`. On a matching deployment host, Open Preview Alias navigates to the pinned root. Only a validated Wheel ticker and Robinhood mode can follow. Drop codes, state and return URLs. Start fresh PKCE there. `liveMode.js` offers the same action.
 
+## Username accounts
+- Separate from Auth0. `src/services/userAuthStore.ts` stores them through `AUTH_DATABASE_URL`. Only `options_lab_auth` can read `app_users`, and it cannot change a role. On Vercel a missing database fails. Locally the store is in memory.
+- Cookie `__Host-ol-user`: HttpOnly, Secure, SameSite=Lax, 14 days. The database keeps only a SHA-256 of the token.
+- Owner needs the stored role **and** a place in `OWNER_USERNAMES` or `OWNER_EMAILS`. Claiming a listed name needs `OWNER_SIGNUP_CODE` (16+ characters). Emails are not verified.
+- The router ignores the Auth0 cookie while a member account is signed in. Keep that check ahead of `identity()`.
+
 ## Deploy
 1. Push the feature branch.
 2. Deploy to Preview with `vercel --yes`. The global CLI and the project devDependency (`npx vercel`, `npm run dev:vercel`) are both 69.1.0. Vercel refuses CLIs older than 47.2.2.
