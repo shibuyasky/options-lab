@@ -1221,6 +1221,15 @@ try{
     assert.match(await evaluate(statsDrawer+".innerText"),/FIGR \$29\.00 Call[^]*Synced position|Synced position[^]*FIGR \$29\.00 Call/);
     await evaluate(statsDrawer+".close()");
   }
+  // QA-07, BUG-1: the held $29 call sits more than 3% above spot (27.19) yet the roll drawer opens on it by itself.
+  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#lab-symbol').value='FIGR';document.querySelector('#lab-symbol-form').requestSubmit()");
+  await until("document.querySelector('#lab-symbol-label').textContent==='FIGR'");
+  await evaluate("document.querySelector('#wheel-cat-cc').click();document.querySelector('#wheel-tab-payoff').click()");
+  const heldDrawer="document.querySelector('#wheel-compare .wheel-roll-compare')";
+  await until(heldDrawer+"?.querySelector('#wheel-roll-source')");
+  assert.equal(await evaluate(heldDrawer+".open"),true,'roll drawer opens without a click for a held call');
+  assert.ok((await evaluate(heldDrawer+".querySelector('#wheel-roll-source').selectedOptions[0].textContent")).startsWith('$29.00 call · '+dates[0]),'defaults to the held call');
+  await renderCheck(step+' · held call roll');
   await send('Page.navigate',{url:'about:blank'});
   await send('Page.navigate',{url:origin+'/?inspectTrade=FIGR:'+dates[1]+':31:C:0.45'});
   await statsReady();
