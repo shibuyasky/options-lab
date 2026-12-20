@@ -383,6 +383,7 @@ export async function readAccountTransactions(client:ReturnType<typeof snaptrade
   const type='BUY,SELL,OPTIONASSIGNMENT,OPTIONEXPIRATION,OPTIONEXERCISE';
   while(true) {
     const offset=activities.length;
+    if(offset>=20_000) throw new BrokerUnavailable('Brokerage transaction history is too long to import'); // SEC-13
     const {data}=await sdkCall('getAccountTransactions',()=>client.accountInformation.getAccountTransactions({
       ...auth,accountId,type,limit,offset,
     },requestOptions),[auth.userSecret]);

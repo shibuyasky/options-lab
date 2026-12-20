@@ -97,6 +97,8 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   assert.equal((await call('market/tape?symbols=ABC','GET',undefined,'')).status,401);
   assert.equal((await call('market/tape?symbols=ABC','GET',undefined,sessionB)).status,403);
   assert.equal((await call('market/option-quotes?symbols=ABC261218P00095000','GET',undefined,sessionB)).status,403);
+  // SEC-08: Autopilot returns quotes from the same feed, so it needs the same entitlement.
+  assert.equal((await call('analysis/autopilot','POST','{"prompt":"wheel ideas"}',sessionB)).status,403);
   const unconfigured=await call('market/tape?symbols=ABC');
   assert.equal(unconfigured.status,503);
   assert.equal((await unconfigured.json()).code,'market_feed_unconfigured');

@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type {PoolClient} from 'pg';
-import {BrokerUnavailable,brokerUserId,connectBroker,credentials,listBrokers,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
+import {BrokerUnavailable,brokerUserId,connectBroker,credentials,listBrokers,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,readAccountTransactions,syncBroker} from '../src/services/snaptrade.ts';
 import {EventEmitter} from 'node:events';
 import {createDatabasePool} from '../src/db.ts';
 
@@ -397,4 +397,14 @@ test('app queries are bounded and a connection lost mid-transaction does not cra
  try { app.emit('connect',checkedOut); assert.doesNotThrow(()=>checkedOut.emit('error',Error('Connection terminated unexpectedly'))); }
  finally { console.error=errors; }
  void app.end(); void auth.end();
+});
+
+test('a transaction history that never ends stops at 20,000 rows (SEC-13)', async () => {
+  let pages = 0;
+  const sdk = {accountInformation: {getAccountTransactions: async ({offset}: {offset: number}) => {
+    pages++;
+    return {data: {data: Array.from({length: 1000}, (_, i) => ({transaction_id: 't' + (offset + i)})), pagination: {offset}}};
+  }}} as unknown as Parameters<typeof readAccountTransactions>[0];
+  await assert.rejects(readAccountTransactions(sdk, {userId: 'u', userSecret: 's'}, 'acct'), /too long to import/);
+  assert.equal(pages, 20);
 });

@@ -23,6 +23,8 @@ export function createDatabasePool(name: DatabaseVariable, connectionString: str
   const pool = new Pool({
     connectionString, max: name === 'APP_DATABASE_URL' ? 10 : 3, connectionTimeoutMillis: 5000,
     query_timeout: name === 'AUTH_DATABASE_URL' ? 5000 : 15_000,
+    // Idle timers stop while a Vercel instance is suspended: close idle connections quickly (SEC-10).
+    idleTimeoutMillis: 5000,
   });
   pool.on('error', () => console.error(JSON.stringify({event: 'database_idle_connection_error', database: name})));
   // pg-pool listens only on idle clients. A connection lost mid-transaction would otherwise be an uncaught exception;

@@ -55,6 +55,8 @@ export async function listAlerts(c: PoolClient, userId: string) {
   return {rules, history};
 }
 
+export const MAX_ALERT_RULES = 200;
+
 export async function createAlert(c: PoolClient, userId: string, body: Record<string, unknown>) {
   const {kind} = body;
   if (kind !== 'expiration' && kind !== 'itm') throw new ValidationError('Choose an expiration or in-the-money alert.');
@@ -65,6 +67,9 @@ export async function createAlert(c: PoolClient, userId: string, body: Record<st
   if (kind === 'itm' && optionType !== 'CALL' && optionType !== 'PUT') throw new ValidationError('Choose call or put.');
   const strike = kind === 'itm' ? rangedNumber(body.strike, 0.01, 1_000_000, 'a strike') : null;
   const threshold = kind === 'itm' ? rangedNumber(body.thresholdPercent ?? 0, 0, 100, 'an ITM percentage') : null;
+  // Delivery checks every rule inside one function run, so the count is capped (SEC-13).
+  const {rows: [{count}]} = await c.query('SELECT count(*)::int AS count FROM alert_rules WHERE tenant_id=$1 AND deleted_at IS NULL', [userId]);
+  if (count >= MAX_ALERT_RULES) throw new ValidationError('You can keep at most ' + MAX_ALERT_RULES + ' alerts. Delete one to add another.');
   const {rows: [rule]} = await c.query(`INSERT INTO alert_rules AS r
     (tenant_id, kind, ticker, expiration, days_before, option_type, strike, threshold_percent)
     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING ${ruleFields}`,

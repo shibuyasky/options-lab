@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {PoolClient} from 'pg';
-import {alertTrigger, checkAlerts} from '../src/services/alerts.ts';
+import {alertTrigger, checkAlerts, createAlert, MAX_ALERT_RULES} from '../src/services/alerts.ts';
 
 const base = {ticker: 'ABC', expiration: '2026-07-10', enabled: true};
 
@@ -59,4 +59,16 @@ test('checking alerts uses the New York date, records eligible rules once and re
   }, now);
   assert.deepEqual(first, {triggered: 2, missingQuotes: ['XYZ']});
   assert.deepEqual(second, {triggered: 0, missingQuotes: ['XYZ']});
+});
+
+test('a user can keep at most 200 alert rules (SEC-13)', async () => {
+  const sql: string[] = [];
+  const client = (count: number) => ({query: async (text: string) => {
+    sql.push(text);
+    return text.startsWith('SELECT count') ? {rows: [{count}]} : {rows: [{id: 'new'}]};
+  }}) as unknown as PoolClient;
+  const body = {kind: 'expiration', ticker: 'AAPL', expiration: '2027-01-15', daysBefore: 3};
+  await assert.rejects(createAlert(client(MAX_ALERT_RULES), 'tenant', body), /at most 200 alerts/);
+  assert.ok(!sql.some(text => text.includes('INSERT')), 'nothing inserted at the cap');
+  assert.deepEqual(await createAlert(client(MAX_ALERT_RULES - 1), 'tenant', body), {id: 'new'});
 });

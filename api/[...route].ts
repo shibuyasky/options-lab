@@ -90,6 +90,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
  const method = req.method ?? '';
  let route = 'unknown';
  let rateLimitStore: 'redis' | 'memory' | undefined;
+ let errorClass: {name?: string; code?: unknown} | undefined;
  const send = (status: number, data: object, errorCode?: string) => {
   const body = JSON.stringify(status >= 400 ? {...data, requestId} : data);
   res.statusCode = status;
@@ -97,7 +98,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const entry = JSON.stringify({
    event: status >= 400 ? 'api_request_failed' : 'api_request_completed',
    timestamp: new Date().toISOString(), requestId, route, method: loggableMethods.has(method) ? method : 'OTHER',
-   status, durationMs: Math.round((performance.now() - started) * 100) / 100, rateLimitStore, errorCode,
+   status, durationMs: Math.round((performance.now() - started) * 100) / 100, rateLimitStore, errorCode, ...errorClass,
   });
   if (status >= 500) console.error(entry);
   else if (status >= 400) console.warn(entry);
@@ -285,7 +286,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(path==='market/chain'&&url.searchParams.get('feed')==='robinhood') {
     return send(409,{error:'Open the Wheel scanner and connect Robinhood on this computer.'});
   }
-  if(usesAlpaca() && path.startsWith('market/')){
+  // Autopilot returns quotes from the same feed, so it needs the same entitlement (SEC-08).
+  if(usesAlpaca() && (path.startsWith('market/') || path==='analysis/autopilot')){
    const allowed=(process.env.MARKET_DATA_ALLOWED_TENANT_IDS??'').split(',').map(v=>v.trim()).filter(Boolean);
    if(!allowed.includes(u.id))return send(403,{error:'Real-time market data is not enabled for this account.',code:'market_data_access_required'});
   }
@@ -472,6 +474,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if (error instanceof DatabaseUnavailable) {
    return send(503,{error:error.message,code:'database_unavailable'}, 'database_unavailable');
   }
+  // The class and code only, never the message: it can carry upstream details (SEC-14).
+  errorClass = {name: (error as Error)?.name, code: (error as {code?: unknown})?.code};
   return send(503,{error:'The requested service is temporarily unavailable.',code:'dependency_failure'}, 'dependency_failure');
  }
 }
