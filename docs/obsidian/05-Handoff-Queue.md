@@ -8,22 +8,23 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-20 · Member Live and self-service brokerage.
+**Code owner:** None · released by Claude 2026-12-20 after the member Live release.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-bgtiu0xed` (`3cf37e3`). Kevin approved this one release. Later production releases need a new approval.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-52qmbzozr` (`f8c0fe8`). Kevin approved this one release. Undo target: `options-bgtiu0xed`. Later production releases need a new approval.
 
-**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-6dw237947` (`3cf37e3`), checked 2026-12-20.
+**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-10ftd1wfq` (`f8c0fe8`), checked 2026-12-20.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. Live is closed to everyone until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
+- [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal
+- [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 - [ ] LB-refresh · Archive tables exist and hold the week of Dec 14. Weekday refreshes and later weeks need the owner `DATABASE_URL` as a GitHub Actions secret · `leaderboard-refresh.yml`
 
 ## Ready for Astra (implementation / QA)
