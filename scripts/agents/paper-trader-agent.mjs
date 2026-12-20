@@ -621,6 +621,7 @@ async function audit(browser,width) {
     },true);
     if(local)await step('Paper desk',async()=>{
       await exerciseDesk(page,localSpots);
+      // A fixed in-session Wednesday, so results never depend on the real weekday (QA-09).
       await page.clock.setSystemTime(new Date());
       await page.goto(preview+'/#paper');
       await page.reload();
@@ -783,4 +784,6 @@ try {
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
   if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||r.rolls.length!==2))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  // A recorded bug fails the run (QA-09). Level 3 stays a warning: it is timing only.
+  if([...findings.values()].some(f=>f.section===0 && f.level<=2))process.exitCode=1;
 }
