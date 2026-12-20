@@ -281,6 +281,7 @@ test('a SnapTrade "user not found" 401 also replaces the saved user once',async 
 
 for(const [name,data] of [
  ['an invalid partner signature',{detail:'Unable to verify signature sent',status_code:401,code:'1076'}],
+ ['a wrong site client id',{detail:'Invalid clientId provided - WRONG',status_code:401,code:'1083'}],
  ['an invalid consumer key with no error code',{detail:'Invalid consumer key'}],
  ['an empty body',undefined],
 ] as const){

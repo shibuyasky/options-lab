@@ -173,7 +173,8 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
 // 1083 "Invalid userID or userSecret provided". Partner-level 401s (1076 bad signature, wrong consumer key) never match.
 const staleUserCodes=new Set(['0000','1083']);
 function staleSnapTradeUser(error:unknown) {
-  return error instanceof BrokerUnavailable && error.status===401 &&
+  // 1083 also means "Invalid clientId provided": the site's own key is wrong, so nobody's link is stale.
+  return error instanceof BrokerUnavailable && error.status===401 && !/client ?id/i.test(error.detail ?? '') &&
     (staleUserCodes.has(error.code ?? '') || /user not found|invalid user ?id or user ?secret/i.test(error.detail ?? ''));
 }
 // Resolve repair targets only from this tenant's authenticated broker session.
