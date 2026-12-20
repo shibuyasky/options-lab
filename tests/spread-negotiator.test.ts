@@ -95,3 +95,8 @@ test('every rung is a tradable price in order, and browser and server agree', ()
     if (ticks > 1) assert.notEqual(target, side === 'sell_to_open' ? bid + ticks * step : bid, text + ' target is the far side');
   }
 });
+
+test('a sale mid rounds down to a tradable tick, as the trade ticket uses it (MATH-12)', () => {
+  assert.equal(client.snapPrice((3.05 + 3.20) / 2, 3.05, 3.20, 'down'), 3.10);
+  assert.equal(client.snapPrice((1.00 + 1.15) / 2, 1.00, 1.15, 'down'), 1.05);
+});

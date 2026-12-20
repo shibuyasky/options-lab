@@ -63,7 +63,7 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
           const occ=symbol+expiration.slice(2).replaceAll('-','')+kind[0]+String(Math.round(strike*1000)).padStart(8,'0');
           const row=contractDetails({symbol:occ,expiration,kind,strike,multiplier:100,quoteAt:quote.updated_at,bid:numeric(quote.bid_price),
             ask:numeric(quote.ask_price),last:null,volume:numeric(quote.volume),openInterest:numeric(quote.open_interest),
-            iv:numeric(quote.implied_volatility),delta:numeric(quote.delta),gamma:numeric(quote.gamma),theta:numeric(quote.theta),
+            iv:numeric(quote.implied_volatility)||null,delta:numeric(quote.delta),gamma:numeric(quote.gamma),theta:numeric(quote.theta),
             vega:numeric(quote.vega),rho:numeric(quote.rho)},spot,chainDte(expiration,now)/365);
           (kind==='PUT'?puts:calls).push(row);
         }

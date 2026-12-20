@@ -335,8 +335,9 @@ export function cumulativeWheelPremium(events:readonly {currency:string;date:str
 
 export function wheelMetrics(cycle:Pick<Cycle,'shares'|'shareCost'|'netPremium'|'capital'|'startedAt'|'closedAt'>&{realizedStock?:number},now=Date.now()) {
   const end=cycle.closedAt?tradeDate(cycle.closedAt):marketDate(now);
-  const days=Math.max(1,(Date.parse(end)-Date.parse(tradeDate(cycle.startedAt)))/DAY_MS);
-  const annualizedYield=cycle.capital>0?cycle.netPremium/cycle.capital*365/days:null;
+  const days=(Date.parse(end)-Date.parse(tradeDate(cycle.startedAt)))/DAY_MS;
+  // Under one day, annualizing turns a small gain into hundreds of percent (MATH-14).
+  const annualizedYield=cycle.capital>0&&days>=1?cycle.netPremium/cycle.capital*365/days:null;
   return {
     rawCostBasis:cycle.shares>0?cycle.shareCost/cycle.shares:null,
     // Whole-cycle break-even: what the remaining shares must sell for so the cycle, including shares already called away, nets zero.

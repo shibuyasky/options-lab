@@ -203,3 +203,9 @@ test('each closed put cycle books its profit once, on the fill that closed it',(
   assert.deepEqual(total([event('a','2026-09-01','open',put,200),event('c','2026-09-10T15:00:00.000Z','close',put,-300),
     event('r','2026-09-10T15:00:01.000Z','open',next,350),event('rx','2026-10-16','expire',next)]),[['rx',250]]);
 });
+
+test('a cycle opened and closed the same day has no annualized yield (MATH-14)',()=>{
+  const day={shares:0,shareCost:0,netPremium:50,capital:5000,startedAt:'2026-12-16T15:00:00Z',closedAt:'2026-12-16T19:00:00Z'};
+  assert.equal(wheelMetrics(day).annualizedYield,null);
+  assert.equal(wheelMetrics({...day,closedAt:'2026-12-17T19:00:00Z'}).annualizedYield,50/5000*365);
+});

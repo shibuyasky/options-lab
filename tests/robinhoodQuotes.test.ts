@@ -32,7 +32,8 @@ test('Robinhood reads both option sides across pages and joins only fresh standa
     const ids = args.instrument_ids as string[];
     assert.deepEqual(ids,[ids[0],'expired']);
     return {results:[{quote:{instrument_id:'expired',updated_at:'2026-12-11T15:00:00Z'}},
-      {quote:{instrument_id:ids[0],updated_at:time,bid_price:'3.05',ask_price:'3.10',delta:ids[0]==='call'?'.21':'-.26',volume:100,open_interest:200}}]};
+      {quote:{instrument_id:ids[0],updated_at:time,bid_price:'3.05',ask_price:'3.10',delta:ids[0]==='call'?'.21':'-.26',volume:100,open_interest:200,
+        implied_volatility:ids[0]==='call'?'0':'.4'}}]}; // An IV of 0 must not fail the chain (MATH-16).
   },'nvda',null,now);
   assert.deepEqual(chain.expirations.map(e=>e.date),[expiration,'2027-03-19']);
   assert.equal(chain.calls.length,1);
@@ -41,6 +42,7 @@ test('Robinhood reads both option sides across pages and joins only fresh standa
   assert.equal(chain.puts[0].delta,-.26);
   assert.equal(chain.calls[0].bid,3.05);
   assert.equal(chain.calls[0].symbol,'NVDA270108C00135000');
+  assert.equal(chain.calls[0].iv,null,'IV 0 is treated as missing');
   assert.equal(seen.length,6);
 });
 

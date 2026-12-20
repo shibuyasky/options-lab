@@ -3,6 +3,7 @@ import {accountOption} from './scannerPortfolio.js';
 import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {checkLabels, checklist, collateralLabel, credit, hasQuote, legSummary, preview} from './ticketPreview.js';
 import {copyText, ticketPlan} from './components/tradePlan.js';
+import {snapPrice} from './components/spreadNegotiator.js';
 
 const path = 'trades/proposals';
 const strategyLabel = strategy => strategy === 'covered-call' ? 'Covered call' : 'Cash-secured put';
@@ -49,7 +50,8 @@ export function setupTradeTicket(api) {
     ask.setCustomValidity((bid.value || ask.value) && !hasQuote(quote) ? 'Enter both bid and ask, with ask at or above bid.' : '');
     const quoted = hasQuote(quote) && bid.validity.valid && ask.validity.valid;
     const natural = quoted && quote.bid > 0;
-    const midpoint = quoted ? Math.round((Math.round(quote.bid * 100) + Math.round(quote.ask * 100)) / 2) / 100 : null;
+    // A sale rounds the mid down to a tradable tick (3.05/3.20 → 3.10, not 3.13). MATH-12.
+    const midpoint = quoted ? snapPrice((quote.bid + quote.ask) / 2, quote.bid, quote.ask, 'down') : null;
     if ((!quoted && priceMode === 'mid') || (!natural && priceMode === 'natural')) priceMode = 'custom';
     if (priceMode !== 'custom') limitPrice.value = priceMode === 'mid' ? midpoint : quote.bid;
     for (const control of priceModes.querySelectorAll('button')) {
