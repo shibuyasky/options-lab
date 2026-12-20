@@ -7,7 +7,9 @@ import {marketState} from './marketCalendar.ts';
 import {activeWeek,closeTime,queryEntries,rank,strategies,weekEnd} from './leaderboardEngine.ts';
 import type {Entry,Pulse,Row} from './leaderboardEngine.ts';
 
+// The lock makes a second process wait instead of racing to create the same tables (one simple query is one transaction).
 export const migration = `
+SELECT pg_advisory_xact_lock(hashtext('weekly_leaderboard_migration'));
 CREATE TABLE IF NOT EXISTS weekly_leaderboard_snapshots (
  id bigserial PRIMARY KEY, week_start date NOT NULL, week_label text NOT NULL,
  strategy text NOT NULL CHECK(strategy IN ('csp','cc')), refreshed_at timestamptz NOT NULL,
