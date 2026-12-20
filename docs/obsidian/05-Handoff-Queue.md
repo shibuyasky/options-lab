@@ -25,7 +25,6 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 ## User decisions
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
-- [ ] LB-refresh · **Before Mon Dec 21 15:00 UTC:** add the owner `DATABASE_URL` as a GitHub Actions secret. The workflow has never run and the repo has no secrets, so nothing freezes Monday entries or settles Thu Dec 24. `/api/health` → `leaderboardSettlement.status` turns `missing_monday_freeze` from Mon 16:30 UTC, then `week_not_settled` · `leaderboard-refresh.yml`
 - [ ] LB-cc-rate · **User decision:** with called-away wins, every covered call in the backfill wins (entries are all above the Monday price), so CC shows 100%. Keep, or score CCs by realized ROC against holding the shares? · `leaderboardSettlement.ts` `settleRow`
 
 ## Ready for Astra (implementation / QA)
@@ -59,6 +58,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
 
 ## Done
+- [x] 2026-12-20 · Claude · LB-refresh: GitHub secret `DATABASE_URL` set (Kevin approved). Manual run 50686027158 passed: settle and refresh reached Neon, `[leaderboard] week=2026-12-21 frozen_rows=0 status=ok`. Check `/api/health` after Mon 16:30 UTC for `frozenMondayRows` > 0.
 - [x] 2026-12-20 · Claude · LB-calls resolved: a covered call assigned at or above its entry price wins ("Called Away · Max Profit"). Contracts that outlive their week carry over and settle at expiration. December backfill rerun with `--force` (backup of 8 snapshots / 700 rows kept locally). Preview and production released.
 - [x] 2026-12-20 · Claude · Finished Leaderboard weeks with verified winners, December backfill on `ep-hidden-boat` (backup of the previous 402 rows kept locally), Preview and production released. See [[research/latest-change-report]].
 - [x] 2026-12-19 · Claude · Created the Leaderboard archive on `ep-hidden-boat`. Read-only check of stored journal option rows found none with wrong P&L, so no re-journaling is needed.
