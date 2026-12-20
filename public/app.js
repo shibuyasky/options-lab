@@ -3,7 +3,7 @@ import {setupAttention} from './accountAttention.js';
 let optionQuotes = false;
 import {accountLabel} from './formatters.js';
 import * as localQuotes from './robinhoodLocal.js';
-import {badge, busy, dataTable, dateLabel, emptyState, feedback, money, node, number, skeleton, timeLabel} from './ui.js';
+import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, money, node, number, skeleton, timeLabel} from './ui.js';
 import {setupStrategyBuilder} from './strategyBuilder.js';
 import {setupPortfolioInsights} from './portfolioInsights.js';
 import {setupWheelTracker} from './wheelTracker.js';
@@ -654,10 +654,15 @@ function updateConnectionStatus(connected, syncedAt, balancesAsOf, positionsAsOf
   lastSyncedTimestampMs = Date.parse(syncedAt ?? '');
   balanceTimestampMs = Date.parse(balancesAsOf ?? '');
   positionTimestampMs = Date.parse(positionsAsOf ?? '');
+  const onboarding = !connected && !connectBroker.hidden && !workspace.hidden;
+  document.getElementById('broker-onboarding').hidden = document.getElementById('strip-connect').hidden = !onboarding;
+  document.getElementById('onboard-sync').hidden = !portfolioSyncAvailable;
+  document.getElementById('disconnect-broker').hidden = !connected;
+  document.querySelector(onboarding ? '#broker-onboarding' : '.connection-panel').append(brokerStatus);
   if (connected) renderLiveTicker();
   else if (!workspace.hidden) {
     const age = document.getElementById('account-age');
-    age.textContent = 'Awaiting sync';
+    age.textContent = onboarding && !portfolioSyncAvailable ? 'Not connected' : 'Awaiting sync';
     age.title = '';
     age.removeAttribute('data-stale');
   }
@@ -699,7 +704,7 @@ function resetBrokerage() {
   // A new session must not compare its values with the previous one's.
   positionDrawer.close();
   prevNetLiquidity = prevDailyTheta = lastNetMove = lastThetaMove = liveNet = null;
-  connectBroker.disabled = false;
+  for (const button of connectButtons) button.disabled = false;
   updateConnectionStatus(false);
   brokerConnection.textContent = '';
   feedback(brokerStatus);
@@ -816,7 +821,9 @@ async function syncBrokerage(afterConnection = false) {
         brokerConnection.dataset.tone = 'warning';
         connectBroker.hidden = false;
       }
-      if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message + (syncedAccounts.length ? ' Showing your last synced holdings.' : ''), 'error');
+      // Nothing is linked yet, so there is no failed sync to report.
+      if (!signal.aborted && !portfolioConnected && !error.data?.reconnect) feedback(brokerStatus, 'Waiting for your brokerage. ' + error.message);
+      else if (!signal.aborted) feedback(brokerStatus, 'Sync failed. ' + error.message + (syncedAccounts.length ? ' Showing your last synced holdings.' : ''), 'error');
     }
   } finally {
     if (!signal.aborted) {
@@ -826,12 +833,13 @@ async function syncBrokerage(afterConnection = false) {
   }
 }
 
-connectBroker.addEventListener('click', async () => {
+const connectButtons = document.querySelectorAll('[data-connect-broker]');
+for (const button of connectButtons) button.addEventListener('click', async () => {
   const {signal} = brokerageSession;
-  connectBroker.disabled = true;
+  for (const other of connectButtons) other.disabled = true;
   feedback(brokerStatus, 'Opening the brokerage connection portal…', 'loading');
   try {
-    const {redirectUri} = await brokerApi('brokers/connect', 'POST', signal);
+    const {redirectUri} = await brokerApi('broker/connect', 'POST', signal);
     if (signal.aborted) return;
     const url = new URL(redirectUri);
     if (url.protocol !== 'https:') throw new Error('Could not open the brokerage connection portal.');
@@ -839,11 +847,23 @@ connectBroker.addEventListener('click', async () => {
   } catch (error) {
     if (!signal.aborted) {
       feedback(brokerStatus, error.message, 'error');
-      connectBroker.disabled = false;
+      for (const other of connectButtons) other.disabled = false;
     }
   }
 });
 document.getElementById('sync-broker').addEventListener('click', () => syncBrokerage());
+document.getElementById('onboard-sync').addEventListener('click', () => syncBrokerage());
+document.getElementById('disconnect-broker').addEventListener('click', async () => {
+  const {signal} = brokerageSession;
+  if (!await confirmAction({title: 'Disconnect your brokerage?', label: 'Disconnect',
+    description: 'This removes the connection and its synced holdings. Your Journal and Wheel Ledger history stay.'})) return;
+  try {
+    await brokerApi('broker/disconnect', 'POST', signal);
+    if (!signal.aborted) await renderSession('');
+  } catch (error) {
+    if (!signal.aborted) feedback(brokerStatus, error.message, 'error');
+  }
+});
 
 function optionType(value) {
   return {CALL: 'Call', PUT: 'Put'}[String(value).toUpperCase()] ?? '—';
@@ -1412,7 +1432,7 @@ const terminal = setupTerminal({
       add('Sync Broker',()=>document.getElementById('sync-broker').click());
       add('Inspect Open Trade',()=>accountState.shorts.length ? openTradeStats(accountState.shorts[0]) : tradeStats.form());
     }
-    if (document.body.dataset.account === 'owner') add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
+    if (document.body.dataset.account) add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
     add('Toggle Pricing Target/Bid',()=>{
       const toggle = [...document.querySelectorAll('.pricing-toggle [aria-pressed="true"]')].find(button=>button.offsetWidth) ?? document.querySelector('.pricing-toggle [aria-pressed="true"]');
       const key = toggle?.dataset.pricing === 'bid' ? 'target' : 'bid';
@@ -1520,12 +1540,11 @@ const liveMode = setupLiveMode({
     return response.json();
   },
   readHealth: () => brokerApi('health'),
-  readPortfolio: () => brokerApi('portfolio'),
   leaderboardActive: () => location.hash.split('?')[0] === '#leaderboard',
   activate: () => renderSession(''),
   signIn: () => startLogin(true),
   async connect() {
-    const {redirectUri} = await brokerApi('brokers/connect', 'POST', brokerageSession.signal);
+    const {redirectUri} = await brokerApi('broker/connect', 'POST', brokerageSession.signal);
     const url = new URL(redirectUri);
     if (url.protocol !== 'https:') throw new Error('Could not open the brokerage connection portal.');
     location.assign(url.href);
@@ -1556,11 +1575,15 @@ document.getElementById('paper-reset').addEventListener('click', () => ccAlerts.
 // ?inspectTrade=FIGR:2026-12-24:29:C:0.45 opens the stats drawer for that contract once the session is known.
 const inspectLink = parseInspect(new URLSearchParams(location.search).get('inspectTrade'));
 let savePaper = async () => {};
-/** Everyone but the owner gets Paper on every tab. The Live workspace and its controls leave the page. */
-function openVisitor() {
+/** Everyone but the owner starts in Paper. Without an account, the Live workspace and its controls leave the page. */
+async function openVisitor(member) {
   const page = initialHash;
+  sessionAuthenticated = member;
+  // Back from the SnapTrade portal: open Live, which syncs the new connection.
+  if (member && new URLSearchParams(location.search).get('broker') === 'connected') return renderSession('');
   openPaper();
-  document.querySelectorAll('[data-owner-only]').forEach(part => part.remove());
+  document.querySelectorAll(member ? '[data-owner-only]' : '[data-owner-only],[data-account-only]').forEach(part => part.remove());
+  if (!member && !document.getElementById('account-create')) document.querySelector('.mode-toggle').remove(); // No account service, so no way in.
   if (page && page !== 'paper') routeHash(page);
 }
 function setupWelcome(user) {
@@ -1584,6 +1607,6 @@ void (async () => {
     addOwnerAdmin(user);
     await initialize();
     if (initialHash === 'admin-users') openAdmin();
-  } else openVisitor();
+  } else await openVisitor(Boolean(user));
   if (inspectLink) openTradeStats(inspectLink);
 })();

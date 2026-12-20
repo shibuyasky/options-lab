@@ -2,6 +2,7 @@ import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {authPool} from '../auth.ts';
 import {databaseConnectionString} from '../db.ts';
 import {hash,token} from '../security.ts';
+import type {Identity} from '../types.ts';
 
 export const SESSION_DAYS = 14;
 const sessionMs = SESSION_DAYS * 86_400_000;
@@ -71,6 +72,9 @@ const postgres = {
     return (await authPool().query(`SELECT u.* FROM app_sessions s JOIN app_users u ON u.id=s.user_id
       WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.status='active'`, [tokenHash])).rows[0];
   },
+  async workspace(tokenHash: string): Promise<Identity | undefined> {
+    return (await authPool().query('SELECT * FROM auth_api.account_workspace($1)', [tokenHash])).rows[0];
+  },
   async revoke(tokenHash: string) {
     await authPool().query('UPDATE app_sessions SET revoked_at=now() WHERE token_hash=$1 AND revoked_at IS NULL', [tokenHash]);
   },
@@ -121,6 +125,10 @@ const memory: typeof postgres = {
   async read(tokenHash) {
     const session = sessions.get(tokenHash), user = session && session.expires > Date.now() ? users.get(session.userId) : undefined;
     return user?.status === 'active' ? user : undefined;
+  },
+  async workspace(tokenHash) {
+    const user = await memory.read(tokenHash);
+    return user && {id: user.id, role: 'member' as const, assurance: 'password'};
   },
   async revoke(tokenHash) { sessions.delete(tokenHash); },
   async revokeAll(id) { for (const [key, session] of sessions) if (session.userId === id) sessions.delete(key); },
@@ -183,6 +191,8 @@ export async function readAccount(secret: string): Promise<Account | null> {
   const row = secret ? await store().read(hash(secret)) : undefined;
   return row ? publicUser(row) : null;
 }
+/** The account's own brokerage workspace. Its id is the account id, never another tenant's. */
+export const accountWorkspace = async (secret: string): Promise<Identity | null> => await store().workspace(hash(secret)) ?? null;
 export const readState = async (id: string) => {
   const saved = await store().state(id);
   return {...saved?.data, revision: saved?.revision ?? 0};

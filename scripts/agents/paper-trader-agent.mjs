@@ -571,7 +571,7 @@ async function audit(browser,width) {
     await step('Open Paper',async()=>{
       await page.goto(preview+(local?'/#paper':'/'),{waitUntil:'domcontentloaded',timeout:30000});
       await page.locator('#paper-workspace').waitFor();
-      await page.waitForFunction(()=>document.body.dataset.account||!document.querySelector('[data-owner-only]'),null,{timeout:15000});
+      await page.waitForFunction(()=>document.body.dataset.account||!document.querySelector('[data-account-only]'),null,{timeout:15000});
       await assertPaper(page);
       result.net=amount(await page.locator('#account-net').innerText());
       result.cash=await paperCash(page);

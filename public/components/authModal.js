@@ -38,7 +38,8 @@ function createModal(visitorState) {
   close.onclick = () => dialog.close();
   const heading = node('div', undefined, 'auth-heading');
   heading.append(tabs, close);
-  dialog.append(heading);
+  const note = node('p', undefined, 'auth-note');
+  dialog.append(heading, note);
   const forms = {};
 
   function show(mode) {
@@ -157,7 +158,9 @@ function createModal(visitorState) {
     }
   });
   document.body.append(dialog);
-  return mode => {
+  return (mode, reason = '') => {
+    note.textContent = reason;
+    note.hidden = !reason;
     show(mode);
     if (!dialog.open) dialog.showModal();
     forms[mode].inputs[fields[mode][0][0]].focus();
@@ -195,6 +198,10 @@ export async function setupAccount({signOut, visitorState}) {
     enter.onclick = () => open('login');
     create.onclick = () => open('register');
     controls.append(enter, create);
+    document.getElementById('mode-live').addEventListener('click', event => {
+      event.stopImmediatePropagation(); // Live needs an account, so the workspace switch must not run.
+      open('register', 'Create a free account or sign in to unlock Live mode and connect your brokerage.');
+    }, true);
   }
   controls.hidden = false;
   return user;

@@ -418,8 +418,8 @@ try{
       await renderCheck(step);
       report.checks.push(step);
       if(path==='/'){
-        await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance' && !document.querySelector('[data-owner-only]')");
-        report.checks.push('Visitors get no Live workspace controls');
+        await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance' && !document.querySelector('[data-account-only]')");
+        report.checks.push('Visitors get no Live workspace');
         await evaluate("document.querySelector('#open-option-lab').click()");
         for(const [id,label,sign] of [['csp','cash-secured put',-1],['cc','covered call',1]]){
           step='Wheel '+label+' and Good Contracts Only';

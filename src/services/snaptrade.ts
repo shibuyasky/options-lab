@@ -98,11 +98,32 @@ export function brokerUserId(tenantId:string) {return 'ol_'+hash(tenantId);}
 export async function lockBrokerSync(c:PoolClient,tenantId:string) {
   await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['snaptrade:'+tenantId]);
 }
+// Accounts keep their SnapTrade user in user_broker_connections; the owner's Auth0 workspace uses broker_users.
+const savedUser=`SELECT user_id,secret FROM broker_users WHERE tenant_id=$1 UNION ALL
+  SELECT external_user_id,external_user_secret_enc FROM user_broker_connections WHERE user_id=$1 AND status<>'disconnected'`;
+async function forgetUser(c:PoolClient,tenantId:string,userId:string,client:ReturnType<typeof snaptradeClient>) {
+  await c.query('DELETE FROM broker_authorizations WHERE tenant_id=$1',[tenantId]);
+  await c.query('DELETE FROM broker_users WHERE tenant_id=$1',[tenantId]);
+  await c.query("UPDATE user_broker_connections SET status='disconnected',external_user_id=NULL,external_user_secret_enc=NULL WHERE user_id=$1",[tenantId]);
+  try {
+    await sdkCall('deleteSnapTradeUser.stale',()=>client.authentication.deleteSnapTradeUser({userId},requestOptions));
+  } catch {
+    // Best effort: the old SnapTrade user may already be gone.
+  }
+}
+/** Ends this workspace's brokerage link and clears its synced holdings. Journal and Wheel Ledger history stay. */
+export async function disconnectBroker(c:PoolClient,tenantId:string,client=snaptradeClient()) {
+  await lockBrokerSync(c,tenantId);
+  const {rows:[saved]}=await c.query(savedUser,[tenantId]);
+  if(saved) await forgetUser(c,tenantId,String(saved.user_id),client);
+  await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1',[tenantId]);
+  return disconnected;
+}
 // Stale-credential recovery: `reset` (or an undecryptable saved secret while connecting) replaces the SnapTrade user.
 export async function credentials(c:PoolClient,tenantId:string,create:boolean,client= snaptradeClient(),reset=false) {
   const key=encryptionKey();
   if(create) await lockBrokerSync(c,tenantId);
-  const {rows:[saved]}=await c.query('SELECT user_id,secret FROM broker_users WHERE tenant_id=$1',[tenantId]);
+  const {rows:[saved]}=await c.query(savedUser,[tenantId]);
   if(saved && !reset) {
     try {
       return {userId:String(saved.user_id),userSecret:unseal(saved.secret as CredentialEnvelope,tenantId,'snaptrade',{'1':key})};
@@ -114,13 +135,7 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
   if(!create) return null;
   if(saved) {
     // Synced holdings stay until the next sync; only the unusable SnapTrade identity is replaced.
-    await c.query('DELETE FROM broker_authorizations WHERE tenant_id=$1',[tenantId]);
-    await c.query('DELETE FROM broker_users WHERE tenant_id=$1',[tenantId]);
-    try {
-      await sdkCall('deleteSnapTradeUser.stale',()=>client.authentication.deleteSnapTradeUser({userId:String(saved.user_id)},requestOptions));
-    } catch {
-      // Best effort: the old SnapTrade user may already be gone.
-    }
+    await forgetUser(c,tenantId,String(saved.user_id),client);
   }
   // A replacement gets a new id, so it never collides with a SnapTrade user still being deleted.
   let userId=saved ? brokerUserId(tenantId)+'_'+token().slice(0,12) : brokerUserId(tenantId);
@@ -137,7 +152,12 @@ export async function credentials(c:PoolClient,tenantId:string,create:boolean,cl
   if(!data.userSecret) throw new BrokerUnavailable('Broker registration failed');
   const secret=seal(data.userSecret,tenantId,'snaptrade','1',key);
   try {
-    await c.query('INSERT INTO broker_users(tenant_id,user_id,secret) VALUES($1,$2,$3)',[tenantId,userId,JSON.stringify(secret)]);
+    const values=[tenantId,userId,JSON.stringify(secret)];
+    const {rowCount}=await c.query(`INSERT INTO user_broker_connections(user_id,external_user_id,external_user_secret_enc,status)
+      SELECT $1::uuid,$2::text,$3::jsonb,'pending' WHERE auth_api.is_account_workspace() ON CONFLICT (user_id,provider) DO UPDATE SET
+      external_user_id=EXCLUDED.external_user_id,external_user_secret_enc=EXCLUDED.external_user_secret_enc,status='pending',
+      connected_at=NULL,last_synced_at=NULL`,values);
+    if(!rowCount) await c.query('INSERT INTO broker_users(tenant_id,user_id,secret) VALUES($1,$2,$3)',values);
   } catch (persistenceError) {
     logBrokerError('credentials.persist',persistenceError);
     try {
@@ -210,9 +230,19 @@ export async function listBrokers(c:PoolClient,tenantId:string) {
 export async function readPortfolio(c:PoolClient,tenantId:string) {
   const {rows}=await c.query<ScannerAccount>('SELECT account_id,account,balances,positions,synced_at FROM broker_portfolios WHERE tenant_id=$1 ORDER BY account_id',[tenantId]);
   const registered=rows.length>0 || (await c.query<{registered:boolean}>(
-    'SELECT EXISTS(SELECT 1 FROM broker_users WHERE tenant_id=$1) AS registered',[tenantId])).rows[0]?.registered===true;
+    `SELECT EXISTS(${savedUser}) AS registered`,[tenantId])).rows[0]?.registered===true;
   return {connected:rows.length>0,syncAvailable:registered,accounts:rows,
     ...(rows.length ? {usd:syncedUsd(rows)} : {})};
+}
+export const disconnected={connected:false,accounts:[],positions:[],netLiquidity:0,cash:0,syncedAt:null};
+/** GET broker/status, broker/portfolio and broker/accounts: one summary of this workspace's own link. */
+export async function brokerSummary(c:PoolClient,tenantId:string) {
+  const {connected,syncAvailable,accounts,usd}=await readPortfolio(c,tenantId);
+  if(!connected) return {...disconnected,...(syncAvailable ? {status:'pending'} : {})};
+  const cash=accounts.flatMap(a=>a.balances ?? []).filter(b=>b.currency==='USD' && b.cash!=null).map(b=>Number(b.cash));
+  return {connected,status:'connected',accounts:accounts.map(a=>({id:a.account_id,...a.account,syncedAt:a.synced_at})),
+    positions:accounts.flatMap(a=>(a.positions ?? []).map(p=>({accountId:a.account_id,...p}))),
+    netLiquidity:usd?.netLiquidity ?? null,cash:cash.length ? cash.reduce((sum,n)=>sum+n,0) : null,syncedAt:usd?.syncedAt ?? null};
 }
 export function normalizePosition(position:{instrument:Record<string,unknown>;units?:string|null;price?:string|null;cost_basis?:string|null;currency?:string|null}) {
   const i=position.instrument;
@@ -335,6 +365,8 @@ async function pullAccounts(c:PoolClient,tenantId:string,client:ReturnType<typeo
     [tenantId,s.id,JSON.stringify(s.account),JSON.stringify(s.balances),JSON.stringify(s.positions)]);
   await c.query('DELETE FROM broker_portfolios WHERE tenant_id=$1 AND NOT (account_id=ANY($2::text[]))',
     [tenantId,[...accountIds]]);
+  await c.query(`UPDATE user_broker_connections SET status='connected',connected_at=COALESCE(connected_at,now()),last_synced_at=now()
+    WHERE user_id=$1 AND status<>'disconnected'`,[tenantId]);
   await journalHoldingChanges(c,tenantId,previous,snapshots);
   return readPortfolio(c,tenantId);
 }

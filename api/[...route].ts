@@ -1,8 +1,8 @@
 import {randomUUID} from 'node:crypto';
 import {appOrigins} from '../src/services/robinhoodSession.ts';
-import {marketQuotes,connectBroker,credentials,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
+import {marketQuotes,brokerSummary,connectBroker,credentials,disconnectBroker,disconnected,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
-import {marketDataEngine,publicMarketEngine} from '../src/services/marketDataEngine.ts';
+import {marketDataEngine,publicEnv,publicMarketEngine} from '../src/services/marketDataEngine.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import {brokers} from '../src/services/brokers.ts';
 import {strategies} from '../src/services/strategies.ts';
@@ -21,10 +21,10 @@ import {autopilotInput,runAutopilot} from '../src/services/autopilot.ts';
 import {computePortfolioTelemetry,telemetryMarketTickers} from '../src/services/portfolioAnalytics.ts';
 import {readWheelLedger,refreshWheelLedger,syncWithJournal,updateWheelTracking} from '../src/services/wheelLedger.ts';
 import {tradeProposals} from '../src/services/tradeProposals.ts';
-import {DatabaseUnavailable,tenant} from '../src/db.ts';
+import {DatabaseUnavailable,databaseConnectionString,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
-import {AccountError,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
+import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
 import {accountNameLimiter,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
@@ -221,6 +221,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200,{revision:await writeState(account.id, data, revision as number)});
   }
   // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
+  // A member's workspace hangs on their own account session, so it can never resolve to the owner's Auth0 workspace.
   const owner = account?.role === 'owner';
   const ownerOnly = () => account ? send(403,{error:'Owner access required',code:'owner_required'}) : send(401,{error:'Authentication required',code:'authentication_required'});
   if (path === 'auth/session' && schema) {
@@ -245,15 +246,17 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
 
   if (path === 'auth/session' && method === 'GET') {
-   const session = await bootstrap(owner ? cookie : '', url.searchParams.get('mode') === 'demo');
+   const session = await bootstrap(owner ? cookie : account ? accountSecret : '', url.searchParams.get('mode') === 'demo',
+    owner ? {} : {readIdentity:accountWorkspace});
    return send(200, owner ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
   }
-  const u = owner ? await identity(cookie) : null;
-  if (!u && openMarket.has(path) && !usesAlpaca()) {
+  if (path === 'leaderboard/refresh' && !owner) return ownerOnly();
+  const open = openMarket.has(path) && !usesAlpaca();
+  const u = owner ? await identity(cookie) : account && !open ? await accountWorkspace(accountSecret) : null;
+  if (!u && open) {
    await publicTapeLimit(req.headers, publicMarketLimiter);
    return send(...await marketRoute(publicMarketEngine, path, url.searchParams));
   }
-  if (!owner) return ownerOnly();
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
   if (route==='leaderboard/refresh') {
@@ -262,7 +265,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200,await refreshResult());
   }
   const b = schema ? await readApiBody(req, route, schema) : {};
-  const sessionHash = hash(cookie);
+  const sessionHash = hash(owner ? cookie : accountSecret);
+  const engine = owner ? marketDataEngine : publicMarketEngine;
   if(path==='quotes/robinhood/connect'||path==='quotes/robinhood/status') {
     if(!appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? '')) return send(409,{error:'Open a registered Options Lab address for Robinhood quotes.'});
     // Separate from the session cookie and RLS session hash. Never accepts an OAuth token.
@@ -292,6 +296,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if(symbols.length>100||symbols.some(s=>!/^[A-Z]{1,6}\d{6}[CP]\d{8}$/.test(s)))return send(400,{error:'Invalid option symbols'});
    return send(200,{quotes:await alpacaMarketData.optionQuotes(symbols)});
   }
+  // Email, push and webhook targets are the owner's. Members neither see nor reach them.
+  if(path==='alerts/status'&&!owner)return send(200,{data:{channels:{email:false,push:false,webhook:false},background:false}});
+  if(path==='alerts/test'&&!owner)return ownerOnly();
   if(path==='alerts/status')return send(200,{data:{channels:deliveryStatus(),background:watchConfigured()}});
   if(path==='alerts/test'){
    await testDeliveryLimit('all');
@@ -351,7 +358,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if(path==='analysis/autopilot'){
    const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
-   return send(200,{data:await runAutopilot(autopilotInput.parse(b),accounts)});
+   return send(200,{data:await runAutopilot(autopilotInput.parse(b),accounts,engine)});
   }
   if(path==='analysis/portfolio'){
    if(url.search)
@@ -374,9 +381,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     load:async (symbols:string[],signal:AbortSignal)=>
      (await tenant(sessionHash,c=>marketQuotes(c,u.id,symbols.join(','),undefined,signal))).quotes,
    } : undefined;
-   return send(...await marketRoute(marketDataEngine,path,url.searchParams,brokerage));
+   return send(...await marketRoute(engine,path,url.searchParams,brokerage));
   }
-  if(openMarket.has(path))return send(...await marketRoute(marketDataEngine,path,url.searchParams));
+  if(openMarket.has(path))return send(...await marketRoute(engine,path,url.searchParams));
   if(path.startsWith('market/options/')&&method==='GET'){
    const symbol=path.slice('market/options/'.length).toUpperCase();
    const params=url.searchParams;
@@ -388,7 +395,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
    const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
    try{
-    const provider=createOptionChainProvider(process.env,{referenceQuote:async ticker=>{
+    const provider=createOptionChainProvider(owner?process.env:publicEnv,{referenceQuote:async ticker=>{
      const synced=syncedUnderlyingQuote(accounts,ticker);
      if(synced||!accounts.length)return synced;
      try{
@@ -411,9 +418,15 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
   }
   if(path==='orders/submit')return send(409,{error:'Live order submission is unavailable.'});
-  if(path==='brokers/connect'&&method==='POST')return send(200,await connectBroker((client,reset)=>
+  if(path==='broker/disconnect')return send(200,await tenant(sessionHash,c=>disconnectBroker(c,u.id)));
+  if(path.startsWith('broker/')&&method==='GET'){
+   // shortcut: a local run without a database reports no brokerage; connecting needs APP_DATABASE_URL.
+   if(!process.env.VERCEL&&!databaseConnectionString('APP_DATABASE_URL'))return send(200,disconnected);
+   return send(200,await tenant(sessionHash,c=>brokerSummary(c,u.id)));
+  }
+  if(/^brokers?\/connect$/.test(path))return send(200,await connectBroker((client,reset)=>
    tenant(sessionHash,c=>credentials(c,u.id,true,client,reset))));
-  if(path==='brokers/sync'&&method==='POST'){
+  if(/^brokers?\/sync$/.test(path)){
    return send(200,await syncWithJournal(work=>tenant(sessionHash,work),u.id));
   }
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
@@ -421,7 +434,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(path==='portfolio/telemetry'){
    const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
    const now=Date.now();
-   const market=await marketDataEngine.portfolioMarketData(telemetryMarketTickers(accounts));
+   const market=await engine.portfolioMarketData(telemetryMarketTickers(accounts));
    return send(200,{data:computePortfolioTelemetry(accounts,now,market)});
   }
   const service = services.get(path.split('/')[0]);

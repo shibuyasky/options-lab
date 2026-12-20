@@ -15,7 +15,7 @@ const privateTables = [
   'approvals', 'orders', 'executions', 'journal', 'audit',
   'broker_users', 'broker_portfolios', 'broker_authorizations', 'ai_portfolio_analyses',
   'strategy_templates', 'wheel_transactions', 'wheel_ledger', 'trade_proposals',
-  'trade_proposal_audit', 'alert_rules', 'alert_history',
+  'trade_proposal_audit', 'alert_rules', 'alert_history', 'user_broker_connections',
 ];
 
 const safeRole = `

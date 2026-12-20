@@ -22,9 +22,16 @@ body[data-account] #logout {display:none}
 .field-error:empty, .auth-modal .feedback:empty {display:none}
 .auth-modal [aria-invalid=true] {border-color:#e46a6a}
 
-/* Until the server confirms the owner, nothing of Live shows. For everyone else app.js then removes these elements. */
+/* Until the server confirms an account, nothing of Live shows. app.js then removes what this person may not use. */
+body:not([data-account]) [data-account-only],
 body:not([data-account=owner]) [data-owner-only] {display:none!important}
 #stack-scanner .scan-owned {display:none}
+.broker-onboarding:not([hidden]) {display:grid;gap:.75rem;border-inline-start:3px solid var(--mint)}
+.broker-onboarding :is(h2,p,ul) {margin:0}
+.broker-onboarding ul {padding-inline-start:1.2rem;line-height:1.7}
+#panel-portfolio:has(> .broker-onboarding:not([hidden])) > :is(.connection-panel,#broker-tables) {display:none}
+#strip-connect {min-height:2rem;padding:.2rem .7rem;font-size:12px}
+.auth-note:not([hidden]) {margin:0 0 .9rem;font-size:13px}
 #lab-stacks [aria-pressed=true] {color:var(--mint);background:var(--nav-active);border-color:#295452}
 #stack-scanner {width:100%;max-width:1520px;margin-inline:auto;padding:12px 24px 24px}
 .welcome:not([hidden]) {display:flex;align-items:center;gap:.75rem;margin:.6rem var(--space) 0;padding:.6rem .8rem;border:1px solid #295452;border-radius:.6rem;background:var(--nav-active);font-size:13px}

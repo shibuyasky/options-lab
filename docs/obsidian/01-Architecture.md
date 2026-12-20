@@ -43,9 +43,10 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
 - `leaderboardView.js` is mounted twice on the one route `#leaderboard`: the front tab `#stack-leaderboard` outside Live and `#panel-leaderboard` in Live. Old `#paper/leaderboard` links redirect on load. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
-- Access: `market/chain`, `market/overview`, `market/screener` and `market/symbols` are public on free delayed feeds (`publicMarketEngine`, 90 requests a minute per address). Every other workspace route needs the owner account and an Auth0 session.
+- Access: `market/chain`, `market/overview`, `market/screener` and `market/symbols` are public on free delayed feeds (`publicMarketEngine`, 90 requests a minute per address). Members stay on those feeds in Live too. Every other workspace route needs a signed-in account (401 otherwise) and reads only that account's workspace. The owner also needs the Auth0 session. `alerts/test` and `leaderboard/refresh` are owner only.
 - GET and PUT `account/state` hold one account's Paper trades and watchlist (`app_user_state`, `accountSync.js`). `revision` stops an old tab from overwriting newer trades.
-- `data-owner-only` marks Live markup. `account.css` hides it until the owner is confirmed, and `openVisitor()` in `app.js` removes it for everyone else.
+- `data-account-only` marks Live markup and `data-owner-only` the Auth0 quote sign-in. `account.css` hides them until an account is confirmed, and `openVisitor()` in `app.js` removes what the person may not use. For a visitor the Live button opens Create Account.
+- Broker: GET `broker/status`, `broker/portfolio` and `broker/accounts` return one summary. POST `broker/connect`, `broker/sync` and `broker/disconnect`. `brokers/connect` and `brokers/sync` are the same handlers. `#broker-onboarding` and `#strip-connect` show while nothing is linked, and `/?broker=connected` syncs on return.
 - Accounts: POST `auth/register`, `auth/login` and `auth/logout`, GET `auth/me`. Owner only: GET `admin/users`, PATCH `admin/users/:id/status`, POST `admin/users/:id/revoke-sessions`. `authModal.js` draws the header controls and dialog. `ownerAdminView.js` is mounted in the front tabs and the Live sidebar only after the server confirms the owner. `userScope.js` keys saved settings by account.
 ## API and services
 - **One router:** `api/[...route].ts`.
@@ -61,6 +62,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 
 ## Database (Neon Postgres)
 - **Schema:** `database/migrate_all.sql`. It is idempotent and applied with `npm run db:migrate` using the owner role and the direct (non-pooler) URL.
+- **Member workspaces:** `012_member_brokers.sql` makes `auth_api.current_tenant()` accept a live username session. The workspace id is the `app_users` id. `account_workspace()` creates it on first use. Sign-out, expiry and disabling close it at once. Rerun 012 after `runtime-role.sql` or `migrate_all.sql` (`npm run db:migrate` does), or members lose access.
 - **RLS:** a transaction-local `app.session_hash` scopes every tenant row. The runtime role is `options_lab_runtime` (`database/runtime-role.sql`).
 - **`alert_dispatch_log`** has one row per New York day, ticker and channel. Only the runtime role can read, insert or delete. A failed claim on a configured database stops dispatch. Without a database, deduplication lasts for one server instance.
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).

@@ -13,7 +13,7 @@ if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) ||
     client = new pg.Client({ connectionString, connectionTimeoutMillis: 10_000 });
     await client.connect();
     // Send each file as one simple query. The SQL owns the transaction boundary.
-    for (const file of ['migrate_all.sql', '010_user_accounts.sql', '011_user_state.sql']) {
+    for (const file of ['migrate_all.sql', '010_user_accounts.sql', '011_user_state.sql', '012_member_brokers.sql']) {
       await client.query(await readFile(new URL('../database/' + file, import.meta.url), 'utf8'));
     }
     console.log('Options Lab database schema and role grants are up to date.');

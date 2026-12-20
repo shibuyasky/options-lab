@@ -78,15 +78,17 @@ test('accounts: sign-up, owner gate, member isolation and disabling', async t =>
   assert.deepEqual(list.data.stats, {totalUsers: 2, activeUsers: 2, membersCount: 1, ownersCount: 1, newLast7Days: 2, activeLast24Hours: 2});
   assert.deepEqual(list.data.users.map((u: {username: string; loginCount: number; activeSessions: number}) => [u.username, u.loginCount, u.activeSessions]), [['bruce', 1, 1]]);
 
-  // An Auth0 cookie left in the browser opens nothing for a visitor or a member. The owner's own request goes on to the (absent) session database.
+  // An Auth0 cookie left in the browser opens nothing for a visitor. A member reaches only their own (absent) workspace database, the owner the session database.
   const live = '__Host-ol=' + token();
   for (const path of ['portfolio', 'portfolio/telemetry', 'brokers', 'brokers/accounts', 'wheel', 'journal', 'alerts', 'alerts/status', 'trades/proposals', 'orders/list',
     'opportunities/list', 'strategies', 'market/quotes', 'market/options/SPY', 'market/option-quotes', 'quotes/robinhood/status', 'risk/status']) {
     const visitor = await call(path, {cookie: live}), member = await call(path, {cookie: live + '; ' + bruce.cookie});
     assert.deepEqual([visitor.status, visitor.data.code], [401, 'authentication_required'], path + ' stays closed to visitors');
-    assert.deepEqual([member.status, member.data.code], [403, 'owner_required'], path + ' stays closed to members');
+    const local: Record<string, number> = {'alerts/status': 200, 'risk/status': 200, 'quotes/robinhood/status': 409};
+    assert.equal(member.status, local[path] ?? 503, path + ' uses the member workspace');
     if (!audit) assert.equal((await call(path, {cookie: live + '; ' + owner.cookie})).status, 503);
   }
+  assert.equal((await post('alerts/test', {}, bruce.cookie)).status, 403, 'alert destinations are the owner\'s');
   for (const cookie of ['', bruce.cookie]) assert.equal((await call('market/screener?rank=wrong', {cookie})).status, 400, 'market data needs no account');
 
   // Saved Paper trades and watchlists belong to one account.
@@ -102,7 +104,7 @@ test('accounts: sign-up, owner gate, member isolation and disabling', async t =>
   assert.deepEqual((await call('account/state', {cookie: bruce.cookie})).data, {...trades, revision: 2});
   assert.deepEqual((await call('account/state', {cookie: owner.cookie})).data, {revision: 0}, 'another account sees its own');
   const session = (await call('auth/session', {cookie: live + '; ' + bruce.cookie})).data;
-  assert.deepEqual([session.authenticated, session.capabilities.signIn], [false, false]);
+  assert.deepEqual([session.authenticated, session.user.id, session.mode, session.capabilities.signIn], [true, id, 'demo', false]);
   assert.equal((await call('auth/session', {method: 'POST', cookie: bruce.cookie})).status, 403);
 
   assert.equal((await post('auth/login', {identifier: 'bruce', password: 'wrong-password'})).status, 401);

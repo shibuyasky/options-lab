@@ -7,7 +7,7 @@ const source = readFileSync(new URL('../public/liveMode.js', import.meta.url), '
 const healthy = {core: {live: true}, checks: {database: 'ok', encryption: 'ok', snaptrade: 'ok', marketFeed: 'configured'}};
 const authenticated = {authenticated: true, mode: 'live', capabilities: {snaptrade: true}};
 
-function harness(session: unknown, health: unknown, connected = true) {
+function harness(session: unknown, health: unknown) {
   class Element {
     disabled = false;
     open = false;
@@ -28,17 +28,16 @@ function harness(session: unknown, health: unknown, connected = true) {
   const context = vm.createContext({document: {getElementById: element, createElement: () => new Element()},
     sessionStorage: {getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key)},
     options: {readSession: async () => session, readHealth: async () => health,
-      readPortfolio: async () => { calls.push('portfolio'); return {connected}; },
       activate: async () => { calls.push('live'); }, signIn: async () => { calls.push('signIn'); },
       connect: async () => { calls.push('connect'); }, paper: () => { calls.push('paper'); }}});
   const controller = vm.runInContext(source + '\nsetupLiveMode(options)', context);
   return {controller, calls, element};
 }
 
-test('ready, authenticated and connected users switch directly into Live', async () => {
+test('ready and authenticated users switch directly into Live', async () => {
   const {controller, calls, element} = harness(authenticated, healthy);
   await controller.open();
-  assert.deepEqual(calls, ['portfolio', 'live']);
+  assert.deepEqual(calls, ['live'], 'a linked brokerage is not required');
   assert.equal(element('live-drawer').open, false);
   assert.equal(element('mode-live').disabled, false);
 });
@@ -55,12 +54,12 @@ test('signed out users see setup and can sign in or fall back to Paper', async (
   assert.equal(element('live-drawer').open, false);
 });
 
-test('authenticated users without a broker can open SnapTrade directly', async () => {
-  const {controller, calls, element} = harness(authenticated, healthy, false);
+test('the setup drawer can open SnapTrade directly', async () => {
+  const {controller, calls, element} = harness(authenticated, null);
   await controller.open();
   assert.equal(element('live-drawer').open, true);
   await element('live-connect').listeners.click();
-  assert.deepEqual(calls, ['portfolio', 'connect']);
+  assert.deepEqual(calls, ['connect']);
 });
 
 test('missing keys, failed checks and unavailable diagnostics keep the current workspace', async () => {
@@ -85,5 +84,5 @@ test('Paper selection cancels an in-flight Live switch', async () => {
 test('a configured brokerage can open with the public delayed scanner fallback', async () => {
   const {controller, calls}=harness(authenticated,{...healthy,checks:{...healthy.checks,marketFeed:'public_fallback'}});
   await controller.open();
-  assert.ok(calls.includes('portfolio'));
+  assert.deepEqual(calls, ['live']);
 });

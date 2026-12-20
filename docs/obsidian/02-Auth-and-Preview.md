@@ -23,7 +23,8 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 - Separate from Auth0. `src/services/userAuthStore.ts` stores them through `AUTH_DATABASE_URL`. Only `options_lab_auth` can read `app_users`, and it cannot change a role. On Vercel a missing database fails. Locally the store is in memory.
 - Cookie `__Host-ol-user`: HttpOnly, Secure, SameSite=Lax, 14 days. The database keeps only a SHA-256 of the token.
 - Owner needs the stored role **and** a place in `OWNER_USERNAMES` or `OWNER_EMAILS`. Claiming a listed name needs `OWNER_SIGNUP_CODE` (16+ characters). Emails are not verified.
-- The router reads the Auth0 cookie only for the owner account. Signed out gets 401 and members get 403. Keep that check ahead of `identity()`. With no owner variables set, Live is closed to everyone.
+- The router reads the Auth0 cookie only for the owner account. A member's workspace hangs on their own account session. Keep that split ahead of `identity()`.
+- Members link SnapTrade themselves. Their SnapTrade user and encrypted secret are in `user_broker_connections`. The owner's earlier workspace stays in `broker_users` behind Auth0. No broker user or secret is ever read from an environment variable.
 - Production is public at `options-lab-one.vercel.app`. A new domain also needs the Production `APP_ORIGIN` and the Auth0 origin lists.
 
 ## Deploy
@@ -41,7 +42,7 @@ This sprint authorizes Preview only. Never merge `main`. Market-hours quote refr
 
 ## SnapTrade (read-only brokerage)
 - Connect checks the tenant’s SnapTrade authorizations. Sync checks only after a non-stale 401, 403 or disabled-link error. Connect passes the first disabled authorization ID as `reconnect` for read-only repair. A disabled link keeps the same user and cached portfolio.
-- **Auto-reset:** replace `broker_users` only when the stored secret can't be decrypted, or on a 401 with code `1083` or `0000` (`0000` is unconfirmed). A partner 401 (`1076`) keeps the user and returns a retryable error.
+- **Auto-reset:** replace the saved SnapTrade user only when the stored secret can't be decrypted, or on a 401 with code `1083` or `0000` (`0000` is unconfirmed). A partner 401 (`1076`) keeps the user and returns a retryable error.
 - **Cached data:** the Daily plan refreshes balances and holdings once a day, so a sync re-reads that cache. Show the broker as-of time on every balance. A manual refresh needs `refreshBrokerageAuthorization`, which may be charged. See [[research/02-astra-shadow-audit]] A1.
 
 ## Robinhood (quotes)

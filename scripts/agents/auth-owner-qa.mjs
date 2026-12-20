@@ -19,7 +19,7 @@ console.info = console.warn = () => {}; // The router logs one line per request.
 const root = path.resolve('public'), types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json'};
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost'), json = body => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(body));
-  if (/^\/api\/(auth|account|admin|portfolio|brokers|wheel|journal)\b/.test(url.pathname)) return handler(req, res);
+  if (/^\/api\/(auth|account|admin|portfolio|brokers?|wheel|journal)\b/.test(url.pathname)) return handler(req, res);
   if (url.pathname === '/api/leaderboard') return json(pageFrom(sampleSnapshots(), url.searchParams));
   if (url.pathname === '/api/leaderboard/weeks') return json(pageFrom(sampleSnapshots(), url.searchParams).availableWeeks);
   if (url.pathname === '/api/health') return json({core: {live: false}, checks: {}});
@@ -71,12 +71,12 @@ async function run(width, height, username) {
   await page.goto(origin + '/');
   await page.locator('#account-create').waitFor();
   const tabNames = ['Paper Workspace', 'Options Scanner', 'Strategy Builder', 'Leaderboard', 'Trade Journal'];
-  // Nothing of the owner's Live workspace may be in the page, not even hidden.
+  // A visitor's page may not contain the Live workspace, not even hidden.
   const visitorPage = async who => {
-    await page.waitForFunction(() => !document.querySelector('[data-owner-only]'));
-    check(await page.locator('#workspace, .mode-toggle, #live-drawer, #login, #session-controls, [id*=admin]').count() === 0, at + who + ': no Live or owner elements');
+    await page.waitForFunction(() => !document.querySelector('[data-account-only]'));
+    check(await page.locator('#workspace, #live-drawer, #login, #session-controls, [id*=admin]').count() === 0, at + who + ': no Live workspace or owner elements');
     assert.deepEqual((await page.locator('#stack-tabs [role=tab]:visible').allInnerTexts()).map(text => text.trim()), tabNames);
-    if (who === 'visitor') check(await page.locator('#account-net').innerText() === '$100,000.00', at + 'the only balance is the practice one');
+    check(await page.locator('#account-net').innerText() === '$100,000.00', at + 'the only balance is the practice one');
     assert.deepEqual((await page.locator('body').innerText()).split('\n').filter(line => /Sign in for|Robinhood|Margin Debit|Sync a/i.test(line)), [], at + who + ': no brokerage prompts');
   };
   const everyTab = async who => {
@@ -88,11 +88,70 @@ async function run(width, height, username) {
       await layout(who + '-tab-' + id);
     }
   };
+  // Bruce's Live workspace. The local run has no database, so his session and brokerage answers are fixtures.
+  const memberLive = async () => {
+    const at2 = at + 'member Live: ', syncedAt = new Date().toISOString(), posts = [];
+    const none = {connected: false, syncAvailable: false, accounts: []};
+    const linked = {connected: true, syncAvailable: true, usd: {netLiquidity: 4321, buyingPower: 900, putCollateral: 0, unreservedCash: 900, syncedAt, balancesAsOf: syncedAt, positionsAsOf: syncedAt},
+      accounts: [{account_id: 'bruce', synced_at: syncedAt, account: {id: 'bruce', name: 'Bruce Broker'}, positions: [{kind: 'stock', ticker: 'AMD', currency: 'USD', quantity: 100, averageCost: 30, marketValue: 3421}],
+        balances: [{currency: 'USD', netValue: 4321, cash: 900, buyingPower: 900}]}]};
+    let portfolio = none;
+    await page.route('**/api/**', route => {
+      const name = new URL(route.request().url()).pathname.slice(5), method = route.request().method();
+      if (method === 'POST') posts.push(name);
+      const json = {'auth/session': {authenticated: true, user: {id: 'bruce', role: 'member'}, mode: 'live', workspace: {state: 'ready'}, capabilities: {paper: true, signIn: false, snaptrade: true}},
+        health: {core: {live: true}, checks: {encryption: 'ok', snaptrade: 'ok', marketFeed: 'public_fallback'}}, portfolio, 'portfolio/telemetry': {data: {currencies: [], missingBetaTickers: []}},
+        'broker/connect': {redirectUri: 'https://connect.snaptrade.com/qa', status: 'pending_connection'}, 'broker/disconnect': none, 'brokers/sync': linked,
+        wheel: {data: {connected: portfolio.connected, cycles: [], premiumHistory: [], premiumTotals: []}}, alerts: {data: {rules: [], history: []}},
+        journal: {data: {entries: [], hasMore: false, nextCursor: null, summary: {total: 0, auto: 0, manual: 0, closed: 0, wins: 0, netCents: 0}}},
+        'trades/proposals': {data: []}, strategies: {data: []}}[name];
+      if (name === 'brokers/sync') portfolio = linked;
+      if (name === 'broker/disconnect') portfolio = none;
+      return json ? route.fulfill({json}) : route.continue();
+    });
+    await page.route('https://connect.snaptrade.com/**', route => route.fulfill({contentType: 'text/html', body: '<h1>Portal</h1>'}));
+    await page.click('#mode-live');
+    await page.locator('#broker-onboarding').waitFor();
+    const seen = await page.locator('body').innerText();
+    check(await page.locator('#mode-live').getAttribute('aria-pressed') === 'true' && await page.locator('#strip-connect').isVisible() && /Not connected/i.test(seen), at2 + 'asks for a brokerage');
+    assert.deepEqual(seen.split('\n').filter(line => /\$0\.00|Synced .* ago|Sync failed|Margin Debit|OWNER|Users \(Owner\)/.test(line)), [], at2 + 'no sync errors or owner data');
+    check(await page.locator('[id*=admin]').count() === 0, at2 + 'no Users tab');
+    const tabs = (await page.locator('.workspace-tabs [role=tab]').allInnerTexts()).map(text => text.trim());
+    assert.deepEqual(tabs, ['Overview', 'Leaderboard', 'Options Scanner', 'Strategy Builder', 'AI Portfolio Insights', 'Wheel Ledger', 'Trade Guardrails', 'Alerts', 'Journal', 'Backtester']);
+    await everySize('member-live');
+    for (const tab of ['leaderboard', 'scanner', 'strategy', 'insights', 'wheel', 'ticket', 'alerts', 'journal', 'backtest', 'portfolio']) {
+      await page.locator('#tab-' + tab).click();
+      await page.locator('#panel-' + tab).waitFor();
+      await layout('member-live-' + tab);
+    }
+    await page.click('#onboard-connect');
+    await page.waitForURL('https://connect.snaptrade.com/**');
+    check(posts.includes('broker/connect'), at2 + 'Connect Broker opens the portal');
+    await page.goto(origin + '/?broker=connected');
+    await page.waitForFunction(() => document.querySelector('#broker-tables')?.textContent.includes('AMD'));
+    check(posts.includes('brokers/sync') && !page.url().includes('broker='), at2 + 'returning from the portal syncs');
+    check(await page.locator('#broker-onboarding').isHidden() && await page.locator('#strip-connect').isHidden() && await page.locator('#account-net').innerText() === '$4,321.00', at2 + 'shows the linked account');
+    await layout('member-live-linked');
+    await page.click('#disconnect-broker');
+    await page.click('#confirm-action');
+    await page.locator('#broker-onboarding').waitFor();
+    check(posts.includes('broker/disconnect') && !(await page.locator('#workspace').innerText()).includes('AMD') && await page.locator('#account-net').innerText() === '—', at2 + 'Disconnect clears the holdings');
+    await page.goto(origin + '/?broker=connected&again=1');
+    await page.waitForFunction(() => document.querySelector('#broker-tables')?.textContent.includes('AMD'));
+    await page.waitForLoadState('networkidle');
+    await page.unroute('**/api/**');
+  };
   await visitorPage('visitor');
   check(/create a free account/i.test(await page.locator('#welcome').innerText()), at + 'the welcome banner invites a new visitor');
   await everySize('signed-out');
   await everyTab('visitor');
+  await page.click('#mode-live');
+  check(await page.locator('#auth-register').isVisible() && /^Create a free account or sign in to unlock Live mode and connect your brokerage\.$/.test(await page.locator('.auth-note').innerText()), at + 'Live asks a visitor to create an account');
+  await layout('live-sign-up');
+  await page.keyboard.press('Escape');
+  check(await page.locator('#mode-paper').getAttribute('aria-pressed') === 'true', at + 'a visitor stays in Paper');
   await page.click('#welcome-create');
+  check(await page.locator('.auth-note').isHidden(), at + 'the Live message does not linger');
   check(await page.locator('#auth-register').isVisible(), at + 'the banner opens Create Account');
   await page.keyboard.press('Escape');
   await page.click('#welcome-close');
@@ -126,10 +185,11 @@ async function run(width, height, username) {
   check((await pill.innerText()).includes('Bruce') && !(await pill.innerText()).includes('OWNER'), at + 'header shows Bruce as a member');
   check(await page.locator('[id*=admin]').count() === 0 && !(await page.content()).includes('Users (Owner)'), at + 'no owner elements in the page');
   check(await status('admin/users') === 403, at + 'the user list refuses Bruce');
-  for (const route of ['portfolio', 'portfolio/telemetry', 'brokers', 'wheel', 'journal']) check(await status(route) === 403, at + route + ' is closed to Bruce');
+  const own = await page.request.get(origin + '/api/broker/portfolio');
+  assert.deepEqual([own.status(), await own.json()], [200, {connected: false, accounts: [], positions: [], netLiquidity: 0, cash: 0, syncedAt: null}]);
   await page.evaluate(() => { location.hash = '#admin-users'; });
   await page.waitForFunction(() => location.hash.startsWith('#paper'));
-  await visitorPage('member');
+  check(await page.locator('#mode-live').isVisible() && await page.locator('#mode-paper').getAttribute('aria-pressed') === 'true', at + 'a member starts in Paper with the Live switch');
   check(await cash() === spent, at + 'trades made before signing up move into the account');
   await page.goto(origin + '/?reload=1');
   await pill.waitFor();
@@ -143,7 +203,9 @@ async function run(width, height, username) {
   check(!stored.includes('options-watch'), at + 'a member never writes the shared watchlist');
   await page.evaluate(() => document.querySelector('#watch-manager').close()); // Escape may only close the suggestions.
   await everySize('member');
+  await memberLive();
   await signOut();
+  check(await page.locator('#mode-paper').getAttribute('aria-pressed') === 'true' && await page.locator('#workspace').count() === 0 && !(await page.content()).includes('Bruce Broker'), at + 'sign-out clears Live');
   check(await cash() === '$100,000.00', at + 'the next visitor starts with an empty Paper account');
   await page.click('#account-signin');
   await fill('login', {identifier: username, password});

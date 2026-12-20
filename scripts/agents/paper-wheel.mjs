@@ -62,9 +62,10 @@ export async function assertPaper(page) {
   // Launched, not necessarily the visible tab: the paper stack splits into Paper / Finder / Chain tabs.
   if (new URL(page.url()).origin !== preview || await page.locator('#paper-workspace').evaluate(el => el.hidden) ||
       await page.locator('#workspace').isVisible() ||
-      // Only the owner has the Paper | Live switch. A visitor's page must not contain it.
-      await page.evaluate(() => document.body.dataset.account === 'owner' ? document.querySelector('#mode-paper')?.getAttribute('aria-pressed') !== 'true' ||
-        document.querySelector('#mode-live')?.getAttribute('aria-pressed') === 'true' : Boolean(document.querySelector('[data-owner-only]'))) ||
+      // For a visitor the Live button only opens sign-up, and the page must not contain the Live workspace.
+      await page.evaluate(() => document.querySelector('#mode-paper')?.getAttribute('aria-pressed') !== 'true' ||
+        document.querySelector('#mode-live')?.getAttribute('aria-pressed') === 'true' ||
+        !document.body.dataset.account && Boolean(document.querySelector('[data-account-only]'))) ||
       !/Demo \/ Practice Balance/i.test(await page.locator('#account-mode').innerText())) {
     throw new Error('Paper-only boundary lost');
   }
