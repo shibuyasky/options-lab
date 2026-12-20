@@ -64,6 +64,9 @@ export function createTenantLimiter({
 }
 
 export const tenantLimit = createTenantLimiter();
+/** Signed-in quote polling (tape, chart, option quotes) has its own budget, so polls never starve chain scans. */
+export const quoteLimit = createTenantLimiter({max: 120, scope: 'quotes'});
+export const quotePaths = new Set(['market/tape', 'market/chart', 'market/option-quotes']);
 // Signed-out quote tape (Practice spot, market home): per client IP, Redis-backed with an in-memory fallback.
 const tapeLimiter = createTenantLimiter({max: 120, scope: 'public-tape'});
 export function publicTapeLimit(headers: Record<string, string | string[] | undefined>, limiter = tapeLimiter) {

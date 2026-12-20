@@ -279,7 +279,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         session.wheelScan = swapped ?? {loading:true};
         if (!swapped) session.discovery = null;
       }
-      if (!session.discovery || Date.now() - session.discovery.started > quoteTtl && !session.discovery.pending) {
+      // Delayed quotes change slowly: a background refresh rescans every expiration every 5 minutes, not every minute.
+      // The selected expiration still refreshes each minute through withFreshChain. Live feeds keep 30 s (picks expire in 2 min).
+      const rescanAfter = silent && snapshot.dataSource === 'delayed' ? 300_000 : quoteTtl;
+      if (!session.discovery || Date.now() - session.discovery.started > rescanAfter && !session.discovery.pending) {
         const discovery = {started:Date.now(),pending:true,controller:new AbortController(),horizon};
         const scanSignal = AbortSignal.any([session.controller.signal,discovery.controller.signal]);
         session.discovery = discovery;

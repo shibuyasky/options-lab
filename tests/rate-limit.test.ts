@@ -60,3 +60,12 @@ test('tenant limit uses Redis atomically, honors Redis denials, and falls back o
 });
 test('trusted IP and configurable emergency cap',()=>{assert.equal(clientIP({'x-vercel-forwarded-for':'192.0.2.1','x-forwarded-for':'1.1.1.1'},true),'192.0.2.1');assert.throws(()=>clientIP({'x-forwarded-for':'1.1.1.1'},true));assert.throws(()=>clientIP({'x-vercel-forwarded-for':'192.0.2.1'},false));process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE='12345';assert.equal(emergencyLimit(),12345);process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE='0';assert.throws(emergencyLimit);delete process.env.AUTH_GLOBAL_LIMIT_PER_MINUTE;});
 test('separate exchange and failure keys, limits and retry handling (mock transport)',async()=>{const original=globalThis.fetch;process.env.RATE_LIMIT_HMAC_KEY='ab'.repeat(32);process.env.UPSTASH_REDIS_REST_URL='https://redis.example';process.env.UPSTASH_REDIS_REST_TOKEN='test';const calls:unknown[][]=[];let result=0;try{globalThis.fetch=async(_input,init)=>{calls.push(JSON.parse(String(init?.body)));return Response.json({result});};await accountLimit('issuer','subject');assert.equal(calls[0][6],'check');assert.equal(calls[1][4],900000);assert.equal(calls[1][5],30);await failureLimit('invalid-ip','192.0.2.1',true);assert.equal(calls[2][6],'record');assert.notEqual(calls[0][3],calls[2][3]);result=42;await assert.rejects(accountLimit('issuer','subject'),(e:unknown)=>e instanceof Throttled&&e.retryAfter===42);assert.equal(calls.length,4);globalThis.fetch=async()=>new Response('',{status:503});await assert.rejects(accountLimit('issuer','subject'));}finally{globalThis.fetch=original;}});
+
+test('signed-in quote polling has its own budget and cannot starve chain scans (PERF-04)', async () => {
+  const {quoteLimit, quotePaths, tenantLimit} = await import('../src/rate-limit.ts');
+  assert.deepEqual([...quotePaths].sort(), ['market/chart', 'market/option-quotes', 'market/tape']);
+  assert.ok(!quotePaths.has('market/chain'), 'chain scans stay on the workspace budget');
+  for (let i = 0; i < 120; i++) await quoteLimit('poller');
+  await assert.rejects(quoteLimit('poller'), (e: unknown) => (e as {scope?: string}).scope === 'quotes');
+  await tenantLimit('poller');
+});

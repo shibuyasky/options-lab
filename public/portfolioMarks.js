@@ -55,7 +55,7 @@ export function liveNetLiquidity(brokerNet, accounts, rows, currency = 'USD') {
 
 let optionsResumeAt = 0;
 export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
-  let stopped = false, timer, request;
+  let stopped = false, timer, request, delay = 5000;
   let previous = [];
   const symbols = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'equity' && p.currency === 'USD')
     .map(p => p.ticker).filter(s => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(s))))];
@@ -67,7 +67,9 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
     'Stock values use last trades; option estimates use the bid/ask midpoint, which is not a guaranteed execution price. Cash and quantities remain broker-confirmed snapshots. Quote times and feeds are shown; stale prices are excluded.'), status, table);
   async function poll() {
     if (stopped) return;
-    if (document.hidden) { timer = setTimeout(poll, 15000); return; }
+    // Nobody can see the table: skip the request, and clear the estimate so an old one is never shown as current.
+    if (document.hidden || !root.getClientRects().length) { onRows?.(null); timer = setTimeout(poll, document.hidden ? 15000 : 5000); return; }
+    delay = 5000;
     request = new AbortController();
     const timeout = setTimeout(() => request.abort(new DOMException('Quote refresh timed out', 'TimeoutError')), 10000);
     try {
@@ -75,6 +77,11 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
       for (let i = 0; i < symbols.length; i += 10) {
         const response = await fetch('/api/market/tape?' + new URLSearchParams({symbols: symbols.slice(i, i + 10).join(',')}),
           {cache: 'no-store', signal: request.signal});
+        if (response.status === 429) {
+          // Honour the server's cool-down instead of retrying in five seconds.
+          const retry = response.headers.get('Retry-After');
+          delay = Math.max(5000, (Number(retry) || 60) * 1000);
+        }
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Market feed unavailable');
         if (!Array.isArray(data.quotes)) throw new Error('Invalid quote response');
@@ -127,7 +134,7 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
       if (!stopped) { table.replaceChildren(); onRows?.(null); status.textContent = 'Market prices unavailable: ' + error.message + ' Retrying automatically; broker snapshots remain below.'; }
     } finally {
       clearTimeout(timeout);
-      if (!stopped) timer = setTimeout(poll, 5000);
+      if (!stopped) timer = setTimeout(poll, delay);
     }
   }
   void poll();

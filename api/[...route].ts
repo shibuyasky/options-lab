@@ -26,7 +26,7 @@ import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange}
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
 import {settleFinishedWeeks} from '../src/services/leaderboardSettlement.ts';
 import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
-import {accountNameLimiter,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
+import {accountNameLimiter,quoteLimit,quotePaths,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -267,7 +267,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(...await marketRoute(publicMarketEngine, path, url.searchParams));
   }
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
-  rateLimitStore = await tenantLimit(u.id);
+  rateLimitStore = await (quotePaths.has(path) ? quoteLimit : tenantLimit)(u.id);
   if (boardJob) {
    if(u.role!=='admin') return send(401,{error:'Unauthorized'});
    await adminRefreshLimit(u.id);

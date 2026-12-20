@@ -51,7 +51,7 @@ test('live net liquidity keeps an underlying at its synced value until every leg
 });
 
 test('OPRA is opt-in and 429/503 deadlines survive rerender',async t=>{
-  const element={append(){},replaceChildren(){}};
+  const element={append(){},replaceChildren(){},getClientRects:()=>[{}]};
   Object.defineProperty(globalThis,'document',{value:{createElement:()=>({...element})},configurable:true});
   t.after(()=>{Reflect.deleteProperty(globalThis,'document');});
   let now=1000,calls=0;
@@ -73,4 +73,27 @@ test('OPRA is opt-in and 429/503 deadlines survive rerender',async t=>{
   await render(true);
   await render(true);
   assert.equal(calls,2);
+});
+
+test('holdings marks skip a hidden panel and honour a tape Retry-After (PERF-05)',async t=>{
+  let visible=false;
+  const element={append(){},replaceChildren(){},getClientRects:()=>visible?[{}]:[]};
+  Object.defineProperty(globalThis,'document',{value:{createElement:()=>({...element,getClientRects:()=>[{}]})},configurable:true});
+  t.after(()=>{Reflect.deleteProperty(globalThis,'document');});
+  t.mock.timers.enable({apis:['setTimeout']});
+  const urls:string[]=[], rows:unknown[]=[];
+  t.mock.method(globalThis,'fetch',async(url:string)=>{urls.push(url);return Response.json({error:'busy'},{status:429,headers:{'Retry-After':'30'}});});
+  const accounts=[{account:{name:'Test'},positions:[{kind:'equity',ticker:'ABC',currency:'USD',quantity:'10',marketValue:'100'}]}];
+  const flush=async()=>{for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));};
+  const stop=startPortfolioMarks(element,accounts,(r:unknown)=>rows.push(r),false);
+  await flush();
+  assert.deepEqual([urls.length,rows],[0,[null]],'hidden panel: no request, no stale estimate');
+  visible=true;
+  t.mock.timers.tick(5000); await flush();
+  assert.equal(urls.length,1);
+  t.mock.timers.tick(29000); await flush();
+  assert.equal(urls.length,1,'waits out the 30 s Retry-After');
+  t.mock.timers.tick(1000); await flush();
+  assert.equal(urls.length,2);
+  stop();
 });
