@@ -839,7 +839,7 @@ try{
   await until("document.querySelector('#wheel-best-card').textContent.includes('NVDA') && document.querySelector('#wheel-best-card').textContent.includes('2 of 2 listed expirations checked')");
   // IV context strip: overview analytics with their source label, and a well-formed term-structure line when the chains carry IV.
   await until("document.querySelector('#wheel-best-card .wheel-iv-strip')?.textContent.includes('Delayed IV · Rank 62 · Percentile 70')");
-  assert.ok(await evaluate("Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')).every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent))"),'IV strip lines');
+  assert.ok(await evaluate("(l=>l.length>0&&l.every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent)))(Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')))"),'IV strip lines');
   report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
   assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/quoted .* · bid \$[\d.]+ \/ ask \$/);
   assert.doesNotMatch(await evaluate("document.querySelector('.wheel-top').textContent"),/5–10%|5% floor/,'no yield-target copy under the IV Rank gate');
@@ -894,6 +894,7 @@ try{
   assert.match(await evaluate("document.querySelector('"+table+" tbody td:nth-child(9)').textContent"),/^.+ · (—|.*\d:\d\d [AP]M ET)( → (—|.*\d:\d\d [AP]M ET))?$/);
   assert.ok(await evaluate("Number.isFinite(Date.parse(document.querySelector('"+table+" tbody td:nth-child(9)').dataset.optionTime))"),'Source keeps the exact option time');
   // Expected-move column: every cell is a σ distance, ITM or unknown, and "inside" rows carry the text, not only the marker.
+  assert.ok(await evaluate("document.querySelectorAll('"+table+" tbody td:nth-child(8)').length>0"),'Move (1σ) cells exist');
   assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody td:nth-child(8)')).every(c=>/^(—|ITM|\\d+\\.\\dσ( · inside)?)$/.test(c.textContent))"),'Move (1σ) cells');
   assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody tr.wheel-inside-move')).every(r=>r.cells[7].textContent.endsWith('inside'))"),'inside marker matches text');
   assert.ok(await evaluate("Array.from(document.querySelectorAll('"+table+" tbody td:nth-child(8)')).some(c=>/σ/.test(c.textContent))"),'fixture renders at least one σ distance');
@@ -944,8 +945,10 @@ try{
   step='Earnings badges, copy trade plan and roll comparator';
   await until("document.querySelector('#wheel-best-card').textContent.includes('Earnings expected')");
   assert.match(await evaluate("document.querySelector('.wheel-ceiling-medium').textContent"),/Earnings in window/);
-  await evaluate("document.querySelector('#wheel-best-card .copy-plan').click()");
-  await until("/Copied|Copy failed/.test(document.querySelector('#wheel-best-card .copy-plan-status')?.textContent)");
+  // QA-14: record the write instead of depending on clipboard permission, and require success.
+  await evaluate("navigator.clipboard.writeText=t=>{window.__copied=t;return Promise.resolve()};document.querySelector('#wheel-best-card .copy-plan').click()");
+  await until("document.querySelector('#wheel-best-card .copy-plan-status')?.textContent.includes('Copied')");
+  assert.ok((await evaluate("window.__copied||''")).length>20,'trade plan text was copied');
   await evaluate("document.querySelector('.wheel-roll-compare > summary').click()");
   await until("document.querySelector('.wheel-roll-compare').open");
   // A snapshot with an in-the-money front-week call and later 21-45 DTE calls exercises the comparator table.
