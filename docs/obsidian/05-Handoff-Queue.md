@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude · 2026-12-20 · working through [[research/claude-swarm/00-MASTER-ACTION-PLAN]] waves 1–3 (Kevin: MATH-02 code only, no re-journal; MATH-10 allow below-assignment calls when the cycle profits).
+**Code owner:** none · released by Claude 2026-12-20 after [[research/claude-swarm/00-MASTER-ACTION-PLAN]] waves 1–3 (`ff10d09`, pushed). Remaining plan items are under Ready below.
 
 Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -23,10 +23,14 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Migrate-013 · Approve applying `database/013_wheel_realized_stock.sql` to Neon (adds `wheel_ledger.realized_stock numeric NOT NULL DEFAULT 0`; running code ignores it), then deploy `ff10d09` to Preview. Until then Preview stays on `28da9a2` · [[04-Known-Issues-and-Changelog]] · **Acceptance:** `npm run db:migrate` says up to date; Preview `/api/health` ok; Wheel Ledger loads.
+- [ ] WAF-rate · Add the one Hobby WAF rate-limit rule on `/api/*` keyed by IP (about 300 per 60 s) in the Vercel Firewall. Covers SEC-04/05/06 at the edge · [[research/claude-swarm/01-security-hobby-audit]] · **Acceptance:** rule visible in the Firewall log.
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
+- [ ] Plan-rest · Remaining audit items: QA-12 (last-close fill in the browser), QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11, MATH-13 (N(d2) probability) · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
+- [ ] Test-db · `user-auth` and `multi-tenant-broker` share `AUDIT_AUTH_DATABASE_URL`; run in parallel, user-auth gets 409 on sign-up. Give each its own database or run them serially · `tests/user-auth.test.ts` · **Acceptance:** full gated run 477/477.
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
 - [ ] Fill-quote · Save the bid and ask when a sync first sees a new fill, so execution edge uses the quote near the fill · `wheelLedger.ts`, `tradeStatsDrawer.js`
 - [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].

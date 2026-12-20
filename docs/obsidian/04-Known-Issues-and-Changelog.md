@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-20 · Claude · Audit fix plan, waves 1–3 `04b4af2`…`ff10d09`
+- [[research/claude-swarm/00-MASTER-ACTION-PLAN]]: break-even counts called-away stock P&L (MATH-08, migration `013_wheel_realized_stock.sql`); sync lock fails fast, pool timeouts (SEC-01/09/10); Greeks-feed status (SEC-03); quiet polling and a separate 120/min quote budget (PERF-04/05); health probe needs the cron secret, 200 s CC-watch budget (SEC-06/07); Autopilot entitlement, import and alert caps, error class in logs (SEC-08/13/14); ticket mid on a tick, no same-day annualizing, IV 0 as missing (MATH-12/14/16). MATH-10 kept and documented (owner). New checks QA-01–11, QA-14; the agent now fails on its own bugs (QA-09).
+- 472 tests passed, 5 skipped; 476 of 477 with PostgreSQL 16 (user-auth passes alone: two files share one audit database). Both audits, `qa:full` 72 checks at five widths, 337 account checks, paper agent passed.
+- Open: migration 013 not yet applied to Neon, so not deployed to Preview. Not done: QA-12/13/15–18, SEC-04/05/15, PERF-06–11, MATH-13. Pinning the agent's clock (QA-09) breaks its yield math, left on real time.
 ## 2026-12-20 · Claude · Covered calls scored by realized ROC `28da9a2`
 - A covered call wins only if premium plus the share move, capped at the strike, is positive; a worthless call on a stock that fell more than the premium is a loss. Backfill rerun on Neon: CC Nov 30 56.4%, Dec 7 35.3%, Dec 14 78.2% (were 100%). The finished-week audit now waits for its chart dialog to close (raced under parallel QA).
 - 460 tests passed, 5 skipped; both audits, `qa:full` 71 checks at five widths twice, 337 account checks, paper agent passed. Production `options-hm8fkyec1` and Preview `options-pmv7nf99p`: routes 200, settle 401 without a key, browser at 1440/390 with 0 overflow and 0 errors. Codex's rapid-click report archived in [[research/2026-12-20-rapid-click-report]].

@@ -1,37 +1,59 @@
 ---
-title: Latest change report
+title: latest-change-report
 updated: 2026-12-20
-owner: claude
-tags: [options-lab, report, leaderboard]
+owner: Claude
+tags: [options-lab, handoff]
 ---
-# Covered calls scored by realized ROC
-[[00-Home]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · previous release: [[2026-12-20-rapid-click-report]]
+# Audit fix plan, waves 1–3 · 2026-12-20
 
-Commit `28da9a2` on `feat/astra-6-3-revamp`, on top of Codex's rapid-click release `8900a96`. Production `options-hm8fkyec1` (undo `options-5t12yrm46`), Preview `options-pmv7nf99p` on the fixed alias.
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[claude-swarm/00-MASTER-ACTION-PLAN]] · commits `04b4af2` to `ff10d09` on `feat/astra-6-3-revamp` (pushed).
+
+**Status:** checked locally; not deployed. Preview stays on `28da9a2` until migration 013 is applied to Neon (handoff item Migrate-013). Production is unchanged (`options-hm8fkyec1`).
 
 ## 1. What Moved & Where to Find It
+
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Covered call outcome | Leaderboard outcome column: any expiry or call-away at or above entry was a win | Same column, `settleRow` in `leaderboardSettlement.ts` | Scored as the whole position: premium + share move capped at the strike. Wins only if positive. A worthless call on a stock that fell more than the premium is **Assigned / Loss**. |
-| CC win rates | Nov 30 / Dec 7 / Dec 14 all 100% | Scorecard on each finished week | 56.4% (150/266) · 35.3% (88/249) · 78.2% (194/248). Puts unchanged: 78.2% · 60.8% · 94.9%. |
-| Profit tooltip | "Premium plus the shares' gain to the strike" on called-away rows | Every CC row's profit cell | "Premium plus the shares' move, capped at the strike". |
-| Finished-week audit | Closed its chart and moved on | `scripts/audit-site.mjs` | Waits for the chart dialog to be removed; the next check had raced it under five-width QA load. |
+| Wheel Ledger adjusted break-even | Live → Wheel Ledger, cycle row | Same | Counts the stock gain or loss on shares already called away (200 sh at $50, $500 premium, 100 called at $45: break-even $50.00, was $45.00). Stored in `wheel_ledger.realized_stock`. MATH-08 |
+| Annualized yield | Wheel Ledger | Same | Shows — for a cycle under one day (was 365% for a same-day $50 gain). MATH-14 |
+| Trade ticket "Mid" price | Trade ticket price buttons | Same | Rounds down to a tradable tick (3.05/3.20 → $3.10, was $3.13). MATH-12 |
+| Background checks line | Notifications | Same | Says "off (needs … an option feed with Greeks)" when only Yahoo is configured; the watch reports `no_greeks_feed` instead of a quiet `ok`. SEC-03 |
+| Holdings marks | Overview, live marks | Same | No requests while the panel is hidden; honours a quote Retry-After. PERF-05 |
+| Strategy Builder background rescan | Builder, delayed chains | Same | Every 5 min for delayed quotes (was each minute). PERF-04 |
+| Below-basis Paper calls | `03-Wheel-Invariants` | Same note, Cost basis row | Owner decision: Paper and journal may sell down to the cycle break-even. Code unchanged. MATH-10 |
+| Server limits | API | Same | Separate 120/min quote budget; brokerage sync fails fast if one is running; health `?probe=market` needs the cron secret; Autopilot needs the market-data entitlement when Alpaca is on; 200 alerts per user; 20,000-row history import cap; 200 s CC-watch chain budget. |
 
-## 2. How Kevin Can Personally Test It
-1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper, then the **Leaderboard** tab.
-2. Click **Dec 14–18 · Winners ✓**, then **Covered Calls (CCs)**. The scorecard reads 78.2% · 194/248 settled, 80 expired OTM · 114 called away.
-3. Click **Show All Tracked**, then the sort arrow to ascend. Red **Assigned / Loss** NKE rows come first at about −7.9% realized ROC.
-4. Hover a CC profit cell: the tooltip explains premium plus the share move, capped at the strike.
-5. **Dec 7–11** covered calls read 35.3%; puts on every week are unchanged.
+## 2. How Kevin Can Personally Test It (Step-by-Step)
+
+After Migrate-013 and the Preview deploy:
+
+1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper. The Paper desk loads with the Practice badge.
+2. Click **Wheel Picks**, pick a put, then **Open ticket**. Under Portfolio Impact, Holding-period return equals bid ÷ strike.
+3. On a phone width, the review opens as a full-width bottom sheet with no sideways scroll; **Confirm paper trade** fills it.
+4. Press Ctrl+K with a ticker chart open, then Esc: the palette closes and the chart stays. A second Esc closes the chart.
+5. Focus the tab bar and press the arrow keys: selection moves and wraps. Reload: the same tab is still open.
+6. Signed in with a broker: Live → Wheel Ledger. A cycle with shares called away below cost shows a higher adjusted break-even than before.
+7. `/api/health?probe=market` without the cron secret returns plain diagnostics with no `marketProbe`.
 
 ## 3. AI Agent Trading Verification
-- PASS: `npm run typecheck`, `npm test` (460 passed, 5 database-gated skips), `npm run build`, `npm run audit:site`, `npm run audit:mobile`, `npm run qa:full` (71 checks at 1280/1440/1920/1024/390, twice; 337 account checks), `npm run agent:paper-trade -- --local` (PASS 1440 and 390, reconciled cents).
-- Before the audit fix, `qa:full` failed 3 runs in a row with duplicate chart IDs at two to four widths; each width passed alone. Codex's commit alone passed, so the trigger was the larger fixture, and the cause the audit's missing wait.
-- New unit cases: a call worthless on a $3 drop loses $100 per contract; a $1 drop is covered by the $2 premium; a call struck below entry that is called away loses.
-- Production `options-hm8fkyec1`: health, weeks and `winnersOnly=false` (CSP and CC) return 200, settle without a key 401; browser at 1440 and 390 shows CC losses, 4 chart lines, 0 overflow, 0 console errors.
-- Neon backup before the rerun: 8 snapshots, 662 rows, kept on this machine only.
+
+Rerun: `npm run agent:paper-trade -- --local` and `npm run qa:full`.
+
+- PASS · typecheck, build.
+- PASS · `npm test`: 472 passed, 5 skipped (database-gated).
+- PASS 476 / FAIL 1 · with PostgreSQL 16 on fresh local databases. The failure is `user-auth` (409 on sign-up) because it shares one audit database with `multi-tenant-broker` when run in parallel. It passes alone (3/3). Not caused by this work; queued as Test-db.
+- PASS · migration 013 on a fresh database, re-run idempotent; `realized_stock numeric DEFAULT 0`.
+- PASS · `audit:site` (1440) and `audit:mobile` (390): 0 errors.
+- PASS · `qa:full`: 72 checks at 1920, 1440, 1280, 1024 and 390; 337 account checks.
+- PASS · paper agent at 1440 and 390: stock, CC, CSP, both sources, winning close, spread, journal, CSV, reconciled to the cent.
+- New checks inside those runs: header net equals account rows (QA-03); exposure bar and meter (QA-01); Radar → chain → Paper keeps the contract (QA-02); auto-sync, stale marker, pause and resume (QA-04); Needs Attention order (QA-05); Portfolio Impact numbers (QA-06); roll drawer on a held call (QA-07); sheet position and live badge (QA-08); Esc order (QA-10); tab reload and arrows (QA-11); copy and empty-row assertions (QA-14).
+- The agent now exits 1 on any recorded bug of level 0–2 (QA-09). Pinning its clock to a weekday was tried and dropped: the agent's own yield math runs on the real date.
+- Fixtures: every browser check uses fixture or simulated quotes; no live chain, broker or market-hours run. Not tested: QA-12 (last-close Paper fill in the browser).
 
 ## 4. Data Source / Sign-In Requirements
-- Results use real Yahoo daily closes; December entries are Black–Scholes estimates at the Monday open, labelled as such.
-- Nothing here is a broker order. Leaderboard results are research records; Paper fills are simulated.
-- No sign-in needed to view. Settlement runs in GitHub Actions with the `DATABASE_URL` secret; `POST /api/leaderboard/settle` needs `CRON_SECRET` or the owner session.
+
+- **Signed out:** Paper desk, Wheel Picks, Builder and Leaderboard work on modeled or delayed quotes. Paper fills are simulated and never reach a broker.
+- **Signed in, no broker:** same, plus saved Paper state.
+- **Broker linked (SnapTrade):** the Wheel Ledger break-even change needs synced option fills; each stored cycle picks up `realized_stock` on its next sync (no re-journal, per your MATH-02 choice).
+- **Greeks feed:** background covered-call alerts need Tradier or Alpaca; Yahoo alone now reports `no_greeks_feed`.
+- **Owner actions:** approve migration 013 (Migrate-013); add the Firewall rate rule (WAF-rate) for SEC-04/05/06.
