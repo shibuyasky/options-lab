@@ -7,6 +7,10 @@ tags: [options-lab, changelog]
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-20 · Claude · Leaderboard: finished weeks with verified winners `a626776`
+- Weeks settle on the real close after their last session (`leaderboardSettlement.ts`, workflow at 21:30 UTC Thu/Fri, POST `leaderboard/settle`). Settlement scores each week's first in-session capture, frozen above rank 1000. Live picks roll to the next week at the close. Dec 14's Saturday capture moved to Dec 21. Nov 30–Dec 18 backfilled from real Yahoo daily bars with Black–Scholes Monday entries: 300 rows, 50 per strategy per week. Week pills, scorecard, outcome table, Scan Current.
+- 454 tests passed, 5 skipped; 20 of 20 Leaderboard tests on PostgreSQL 16, including the upgrade from the old schema. Both audits, `qa:full` 67 checks at five widths, 337 account checks, paper agent passed. Production `options-czhljv8yw` and Preview `options-kyyrao67z`: API 200, browser at 1280/1440/1920/390, 0 overflow, 0 console errors.
+- Open: Monday freezing and Friday settling need the GitHub `DATABASE_URL` secret. Called-away calls never count as wins. Backfill entries are estimates; HV20 can understate earnings weeks.
 ## 2026-12-20 · Claude · Live and self-service brokerage for every account
 - `c7af801`, `f8c0fe8`. Each username account has its own workspace (`012_member_brokers.sql`), SnapTrade link (`user_broker_connections`) and `/api/broker/*` routes. Members stay on free delayed feeds and cannot reach the owner's alert channels. Disconnect clears the link and holdings.
 - 443 tests passed, 4 skipped; 6 of 6 on PostgreSQL 16, including cross-account isolation. Both audits, `qa:full` at five widths, 337 account checks and the paper agent passed. Preview `options-10ftd1wfq` linked and unlinked a real SnapTrade user. Production is `options-52qmbzozr`.
@@ -105,10 +109,6 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Practice chains take spot from the delayed `market/tape` quote (OSCR showed a hashed $296.00 instead of ~$23.56). No spot means "Unable to fetch spot price for X", never an invented price. Paper uses session state for quote labels and symbol search, so a signed-in user no longer sees "Sign in for quotes". `public/symbols.json` (rebuild: `node scripts/build-symbol-directory.mjs`) holds 4.3k Nasdaq-screener stocks and 61 ETFs. It gives instant matches from 1 character, ranked exact ticker > ticker prefix > company name, merged with server search after 130 ms. It covers Finder, Overview, Chain, Watchlist and Ctrl+K. The company name shows beside the ticker in the price bar and review drawer.
 - Unit tests cover the ranking (oscar→OSCR, apple→AAPL) and spot anchoring. Both audits run the Paper session check and Oscar→OSCR $23.56 with 0 px overflow at 1440 and 390. The local paper agent uses fixed fixture spots.
 - Open: the directory is a snapshot, so newer listings rely on server search (signed in). The exchange tag shows Stock/ETF only, because the screener export has no exchange field.
-## 2026-12-14 · Codex · IV-hist
-- `cfc6295` persists daily IV30 in one Redis batch per overview, skips healthy SnapTrade authorization lookups and resumes Radar after throttling.
-- Typecheck and build passed. Tests passed 308 with one Postgres skip. Both browser audits passed 43 checks and Paper reconciled at both sizes. Preview market probe returned 3,541 symbols.
-- History-based IV Rank needs 20 prior observed trading days per ticker and a non-flat range. SnapTrade portal sign-in remains interactive. The health probe logged a pg SSL mode warning.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
