@@ -9,7 +9,7 @@ import {previewChain} from '../public/components/chainData.js';
 import {ccSettings, dailyTickers, nextToast} from '../public/components/notificationCenter.js';
 // @ts-ignore Browser module
 import {createPaperLedger} from '../public/paperLedger.js';
-import {alertMessage, cronAuthorized, greeksFeed, runCoveredCallWatch, watchConfigured, watchedLots} from '../src/services/ccOpportunityEngine.ts';
+import {alertMessage, cronAuthorized, greeksFeed, runCoveredCallWatch, watchConfigured, watchedLots, withDeadline} from '../src/services/ccOpportunityEngine.ts';
 import {deliver, deliveryStatus, testDeliveryLimit} from '../src/services/alertDelivery.ts';
 import {resolveApiRoute} from '../src/api-input.ts';
 import {Throttled} from '../src/rate-limit.ts';
@@ -303,4 +303,16 @@ test('API: the cron route is 401 without the exact secret, and the alert routes 
   const status = await get('alerts/status');
   assert.equal(status.status, 401);
   assert.equal((await get('alerts/test')).status, 405);
+});
+
+test('the watch stops fetching chains after 200 s so delivery fits the 300 s limit (SEC-07)', async t => {
+  let clock = 1_000_000, calls = 0;
+  t.mock.method(Date, 'now', () => clock);
+  const chain = withDeadline(async (ticker: string) => { calls++; return ticker; }, clock + 200_000);
+  assert.equal(await chain('AAA'), 'AAA');
+  clock += 200_000;
+  assert.equal(await chain('BBB'), 'BBB', 'still inside the budget');
+  clock += 1;
+  await assert.rejects(chain('CCC'), /Out of time/);
+  assert.equal(calls, 2, 'no upstream call after the deadline');
 });

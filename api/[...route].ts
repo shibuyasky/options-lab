@@ -137,7 +137,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (route === 'health') {
    const diagnostics = await health();
-   if(url.searchParams.get('probe')==='market' && !usesAlpaca()){
+   // The probe loads a chain and the screener upstream, so only the cron secret may run it (SEC-06).
+   if(url.searchParams.get('probe')==='market' && !usesAlpaca() && cronAuthorized(req.headers.authorization)){
     const chain=await marketDataEngine.chain('INTC',null,true);
     const calls=chain.dataSource==='simulated'?[]:chain.calls.filter(c=>c.bid!==null && c.bid>0 && c.ask!==null && c.ask>=c.bid && c.deltaSource==='reported' && c.delta!==null);
     const quoted=chain.dataSource==='simulated'?[]:chain.puts.filter(p=>p.bid!==null && p.bid>0 && p.ask!==null && p.ask>=p.bid && p.deltaSource==='reported' && p.delta!==null);

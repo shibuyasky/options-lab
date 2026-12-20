@@ -63,12 +63,18 @@ async function backgroundChain(ticker: string, expiration?: string) {
   return chain as unknown as CcChain;
 }
 
+/** Rejects once the deadline has passed, without calling the wrapped fetch. */
+export const withDeadline = <A extends unknown[], R>(fetch: (...args: A) => Promise<R>, stopAt: number) =>
+  (...args: A) => Date.now() > stopAt ? Promise.reject(Error('Out of time')) : fetch(...args);
+
 /** Returns counts only. GitHub Actions logs of this repository are public. */
 export async function runCoveredCallWatch(now = Date.now()) {
   const {lots, watch} = watchedLots();
   if (!lots.length && !watch.length) return {status: 'no_tickers'};
   if (marketState(now) !== 'open') return {status: 'market_closed'};
-  const {signals, notes} = await scanCcSignals({lots, watch, rules: CC_RULES, chain: backgroundChain,
+  // Scans run one ticker at a time: stop fetching chains after 200 s so delivery still fits the 300 s limit (SEC-07).
+  // The scanner turns a chain error into a skip, so later tickers are dropped, not the whole run.
+  const {signals, notes} = await scanCcSignals({lots, watch, rules: CC_RULES, chain: withDeadline(backgroundChain, Date.now() + 200_000),
     quotes: async tickers => new Map((await equityTape(tickers)).quotes.map(q => [q.symbol,
       {price: q.price, pctChange: q.pctChange ?? null, asOf: q.asOf, dataSource: q.dataSource}])),
     ivRanks: async (tickers, liveMarks) => {

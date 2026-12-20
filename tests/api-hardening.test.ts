@@ -186,6 +186,10 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
     status: 'degraded', core: {demo: true, live: false},
     checks: {database: 'ok', rls: 'failed', encryption: 'failed', marketFeed: 'public_fallback', snaptrade: 'unconfigured'},
   });
+  // SEC-06: without the cron secret the market probe is ignored and no upstream work runs.
+  const probe = await (await call('health?probe=market', 'GET', undefined, '')).json();
+  assert.equal(probe.marketProbe, undefined);
+  assert.equal(probe.status, 'degraded');
   const healthHead = await call('health', 'HEAD', undefined, '');
   assert.equal(healthHead.status, 200);
   assert.equal(healthHead.headers.get('cache-control'), 'no-store');
