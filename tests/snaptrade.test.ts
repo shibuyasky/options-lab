@@ -3,7 +3,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import type {PoolClient} from 'pg';
-import {BrokerUnavailable,brokerUserId,connectBroker,credentials,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
+import {BrokerUnavailable,brokerUserId,connectBroker,credentials,listBrokers,normalizePosition,readPortfolio,snaptradeClient,logBrokerError,syncBroker} from '../src/services/snaptrade.ts';
+import {EventEmitter} from 'node:events';
+import {createDatabasePool} from '../src/db.ts';
 
 const connections={listBrokerageAuthorizations:async()=>({data:[]})};
 
@@ -365,4 +367,34 @@ test('real SnaptradeError shape (status + responseBody) keeps code for stale rec
  const failing={connections,accountInformation:{listAllUserAccounts:async()=>{throw sdkError(500,{detail:'secret-ish detail',code:'5000'});}}} as unknown as ReturnType<typeof snaptradeClient>;
  await assert.rejects(syncBroker(c,'tenant-a',failing),(e:unknown)=>e instanceof BrokerUnavailable &&
   e.message==='SnapTrade request failed (HTTP 500 · code 5000)' && !e.message.includes('secret-ish'));
+});
+
+test('a sync already holding the lock fails fast, and listing brokers shows stored data instead',async t=>{
+ const env={...process.env};
+ t.after(()=>{process.env=env;});
+ process.env.SNAPTRADE_CLIENT_ID='id';process.env.SNAPTRADE_CONSUMER_KEY='key';process.env.BROKER_ENCRYPTION_KEY='ab'.repeat(32);
+ const sql:string[]=[];
+ const c={query:async(text:string)=>{
+  sql.push(text);
+  if(text.includes('pg_try_advisory_xact_lock'))return {rows:[{locked:false}]};
+  return {rows:text.includes('EXISTS')?[{registered:true}]:[]};
+ }} as unknown as PoolClient;
+ let calls=0;
+ const client=new Proxy({},{get:()=>{calls++;return {};}}) as ReturnType<typeof snaptradeClient>;
+ await assert.rejects(syncBroker(c,'tenant-a',client),(e:unknown)=>e instanceof BrokerUnavailable&&/already running/.test((e as Error).message));
+ assert.equal(calls,0,'no SnapTrade call without the lock');
+ assert.ok(!sql.some(text=>text.includes('pg_advisory_xact_lock(')),'never waits on the lock');
+ const listed=await listBrokers(c,'tenant-a');
+ assert.deepEqual(listed.authorizations,[]);
+ assert.equal(listed.syncAvailable,true);
+});
+test('app queries are bounded and a connection lost mid-transaction does not crash the process',()=>{
+ const app=createDatabasePool('APP_DATABASE_URL','postgres://u@localhost/db'), auth=createDatabasePool('AUTH_DATABASE_URL','postgres://u@localhost/db');
+ assert.equal(app.options.max,10);assert.equal(app.options.query_timeout,15000);
+ assert.equal(auth.options.max,3);assert.equal(auth.options.query_timeout,5000);
+ const checkedOut=new EventEmitter();
+ const errors=console.error; console.error=()=>{};
+ try { app.emit('connect',checkedOut); assert.doesNotThrow(()=>checkedOut.emit('error',Error('Connection terminated unexpectedly'))); }
+ finally { console.error=errors; }
+ void app.end(); void auth.end();
 });

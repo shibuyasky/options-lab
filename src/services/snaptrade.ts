@@ -95,8 +95,10 @@ export async function snaptradeReady() {
   return Array.isArray(data);
 }
 export function brokerUserId(tenantId:string) {return 'ol_'+hash(tenantId);}
+/** Takes this workspace's sync lock or fails at once. Waiting would hold a pooled connection per waiter and starve other requests. */
 export async function lockBrokerSync(c:PoolClient,tenantId:string) {
-  await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',['snaptrade:'+tenantId]);
+  const {rows}=await c.query('SELECT pg_try_advisory_xact_lock(hashtextextended($1,0)) AS locked',['snaptrade:'+tenantId]);
+  if(rows?.[0]?.locked===false) throw new BrokerUnavailable('A brokerage sync is already running. Try again shortly.');
 }
 // Accounts keep their SnapTrade user in user_broker_connections; the owner's Auth0 workspace uses broker_users.
 const savedUser=`SELECT user_id,secret FROM broker_users WHERE tenant_id=$1 UNION ALL
@@ -216,7 +218,8 @@ export async function listBrokers(c:PoolClient,tenantId:string) {
     ...(await readPortfolio(c,tenantId))});
   if(!process.env.SNAPTRADE_CLIENT_ID || !process.env.SNAPTRADE_CONSUMER_KEY || !configuredEncryptionKey()) return stored();
   const client=snaptradeClient();
-  await lockBrokerSync(c,tenantId);
+  // A sync in progress owns the lock; show what is stored rather than an error.
+  try {await lockBrokerSync(c,tenantId);} catch(error) {if(error instanceof BrokerUnavailable) return stored(); throw error;}
   const auth=await credentials(c,tenantId,false,client);
   if(!auth) return stored();
   let authorizations;
