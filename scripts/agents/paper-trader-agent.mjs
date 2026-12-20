@@ -222,6 +222,20 @@ async function batch(page,result,canTrade) {
     assert.ok((await drawer.innerText()).includes(r.expiration));
     assert.ok((await drawer.locator('h2').innerText()).includes(usd(r.strike)));
     assert.equal(await paperCash(page),cash);
+    // QA-06: the rendered Portfolio Impact numbers, recomputed here. Valid because no other option is open at this point.
+    const shownRows=Object.fromEntries(await drawer.locator('.impact-stress .review-metrics > div').evaluateAll(list=>
+      list.map(d=>[d.querySelector('dt').textContent,d.querySelector('dd').textContent])));
+    const value=label=>{assert.ok(shownRows[label],'missing '+label);return amount(shownRows[label].split(' (')[0].replace('%','').replace('−','-'));};
+    const near=(label,expected)=>assert.ok(Math.abs(value(label)-expected)<.0051,label+' shows '+shownRows[label]+', expected '+expected);
+    const stress=drop=>{const price=r.spot*(1-drop);
+      return 100*(r.bid-(call?Math.max(0,price-r.strike)+r.spot*drop:Math.max(0,r.strike-price)));};
+    const term=100*r.bid/(call?r.spot:r.strike);
+    near('Holding-period return',term);
+    near('30-day pace',term*30/days);
+    near(r.ticker+' after assignment',call?0:100*100*r.spot/net);
+    near('All put assignments',call?0:100*r.strike);
+    near('−10% '+r.ticker,stress(.1));
+    near('−20% '+r.ticker,stress(.2));
     await drawer.getByRole('button',{name:'Confirm paper trade'}).click();
     await tab(page,'finder');
     const id='P-'+(result.fills.length+1);
@@ -285,6 +299,34 @@ async function batch(page,result,canTrade) {
 }
 
 // Local only: the installed browser clock jumps past the 2-minute quote life, so every open trade raises a Stale quote alert.
+// QA-05: three alerts injected through the app's own ledger render in priority order.
+async function attentionOrder(page) {
+  await tab(page,'paper');
+  await page.evaluate(async()=>{
+    const {createPaperLedger} = await import('/paperLedger.js');
+    const {setupManagement,markTrade} = await import('/paperManagement.js');
+    const {previewChain} = await import('/components/chainData.js');
+    const chain = previewChain('ORDER',null,100,Date.now());
+    const rows = chain.puts.filter(r=>r.strike<96 && r.bid>0).slice(-3);
+    const paper = createPaperLedger(100000);
+    for (const [i,row] of rows.entries())
+      if (!paper.record({...row,id:'order'+i,ticker:'ORDER',source:'simulated',provider:chain.provider,spot:100,asOf:chain.asOf,retrievedAt:chain.retrievedAt})) throw Error('Seed rejected');
+    paper.snapshot().markMarket(chain);
+    const {trades} = paper.snapshot();
+    for (const t of trades) markTrade(t,rows.find(r=>r.strike===t.strike),chain);
+    const [profit,stale,expired] = trades;
+    profit.profit = true;
+    profit.bid = profit.mark*3;
+    stale.markUntil = 0;
+    expired.expiration = '2020-01-03';
+    paper.render = ()=>{};
+    setupManagement(paper,async()=>({quotes:[]}),()=>true,()=>{},()=>{}).refresh();
+  });
+  const texts=await page.locator('#paper-attention article').allTextContents();
+  assert.equal(texts.length,3);
+  for(const [i,reason] of [/Expired/,/Stale quote/,/50% profit target/].entries())assert.match(texts[i],reason,'alert '+(i+1));
+}
+
 async function faultChecks(page) {
   await tab(page,'paper');
   const expected = await page.evaluate(async()=>{
@@ -719,6 +761,7 @@ async function audit(browser,width) {
       result.dividend=true;
     });
     if(local)await step('Paper quote parity, $66 drift, rollback and expiry',()=>faultChecks(page));
+    if(local)await step('Needs Attention order',()=>attentionOrder(page));
     if(!result.fills.length)idea('Paper lifecycle','No eligible fills to reconcile with Journal or management rules.',
       'Keep a paper trade ID across screening, fill, alerts and the Trade Journal.',1);
     console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',result.eligible,'practice eligible',result.fills.length,'fills');
