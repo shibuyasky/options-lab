@@ -73,7 +73,8 @@ const api=(route,q)=>{
         ...(figr ? [{kind:'stock',ticker:'FIGR',currency:'USD',quantity:200,averageCost:25,marketValue:5438}] : []),
         ...(figr?.short ? [{kind:'option',ticker:'FIGR',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:29,expiration:dates[0],averageCost:1.2,marketValue:-100}] : []),
         ...(dayChange == null ? [] : [{kind:'option',ticker:'NVDA',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:65,expiration:dates[1],marketValue:-100,averageCost:1}])],
-      balances:[{currency:'USD',netValue:6641.68,cash:10000,buyingPower:10000}]},
+      // The accounts add up to netLiquidity, so a header total unrelated to its accounts fails the vault check.
+      balances:[{currency:'USD',netValue:netLiquidity-2820,cash:10000,buyingPower:10000}]},
       // A separate account holds the short put so it does not consume the fixture account's cash-secured capacity.
       {account_id:'shock',synced_at:syncedAt,account:{id:'shock',name:'Shock USD'},
       positions:[{kind:'option',ticker:'AMD',currency:'USD',quantity:-1,averageCost:2.4,marketValue:-180,strike:52,multiplier:100,putCall:'PUT',expiration:dates[1]}],
@@ -774,7 +775,10 @@ try{
   await until("document.querySelector('#csp-workspace .ticker-chip')?.textContent==='FIGR ×'");
   assert.equal(await evaluate("document.querySelector('#csp-workspace [data-filter=maxDelta]').value"),'0.4');
   const accountLabels=await evaluate("Array.from(document.querySelectorAll('#csp-workspace [data-scan=account] option'),o=>o.textContent)");
-  assert.deepEqual(accountLabels,['All Synced Accounts — Net $7,315.50 · Cash $13,000.00 · 1 CC-ready','Test USD (••8855) — Net $6,641.68 · Cash $10,000.00 · 1 CC-ready','Shock USD — Net $2,820.00 · Cash $3,000.00']);
+  assert.deepEqual(accountLabels,['All Synced Accounts — Net $7,315.50 · Cash $13,000.00 · 1 CC-ready','Test USD (••8855) — Net $4,495.50 · Cash $10,000.00 · 1 CC-ready','Shock USD — Net $2,820.00 · Cash $3,000.00']);
+  const nets=accountLabels.map(l=>Number(l.match(/Net \$([\d,.]+)/)[1].replace(/,/g,'')));
+  assert.equal(Math.round(nets.slice(1).reduce((a,b)=>a+b,0)*100),Math.round(nets[0]*100),'vault total equals the sum of its accounts');
+  assert.equal(await evaluate("document.querySelector('#account-net').textContent"),accountLabels[0].match(/Net (\$[\d,.]+)/)[1],'header net matches All Synced Accounts');
   await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");
   await until("document.querySelector('#csp-workspace .scan-card h3')?.textContent.startsWith('FIGR')");
   await evaluate("[...document.querySelectorAll('#csp-workspace .scan-pills button')].find(b=>b.textContent.startsWith('Conservative')).click()");
