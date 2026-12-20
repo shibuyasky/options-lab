@@ -136,7 +136,7 @@ const api=(route,q)=>{
           return {symbol:kind+strike+expiration,kind,strike,expiration,bid,ask:Math.round((bid+Math.max(.02,bid*(figr.thin?.4:.04)))*100)/100,iv,delta,deltaSource:'estimated_bs',multiplier:100,volume:strike%2?3:null,openInterest:figr.thin?2:120,quoteAt:null};});
         return {symbol:'FIGR',provider:'Yahoo',dataSource:'delayed',marketState:'open',asOf:at,retrievedAt:at,spot,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),calls:side('CALL'),puts:side('PUT')};
       }
-      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
+      return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,deltaSource:'reported',expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
     case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[...(figr?.short?[{
       id:'short',accountId:'fixture',account:{name:'Test USD',number:'****8855'},ticker:'FIGR',currency:'USD',status:'call_open',netPremium:120,capital:5000,
@@ -1415,6 +1415,31 @@ try{
   await renderCheck('Covered Call WAIT');
   await evaluate("localStorage.removeItem('options-lab.cc-alerts.owner');sessionStorage.removeItem('options-lab.cc-toast')");
   dayChange=undefined;
+  report.checks.push(step);
+  step='Radar contract keeps its identity through Full chain and fills in Paper';
+  {
+    // QA-02: the contract picked in Radar is the one shown in the chain and the one Paper fills.
+    const ui=context.pages()[0], review=ui.locator('dialog.contract-review[open]');
+    await evaluate("document.querySelector('#mode-paper').click();document.querySelector('#paper-source').value='reported';document.querySelector('#paper-source').dispatchEvent(new Event('change'));location.hash='#finder'");
+    await until("document.querySelector('#stack-tab-finder').getAttribute('aria-pressed')==='true'");
+    await evaluate("{document.querySelector('#wheel-radar').open=true;const f=document.querySelector('#wheel-radar-form');f.elements.tickers.value='NVDA';f.requestSubmit()}");
+    const pick=ui.locator('#wheel-radar-results button[data-ticket]').first();
+    await pick.waitFor({timeout:6000});
+    const chosen=JSON.parse(await pick.getAttribute('data-ticket'));
+    assert.deepEqual([chosen.ticker,chosen.kind,chosen.source],['NVDA','PUT','live'],'reported quote, not the model');
+    await pick.click({timeout:3000});
+    await review.getByRole('button',{name:'Full chain',exact:true}).click({timeout:3000});
+    await until("document.querySelector('#lab-stack-chain').getAttribute('aria-pressed')==='true' && document.querySelectorAll('#lab-legs .lab-leg').length===1");
+    const leg=await evaluate("Object.fromEntries([...document.querySelectorAll('#lab-legs [data-field]')].map(i=>[i.dataset.field,i.value]))");
+    assert.deepEqual([await evaluate("document.querySelector('#lab-symbol-label').textContent"),leg.side,leg.kind,leg.expiration,Number(leg.strike),Number(leg.limit)],
+      [chosen.ticker,'sell',chosen.kind,chosen.expiration,chosen.strike,chosen.bid],'the chain shows the Radar contract');
+    await ui.locator('#selected-contract').click({timeout:3000});
+    const ticketText=await review.innerText();
+    for(const part of [chosen.ticker,chosen.expiration,'$'+chosen.strike.toFixed(2),chosen.provider])assert.ok(ticketText.includes(part),'ticket keeps '+part);
+    await review.getByRole('button',{name:'Confirm paper trade'}).click({timeout:3000});
+    const saved=[chosen.ticker,chosen.kind,chosen.expiration,'$'+chosen.strike.toFixed(2)].join(' · ');
+    await until("[...document.querySelectorAll('#paper-management [data-trade] > summary')].some(s=>s.textContent.includes("+JSON.stringify(saved)+"))");
+  }
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);
   step='Research Autopilot changes target and calculates account capacity';

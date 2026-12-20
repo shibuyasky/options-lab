@@ -162,6 +162,12 @@ async function batch(page,result,canTrade) {
     assert.equal(amount(await page.locator('#account-net').innerText()),net);
     account.power=cash-reserved;
     account.holdings=await holdings(page);
+    // QA-01: the exposure bar's text and meter agree with the summary it is drawn from.
+    const risk=(equity+reserved)/net, bar=page.locator('#paper-attention');
+    const shown=Number((await bar.innerText()).match(/Portfolio risk ([\d.]+)%/)?.[1]);
+    assert.ok(Math.abs(shown-risk*100)<.05,'Exposure text reconciles: '+shown+'% vs '+(risk*100).toFixed(2)+'%');
+    const meter=await bar.locator('meter[aria-label="Portfolio risk"]').evaluate(m=>m.value);
+    assert.ok(Math.abs(meter-Math.min(1,risk))<1e-3,'Exposure bar matches its text');
   }
   result.eligible=0;
   for (const kind of ['PUT','CALL']) {
