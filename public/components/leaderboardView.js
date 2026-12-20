@@ -17,12 +17,12 @@ const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Clo
   iv_pct:'IV %',open_interest:'OI',wheel_score:'Wheel Score'};
 const outcomeColumns=[['rank_index'],['ticker','stock_price'],['strike','expiration_date'],['entry_mark','exit_mark'],['decay_pct'],
   ['realized_profit_per_contract'],['realized_roc_pct','realized_annualized_yield_pct'],['otm_pct','delta'],['outcome_status']];
-const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_theta_decay:['Theta Decay · Won','teal'],
-  won_called_away:['Called Away','muted'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
+const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_called_away:['Called Away · Max Profit','teal'],
+  won_theta_decay:['Theta Decay · Won','teal'],carried_over:['Carried Over · Open','amber'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
 const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
   minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
 const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.40',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
-const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20};
+const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20,winnersOnly:'true'};
 const settledFilters=['minStockPrice','maxStockPrice','minStrike','maxStrike','search'];
 const shortDate=value=>new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const pct=x=>x==null?'—':x.toFixed(2)+'%';
@@ -63,7 +63,10 @@ function openDetail(r,account,chartOnly,stage){
     const breakeven=(put?r.strike:basis??r.stock_price)-r.mark_price;
     dialog.append(node('p','Strike '+money(r.strike)+' · Breakeven '+money(breakeven)+' at mark'+
       (put?'':basis!=null?' using Paper basis':' assuming purchase at snapshot spot')));
-    chart=createTradingChart({fetchBars:fetchChart,strikes:()=>[{price:r.strike,title:'Strike'},{price:breakeven,title:'Breakeven'}]});
+    // A finished week also shows the stock's high and low while the contract was open.
+    const range=r.week_high_price!=null && r.week_low_price!=null ? [{price:+r.week_high_price,title:'Week high'},{price:+r.week_low_price,title:'Week low'}] : [];
+    chart=createTradingChart({fetchBars:fetchChart,strikes:()=>[{price:r.strike,title:'Strike'},{price:breakeven,title:'Breakeven'},...range]});
+    if(range.length) dialog.append(node('p','Range while open '+money(r.week_low_price)+' – '+money(r.week_high_price)));
     dialog.append(chart.root);
   } else {
     const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,score:r.wheel_score,
@@ -170,19 +173,22 @@ function outcomeRow(r,account,scan){
   cell(part('strike',money(r.strike)+(r.strategy==='csp'?' Put':' Call')),part('expiration_date',shortDate(r.expiration_date)));
   // One line per pair: entry and exit stay separately sortable.
   cell(part('entry_mark',money(r.entry_mark),'',r.reason_summary),part('exit_mark','→ '+money(r.exit_mark),'',r.reason_summary));
-  cell(part('decay_pct',r.decay_pct>=100?'100% Decay':r.decay_pct==null?'—':-Math.round(r.decay_pct)+'% Decay','lb-tag up'));
-  cell(part('realized_profit_per_contract',r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),tone(r.realized_profit_per_contract)));
+  const open=r.outcome_status==='carried_over';
+  cell(part('decay_pct',r.decay_pct==null?'—':Math.round(r.decay_pct)+'% Decay','lb-tag '+(r.decay_pct>0?'up':'down'),
+    open?'Value lost so far, at the week-end mark':''));
+  cell(part('realized_profit_per_contract',r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),tone(r.realized_profit_per_contract),
+    open?'Still open: settles at expiration':r.outcome_status==='won_called_away'?'Premium plus the shares’ gain to the strike':''));
   cell(part('realized_roc_pct',signed(r.realized_roc_pct),tone(r.realized_roc_pct)),
     part('realized_annualized_yield_pct',pct(r.realized_annualized_yield_pct),'','Simple annualization of a few days. Not a forecast.'));
   cell(part('otm_pct',pct(r.otm_pct),'','Distance from the stock price to the strike at entry'),
     part('delta',(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(2)));
   const [label,cls]=outcomes[r.outcome_status];
   cell(part('outcome_status',label,'lb-tag '+cls));
-  const open=button('Chart',chart,'lb-review');
-  open.setAttribute('aria-label','Chart '+r.ticker);
+  const view=button('Chart',chart,'lb-review');
+  view.setAttribute('aria-label','Chart '+r.ticker);
   const current=button('Scan Current',()=>scan(r.ticker,r.strategy==='csp'?'PUT':'CALL'),'lb-scan');
   current.setAttribute('aria-label','Scan current '+r.ticker+' contracts');
-  cell(box('lb-line',open,current));
+  cell(box('lb-line',view,current));
   return tr;
 }
 
@@ -216,7 +222,7 @@ export function setupLeaderboard(root,account,stage,scan){
   function openWeek(week){
     const next=archive.find(w=>w.week_start===week) ?? archive[0];
     const reset=(next?.snapshot_mode==='settled')===settled?{}:
-      Object.fromEntries(['sortBy','sortDir',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
+      Object.fromEntries(['sortBy','sortDir','winnersOnly',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
     update({...reset,week:next?.current?'':week});
   }
   const weeks=select('Week',[],openWeek);
@@ -258,7 +264,14 @@ export function setupLeaderboard(root,account,stage,scan){
   const arrow=button('',()=>update({sortDir:direction()}));
   arrow.setAttribute('aria-label','Reverse sort direction');
   const caption=node('strong');
-  const toolbar=box('lb-line lb-toolbar',caption,'Sort by',sort,arrow);
+  const shown=box('lb-line segmented lb-shown');
+  shown.dataset.settledOnly='';
+  for(const [key,title] of [['true','Winners Only'],['false','Show All Tracked']]){
+    const b=button(title,()=>update({winnersOnly:key}));
+    b.dataset.winners=key;
+    shown.append(b);
+  }
+  const toolbar=box('lb-line lb-toolbar',caption,shown,'Sort by',sort,arrow);
   const table=node('table'), head=table.createTHead().insertRow(), body=table.createTBody();
   function layout(){
     root.dataset.mode=settled?'settled':'active';
@@ -274,7 +287,7 @@ export function setupLeaderboard(root,account,stage,scan){
       head.append(th);
     }
     head.append(node('th','Action'));
-    note.textContent=settled?'Finished week, priced at real closing prices. Only winning contracts are listed, so judge the week by its win rate. Past results do not predict the next week.':
+    note.textContent=settled?'Finished week, priced at real closing prices. Winners are listed by default; Show All Tracked adds losses and contracts still open. Past results do not predict the next week.':
       'Market research at midpoint. Rankings ignore personal holdings. Yield is annualized without compounding. ER dates may be estimates. Unknown dates (—) stay visible.';
   }
   layout();
@@ -290,6 +303,7 @@ export function setupLeaderboard(root,account,stage,scan){
     }
     for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
     for(const b of strategy.children) b.setAttribute('aria-pressed',String(value('strategy')===b.dataset.strategy));
+    for(const b of shown.children) b.setAttribute('aria-pressed',String(value('winnersOnly')===b.dataset.winners));
     sort.value=value('sortBy');
     arrow.textContent=value('sortDir')==='asc'?'↑':'↓';
     for(const b of head.querySelectorAll('button')){
@@ -312,10 +326,12 @@ export function setupLeaderboard(root,account,stage,scan){
     }));
     const stats=settled?s.summary_stats_json:null, share=x=>x==null?'—':(Math.round(x*10)/10)+'%';
     scorecard.replaceChildren(...(stats?[
-      ['Weekly Win Rate',share(stats.winRatePct),'Winners ÷ all '+stats.trackedCount+' contracts tracked, losers included. A called-away covered call is not counted as a win.',stats.winnersCount+' of '+stats.trackedCount+' tracked'],
-      ['Winning Contracts',String(stats.winnersCount),'The top '+s.total_contracts+' by realized ROC are kept in the archive.','Top '+s.total_contracts+' listed'],
+      ['Weekly Win Rate',share(stats.winRatePct),'Winners ÷ settled contracts, losses included. Contracts still open are left out until they expire.',
+        stats.winnersCount+'/'+(stats.settledCount??stats.trackedCount)+' settled'+(stats.carriedOverCount?' · '+stats.carriedOverCount+' carried over':'')],
+      ['Winning Contracts',String(stats.winnersCount),'Expired out of the money, or a covered call assigned at or above its entry price. The archive keeps the top 50 winners and the largest losses.',
+        (stats.expiredOtmWins??stats.winnersCount)+' expired OTM · '+(stats.calledAwayWins??0)+' called away'],
       ['Avg Time Decay Captured',share(stats.avgDecayPct),'Average over winning contracts only.','Winners only'],
-      ['Top Realized ROC',signed(stats.topRealizedYieldPct),'Best single contract, for the week.','All tracked: '+signed(stats.avgRealizedRocPct)+' avg'],
+      ['Top Realized ROC',signed(stats.topRealizedYieldPct),'Best single contract. The average covers every settled contract, losses included.','All settled: '+signed(stats.avgRealizedRocPct)+' avg'],
     ]:[]).map(([label,text,title,sub])=>{const el=box('',label,node('strong',text),node('small',sub));el.title=title;return el;}));
     pulse.replaceChildren();
     for(const [key,name] of [['sp500','S&P 500'],['nasdaq','Nasdaq'],['vix','VIX']]){
@@ -335,7 +351,7 @@ export function setupLeaderboard(root,account,stage,scan){
       stamp.append(node('span',s.data_source,s.status==='sample'?'lb-tag warn':'lb-tag'),
         'Last refreshed '+time+' ET'+(s.status.startsWith('partial')?' · Partial scan':'')+(s.status.includes('mixed')?' · Mixed feeds':''));
     }
-    caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+(settled?' winners':' contracts');
+    caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+(settled && value('winnersOnly')!=='false'?' winners':' contracts');
     const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
     const prepare=current && s.status!=='sample' ? stage : null;
     body.replaceChildren(...rows.map(r=>settled?outcomeRow(r,account,scan):row(r,account,prepare)));
@@ -359,7 +375,7 @@ export function setupLeaderboard(root,account,stage,scan){
     link('Next',page+1);
     const size=select('Per page',[[20,'20'],[50,'50']],pageSize=>update({pageSize}));
     size.value=pageSize;
-    footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+(settled?' winning contracts':' ranked contracts')),controls,'Per page',size);
+    footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+(!settled?' ranked contracts':value('winnersOnly')==='false'?' tracked contracts':' winning contracts')),controls,'Per page',size);
     root.dataset.page=page;
     root.dataset.source=s?.data_source??'';
     root.dataset.strategy=s?.strategy??'';

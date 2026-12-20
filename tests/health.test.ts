@@ -21,11 +21,11 @@ test('health checks coalesce concurrent requests, report readiness, and refresh 
       if (!snaptradeUp) throw Error('remote broker account secret');
       return true;
     },
-  }, () => time);
+  }, () => time, async () => ({status: 'ok'}));
   const first = health();
   assert.equal(health(), first);
   assert.deepEqual(await first, {status: 'ok', core: {demo: true, live: true},
-    checks: {database: 'ok', rls: 'ok', encryption: 'ok', marketFeed: 'configured', snaptrade: 'ok'}});
+    checks: {database: 'ok', rls: 'ok', encryption: 'ok', marketFeed: 'configured', snaptrade: 'ok'}, leaderboardSettlement: {status: 'ok'}});
   databaseUp = snaptradeUp = false;
   time = 9_999;
   assert.equal(health(), first);
@@ -33,6 +33,7 @@ test('health checks coalesce concurrent requests, report readiness, and refresh 
   assert.deepEqual(await health(), {
     status: 'degraded', core: {demo: true, live: false},
     checks: {database: 'failed', rls: 'failed', encryption: 'ok', marketFeed: 'configured', snaptrade: 'failed'},
+    leaderboardSettlement: {status: 'ok'},
   });
   assert.equal(requests, 2);
 });

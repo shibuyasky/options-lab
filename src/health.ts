@@ -4,6 +4,7 @@ import {appPool, databaseConnectionString} from './db.ts';
 import {brokerEncryptionReady, snaptradeConfigured, snaptradeReady} from './services/snaptrade.ts';
 import {createOptionChainProvider} from './services/optionChainProvider.ts';
 import {tradierKey} from './services/marketDataFeeds.ts';
+import {settlementStatus} from './services/leaderboardStore.ts';
 
 async function healthQuery(pool: Pool, text: string, values: string[] = []) {
   const query = {text, values, query_timeout: 4_000};
@@ -130,15 +131,18 @@ export function createHealthCheck({
   rls = () => databasesConfigured() ? rlsReady() : 'unconfigured',
   encryption = () => process.env.BROKER_ENCRYPTION_KEY?.trim() ? brokerEncryptionReady() : 'unconfigured',
   marketFeed = marketFeedState, snaptrade = () => snaptradeConfigured() ? snaptradeReady() : 'unconfigured',
-}: Partial<Checks> = {}, now = () => performance.now()) {
+}: Partial<Checks> = {}, now = () => performance.now(),
+  leaderboard: () => Promise<{status: string}> = async () => databasesConfigured() ? settlementStatus() : {status: 'unconfigured'}) {
   async function runChecks() {
-    const [databaseStatus, rlsStatus, encryptionStatus, marketFeedStatus, snaptradeStatus] = await Promise.all([
+    const [databaseStatus, rlsStatus, encryptionStatus, marketFeedStatus, snaptradeStatus, leaderboardSettlement] = await Promise.all([
       runProbe(database), runProbe(rls), runProbe(encryption), runProbe(marketFeed), runProbe(snaptrade),
+      // Weekly archive jobs. Reported beside the checks; a late settlement does not degrade the site.
+      leaderboard().catch(() => ({status: 'unavailable'})),
     ]);
     const checks = {database: databaseStatus, rls: rlsStatus, encryption: encryptionStatus, marketFeed: marketFeedStatus, snaptrade: snaptradeStatus};
     const core = {demo: true, live: databaseStatus === 'ok' && rlsStatus === 'ok'};
     const status = core.live && !Object.values(checks).includes('failed') ? 'ok' : 'degraded';
-    return {status, core, checks};
+    return {status, core, checks, leaderboardSettlement};
   }
 
   // Coalesce concurrent checks and bound dependency traffic from unauthenticated probes.

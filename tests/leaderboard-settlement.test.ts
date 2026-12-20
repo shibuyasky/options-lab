@@ -6,13 +6,14 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import handler from '../api/[...route].ts';
+import {createHealthCheck} from '../src/health.ts';
 import {universe} from '../src/config/leaderboardUniverse.ts';
 import {activeWeek,evaluateContract,queryEntries,settledSorts,weekEnd} from '../src/services/leaderboardEngine.ts';
 import type {Row,Strategy} from '../src/services/leaderboardEngine.ts';
 import {sampleSnapshots} from '../src/services/leaderboardRefresh.ts';
-import {backfillWeek,settleFinishedWeeks,settleRow,settled,summarize} from '../src/services/leaderboardSettlement.ts';
+import {backfillWeek,earningsCalendar,settleFinishedWeeks,settleRow,settled,summarize} from '../src/services/leaderboardSettlement.ts';
 import type {Bar} from '../src/services/leaderboardSettlement.ts';
-import {pageFrom,refileLateCaptures,saveSettled,saveSnapshots} from '../src/services/leaderboardStore.ts';
+import {pageFrom,refileLateCaptures,saveSettled,saveSnapshots,settlementStatus} from '../src/services/leaderboardStore.ts';
 import type {Snapshot} from '../src/services/leaderboardStore.ts';
 
 const week='2026-12-14', friday='2026-12-18', monday=Date.parse('2026-12-14T15:00Z');
@@ -43,36 +44,47 @@ test('short puts: at or above the strike wins all premium, below it is a loss',(
   assert.equal(queryEntries([lost],new URLSearchParams(),true).rows.length,0);
   assert.equal(queryEntries([lost],new URLSearchParams('winnersOnly=false'),true).rows.length,1);
 });
-test('covered calls: expiring worthless wins, called away is not a decay win',()=>{
-  assert.equal(settleRow(opened('cc',110,friday),friday,110).outcome_status,'won_expired_otm');
-  const away=settleRow(opened('cc',110,friday),friday,111);
-  assert.deepEqual([away.outcome_status,away.is_winner,away.exit_mark],['won_called_away',false,1]);
-  near(away.realized_roc_pct,1);
+test('covered calls (LB-calls): worthless or assigned at or above entry is a win, assigned below entry is a loss',()=>{
+  const kept=settleRow(opened('cc',110,friday),friday,110);
+  assert.deepEqual([kept.outcome_status,kept.is_winner,kept.decay_pct],['won_expired_otm',true,100]);
+  const away=settleRow(opened('cc',110,friday),friday,115);
+  assert.deepEqual([away.outcome_status,away.is_winner,away.exit_mark,away.decay_pct],['won_called_away',true,5,100]);
+  near(away.realized_profit_per_contract,(2+110-100)*100); // premium plus the shares' gain to the strike
+  near(away.realized_roc_pct,12);
+  const below={...opened('cc',110,friday),strike:95}; // stock 100: the strike sits below the entry price
+  const lost=settleRow(below,friday,99);
+  assert.deepEqual([lost.outcome_status,lost.is_winner],['assigned_or_loss',false]);
+  assert.equal(queryEntries([kept,away,lost],new URLSearchParams(),true).rows.length,2);
+  assert.equal(queryEntries([kept,away,lost],new URLSearchParams('winnersOnly=false'),true).rows.length,3);
 });
-test('contracts that outlive the week need 25% decay while out of the money',()=>{
+test('contracts that outlive the week carry over with their week-end mark and stay out of the win rate',()=>{
   const r=opened('csp',90,'2027-01-08');
-  const won=settleRow(r,friday,104,.5);
-  assert.deepEqual([won.outcome_status,won.is_winner,won.decay_pct],['won_theta_decay',true,75]);
-  near(won.realized_profit_per_contract,150);
-  assert.equal(settleRow(r,friday,104,1.5).is_winner,true);
-  assert.deepEqual([1.51,2.4].map(mark=>settleRow(r,friday,104,mark).outcome_status),['pending','assigned_or_loss']);
-  assert.equal(settleRow(r,friday,89,.5).outcome_status,'assigned_or_loss');
-  for(const unknown of [settleRow(r,friday,104,null),settleRow(r,friday,null,1)]) assert.equal(unknown.exit_mark,undefined);
+  const open=settleRow(r,friday,104,.5,{high:106,low:97});
+  assert.deepEqual([open.outcome_status,open.is_winner,open.exit_mark,open.decay_pct,open.realized_roc_pct,open.week_low_price],['carried_over',false,.5,75,null,97]);
+  const stats=summarize([open,settleRow(opened('csp',90,friday),friday,95),settleRow(opened('csp',90,friday),friday,80)]);
+  assert.deepEqual([stats.trackedCount,stats.settledCount,stats.carriedOverCount,stats.winnersCount,stats.lossesCount,stats.winRatePct],[3,2,1,1,1,50]);
+  const later=settleRow(open,'2027-01-08',88);
+  assert.deepEqual([later.outcome_status,later.settled_in_week,later.exit_mark],['assigned_or_loss','2027-01-04',2]);
+  assert.equal(settleRow(r,friday,null).outcome_status,'pending');
 });
 const head={week_start:week,week_label:'Week of Dec 14, 2026',strategy:'csp' as const,refreshed_at:new Date(monday).toISOString(),
   market_context_json:{sp500:1,sp500Pct:0,nasdaq:1,nasdaqPct:0,vix:1,vixPct:0},universe_count:1,data_source:'Tradier' as const,status:'ready'};
 const scored=[...Array.from({length:80},(_,i)=>settleRow(opened('csp',90,friday,1+i/100),friday,95)),
   ...Array.from({length:20},()=>settleRow(opened('csp',90,friday),friday,80))];
-test('pruning keeps the best 50 winners and totals for every tracked contract',()=>{
+test('pruning keeps the best 50 winners and the largest losses, 75 rows, after nothing is carried over',()=>{
   const s=settled(head,scored,'live_tracked',monday), stats=s.summary_stats_json!;
-  assert.equal(s.rows.length,50);
-  assert.ok(s.rows.every((r,i)=>r.is_winner && r.rank_index===i+1 && (!i || r.realized_roc_pct!<=s.rows[i-1].realized_roc_pct!)));
-  assert.deepEqual([stats.trackedCount,stats.winnersCount,stats.winRatePct,stats.pureThetaWins,stats.avgDecayPct],[100,80,80,80,100]);
+  assert.equal(s.rows.length,70);
+  assert.ok(s.rows.slice(0,50).every((r,i)=>r.is_winner && r.rank_index===i+1 && (!i || r.realized_roc_pct!<=s.rows[i-1].realized_roc_pct!)));
+  assert.ok(s.rows.slice(50).every(r=>r.outcome_status==='assigned_or_loss'));
+  assert.equal(settled(head,[...scored,...scored],'live_tracked',monday).rows.length,75);
+  assert.deepEqual([stats.trackedCount,stats.winnersCount,stats.winRatePct,stats.expiredOtmWins,stats.avgDecayPct],[100,80,80,80,100]);
+  const open=settled(head,[...scored,settleRow(opened('csp',90,'2027-01-08'),friday,95,1)],'live_tracked',monday);
+  assert.equal(open.rows.length,101,'nothing is pruned while a contract is open');
   near(stats.topRealizedYieldPct,s.rows[0].realized_roc_pct!);
   assert.equal(summarize([]).winRatePct,null);
 });
 test('settled queries sort every outcome column both ways and page by 20',()=>{
-  const rows=settled(head,scored,'live_tracked',monday).rows.map(r=>({...r,exit_stock_price:60+r.rank_index}));
+  const rows=settled(head,scored,'live_tracked',monday).rows.filter(r=>r.is_winner).map(r=>({...r,exit_stock_price:60+r.rank_index}));
   for(const sortBy of settledSorts) for(const sortDir of ['asc','desc']){
     const list=queryEntries(rows,new URLSearchParams({sortBy,sortDir,pageSize:'50'}),true).rows.map(r=>(sortBy==='stock_price'?r.exit_stock_price:r[sortBy])!);
     assert.ok(list.every((v,i)=>!i || (sortDir==='asc'?v>=list[i-1]:v<=list[i-1])),sortBy+' '+sortDir);
@@ -83,18 +95,19 @@ test('settled queries sort every outcome column both ways and page by 20',()=>{
 
 const days=Array.from({length:56},(_,i)=>new Date(Date.UTC(2026,9,26+i))).filter(d=>d.getUTCDay()%6).map(d=>d.toISOString().slice(0,10));
 const bars=new Map<string,Bar[]>(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].map((ticker,i)=>[ticker,
-  days.map((date,d)=>{const open=40+i*3+Math.sin(d*1.7+i)*2;return {date,open,close:open+Math.cos(d+i)};})]));
+  days.map((date,d)=>{const open=40+i*3+Math.sin(d*1.7+i)*2, close=open+Math.cos(d+i);return {date,open,close,high:Math.max(open,close)+.5,low:Math.min(open,close)-.5};})]));
 test('December backfill settles on the real close, tags its source and never repeats or replaces a live result',()=>scratch(async file=>{
   const batch=backfillWeek(week,bars,monday);
   assert.deepEqual(batch.map(s=>s.strategy),['csp','cc']);
   for(const s of batch){
     assert.deepEqual([s.snapshot_mode,s.settlement_source,s.week_end],['settled','december_ohlc_backfill',friday]);
-    assert.ok(s.rows.length>0 && s.rows.length<=50 && s.summary_stats_json!.trackedCount>=s.summary_stats_json!.winnersCount);
-    for(const r of s.rows){
+    assert.ok(s.rows.length>0 && s.rows.length<=75 && s.summary_stats_json!.trackedCount>=s.summary_stats_json!.winnersCount);
+    for(const r of s.rows.filter(r=>r.is_winner)){
       const list=bars.get(r.ticker)!;
       assert.equal(r.entry_stock_price,list.find(b=>b.date===week)!.open);
       assert.equal(r.exit_stock_price,list.find(b=>b.date===friday)!.close);
-      assert.deepEqual([r.bid,r.ask,r.delta_source,r.expiration_date,r.outcome_status],[null,null,'estimated_bs',friday,'won_expired_otm']);
+      assert.deepEqual([r.bid,r.ask,r.delta_source,r.expiration_date,r.outcome_status],[null,null,'estimated_bs',friday,r.strategy==='csp' || r.exit_stock_price!<=r.strike ? 'won_expired_otm' : 'won_called_away']);
+      assert.ok(r.week_high_price!>=r.exit_stock_price! && r.week_low_price!<=r.exit_stock_price!);
       assert.ok(Math.abs(r.delta)<=.35 && Math.abs(r.delta)>=.1);
     }
   }
@@ -136,13 +149,25 @@ test('a tracked week settles from its first capture, including picks that later 
     return Response.json({chart:{result:[{timestamp:days,indicators:{quote:[{open:days.map(()=>close),close:days.map(()=>close)}]}}]}});
   };
   const [done]=await settleFinishedWeeks({now:after,quotes:false,fetcher,env:{},file});
-  assert.deepEqual([done.trackedCount,done.winnersCount],[3,done.total_contracts]);
+  assert.deepEqual([done.trackedCount,done.settledCount,done.carriedOverCount,done.winnersCount,done.winRatePct],[3,2,1,1,50]);
   const [saved]=await load(file);
   assert.deepEqual([saved.snapshot_mode,saved.settlement_source],['settled','live_tracked']);
   const nvda=saved.rows.find(r=>r.ticker==='NVDA')!;
   assert.deepEqual([nvda.entry_mark,nvda.exit_mark,nvda.exit_stock_price],[2,0,99]);
-  assert.ok(!saved.rows.some(r=>r.ticker==='AMD'),'a loss that left the ranking is counted, not listed');
-  assert.deepEqual(await settleFinishedWeeks({now:after,quotes:false,fetcher,env:{},file}),[]);
+  assert.equal(saved.rows.find(r=>r.ticker==='AMD')!.outcome_status,'assigned_or_loss','a loss that left the ranking still counts');
+  assert.equal(saved.rows.find(r=>r.ticker==='SPY')!.outcome_status,'carried_over');
+  assert.deepEqual(await settleFinishedWeeks({now:after,quotes:false,fetcher,env:{},file}),[],'nothing new until SPY expires');
+  // SPY expires Jan 8 above its strike: the original week's totals update and the week is pruned.
+  const january:typeof fetch=async input=>{
+    const days=['2026-12-11',friday,'2027-01-08'].map(d=>Date.parse(d+'T14:30Z')/1000);
+    const symbol=decodeURIComponent(new URL(String(input)).pathname.split('/').at(-1)!), close=symbol==='SPY'?95:prices[symbol]??20;
+    return Response.json({chart:{result:[{timestamp:days,indicators:{quote:[{open:days.map(()=>close),close:days.map(()=>close),high:days.map(()=>close+3),low:days.map(()=>close-3)}]}}]}});
+  };
+  const [jan]=await settleFinishedWeeks({now:Date.parse('2027-01-08T22:00Z'),quotes:false,fetcher:january,env:{},file});
+  assert.deepEqual([jan.week_start,jan.settledCount,jan.carriedOverCount,jan.winnersCount],[week,3,0,2]);
+  near(jan.winRatePct,200/3);
+  const spy=(await load(file))[0].rows.find(r=>r.ticker==='SPY')!;
+  assert.deepEqual([spy.outcome_status,spy.settled_in_week,spy.exit_mark,spy.week_low_price],['won_expired_otm','2027-01-04',0,92]);
 }));
 test('missing closes leave the week open',()=>scratch(async file=>{
   const {entry_mark:_,...r}=opened('csp',90,friday);
@@ -151,6 +176,53 @@ test('missing closes leave the week open',()=>scratch(async file=>{
   await assert.rejects(settleFinishedWeeks({now:Date.parse('2026-12-18T21:30Z'),quotes:false,fetcher,env:{},file}),/closes are missing/);
   assert.notEqual((await load(file))[0].snapshot_mode,'settled');
 }));
+test('holiday week: Thursday Dec 24 closes at 13:00 ET and settles that evening',()=>scratch(async file=>{
+  const xmas='2026-12-21', at=Date.parse('2026-12-21T15:00Z');
+  const {entry_mark:_,entry_stock_price:__,entry_at:___,...r}=opened('csp',90,'2026-12-24');
+  await saveSnapshots([{...head,week_start:xmas,week_label:'Week of Dec 21, 2026',refreshed_at:new Date(at).toISOString(),total_contracts:1,
+    rows:[{...r,rank_index:1}]}],at,file);
+  const days=['2026-12-18','2026-12-24'].map(d=>Date.parse(d+'T14:30Z')/1000);
+  const fetcher:typeof fetch=async()=>Response.json({chart:{result:[{timestamp:days,indicators:{quote:[{open:[99,99],close:[99,99]}]}}]}});
+  assert.deepEqual(await settleFinishedWeeks({now:Date.parse('2026-12-24T17:59Z'),quotes:false,fetcher,env:{},file}),[]);
+  const [done]=await settleFinishedWeeks({now:Date.parse('2026-12-24T21:30Z'),quotes:false,fetcher,env:{},file});
+  assert.deepEqual([done.week_start,done.winnersCount],[xmas,1]);
+  assert.equal((await load(file))[0].settlement_source,'live_tracked');
+}));
+test('health reports a missing Monday freeze and a finished week left unsettled',()=>scratch(async file=>{
+  await writeFile(file,'[]');
+  const sunday=Date.parse('2026-12-20T18:00Z'), mondayLate=Date.parse('2026-12-21T16:30Z');
+  assert.equal((await settlementStatus(sunday,file)).status,'ok','not due before the first session');
+  assert.deepEqual(await settlementStatus(mondayLate,file),{activeWeek:'2026-12-21',frozenMondayRows:0,lastSettledWeek:null,unsettledWeeks:[],status:'missing_monday_freeze'});
+  const {entry_mark:_,...r}=opened('csp',90,friday);
+  await saveSnapshots([{...head,week_start:'2026-12-21',refreshed_at:'2026-12-21T15:00:00Z',total_contracts:1,rows:[{...r,rank_index:1}]}],Date.parse('2026-12-21T15:00Z'),file);
+  assert.deepEqual(await settlementStatus(mondayLate,file),{activeWeek:'2026-12-21',frozenMondayRows:1,lastSettledWeek:null,unsettledWeeks:[],status:'ok'});
+  const friday2=Date.parse('2026-12-28T16:00Z');
+  assert.deepEqual((await settlementStatus(friday2,file)).unsettledWeeks,['2026-12-21']);
+  assert.equal((await settlementStatus(friday2,file)).status,'week_not_settled');
+  const report=await createHealthCheck({database:()=>'unconfigured',rls:()=>'unconfigured',encryption:()=>'unconfigured',
+    marketFeed:()=>'configured',snaptrade:()=>'unconfigured'},undefined,()=>settlementStatus(friday2,file))();
+  assert.equal(report.leaderboardSettlement.status,'week_not_settled');
+  const broken=await createHealthCheck({database:()=>'unconfigured'},undefined,()=>Promise.reject(Error('down')))();
+  assert.equal((await createHealthCheck({database:()=>'unconfigured'})()).leaderboardSettlement.status,'unconfigured','no app database, no archive query');
+  assert.deepEqual(broken.leaderboardSettlement,{status:'unavailable'});
+}));
+test('December backfill raises volatility for an earnings release inside the week',async()=>{
+  const plain=backfillWeek(week,bars,monday).flatMap(s=>s.rows);
+  const ticker=plain.find(r=>!['SPY','QQQ','IWM','GLD','TLT','XLF','SMH','IBIT'].includes(r.ticker))!.ticker;
+  const raised=backfillWeek(week,bars,monday,new Map([[ticker,[{date:'2026-12-16',time:'time-after-hours'}]]])).flatMap(s=>s.rows);
+  const before=settled(head,backfillWeek(week,bars,monday).flatMap(s=>s.strategy==='csp'?s.rows:[]),'december_ohlc_backfill',monday);
+  assert.ok(before.rows.length>0);
+  const mine=raised.filter(r=>r.ticker===ticker), theirs=plain.filter(r=>r.ticker===ticker);
+  assert.ok(mine.length && mine.every(r=>r.reason_summary.includes('earnings 2026-12-16') && r.days_to_er===2 && !r.earnings_safe));
+  assert.ok(mine.some(r=>r.iv_pct!>theirs[0].iv_pct!*1.5),'event variance raises the volatility input');
+  // A pre-market release on Monday is already in Monday's open, and a Friday after-hours one comes after expiration.
+  for(const event of [{date:week,time:'time-pre-market'},{date:friday,time:'time-after-hours'}])
+    assert.ok(backfillWeek(week,bars,monday,new Map([[ticker,[event]]])).flatMap(s=>s.rows).filter(r=>r.ticker===ticker).every(r=>!r.reason_summary.includes('earnings')));
+  const calendar=await earningsCalendar('2026-12-07','2026-12-09',async input=>Response.json({data:{rows:String(input).endsWith('12-09')?
+    [{symbol:'AVGO',time:'time-after-hours'},{symbol:'ADBE',time:'time-after-hours'}]:[]}}));
+  assert.deepEqual([...calendar],[['AVGO',[{date:'2026-12-09',time:'time-after-hours'}]]],'only tickers in the universe');
+  await assert.rejects(earningsCalendar('2026-12-07','2026-12-07',async()=>new Response('',{status:503})),/unavailable for 2026-12-07/);
+});
 test('manual settlement fails closed',async()=>{
   const before=process.env.CRON_SECRET, server=createServer(handler).listen(0,'127.0.0.1');
   try {

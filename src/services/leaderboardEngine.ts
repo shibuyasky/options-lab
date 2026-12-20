@@ -62,7 +62,8 @@ export type Outcome = {
   entry_mark:number; entry_stock_price:number; entry_at:string;
   exit_mark:number|null; exit_stock_price:number|null; decay_pct:number|null; realized_profit_per_contract:number|null;
   realized_roc_pct:number|null; realized_annualized_yield_pct:number|null;
-  outcome_status:'pending'|'won_expired_otm'|'won_theta_decay'|'won_called_away'|'assigned_or_loss'; is_winner:boolean;
+  outcome_status:'pending'|'won_expired_otm'|'won_theta_decay'|'won_called_away'|'assigned_or_loss'|'carried_over'; is_winner:boolean;
+  settled_in_week:string|null; week_high_price:number|null; week_low_price:number|null;
 };
 // A backfilled entry is a model estimate, so it has no bid, ask or spread.
 export type Row = Omit<Entry,'bid'|'ask'|'spread_pct'> & {bid:number|null; ask:number|null; spread_pct:number|null} & Partial<Outcome>;

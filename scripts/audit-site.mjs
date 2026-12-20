@@ -40,9 +40,10 @@ const archived=existsSync('data/leaderboard-snapshots.json') ? JSON.parse(await 
 // Synthetic weekday bars stand in when this machine has not run the December backfill.
 const auditBars=()=>new Map(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].map((ticker,i)=>[ticker,Array.from({length:56},(_,day)=>{
   const date=new Date(Date.UTC(2026,9,26+day)), price=20+(i*37)%320, close=price*(1+.04*Math.sin(day*1.3+i));
-  return {date:date.toISOString().slice(0,10),open:close,close,day:date.getUTCDay()};
+  return {date:date.toISOString().slice(0,10),open:close,close,high:close*1.01,low:close*.99,day:date.getUTCDay()};
 }).filter(b=>b.day%6)]));
-const current=archived.filter(s=>s.week_start===activeWeek()), finished=archived.filter(s=>s.snapshot_mode==='settled');
+// An archive settled before the weekly high and low were stored is out of date: use the synthetic weeks instead.
+const current=archived.filter(s=>s.week_start===activeWeek()), finished=archived.filter(s=>s.snapshot_mode==='settled' && s.rows[0]?.week_high_price!=null);
 const leaderboard=[...(current.length?current:sampleSnapshots()),...(finished.length?finished:DECEMBER.flatMap(week=>backfillWeek(week,auditBars())))];
 const api=(route,q)=>{
   switch(route){
@@ -371,7 +372,20 @@ try{
       assert.equal(view.mode,'settled');
       for(const name of ['Weekly Win Rate','Winning Contracts','Avg Time Decay Captured','Top Realized ROC']) assert.ok(view.score.includes(name),name);
       assert.ok(view.stamp.includes('Dec Backfill · Real Market Close (Est. Mon Entry)'));
-      assert.ok(view.outcomes.length===view.rows && view.outcomes.every(t=>/^(Expired OTM|Theta Decay) · Won$/.test(t)),'winners only');
+      assert.ok(view.outcomes.length===view.rows && view.outcomes.every(t=>/^(Expired OTM · Won|Called Away · Max Profit)$/.test(t)),'winners only');
+      // Show All Tracked lists the losses beside the winners, then Winners Only hides them again.
+      await evaluate(root+".querySelector('[data-winners=false]').click()");
+      await ready();
+      const all=await evaluate("Array.from("+root+".querySelectorAll('[data-field=outcome_status]'),e=>e.textContent)");
+      const fitsAll=await evaluate("(()=>{const t="+root+".querySelector('.lb-table');return t.scrollWidth<=t.clientWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth})()");
+      assert.ok(fitsAll,'sideways scroll with every tracked contract');
+      await sortBy('realized_roc_pct',false);
+      const worst=await evaluate("Array.from("+root+".querySelectorAll('[data-field=outcome_status]'),e=>e.textContent)");
+      const losses=leaderboard.filter(s=>s.week_start===week && s.strategy==='csp').reduce((n,s)=>n+s.summary_stats_json.lossesCount,0);
+      assert.equal(worst.includes('Assigned / Loss') || all.includes('Assigned / Loss'),losses>0,'losses appear with Show All Tracked');
+      await evaluate(root+".querySelector('[data-winners=true]').click()");
+      await ready();
+      assert.ok(await evaluate("!location.hash.includes('winnersOnly')"),'Winners Only is the default');
       assert.ok(view.fits,'sideways scroll');
       await renderCheck(step);
       for(const key of ['realized_roc_pct','realized_annualized_yield_pct','realized_profit_per_contract','stock_price','decay_pct','strike','entry_mark']) for(const desc of [true,false]){
@@ -385,7 +399,7 @@ try{
       report.checks.push(step+' · '+view.score.replace(/\s+/g,' '));
     }
     await evaluate(root+".querySelector('tbody .lb-review').click()");
-    await until("document.querySelector('.lb-chart [data-strikes]')?.dataset.strikes.split(' ').length===2");
+    await until("document.querySelector('.lb-chart [data-strikes]')?.dataset.strikes.split(' ').length===4"); // strike, breakeven, week high and low
     await evaluate("document.querySelector('.lb-chart').close()");
     await evaluate(root+".querySelector('.lb-live').click()");
     await ready();

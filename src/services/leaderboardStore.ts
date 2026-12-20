@@ -3,7 +3,9 @@ import {mkdir,readFile,rename,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import pg from 'pg';
-import {marketState} from './marketCalendar.ts';
+import {DAY_MS} from '../market-date.ts';
+import {sessionHours} from '../../public/components/sessionHours.js';
+import {marketState,tapeSession} from './marketCalendar.ts';
 import {activeWeek,closeTime,queryEntries,rank,strategies,weekEnd} from './leaderboardEngine.ts';
 import type {Entry,Pulse,Row} from './leaderboardEngine.ts';
 
@@ -51,8 +53,15 @@ ALTER TABLE weekly_leaderboard_entries
  ADD COLUMN IF NOT EXISTS realized_roc_pct numeric,
  ADD COLUMN IF NOT EXISTS realized_annualized_yield_pct numeric,
  ADD COLUMN IF NOT EXISTS outcome_status text NOT NULL DEFAULT 'pending'
-  CHECK(outcome_status IN ('pending','won_expired_otm','won_theta_decay','won_called_away','assigned_or_loss')),
- ADD COLUMN IF NOT EXISTS is_winner boolean NOT NULL DEFAULT false;
+  CHECK(outcome_status IN ('pending','won_expired_otm','won_theta_decay','won_called_away','assigned_or_loss','carried_over')),
+ ADD COLUMN IF NOT EXISTS is_winner boolean NOT NULL DEFAULT false,
+ ADD COLUMN IF NOT EXISTS settled_in_week date,
+ ADD COLUMN IF NOT EXISTS week_high_price numeric,
+ ADD COLUMN IF NOT EXISTS week_low_price numeric;
+-- A separate statement: within one ALTER, Postgres adds constraints before it drops them.
+ALTER TABLE weekly_leaderboard_entries DROP CONSTRAINT IF EXISTS weekly_leaderboard_entries_outcome_status_check,
+ ADD CONSTRAINT weekly_leaderboard_entries_outcome_status_check
+  CHECK(outcome_status IN ('pending','won_expired_otm','won_theta_decay','won_called_away','assigned_or_loss','carried_over'));
 CREATE INDEX IF NOT EXISTS weekly_lb_winners ON weekly_leaderboard_entries(snapshot_id,is_winner,decay_pct DESC,realized_roc_pct DESC);
 DO $$ BEGIN
  IF EXISTS (SELECT FROM pg_roles WHERE rolname='options_lab_runtime') THEN
@@ -61,8 +70,10 @@ DO $$ BEGIN
  END IF;
 END $$;`;
 
-export type Summary = {trackedCount:number; winnersCount:number; winRatePct:number|null; pureThetaWins:number;
-  avgDecayPct:number|null; avgRealizedRocPct:number|null; topRealizedYieldPct:number|null};
+/** winRatePct = winners ÷ settled. Contracts still open (carried over) are not in the denominator until they expire. */
+export type Summary = {trackedCount:number; settledCount:number; carriedOverCount:number; winnersCount:number; expiredOtmWins:number;
+  calledAwayWins:number; lossesCount:number; winRatePct:number|null; avgDecayPct:number|null; avgRealizedRocPct:number|null;
+  topRealizedYieldPct:number|null};
 export type Snapshot = {week_start:string; week_end?:string|null; week_label:string; strategy:Entry['strategy']; refreshed_at:string;
   market_context_json:Pulse; universe_count:number; total_contracts:number; data_source:Entry['source']; status:string;
   snapshot_mode?:'active'|'settled'; settlement_source?:'live_tracked'|'december_ohlc_backfill'|null; settled_at?:string|null;
@@ -94,7 +105,7 @@ let pool:pg.Pool|undefined, schema:Promise<unknown>|undefined;
 // The app role may not CREATE, and Postgres checks that before IF NOT EXISTS, so migrate only when the newest column is missing.
 async function migrate(db:pg.Pool){
   const {rows}=await db.query(`SELECT EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('weekly_leaderboard_entries')
-    AND attname='is_winner') AS ready`);
+    AND attname='week_low_price') AS ready`);
   if(!rows[0].ready) await db.query(migration);
 }
 async function database(){
@@ -137,7 +148,8 @@ const snapshotColumns=['week_start','week_label','strategy','refreshed_at','mark
 const entryColumns=['rank_index','ticker','company_name','strategy','strike','expiration_date','dte','mark_price','bid','ask','spread_pct',
   'stock_price','day_change_pct','roc_pct','annualized_yield_pct','days_to_er','otm_pct','iv_pct','delta','delta_source','open_interest',
   'volume','wheel_score','earnings_safe','reason_summary','source','entry_mark','entry_stock_price','entry_at','exit_mark',
-  'exit_stock_price','decay_pct','realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct'];
+  'exit_stock_price','decay_pct','realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct','settled_in_week',
+  'week_high_price','week_low_price'];
 function checkSource(s:Snapshot) {
   if(s.status==='sample' || s.rows.some(r=>r.source==='Sample Snapshot')) throw Error('Sample rows cannot enter the permanent archive');
 }
@@ -180,8 +192,9 @@ export async function saveSnapshots(batch:Snapshot[], now=Date.now(), file=cache
   });
 }
 
-/** Closes finished weeks. A live settlement only replaces its own active week. A backfill only fills a gap, or with
- * `force` replaces an earlier backfill. A live-tracked result is never overwritten. Returns the weeks written. */
+/** Closes finished weeks. A live settlement replaces an active week or updates its own live-tracked week as carried-over
+ * contracts expire. A backfill only fills a gap, or with `force` replaces an earlier backfill. A backfill never
+ * overwrites a live-tracked week. Returns the weeks written. */
 export async function saveSettled(batch:Snapshot[], force=false, file=cache) {
   const saved:Snapshot[]=[];
   const live=(s:Snapshot)=>s.settlement_source==='live_tracked';
@@ -189,7 +202,7 @@ export async function saveSettled(batch:Snapshot[], force=false, file=cache) {
     await editFile(file,all=>{
       for(const next of batch){
         const i=all.findIndex(s=>s.strategy===next.strategy && s.week_start===next.week_start), old=all[i];
-        if(old && !(live(next) ? old.snapshot_mode!=='settled' : force && old.settlement_source==='december_ohlc_backfill')) continue;
+        if(old && !(live(next) ? old.snapshot_mode!=='settled' || live(old) : force && old.settlement_source==='december_ohlc_backfill')) continue;
         if(i<0) all.push(next); else all[i]=next;
         saved.push(next);
       }
@@ -199,7 +212,7 @@ export async function saveSettled(batch:Snapshot[], force=false, file=cache) {
   await transaction(async db=>{
     for(const s of batch){
       checkSource(s);
-      const id=await upsert(db,s,'true',live(s) ? "old.snapshot_mode='active'" : force ? "old.settlement_source='december_ohlc_backfill'" : 'false');
+      const id=await upsert(db,s,'true',live(s) ? "(old.snapshot_mode='active' OR old.settlement_source='live_tracked')" : force ? "old.settlement_source='december_ohlc_backfill'" : 'false');
       if(!id) continue;
       await db.query('DELETE FROM weekly_leaderboard_entries WHERE snapshot_id=$1',[id]);
       await insertRows(db,id,s.rows);
@@ -209,14 +222,37 @@ export async function saveSettled(batch:Snapshot[], force=false, file=cache) {
   return saved;
 }
 
-/** Finished weeks still marked active, with the rows frozen at their first in-session capture. */
-export async function unsettledWeeks(now=Date.now(), file=cache):Promise<Snapshot[]> {
+/** Weeks with work left: finished weeks still active (their frozen opening rows) and settled weeks holding carried-over
+ * contracts (all their rows, so the totals can be recomputed when those expire). */
+export async function openWeeks(now=Date.now(), file=cache):Promise<Snapshot[]> {
   const week=activeWeek(now);
+  const carried=(s:Snapshot)=>s.snapshot_mode==='settled' && s.rows.some(r=>r.outcome_status==='carried_over');
   const all:Snapshot[]=usesFile(file) ? await local(file) : (await (await database()).query(`SELECT to_jsonb(s) || jsonb_build_object('rows',
-    (SELECT coalesce(jsonb_agg(e ORDER BY rank_index),'[]') FROM weekly_leaderboard_entries e WHERE snapshot_id=s.id AND rank_index>$2)) AS item
-    FROM weekly_leaderboard_snapshots s WHERE snapshot_mode='active' AND week_start<$1`,[week,OPENING])).rows.map(r=>r.item);
-  return all.filter(s=>s.snapshot_mode!=='settled' && s.status!=='sample' && s.week_start<week)
-    .map(s=>({...s,rows:s.rows.filter(r=>r.rank_index>OPENING)})).filter(s=>s.rows.length);
+    (SELECT coalesce(jsonb_agg(e ORDER BY rank_index),'[]') FROM weekly_leaderboard_entries e WHERE snapshot_id=s.id
+      AND (s.snapshot_mode='settled' OR rank_index>$2))) AS item
+    FROM weekly_leaderboard_snapshots s WHERE (snapshot_mode='active' AND week_start<$1) OR EXISTS (SELECT FROM weekly_leaderboard_entries
+      WHERE snapshot_id=s.id AND outcome_status='carried_over')`,[week,OPENING])).rows.map(r=>r.item);
+  return all.filter(s=>s.status!=='sample' && (carried(s) || s.snapshot_mode!=='settled' && s.week_start<week))
+    .map(s=>carried(s) ? s : {...s,rows:s.rows.filter(r=>r.rank_index>OPENING)}).filter(s=>s.rows.length);
+}
+
+const iso=(time:number)=>new Date(time).toISOString().slice(0,10);
+/** Whether the archive is doing its weekly jobs. The opening freeze is due 90 minutes after the week's first session opens. */
+export async function settlementStatus(now=Date.now(), file=cache) {
+  const week=activeWeek(now), since=iso(Date.parse(week)-35*DAY_MS);
+  type Week={week_start:string; snapshot_mode?:string; settled_at?:string|null; frozen:number};
+  const weeks:Week[]=usesFile(file) ? (await local(file)).filter(s=>s.week_start>=since && s.status!=='sample').map(s=>({week_start:s.week_start,
+      snapshot_mode:s.snapshot_mode,settled_at:s.settled_at,frozen:s.rows.filter(r=>r.rank_index>OPENING).length}))
+    : (await (await database()).query(`SELECT week_start::text,snapshot_mode,settled_at,(SELECT count(*)::int FROM weekly_leaderboard_entries
+      WHERE snapshot_id=s.id AND rank_index>$2) AS frozen FROM weekly_leaderboard_snapshots s WHERE week_start>=$1`,[since,OPENING])).rows;
+  let first=Date.parse(week);
+  while(!sessionHours(first)) first+=DAY_MS;
+  const due=now>=tapeSession(first+17*3600000).open+90*60000;
+  const frozenMondayRows=weeks.filter(w=>w.week_start===week).reduce((n,w)=>n+w.frozen,0);
+  const unsettledWeeks=[...new Set(weeks.filter(w=>w.week_start<week && (w.snapshot_mode!=='settled' || !w.settled_at)).map(w=>w.week_start))].sort();
+  const lastSettledWeek=weeks.filter(w=>w.snapshot_mode==='settled').map(w=>w.week_start).sort().at(-1) ?? null;
+  return {activeWeek:week,frozenMondayRows,lastSettledWeek,unsettledWeeks,
+    status:unsettledWeeks.length ? 'week_not_settled' as const : due && !frozenMondayRows ? 'missing_monday_freeze' as const : 'ok' as const};
 }
 
 /** Captures taken after a week's last close are picks for the next week. Files them there, once, unless it already exists. */

@@ -88,12 +88,18 @@
 .lb-scorecard small {display:block}
 .lb .lb-tag.up {background:#113b36;color:var(--mint)}
 .lb .lb-tag.teal {background:#0f3540;color:#5fd9e0}
+.lb .lb-tag.amber {background:#3e3021;color:#ffcc80}
+.lb .lb-tag.down {background:#3a1d26;color:#ff8997}
+.lb:not([data-mode=settled]) [data-settled-only] {display:none}
+.lb .lb-shown button {flex:none}
 .lb:where([data-mode=settled]) :is(th,td):nth-child(2) {width:21%}
 .lb:where([data-mode=settled]) :is(th,td):nth-child(5) {width:11%}
 .lb:where([data-mode=settled]) :is(th,td):nth-child(9) {width:14%}
 .lb:where([data-mode=settled]) :is(th,td):last-child {width:150px}
 .lb[data-mode=settled] td>span.lb-tag {display:inline-block;color:var(--mint);white-space:nowrap}
 .lb[data-mode=settled] td>span.lb-tag.teal {color:#5fd9e0}
+.lb[data-mode=settled] td>span.lb-tag:is(.amber) {color:#ffcc80}
+.lb[data-mode=settled] td>span.lb-tag:is(.down) {color:#ff8997}
 .lb td [data-field=stock_price]>span {white-space:nowrap}
 .lb .lb-table td .lb-scan {padding:6px;white-space:nowrap}
 @container (max-width:1020px) {

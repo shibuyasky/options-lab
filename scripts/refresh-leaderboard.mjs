@@ -1,8 +1,8 @@
 import {refreshLeaderboard,sampleSnapshots} from '../src/services/leaderboardRefresh.ts';
-import {saveSnapshots} from '../src/services/leaderboardStore.ts';
+import {saveSnapshots,settlementStatus} from '../src/services/leaderboardStore.ts';
 
 if(!process.env.DATABASE_URL && process.env.GITHUB_ACTIONS){
-  console.log('Leaderboard skipped. No archive database configured.');
+  console.log('::warning::Leaderboard skipped. No archive database configured (GitHub secret DATABASE_URL).');
 } else {
   try {
     const batch=await refreshLeaderboard();
@@ -17,5 +17,14 @@ if(!process.env.DATABASE_URL && process.env.GITHUB_ACTIONS){
   } catch {
     console.error('Leaderboard refresh failed. Check database access and market feed configuration.');
     process.exitCode=1;
+  }
+}
+if(process.env.DATABASE_URL || !process.env.GITHUB_ACTIONS){
+  // The first in-session run of the week freezes the entry marks that settlement scores.
+  const state=await settlementStatus().catch(()=>null);
+  if(!state) console.log('::warning::[leaderboard] status=unavailable (archive unreadable)');
+  else {
+    console.log(`[leaderboard] week=${state.activeWeek} frozen_rows=${state.frozenMondayRows} status=${state.status}`);
+    if(state.status!=='ok') console.log('::warning::'+JSON.stringify({status:state.status,unsettledWeeks:state.unsettledWeeks}));
   }
 }

@@ -295,8 +295,8 @@ export function createTradingChart({fetchBars, move, trades = () => [], strikes 
       return info;
     }});
     for (const s of strikeLines) {
-      priceLines.push(main.createPriceLine({price: s.price, color: s.title === 'BE' ? '#46e3bb' : s.title === 'Avg cost' ? '#82bdff' : '#fbbf24', lineWidth: 1,
-        lineStyle: s.title === 'Avg cost' ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true, title: s.title}));
+      priceLines.push(main.createPriceLine({price: s.price, color: s.title === 'BE' ? '#46e3bb' : s.title === 'Avg cost' ? '#82bdff' : s.title.startsWith('Week ') ? 'rgba(148, 163, 184, 0.75)' : '#fbbf24', lineWidth: 1,
+        lineStyle: s.title === 'Avg cost' || s.title.startsWith('Week ') ? LineStyle.Dashed : LineStyle.Solid, axisLabelVisible: true, title: s.title}));
     }
     aligned = alignTradeMarkers(on.trades && symbol ? trades(symbol) : [], bars);
     markers = createSeriesMarkers(main, aligned.markers);
