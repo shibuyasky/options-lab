@@ -1,5 +1,5 @@
 import {exerciseDesk} from './desk-flow.mjs';
-import {checkWorkspace} from './workspace-check.mjs';
+import {checkAutoSync,checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
 import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
@@ -537,6 +537,7 @@ async function audit(browser,width) {
   if(local){
     phase='Local workspace regressions at '+width;
     await checkWorkspace(ctx);
+    await checkAutoSync(ctx);
   }
   const page=await ctx.newPage();
   if(local)await page.clock.install({time:new Date('2026-12-16T16:00:00Z')});
