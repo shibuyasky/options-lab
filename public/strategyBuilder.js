@@ -57,7 +57,7 @@ function setupTemplates(sessionSignal, request) {
     try {
       await task(signal);
     } catch (error) {
-      if (!signal.aborted) feedback(status, error.message, 'error');
+      if (!signal.aborted && error?.name !== 'AbortError') feedback(status, error.message, 'error');
     } finally {
       if (!signal.aborted) {
         setBusy(false);
@@ -278,7 +278,7 @@ function setupPayoff(sessionSignal, request) {
       resultLink.hidden = false;
       feedback(status, 'Payoff calculated.', 'success');
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && error?.name !== 'AbortError') {
         feedback(status, error.message, 'error');
         showPlaceholder();
       }

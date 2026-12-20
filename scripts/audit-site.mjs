@@ -8,6 +8,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {setTimeout as wait} from 'node:timers/promises';
+import {rapidClicks} from './agents/full-site-qa.mjs';
 import assert from 'node:assert/strict';
 import {optionValue} from '../public/components/optionMath.js';
 
@@ -20,7 +21,8 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
-let signedOut=false;
+let signedOut=false, burst=false;
+const boardReads=[];
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
@@ -155,6 +157,8 @@ const server=createServer(async(req,res)=>{
   const u=new URL(req.url,'http://localhost');
   try{
     if(u.pathname.startsWith('/api/')){
+      if(u.pathname.startsWith('/api/leaderboard')) boardReads.push(u.pathname+u.search);
+      if(burst && /^\/api\/(leaderboard|market\/chain|journal)$/.test(u.pathname)) await wait(125);
       let out=api(u.pathname.slice(5),u.searchParams);
       if(out?.status>=400){res.statusCode=out.status;out=out.body;}
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify(out));return;
@@ -300,7 +304,7 @@ try{
     };
     await ready();
     const source=await evaluate(root+'.dataset.source');
-    if(preview || leaderboard.some(s=>s.status!=='sample')) assert.match(source,/^(Tradier|Alpaca|Yahoo Delayed)$/);
+    if(preview || current.some(s=>s.status!=='sample')) assert.match(source,/^(Tradier|Alpaca|Yahoo Delayed)$/);
     else assert.equal(source,'Sample Snapshot');
     assert.match(await evaluate(root+".querySelector('.lb-info select').selectedOptions[0].textContent"),/This Week/);
     const pulse=await evaluate(root+".querySelector('.lb-pulse').textContent");
@@ -406,6 +410,12 @@ try{
     assert.equal(await evaluate(root+'.dataset.mode'),'active');
     assert.ok(await evaluate("!location.hash.includes('week=')&&!location.hash.includes('sortBy=')"),'live picks keep their own sort');
   }
+  const stress=async (view,selectors)=>{
+    step='Rapid clicks · '+view;
+    burst=true;
+    try { await rapidClicks(context.pages()[0],selectors,view==='Leaderboard'); }
+    finally { burst=false; }
+  };
   if(!preview){
     const browserPage=context.pages()[0];
     const visibleClick=async selector=>{
@@ -435,6 +445,38 @@ try{
     await visibleClick(paperTab);
     assert.equal(await browserPage.locator(paperTab).getAttribute('aria-selected'),'true');
     await assertFront(paperTab,stackTabs);
+    await waitBoard(paperBoard,1);
+    await visibleClick(paperBoard+' [data-week="2026-11-30"]');
+    await waitBoard(paperBoard,1);
+    boardReads.length=0;
+    const profit='realized_profit_per_contract';
+    await stress('Leaderboard',[
+      ...['2026-12-14','2026-12-07','2026-11-30','2026-12-07'].map(w=>'[data-week="'+w+'"]'),
+      ...['cc','csp','cc','csp'].map(s=>'button[data-strategy='+s+']'),
+      '[data-sort='+profit+']',...Array(5).fill('[aria-label="Reverse sort direction"]'),
+      'button[data-max="49.99"]','button[data-min="50"]','button[data-min=""][data-max=""]'
+    ].map(s=>paperBoard+' '+s));
+    await waitBoard(paperBoard,1);
+    const final=await browserPage.locator(paperBoard).evaluate(root=>({
+      week:root.dataset.week,strategy:root.dataset.strategy,sort:root.querySelector('.lb-toolbar select').value,
+      arrow:root.querySelector('.lb-toolbar button[aria-label]').textContent,
+      rows:[...root.querySelectorAll('tbody tr')].map(row=>[row.dataset.rank,row.querySelector('[data-field=ticker]').textContent,
+        Number(row.querySelector('[data-field=realized_profit_per_contract]').dataset.value)])
+    }));
+    const query=new URLSearchParams(browserPage.url().split('#leaderboard?')[1]);
+    assert.equal(query.get('week'),'2026-12-07');
+    assert.equal(query.get('sortBy'),profit);
+    assert.equal(query.get('sortDir'),'asc');
+    assert.ok(!query.has('minStockPrice') && !query.has('maxStockPrice'));
+    const expected=pageFrom(leaderboard,new URLSearchParams('week=2026-12-07&pageSize=20&sortDir=asc&sortBy='+profit)).rows;
+    assert.ok(expected.length && expected.every((r,i)=>r.is_winner && (!i || r[profit]>=expected[i-1][profit])));
+    assert.deepEqual(final,{week:'2026-12-07',strategy:'csp',sort:profit,arrow:'↑',rows:expected.map(r=>[String(r.rank_index),r.ticker,r[profit]])});
+    assert.ok(boardReads.length<=17 && !boardReads.some(path=>path.includes('/weeks')),'no duplicate archive reads');
+    const count=boardReads.length;
+    await browserPage.locator(paperBoard+' button[data-min=""][data-max=""]').click();
+    await waitBoard(paperBoard,1);
+    assert.equal(boardReads.length,count,'repeat query reads from memory');
+    report.checks.push(step);
     await auditFinishedWeeks(paperBoard,'signed-out Paper');
     await auditLeaderboard(paperBoard,'signed-out Paper');
     await browserPage.goto(origin+'/?scan=1#leaderboard?week=2026-12-14');
@@ -684,6 +726,11 @@ try{
   await evaluate("document.querySelector('#csp-workspace [data-pricing=bid]').click()");
   assert.deepEqual(await returns(),['5.00%5.0% / 30d','5.00%10.0% / 30d'],'bid pricing, same ranking');
   await evaluate("document.querySelector('#csp-workspace [data-pricing=target]').click()");
+  await stress('Options Scanner',['#tab-portfolio','#tab-scanner',...['CALL','PUT','CALL','PUT'].map(value=>'#csp-workspace [data-value='+value+']')]);
+  await until("document.querySelector('#csp-workspace .scan-status').textContent.includes('Scan complete')");
+  assert.equal(await evaluate(winnerText),winner);
+  assert.equal(await evaluate("document.querySelector('#csp-workspace [data-value=PUT]').getAttribute('aria-pressed')"),'true');
+  report.checks.push(step);
   const before=chainRequests;
   step='Autopilot routes a CSP request to the same winner';
   assert.equal(await evaluate("document.querySelectorAll('#panel-scanner :is(.autopilot,.manual-drawer,.scan-manual)').length"),0);
@@ -859,9 +906,14 @@ try{
   await renderCheck(step);report.checks.push(step);
   await evaluate("document.querySelector('#wheel-cat-cc').click()");
   await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true'");
+  await stress('Strategy Builder',['#tab-scanner','#tab-strategy','#wheel-tab-ladder','#wheel-tab-payoff','#wheel-tab-picks',
+    ...[0,1,0,1].flatMap(i=>['#lab-expirations .lab-expiry[data-expiration="'+dates[i]+'"]','#lab-refresh'])]);
+  await until("document.querySelector('#lab-expirations [aria-pressed=true]')?.dataset.expiration==="+JSON.stringify(dates[1])+" && !document.querySelector('#option-lab').dataset.loading");
+  assert.equal(await evaluate("document.querySelector('#wheel-tab-picks').getAttribute('aria-selected')"),'true');
+  assert.match(await evaluate("document.querySelector('#lab-chain-date').textContent"),/30 DTE/);
+  report.checks.push(step);
   step='Covered Call Ceiling switch (Low/Medium/High) and cost basis';
-  // Ceilings use 21-45 DTE calls, so move the chain to the 30-day fixture expiration.
-  await evaluate("document.querySelector('#lab-expirations .lab-expiry[data-expiration="+JSON.stringify(dates[1])+"]').click()");
+  // The burst ends at the 30-day fixture expiration.
   await until("document.querySelector('.wheel-ceiling-medium')?.textContent.includes('FOMO point')");
   for(const key of ['low','medium','high','medium']){
     await evaluate("document.querySelector('#wheel-ceiling-pick-"+key+"').click()");
@@ -906,6 +958,9 @@ try{
   await until("!document.querySelector('.lab-expiry-bar').hidden");
   report.checks.push(step);
   step='Wheel stress test and payoff chart';
+  // The burst ends on Top Picks. Open the chart before focusing its keyboard controls.
+  await evaluate("document.querySelector('#wheel-tab-payoff').click()");
+  await until("document.querySelector('#wheel-tab-payoff').getAttribute('aria-selected')==='true'");
   await evaluate("const stress=document.querySelector('.wheel-scenarios input');stress.value='35';stress.dispatchEvent(new Event('input'))");
   await until("document.querySelector('.wheel-scenarios').innerText.includes('Stock falls 35%')");
   await evaluate("document.querySelector('#lab-ladder .lab-quote[data-side=sell]').click()");
@@ -972,6 +1027,11 @@ try{
   await until("document.querySelectorAll('#journal-entries .journal-card').length===1 && !document.querySelector('.journal-load-more').hidden && !document.getElementById('journal-fields').disabled");
   assert.match(await evaluate("document.getElementById('journal-metrics').textContent"),/\$125\.00[\s\S]*across all 2 journal entries/,'summary uses full-history totals');
   assert.equal(await evaluate("document.querySelector('.journal-filters [data-view=\"manual\"]').textContent"),'Manual (1)');
+  await stress('Journal',['manual','auto','manual','all'].map(key=>'.journal-filters [data-view='+key+']'));
+  await until("!document.getElementById('journal-fields').disabled && document.querySelector('.journal-filters [aria-pressed=true]').dataset.view==='all'");
+  assert.equal(journalQueries.at(-1).source,'all');
+  report.checks.push(step);
+  step='Trade journal: advice next to an inline note, filters and note save';
   await evaluate("document.querySelector('.journal-load-more').click()");
   await until("document.querySelectorAll('#journal-entries .journal-card').length===2 && document.querySelector('.journal-load-more').hidden && !document.getElementById('journal-fields').disabled");
   assert.match(await evaluate("document.querySelector('#journal-entries .journal-advice').textContent"),/Options Lab Advice[\s\S]*Next: Take profit/);

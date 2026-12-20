@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-19
+updated: 2026-12-20
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -38,6 +38,8 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Covered Call alerts use GET `alerts/status` (booleans only) and POST `alerts/test` (3 per 10 minutes across all accounts), both signed in. GET `cron/covered-call-watch` needs `Authorization: Bearer $CRON_SECRET` and returns counts only, because GitHub Actions logs of this repository are public.
 
 ## Weekly market leaderboard
+- Both public reads share an independent 600/minute per-IP budget. The page already includes the archive list. A bounded in-process cache shares a pending read per week and strategy before filtering, sorting and pagination. Active pages and week lists use 30s shared caching plus 120s stale revalidation. Explicit settled pages use 300s plus 600s. Settled pages default to 50 via HTTP, with the UI explicitly requesting 20 or 50.
+- Each view uses `public/lib/safeFetch.js` to cancel superseded reads and guard state updates. Leaderboard retains the previous table, caches query results for 60s or 10 minutes for explicit settled weeks, and retries a transient read once. Journal and Ledger writes remain serialized.
 - Public GET `/api/leaderboard` and `/api/leaderboard/weeks` serve shared research. POST `/api/leaderboard/refresh` requires the cron bearer or a rate-limited admin session with the registered origin. It has a short scan budget.
 - `leaderboardStore.ts` initializes `weekly_leaderboard_snapshots` and `weekly_leaderboard_entries` when they are missing, which needs the owner's `DATABASE_URL`, and grants `options_lab_runtime` access. The deployed app falls back to `APP_DATABASE_URL`, whose role cannot create tables. Until the owner has run it once, Preview serves a short live scan per server instance. One transaction replaces both current New York week rankings. Prior weeks are read-only. Local JSON is ignored by Git and ephemeral on Vercel.
 - Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 15:00 and 19:30 UTC or by manual dispatch, and settles on Thursday and Friday at 21:30 UTC. Without a database it skips Actions writes. No Vercel schedule changes.

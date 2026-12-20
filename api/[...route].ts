@@ -73,6 +73,7 @@ async function marketRoute(engine: typeof marketDataEngine, path: string, params
  return [200,chain];
 }
 
+const boardReadLimit=createTenantLimiter({max:600,scope:'public-leaderboard'});
 const adminRefreshLimit=createTenantLimiter({max:2,windowMs:300_000,scope:'leaderboard-refresh'});
 async function leaderboardJob(route:string){
   // Option chains need a paced sweep that outlasts a request, so a manual settlement marks open contracts at the real close.
@@ -151,8 +152,12 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200, diagnostics);
   }
   if (route==='leaderboard' || route==='leaderboard/weeks') {
-   await publicTapeLimit(req.headers);
+   rateLimitStore=await publicTapeLimit(req.headers,boardReadLimit);
    const page=await leaderboardPage(url.searchParams);
+   const settled=route==='leaderboard' && url.searchParams.has('week') && page.snapshot?.snapshot_mode==='settled';
+   if(page.snapshot) res.setHeader('Cache-Control',settled
+     ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=600'
+     : 'public, max-age=0, s-maxage=30, stale-while-revalidate=120');
    return send(200,route==='leaderboard'?page:page.availableWeeks);
   }
   const boardJob = route==='leaderboard/refresh' || route==='leaderboard/settle';

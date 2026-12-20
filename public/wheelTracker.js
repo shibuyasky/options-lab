@@ -1,3 +1,4 @@
+import {latestRequest} from './lib/safeFetch.js';
 import {accountLabel} from './formatters.js';
 import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton} from './ui.js';
 import {trendLine} from './portfolioOverview.js';
@@ -27,7 +28,8 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
   const refresh=document.getElementById('refresh-wheel');
   const status=document.getElementById('wheel-status');
   const results=document.getElementById('wheel-results');
-  let request, quotes = new Map(), quoteRequest, requested = new Set();
+  const ledgerRequests = latestRequest(), quoteRequests = latestRequest();
+  let pendingMethod, quotes = new Map(), requested = new Set();
   const priced = cycle => cycle.tracked && !cycle.closedAt && cycle.currency === 'USD' && /^[A-Z][A-Z0-9.-]{0,14}$/.test(cycle.ticker);
 
   function ladderSection(cycle) {
@@ -68,23 +70,22 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
 
   async function loadQuotes(cycles) {
     const tickers = [...new Set(cycles.filter(c => priced(c) && c.rawCostBasis != null).map(c => c.ticker))];
-    quoteRequest?.abort();
+    const controller = quoteRequests.start();
     requested = new Set(tickers);
     if (!tickers.length) return;
-    const controller = new AbortController();
-    quoteRequest = controller;
     const next = new Map();
     for (let i = 0; i < tickers.length; i += 10) {
       const batch = tickers.slice(i, i + 10);
       try {
         const {quotes: rows = []} = await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(batch.join(',')), 'GET', controller.signal);
+        if (!controller.current()) return;
         for (const ticker of batch) next.set(ticker, rows.find(row => row?.symbol === ticker) ?? null);
-      } catch {
-        if (controller.signal.aborted) return;
+      } catch (error) {
+        if (controller.ignore(error)) return;
         for (const ticker of batch) next.set(ticker, null);
       }
     }
-    if (quoteRequest !== controller) return;
+    if (!controller.current()) return;
     quotes = next;
     for (const old of results.querySelectorAll('.wheel-ladder')) {
       const cycle = cycles.find(c => c.accountId + '|' + c.id === old.dataset.cycle);
@@ -201,9 +202,9 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
   }
 
   async function run(method = 'GET', body, trigger) {
-    if (request) return;
-    const controller = new AbortController();
-    request = controller;
+    if (pendingMethod && (pendingMethod !== 'GET' || method !== 'GET')) return;
+    pendingMethod = method;
+    const controller = ledgerRequests.start();
     refresh.disabled = true;
     results.querySelectorAll('button').forEach(button => { button.disabled = true; });
     busy(results, true);
@@ -212,7 +213,7 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
       method === 'PATCH' ? 'Updating cycle tracking…' : 'Loading the Wheel ledger…', 'loading');
     try {
       const {data} = await api('wheel', method, controller.signal, body);
-      if (request !== controller) return;
+      if (!controller.current()) return;
       quotes = new Map();
       requested = new Set(data.cycles.filter(c => priced(c) && c.rawCostBasis != null).map(c => c.ticker));
       render(data, method);
@@ -220,13 +221,13 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
       void loadQuotes(data.cycles);
       feedback(status, method === 'POST' ? 'Wheel ledger updated.' : method === 'PATCH' ? 'Cycle tracking updated.' : '', 'success');
     } catch (error) {
-      if (request !== controller) return;
+      if (controller.ignore(error)) return;
       onLedger(ledgerKpis(null));
       results.querySelector('.skeleton')?.remove();
       feedback(status, error.message, 'error');
     } finally {
-      if (request === controller) {
-        request = null;
+      if (controller.current()) {
+        pendingMethod = null;
         refresh.disabled = false;
         busy(results, false);
         results.querySelectorAll('button').forEach(button => { button.disabled = false; });
@@ -237,10 +238,10 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
   refresh.addEventListener('click',()=>run('POST', undefined, refresh));
   return {load:()=>run(),reset:()=>{
     onLedger(ledgerKpis(null));
-    request?.abort();
-    quoteRequest?.abort();
+    ledgerRequests.cancel();
+    quoteRequests.cancel();
     quotes = new Map();
-    request=null;
+    pendingMethod=null;
     refresh.disabled=false;
     feedback(status);
     busy(results, false);

@@ -49,11 +49,15 @@
 .lb-criteria label:has([type=search]) {flex:1 1 120px}
 .lb-criteria input[type=search] {width:100%}
 .lb-toolbar select {width:auto}
+.lb-spinner {visibility:hidden;width:12px;height:12px;border:2px solid var(--edge);border-top-color:var(--mint);border-radius:50%}
+.lb[aria-busy=true] .lb-spinner {visibility:visible;animation:lb-spin .7s linear infinite}
+@keyframes lb-spin {to {transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce) {.lb[aria-busy=true] .lb-spinner {animation:none}}
 .lb-toolbar,.lb-footer {color:#abbcd1;font-size:12px}
 .lb-toolbar strong,.lb-footer>span {margin-right:auto;color:#d3deed}
 .lb-footer {gap:10px}
 .lb p:empty {display:none}
-.lb[aria-busy=true] tbody {opacity:.45;pointer-events:none}
+.lb[aria-busy=true] tbody {opacity:0.6;pointer-events:none}
 .lb table {table-layout:fixed;width:100%;min-width:0;font-size:13px}
 .lb :is(th,td) {font-size:inherit;padding:9px 4px;text-align:right;line-height:1.55;white-space:normal;letter-spacing:normal;text-transform:none}
 .lb th {color:#a9bfd7;font-size:12px}

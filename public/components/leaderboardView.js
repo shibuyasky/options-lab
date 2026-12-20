@@ -1,3 +1,4 @@
+import {latestRequest,readJson,pause} from '../lib/safeFetch.js';
 import {money,node} from '../ui.js';
 import {decisionPanel} from '../contractReview.js';
 import {priceNegotiator} from './priceNegotiator.js';
@@ -11,7 +12,7 @@ const fields = {
 const columns=[['rank_index'],['ticker'],['stock_price','day_change_pct'],['strike','expiration_date','dte'],
   ['mark_price'],['roc_pct','annualized_yield_pct'],['otm_pct','delta'],['iv_pct','open_interest'],['days_to_er'],['wheel_score']];
 // Finished weeks swap the forward-looking columns for what actually happened.
-const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Close',strike:'Contract',expiration_date:'Expiry',
+const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Close',exit_stock_price:'Exit stock price',strike:'Contract',expiration_date:'Expiry',
   entry_mark:'Entry',exit_mark:'Exit',decay_pct:'Time Decay',realized_profit_per_contract:'Profit / Contract',
   realized_roc_pct:'Realized ROC',realized_annualized_yield_pct:'Ann. Yield',otm_pct:'OTM Cushion',delta:'Entry Δ',outcome_status:'Outcome',
   iv_pct:'IV %',open_interest:'OI',wheel_score:'Wheel Score'};
@@ -195,7 +196,8 @@ function outcomeRow(r,account,scan){
 /** scan(ticker, kind) opens the Options Scanner on current contracts. */
 export function setupLeaderboard(root,account,stage,scan){
   const hash='#leaderboard';
-  let params,request,timer,settled=false;
+  const requests=latestRequest(), cache=new Map();
+  let params,visible=false,settled=false,displayed;
   const base=()=>settled?settledDefaults:defaults;
   const value=k=>params.get(k)??String(base()[k]??'');
   function update(changes,debounce=false){
@@ -203,11 +205,9 @@ export function setupLeaderboard(root,account,stage,scan){
       if(v==='' || String(v)===String(base()[key])) params.delete(key);
       else params.set(key,String(v));
     }
-    history.replaceState(null,'',hash+(params.size?'?'+params:''));
-    clearTimeout(timer);
-    request?.abort();
-    root.setAttribute('aria-busy','true');
-    timer=setTimeout(load,debounce?280:0);
+    params.sort();
+    history.replaceState(null,'',hash+'?'+params);
+    void load(debounce);
   }
   const direction=()=>value('sortDir')==='desc'?'asc':'desc';
   const sortBy=k=>update({sortBy:k,sortDir:k===value('sortBy')?direction():'desc'});
@@ -221,8 +221,11 @@ export function setupLeaderboard(root,account,stage,scan){
   // Sorts and research filters mean different things on a finished week, so they reset when the kind of week changes.
   function openWeek(week){
     const next=archive.find(w=>w.week_start===week) ?? archive[0];
-    const reset=(next?.snapshot_mode==='settled')===settled?{}:
+    const finished=next?.snapshot_mode==='settled';
+    const reset=finished===settled?{}:
       Object.fromEntries(['sortBy','sortDir','winnersOnly',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
+    // Keep the visible table and its column headings together until the page commits.
+    settled=finished;
     update({...reset,week:next?.current?'':week});
   }
   const weeks=select('Week',[],openWeek);
@@ -271,7 +274,9 @@ export function setupLeaderboard(root,account,stage,scan){
     b.dataset.winners=key;
     shown.append(b);
   }
-  const toolbar=box('lb-line lb-toolbar',caption,shown,'Sort by',sort,arrow);
+  const spinner=node('span',undefined,'lb-spinner');
+  spinner.setAttribute('aria-hidden','true');
+  const toolbar=box('lb-line lb-toolbar',caption,shown,box('lb-line','Sort by',spinner),sort,arrow);
   const table=node('table'), head=table.createTHead().insertRow(), body=table.createTBody();
   function layout(){
     root.dataset.mode=settled?'settled':'active';
@@ -308,13 +313,15 @@ export function setupLeaderboard(root,account,stage,scan){
     arrow.textContent=value('sortDir')==='asc'?'↑':'↓';
     for(const b of head.querySelectorAll('button')){
       const active=b.dataset.sort===sort.value;
-      b.textContent=(settled?outcomeFields:fields)[b.dataset.sort]+(active?' '+arrow.textContent:'');
+      b.textContent=(root.dataset.mode==='settled'?outcomeFields:fields)[b.dataset.sort]+(active?' '+arrow.textContent:'');
       b.setAttribute('aria-pressed',String(active));
     }
   }
   function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks}){
     archive=availableWeeks;
-    if(settled!==(s?.snapshot_mode==='settled')){settled=!settled;layout();sync();}
+    settled=s?.snapshot_mode==='settled';
+    if(root.dataset.mode!==(settled?'settled':'active')) layout();
+    sync();
     weeks.replaceChildren(...archive.map(w=>new Option(w.current?'This Week · '+span(w):w.label,w.week_start)));
     if(s) weeks.value=s.week_start;
     // Newest four as buttons. Older weeks stay in the Week list, and the open one is always shown.
@@ -376,43 +383,77 @@ export function setupLeaderboard(root,account,stage,scan){
     const size=select('Per page',[[20,'20'],[50,'50']],pageSize=>update({pageSize}));
     size.value=pageSize;
     footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+(!settled?' ranked contracts':value('winnersOnly')==='false'?' tracked contracts':' winning contracts')),controls,'Per page',size);
+    root.dataset.week=s?.week_start??'';
     root.dataset.page=page;
     root.dataset.source=s?.data_source??'';
     root.dataset.strategy=s?.strategy??'';
+    displayed=new URLSearchParams(params);
   }
-  async function load(){
+  async function load(debounce=false){
+    const request=requests.start();
+    const query=new URLSearchParams(params);
+    // Keep the interactive table paged by 20. The public archive API defaults to 50.
+    if(!query.has('page')) query.set('page','1');
+    if(!query.has('pageSize')) query.set('pageSize','20');
+    query.sort();
+    const key=query.toString();
     sync();
-    request?.abort();
-    const controller=request=new AbortController();
+    body.inert=true;
     root.setAttribute('aria-busy','true');
-    status.textContent='Loading weekly snapshot…';
+    status.textContent=body.rows.length?'':'Loading weekly snapshot…';
     try {
-      const options={signal:controller.signal};
-      const [response,archive]=await Promise.all([
-        fetch('/api/leaderboard?'+params,options),
-        fetch('/api/leaderboard/weeks?strategy='+value('strategy'),options).then(r=>r.ok?r.json():null).catch(()=>null)
-      ]);
-      if(!response.ok) throw Error();
-      const data=await response.json();
-      if(Array.isArray(archive) && archive.some(w=>w.week_start===data.snapshot?.week_start)) data.availableWeeks=archive;
-      if(!controller.signal.aborted) render(data);
-    } catch {
-      if(!controller.signal.aborted){
-        body.replaceChildren();footer.replaceChildren();scorecard.replaceChildren();pulse.replaceChildren();stamp.replaceChildren();
-        status.replaceChildren('Snapshot unavailable. ',button('Retry',load));
+      if(debounce) await pause(200,request.signal);
+      if(!request.current()) return;
+      const hit=cache.get(key);
+      if(hit && hit.until>Date.now()) return render(hit.data);
+      cache.delete(key);
+      const data=await readJson('/api/leaderboard?'+key,request,()=>{
+        status.textContent='Too many requests — retrying...';
+      });
+      if(!request.current()) return;
+      render(data); // The page already includes availableWeeks from the same snapshot.
+      if(data.snapshot){
+        const ttl=data.snapshot.snapshot_mode==='settled' && query.has('week') ? 600_000 : 60_000;
+        if(cache.size>=64) cache.delete(cache.keys().next().value);
+        cache.set(key,{data,until:Date.now()+ttl});
       }
+    } catch(error) {
+      if(!request.current()) return;
+      const retryParams=params, retryMode=settled;
+      if(displayed){
+        params=new URLSearchParams(displayed);
+        settled=root.dataset.mode==='settled';
+        history.replaceState(null,'',hash+(params.size?'?'+params:''));
+        sync();
+        weeks.value=root.dataset.week;
+      }
+      if(error?.name==='AbortError'){status.textContent='';return;}
+      const message=error.status===429?'Too many requests. Please try again shortly. ':'Snapshot unavailable. ';
+      status.replaceChildren(message,button('Retry',()=>{
+        params=retryParams;
+        settled=retryMode;
+        history.replaceState(null,'',hash+(params.size?'?'+params:''));
+        void load();
+      }));
     } finally {
-      if(!controller.signal.aborted) root.setAttribute('aria-busy','false');
+      if(request.current()){
+        root.setAttribute('aria-busy','false');
+        body.inert=false;
+      }
     }
   }
   function activate(){
     const container=root.closest('#workspace,#paper-workspace');
     if(root.hidden || container?.hidden){
       if(params) root.ownerDocument.querySelector('.lb-detail[open][data-owner="'+(account?'paper':'live')+'"]')?.close();
-      clearTimeout(timer);request?.abort();
+      visible=false;
+      requests.cancel();
+      root.setAttribute('aria-busy','false');
       if(params && !account && !container?.hidden && location.hash.split('?')[0]===hash) history.replaceState(null,'',location.pathname+location.search);
       return;
     }
+    if(visible && location.hash===hash+(params?.size?'?'+params:'')) return;
+    visible=true;
     // Coming back from another tab keeps the last sort, filters and page.
     if(location.hash.split('?')[0]===hash) params=new URLSearchParams(location.hash.split('?')[1]);
     else history.replaceState(null,'',hash+(params?.size?'?'+params:''));

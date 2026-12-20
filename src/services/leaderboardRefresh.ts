@@ -135,10 +135,35 @@ function temporaryWeek(week:string) {
   return fallback.batch;
 }
 
+// SQL returns one bounded set per week and strategy. Sort, filter and paginate it
+// separately for each request, sharing even the first concurrent database read.
+type ArchiveRead = {until:number; pending:ReturnType<typeof readSnapshots>};
+const reads=new Map<string,ArchiveRead>();
+function readBoard(q:URLSearchParams,week:string,strategy:string) {
+  const selected=q.get('week') || '';
+  const key=JSON.stringify([week,strategy,selected]);
+  const hit=reads.get(key);
+  if(hit && hit.until>Date.now()) return hit.pending;
+  reads.delete(key);
+  if(reads.size>=32) reads.delete(reads.keys().next().value!);
+  const entry:ArchiveRead={until:Date.now()+30_000,pending:readSnapshots(q)};
+  reads.set(key,entry);
+  entry.pending.then(all=>{
+    const snapshot=all.find(s=>s.strategy===strategy && s.week_start===(selected||week));
+    if(!snapshot && reads.get(key)===entry) reads.delete(key);
+    if(selected && snapshot?.snapshot_mode==='settled') entry.until=Date.now()+300_000;
+  },()=>{if(reads.get(key)===entry) reads.delete(key);});
+  return entry.pending;
+}
+
 export async function leaderboardPage(q:URLSearchParams) {
-  const all=await readSnapshots(q).catch(()=>[]);
   const week=activeWeek();
   const strategy=q.get('strategy')==='cc'?'cc':'csp';
+  const all=await readBoard(q,week,strategy).catch(error=>{
+    // An archive outage must not masquerade as a successful empty past week.
+    if(q.get('week') && q.get('week')!==week) throw error;
+    return [];
+  });
   const current=all.find(s=>s.week_start===week && s.strategy===strategy);
   const staleSample=current?.status==='sample' && Date.now()-Date.parse(current.refreshed_at)>15*60_000;
   if(!current || staleSample){

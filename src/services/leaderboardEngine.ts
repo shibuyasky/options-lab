@@ -78,7 +78,7 @@ export function rank(entries:Entry[], strategy:Strategy) {
 export const sorts = ['rank_index','ticker','stock_price','day_change_pct','strike','expiration_date','dte','mark_price',
   'roc_pct','annualized_yield_pct','otm_pct','delta','iv_pct','open_interest','days_to_er','wheel_score'] as const;
 
-export const settledSorts = ['rank_index','ticker','stock_price','strike','expiration_date','entry_mark','exit_mark','decay_pct',
+export const settledSorts = ['rank_index','ticker','stock_price','exit_stock_price','strike','expiration_date','entry_mark','exit_mark','decay_pct',
   'realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct','otm_pct','iv_pct','delta','open_interest',
   'wheel_score','outcome_status'] as const;
 

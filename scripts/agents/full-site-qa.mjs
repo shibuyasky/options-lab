@@ -2,6 +2,34 @@ import {spawn} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {readFile,rm} from 'node:fs/promises';
 
+// Dispatch inside the page so Playwright actionability waits cannot serialize the burst.
+export async function rapidClicks(page, selectors, board=false){
+  await page.evaluate(async ({selectors,board})=>{
+    const errors=[];
+    const observer=new MutationObserver(records=>{
+      for(const record of records){
+        for(const node of record.addedNodes){
+          if(/Snapshot unavailable\.|AbortError|signal is aborted/i.test(node.textContent)) errors.push('Transient failure: '+node.textContent.slice(0,100));
+        }
+      }
+      if(board && !document.querySelector('#stack-leaderboard tbody tr')) errors.push('Rows disappeared');
+    });
+    observer.observe(document.body,{subtree:true,childList:true});
+    window.finishBurst=()=>{observer.disconnect();return errors;};
+    for(const selector of selectors){
+      const button=document.querySelector(selector);
+      if(!button || button.disabled) throw Error('Missing rapid click target '+selector);
+      button.click();
+      await new Promise(resolve=>setTimeout(resolve,40));
+    }
+  },{selectors,board});
+  await page.waitForLoadState('networkidle',{timeout:8000});
+  // networkidle may have fired before this interaction. Also wait for delayed fixtures.
+  await page.waitForTimeout(500);
+  const errors=await page.evaluate(()=>window.finishBurst());
+  if(errors.length) throw Error(errors.join(', '));
+}
+
 export function inspect(){
   const paper=document.getElementById('paper-workspace');
   const errors=new Set(), ids=new Set(), range=document.createRange();
@@ -89,7 +117,7 @@ if(import.meta.url===pathToFileURL(process.argv[1]).href){
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
     const ran=name=>result.checks.some(check=>check.startsWith(name));
-    return code!==0 || !['signed-out Paper','signed-in Paper','Live sidebar'].every(mode=>ran('Leaderboard · '+mode)) || !ran('Leaderboard finished week Nov 30–Dec 4') || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
+    return code!==0 || !['Leaderboard','Options Scanner','Strategy Builder','Journal'].every(view=>ran('Rapid clicks · '+view)) || !['signed-out Paper','signed-in Paper','Live sidebar'].every(mode=>ran('Leaderboard · '+mode)) || !ran('Leaderboard finished week Nov 30–Dec 4') || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
   }));
   const accounts=spawn(process.execPath,['scripts/agents/auth-owner-qa.mjs'],{stdio:'inherit'});
   if(await new Promise(resolve=>accounts.on('close',resolve)) || results.some(Boolean)) process.exitCode=1;

@@ -1,3 +1,4 @@
+import {latestRequest} from '../lib/safeFetch.js';
 import {cardDetails, decisionPanel} from '../contractReview.js';
 import {setupWheelTerminal} from './wheelTerminal.js';
 import {wheelDecision, closingComparison, isLastClose, finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
@@ -25,7 +26,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const drawChart = setupPayoffChart(read('chart'), read('tooltip'), read('chart-placeholder'));
   const drafts = new Map();
   let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
-  let chain, table, analytics, context, request = 0, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
+  const selections = latestRequest();
+  let chain, table, analytics, context, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
   const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart});
   // Live is review only: the drawer can never confirm a fill from here.
   function openReview(row) {
@@ -152,6 +154,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     renderExpirations();
     renderFinder();
     if (week) void pickExpiration(week, Boolean(context.wheelScan?.missing?.includes(week)));
+    else if (root.dataset.loading && chain) {
+      selections.cancel();
+      requestedExpiry = chain.expiration;
+      clearLoading();
+      feedback(status);
+    }
   }
   root.addEventListener('viewchange', () => table?.center());
   main?.addEventListener('stackchange', renderExpirations);
@@ -214,38 +222,40 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     else { delete pill.dataset.updating; pill.removeAttribute('aria-busy'); }
   }
 
-  async function getChain(expiration, force = false) {
+  async function getChain(expiration, force = false, selection) {
     const session = context;
     const key = expiration ?? '';
     const cached = session.cache?.get(key);
     if (!force && cached && quotesFresh(cached, Date.now()) && Date.now() - Date.parse(cached.retrievedAt) < quoteTtl && expiryDays(cached.expiration, Date.now()) > 0) return cached;
-    if (session.inFlight.has(key)) return session.inFlight.get(key);
+    // Discovery and draft legs can share a read. A user selection owns its cancellation.
+    if (!selection && session.inFlight.has(key)) return session.inFlight.get(key);
     const current = draft;
-    const signal = AbortSignal.any([session.controller.signal, AbortSignal.timeout(30_000)]);
+    const signal = AbortSignal.any([selection?.signal ?? session.controller.signal, AbortSignal.timeout(30_000)]);
     const pending = loadChain({api, mode:session.reported ? 'live' : mode, symbol, expiration, referenceSpot: session.spot, signal}).then(data => {
-      if (!session.controller.signal.aborted) {
+      signal.throwIfAborted();
+      const existing = session.cache?.get(data.expiration);
+      if (!existing || Date.parse(existing.retrievedAt) <= Date.parse(data.retrievedAt)) {
         current.chains.set(data.expiration, data);
         session.cache ??= new Map();
         session.cache.set(key, data);
         session.cache.set(data.expiration, data);
       }
       return data;
-    }).finally(() => session.inFlight.delete(key));
-    session.inFlight.set(key, pending);
+    }).finally(() => { if (!selection) session.inFlight.delete(key); });
+    if (!selection) session.inFlight.set(key, pending);
     return pending;
   }
 
   async function pickExpiration(expiration, force = false, {silent = false, resize = false} = {}) {
+    const call = selections.start(context.controller.signal);
     if (!force && chain?.expiration === expiration && chain) {
       if (root.dataset.loading) {
-        request++;
         clearLoading();
         feedback(status);
         requestedExpiry = expiration;
       }
-      return;
+      return call;
     }
-    const call = ++request;
     requestedExpiry = expiration;
     root.dataset.loading = 'true';
     // A background refresh keeps everything on screen and only marks the source pill as updating.
@@ -258,8 +268,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }
     if (!chain) renderWheel(null, {loading:true});
     try {
-      const snapshot = await getChain(expiration, force);
-      if (call !== request) return;
+      const snapshot = await getChain(expiration, force, call);
+      if (!call.current()) return;
       chain = snapshot;
       const session = context;
       // A kept scan gets this expiration's fresh chain now, so rankings are never a refresh behind.
@@ -290,6 +300,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
             } else if (mode === 'live') {
               try {
                 const quote = (await api('market/overview?includeClosed=true&symbols=' + encodeURIComponent(snapshot.symbol), 'GET', scanSignal)).quotes?.[0];
+                scanSignal.throwIfAborted();
                 if (quote?.symbol === snapshot.symbol) {
                   info.earnings = quote.earnings ?? info.earnings;
                   info.exDividend = quote.exDividend;
@@ -304,7 +315,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
             }
             result = await scanWheelDates(first, date => date === snapshot.expiration ? snapshot : getChain(date, !resize), scanSignal, discovery.horizon);
             Object.assign(result, info);
-          } catch (error) { result = {error:true,limited:error.status === 429}; }
+          } catch (error) {
+            if (scanSignal.aborted || error?.name === 'AbortError') return;
+            result = {error:true,limited:error.status === 429};
+          }
           finally { discovery.pending = false; }
           if (context === session && session.discovery === discovery && !session.controller.signal.aborted) {
             // A refresh that landed while this scan ran is newer than the chain the scan captured.
@@ -327,12 +341,17 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       requestedPreset = null;
       sampleAvailable = false;
       if (selected) applyPreset(selected);
+      return call;
     } catch (error) {
+      if (call.ignore(error)) {
+        if (call.current() && !silent) feedback(status);
+        return;
+      }
       // Keep quotes only if they stay fresh until the next 60-second refresh; otherwise clear them as before.
-      if (call === request && silent && quotesFresh(chain, Date.now(), 60_000)) {
+      if (silent && quotesFresh(chain, Date.now(), 60_000)) {
         refreshError = true;
         feedback(status, 'Background refresh failed: ' + error.message + ' Quotes shown were fetched at ' + timeLabel(chain.retrievedAt) + '.', 'error');
-      } else if (call === request) {
+      } else {
         // Practice chains can fail too (no real spot), so never leave another ticker's chain on screen.
         {
           chain=null;
@@ -343,7 +362,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         feedback(status, error.message, 'error');
       }
     } finally {
-      if (call === request) clearLoading();
+      if (call.current()) clearLoading();
     }
   }
 
@@ -356,7 +375,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   function resetContext() {
     week = null;
     context?.controller.abort();
-    request++;
+    selections.cancel();
     draft.pending.clear();
     chain = null;
     requestedExpiry = requestedPreset = null;
@@ -471,13 +490,15 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       const ivRanks = screenedRanks ?? await readIvRanks(tickers, controller.signal, api, cooldown);
       await scanRadar(tickers, (ticker, expiration) => loadChain({api, mode: 'live', symbol: ticker, expiration,
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30_000)])}), controller.signal, result => {
+        if (controller.signal.aborted) return;
         results.push(result);
         feedback(radarStatus, `Scanning ${results.length} of ${tickers.length} tickers…`, 'loading');
       }, ivRanks, cooldown);
-    } catch {
-      if (!controller.signal.aborted) feedback(radarStatus, 'Radar scan failed. Try again.', 'error');
+    } catch (error) {
+      if (!controller.signal.aborted && error?.name !== 'AbortError') feedback(radarStatus, 'Radar scan failed. Try again.', 'error');
       return;
     }
+    if (controller.signal.aborted) return;
     notes = [...extraNotes];
     if (invalid.length) notes.push('Skipped invalid: ' + invalid.join(', ') + '.');
     if (dropped) notes.push('Only the first 20 tickers were scanned.');
@@ -520,6 +541,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       const params = new URLSearchParams({rank: marketRank.value});
       if (cash > 0) params.set('maxPrice', String(Math.floor(cash / 100)));
       const screen = await radarRequests(controller.signal, cooldown)(() => api('market/screener?' + params, 'GET', controller.signal));
+      controller.signal.throwIfAborted();
       if (!screen.available) return feedback(radarStatus, screen.reason, 'error');
       if (!screen.stocks.length) return feedback(radarStatus, 'No notable stock fits ' + (cash > 0 ? 'your available cash of ' + usd(cash) : 'the screen') + '.', 'error');
       const tickers = screen.stocks.map(stock => stock.symbol);
@@ -527,6 +549,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (mode === 'live') {
         feedback(radarStatus, `Checking IV Rank for ${tickers.length} notable stocks…`, 'loading');
         const ivRanks = await readIvRanks(tickers, controller.signal, api, cooldown);
+        controller.signal.throwIfAborted();
         marketRanks = ivRanks;
         // Same gate as the Radar: a known IV Rank outside 30–70 is out; unknown stays in and is flagged on its row.
         survivors = tickers.filter(ticker => {
@@ -540,8 +563,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       controller.signal.throwIfAborted();
       marketQueue = survivors;
       await scanMarketBatch(0);
-    } catch {
-      if (!controller.signal.aborted) feedback(radarStatus, 'Market scan failed. Try again.', 'error');
+    } catch (error) {
+      if (!controller.signal.aborted && error?.name !== 'AbortError') feedback(radarStatus, 'Market scan failed. Try again.', 'error');
     }
   });
   radarMore.addEventListener('click', () => void scanMarketBatch(offset+MARKET_BATCH));
@@ -600,8 +623,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const inspection = context;
     onInspect();
     if (mode === 'live') renderWheel.show('payoff');
-    await pickExpiration(row.expiration);
-    if (inspection !== context || chain?.symbol !== row.ticker || chain.expiration !== row.expiration) return;
+    const selection = await pickExpiration(row.expiration);
+    if (!selection?.current() || inspection !== context || chain?.symbol !== row.ticker || chain.expiration !== row.expiration) return;
     if (chain.provider !== row.provider || (!row.lastClose && chain.dataSource !== row.source)) {
       feedback(status,'The quote source changed. Select the matching feed and review again.', 'error');
       return;
@@ -709,7 +732,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       draft.preset = null;
       renderExpirations();
     } catch (error) {
-      if (draft === current && current.pending.get(id) === token) feedback(strategyStatus, error.message, 'error');
+      if (error?.name !== 'AbortError' && draft === current && current.pending.get(id) === token) feedback(strategyStatus, error.message, 'error');
     } finally {
       if (draft === current && current.pending.get(id) === token) {
         current.pending.delete(id);

@@ -302,8 +302,13 @@ export function pageFrom(all:Snapshot[],q:URLSearchParams) {
       summary_stats:s.summary_stats_json??null};
   });
   const selected=q.get('week') ? weeks.find(s=>s.week_start===q.get('week')) : weeks[0];
-  const {rows,market_context_json,...snapshot}=selected??{rows:[],market_context_json:null};
-  return {snapshot:selected?snapshot:null,marketContext:market_context_json,availableWeeks,...queryEntries(rows.filter(r=>r.rank_index<=OPENING),q,selected?.snapshot_mode==='settled')};
+  if(!selected) return {snapshot:null,marketContext:null,availableWeeks,...queryEntries([],q)};
+  const {rows,market_context_json,...snapshot}=selected;
+  if(snapshot.snapshot_mode==='settled' && !q.has('pageSize')){
+    q=new URLSearchParams(q);
+    q.set('pageSize','50');
+  }
+  return {snapshot,marketContext:market_context_json,availableWeeks,...queryEntries(rows.filter(r=>r.rank_index<=OPENING),q,snapshot.snapshot_mode==='settled')};
 }
 export async function readSnapshots(q:URLSearchParams):Promise<Snapshot[]> {
   if (!archiveUrl()) return local(cache);
@@ -313,7 +318,7 @@ export async function readSnapshots(q:URLSearchParams):Promise<Snapshot[]> {
     SELECT *, row_number() OVER (ORDER BY week_start DESC) AS n FROM weekly_leaderboard_snapshots WHERE strategy=$1
   ) SELECT to_jsonb(w)-'n' || jsonb_build_object('rows',CASE WHEN
     (CASE WHEN $2::text='' THEN n=1 ELSE week_start::text=$2 END) THEN
-    (SELECT jsonb_agg(e ORDER BY rank_index) FROM weekly_leaderboard_entries e WHERE snapshot_id=w.id AND rank_index<=$3)
+    (SELECT coalesce(jsonb_agg(e ORDER BY rank_index),'[]'::jsonb) FROM weekly_leaderboard_entries e WHERE snapshot_id=w.id AND rank_index<=$3)
     ELSE '[]'::jsonb END) AS item FROM weeks w`,[q.get('strategy')==='cc'?'cc':'csp',q.get('week')||'',OPENING]);
   return result.rows.map(r=>r.item);
 }

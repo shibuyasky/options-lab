@@ -43,11 +43,13 @@ export function tickerChips(input, {onChange} = {}) {
   function set(next) { symbols = [...new Set(next)]; render(); }
   function add(next) { set([...symbols, ...next]); }
   /** Adds the typed text. Returns every ticker, or throws with the suggestion list open. */
-  async function commit(asTyped = false) {
+  async function commit(asTyped = false, signal) {
     suggest.cancel();
     const raw = input.value;
     if (raw.trim()) {
       await loadDirectory();
+      signal?.throwIfAborted();
+      if (input.value !== raw) throw new DOMException('Ticker changed', 'AbortError');
       const {symbols: typed, error} = readTickers(raw, symbol => Boolean(symbolName(symbol)), asTyped);
       if (error) {
         const matches = localMatches(raw);

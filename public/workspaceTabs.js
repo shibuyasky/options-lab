@@ -1,3 +1,4 @@
+import {latestRequest} from './lib/safeFetch.js';
 import {badge, busy, confirmAction, dateLabel, emptyState, feedback, journalSortSelect, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
 import {checkMarketRules, describeMarketRule, marketAlertStore, marketConditions, readMarketRule} from './marketAlerts.js';
 import {backtestChart} from './backtestChart.js';
@@ -22,27 +23,33 @@ function setConditionalFields(section, show) {
 
 function setupRequests(fields, status, extra = []) {
   const lock = disabled => { fields.disabled = disabled; for (const control of extra) control.disabled = disabled; };
-  let controller = new AbortController();
+  const requests = latestRequest();
+  let reading = false;
   return {
+    get reading() { return reading; },
     reset() {
-      controller.abort();
-      controller = new AbortController();
+      requests.cancel();
+      reading = false;
       lock(false);
       feedback(status);
     },
-    async run(message, work) {
-      if (fields.disabled) return;
-      const {signal} = controller;
+    async run(message, work, read = false) {
+      if (fields.disabled && !(read && reading)) return;
+      reading = read;
+      const task = requests.start();
+      const {signal} = task;
       lock(true);
       feedback(status, message, 'loading');
       const trigger = document.activeElement;
       try {
         const result = await work(signal);
-        if (!signal.aborted) feedback(status, result, 'success');
+        if (task.current()) feedback(status, result, 'success');
       } catch (error) {
-        if (!signal.aborted) feedback(status, error.message, 'error');
+        if (!task.ignore(error)) feedback(status, error.message, 'error');
+        else if (task.current()) feedback(status);
       } finally {
-        if (!signal.aborted) {
+        if (task.current()) {
+          reading = false;
           lock(false);
           // A disabled control drops focus: give it back unless it was hidden meanwhile.
           if (document.activeElement === document.body && (fields.contains(trigger) || extra.includes(trigger)) && !trigger.hidden) trigger.focus({preventScroll: true});
@@ -310,6 +317,7 @@ function setupJournal(api, onStats) {
 
   // Source filters and paging run on the server; the ticker search filters the entries loaded so far.
   let entriesData = [], view = 'all', sort = 'date_desc', nextCursor = null;
+  let requestedView = view;
   const viewLabels = {all: 'All', auto: 'Auto-tracked', manual: 'Manual'};
   const heading = node('h2', 'Recent notes');
   heading.tabIndex = -1;
@@ -323,11 +331,8 @@ function setupJournal(api, onStats) {
     button.dataset.view = key;
     button.setAttribute('aria-pressed', String(key === view));
     button.addEventListener('click', () => {
-      if (fields.disabled || key === view) return;
-      void request.run('Loading entries…', async signal => {
-        await refresh(signal, key);
-        return `Showing ${entriesData.length}${nextCursor ? '+' : ''} ${view === 'all' ? '' : viewLabels[view].toLowerCase() + ' '}entries.`;
-      });
+      if ((fields.disabled && !request.reading) || key === requestedView) return;
+      void loadEntries(key, 50);
     });
     return button;
   });
@@ -339,12 +344,7 @@ function setupJournal(api, onStats) {
   search.addEventListener('input', renderEntries);
   const sortSelect = journalSortSelect();
   sortSelect.addEventListener('change', () => {
-    if (fields.disabled) return;
-    const chosen = sortSelect.value;
-    void request.run('Sorting entries…', async signal => {
-      await refresh(signal, view, 50, chosen);
-      return `Sorted by ${sortSelect.selectedOptions[0].textContent}.`;
-    }).finally(() => { sortSelect.value = sort; }); // A failed load keeps the previous sort selected.
+    if (!fields.disabled || request.reading) void loadEntries(requestedView, 50, true);
   });
   busyControls.push(sortSelect);
   filterBar.append(...viewButtons, sortSelect, search);
@@ -364,6 +364,33 @@ function setupJournal(api, onStats) {
     const query = new URLSearchParams({source, sort: order, limit: String(limit)});
     if (cursor) query.set('cursor', cursor);
     return (await api('journal?' + query, 'GET', signal)).data;
+  }
+
+  function loadEntries(source, limit, sorting = false) {
+    return request.run('Loading notes…', async signal => {
+      requestedView = source;
+      // Reads can supersede each other. Editing and paging stay locked until the latest result.
+      sortSelect.disabled = false;
+      if (!list.childElementCount) list.append(node('h2', 'Recent notes'), skeleton());
+      busy(list, true);
+      try {
+        await refresh(signal, source, limit, sortSelect.value);
+        if (signal.aborted) return;
+        if (sorting) return 'Sorted by ' + sortSelect.selectedOptions[0].textContent + '.';
+        return 'Showing ' + entriesData.length + (nextCursor ? '+' : '') + ' entries.';
+      } catch (error) {
+        if (!signal.aborted && error?.name !== 'AbortError') {
+          list.querySelector('.skeleton')?.replaceWith(emptyState('Notes unavailable', 'Select Journal again to reload.', 'h3'));
+        }
+        throw error;
+      } finally {
+        if (!signal.aborted) {
+          requestedView = view;
+          sortSelect.value = sort;
+          busy(list, false);
+        }
+      }
+    }, true);
   }
 
   // Switches to `source` only once its first page has loaded, so a failed request keeps the current filter.
@@ -532,20 +559,11 @@ function setupJournal(api, onStats) {
     });
   });
   return {
-    load: () => request.run('Loading notes…', async signal => {
-      if (!list.childElementCount) list.append(node('h2', 'Recent notes'), skeleton());
-      busy(list, true);
-      try { await refresh(signal, view, keptLimit()); } finally {
-        if (!signal.aborted) {
-          const pending = list.querySelector('.skeleton');
-          if (pending) pending.replaceWith(emptyState('Notes unavailable', 'Select Journal again to reload.', 'h3'));
-          busy(list, false);
-        }
-      }
-    }),
+    load: () => loadEntries(requestedView, keptLimit()),
     reset() {
       request.reset(); clearForm(); list.replaceChildren(); metrics.replaceChildren(); busy(list, false);
-      entriesData = []; nextCursor = null; view = 'all'; search.value = '';
+      entriesData = []; nextCursor = null; requestedView = view = 'all'; search.value = '';
+      sortSelect.value = sort = 'date_desc';
       for (const button of viewButtons) {
         button.textContent = viewLabels[button.dataset.view];
         button.setAttribute('aria-pressed', String(button.dataset.view === view));

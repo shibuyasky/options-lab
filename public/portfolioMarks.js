@@ -69,7 +69,7 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
     if (stopped) return;
     if (document.hidden) { timer = setTimeout(poll, 15000); return; }
     request = new AbortController();
-    const timeout = setTimeout(() => request.abort(), 10000);
+    const timeout = setTimeout(() => request.abort(new DOMException('Quote refresh timed out', 'TimeoutError')), 10000);
     try {
       const quotes = [];
       for (let i = 0; i < symbols.length; i += 10) {
@@ -95,8 +95,13 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
             if (!response.ok || !Array.isArray(data.quotes)) throw new Error(data.error || 'Options quotes unavailable');
             quotes.push(...data.quotes);
           }
-        } catch (error) { optionError = ' · ' + error.message; }
+        } catch (error) {
+          request.signal.throwIfAborted();
+          if (error?.name === 'AbortError') return;
+          optionError = ' · ' + error.message;
+        }
       }
+      request.signal.throwIfAborted();
       if (stopped) return;
       const rows = markHoldings(accounts, quotes);
       table.replaceChildren(dataTable('Price estimates', ['Account', 'Holding', 'Estimated value', 'Quote time', 'Feed'],
@@ -117,6 +122,8 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
       status.textContent = 'Checked ' + new Date().toLocaleTimeString() + ' · refresh every 5 seconds' + optionError;
       onRows?.(rows);
     } catch (error) {
+      if (request.signal.aborted) error = request.signal.reason;
+      if (error?.name === 'AbortError') return;
       if (!stopped) { table.replaceChildren(); onRows?.(null); status.textContent = 'Market prices unavailable: ' + error.message + ' Retrying automatically; broker snapshots remain below.'; }
     } finally {
       clearTimeout(timeout);

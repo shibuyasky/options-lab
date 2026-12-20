@@ -1,3 +1,4 @@
+import {latestRequest,pause} from './lib/safeFetch.js';
 import {earningsRisk,eventGuard} from './eventGuard.js';
 import {researchSnapshot} from './components/wheelSearch.js';
 import {node,money,number,timeLabel,dateLabel} from './ui.js';
@@ -76,7 +77,8 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   const inputs={};
   let strategy='AUTO',accounts=[],synced=null,raw=null,loaded=null,rows=[],selected=[],opened='',sort=null,showRejected=false,showAll=false,restore=null;
   let pricing='target';
-  let active,expiryTimer,generation=0,prices=new Map(),pricesAt=0,pricesFor='',history=new Map(),historyRequest;
+  const scans=latestRequest(), histories=latestRequest(), priceRequests=latestRequest();
+  let active,expiryTimer,prices=new Map(),pricesAt=0,pricesFor='',history=new Map();
 
   // Portfolio import bar
   const importBar=node('div',undefined,'scan-import'),importText=node('p'),ribbon=group('Portfolio holdings','scan-ribbon');
@@ -93,7 +95,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   const scan=node('button','Scan contracts','button-primary');
   const chips=tickerChips(tickerInput,{onChange:list=>{scan.dataset.ready=String(list.length>0);}});
   const strategies=group('Strategy','scan-segments');
-  for(const [value,label] of STRATEGIES){const b=button(label,()=>{setStrategy(value);if(raw)void run();});b.dataset.value=value;strategies.append(b);}
+  for(const [value,label] of STRATEGIES){const b=button(label,()=>{setStrategy(value);if(raw||active)void run();});b.dataset.value=value;strategies.append(b);}
   const account=node('select'),snapshot=node('p',undefined,'scan-meta');
   account.dataset.scan='account';
   const second=node('div',undefined,'scan-row');
@@ -131,7 +133,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
       onImport?.();
       if(!reviewed.checked)throw Error('Review and confirm the snapshot first.');
       const data=parseRows(csv.value),v=limits();
-      generation++;active?.abort();loaded={from:0,to:45};showRejected=true;showAll=false;selected=[];
+      scans.cancel();active=null;clearTimeout(expiryTimer);loaded={from:0,to:45};showRejected=true;showAll=false;selected=[];
       finish(data,v);status.textContent='Manual snapshot only · gross returns before fees.';
     }catch(e){status.textContent=e.message;}
   });
@@ -156,6 +158,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   /** Refilters what is already loaded. Scans again only when the date window grew. */
   function applyFilters(){
     markPresets();
+    if(active)return void run(active.targets);
     if(!raw)return;
     try{const v=limits();if(v.from>=loaded.from&&v.to<=loaded.to)finish(raw,v);else void run(loaded.targets);}catch(e){status.textContent=e.message;}
   }
@@ -166,9 +169,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   }
 
   async function loadHistory(){
-    historyRequest?.abort();
-    const controller=new AbortController();
-    historyRequest=controller;
+    const controller=histories.start();
     const id=account.value;
     history=new Map();
     scanHistory.disabled=true;
@@ -176,22 +177,28 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     if(!id)return;
     try{
       const response=await api('wheel','GET',controller.signal);
-      if(controller.signal.aborted)return;
+      if(!controller.current())return;
       history=putHistory(response.data.cycles,id);
       scanHistory.disabled=!history.size;
       historyNote.textContent=history.size?'History from the selected accounts’ synced USD Wheel cycles. Historical entry delta is unavailable.':'No synced Wheel cycles for this account. Refresh the Wheel Ledger to import brokerage activity.';
       if(rows.length)render();
-    }catch(error){if(!controller.signal.aborted)historyNote.textContent='Trade history unavailable: '+error.message;}
+    }catch(error){if(!controller.ignore(error))historyNote.textContent='Trade history unavailable: '+error.message;}
   }
 
   // Portfolio: what the synced shares and cash can open
   async function refreshPrices(){
-    if(!accounts.length)return;
+    if(!accounts.length){priceRequests.cancel();pricesFor='';return;}
     const symbols=watchlist().filter(t=>tickerRE.test(t)).slice(0,16).join(',');
-    if(!symbols||(symbols===pricesFor&&Date.now()-pricesAt<PRICE_TTL))return;
+    if(symbols===pricesFor&&Date.now()-pricesAt<PRICE_TTL)return;
+    const request=priceRequests.start();
+    if(!symbols){pricesFor='';return;}
     pricesFor=symbols;pricesAt=Date.now();
-    try{const {quotes}=await api('market/tape?'+new URLSearchParams({symbols}),'GET');prices=new Map(quotes.map(q=>[q.symbol,q.price]));renderRibbon();}
-    catch{pricesAt=0;/* Watchlist chips need a price; holdings still show. */}
+    try{
+      const {quotes}=await api('market/tape?'+new URLSearchParams({symbols}),'GET',request.signal);
+      if(!request.current())return;
+      prices=new Map(quotes.map(q=>[q.symbol,q.price]));
+      renderRibbon();
+    }catch{if(request.current())pricesAt=0;}
   }
   const plan=()=>!accounts.length?[]:portfolioPlan(chosen(),watchlist(),new Map([...prices,...syncedPrices(chosen())]));
   function renderRibbon(){
@@ -386,15 +393,16 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     if(details.isOpen){const row=rows.find(r=>keyOf(r)===opened);details.refresh(row&&shownAt(row));}
     const next=rows.reduce((min,row)=>Math.min(min,row.freshUntil ?? Infinity),Infinity);
     if(Number.isFinite(next)){
-      const id=generation;
-      expiryTimer=setTimeout(()=>{if(id===generation)finish(raw,v);},Math.max(1,next+1-Date.now()));
+      expiryTimer=setTimeout(()=>finish(raw,v),Math.max(1,next+1-Date.now()));
     }
   }
   /** Smart Wheel sells calls on tickers with a free 100-share lot, and puts on everything else. */
   const sideFor=ticker=>strategy!=='AUTO'?strategy:liveLots(chosen()).some(lot=>lot.ticker===ticker&&lot.capacity>0)?'CALL':'PUT';
   async function run(targets,prefix=''){
     clearTimeout(expiryTimer);
-    const id=++generation;active?.abort();active=new AbortController();const signal=active.signal;
+    const task=active=scans.start();
+    task.targets=targets;
+    const {signal}=task;
     details.close();raw=null;rows=[];selected=[];showRejected=showAll=false;
     decision.textContent=summary.textContent=status.textContent='';compare.hidden=diagnosis.hidden=true;cards.replaceChildren();output.replaceChildren();
     const request=async path=>{
@@ -402,24 +410,28 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
       catch(error){
         if(error.status!==429||signal.aborted)throw error;
         status.textContent='Request limit reached. Continuing shortly…';
-        await new Promise(resolve=>setTimeout(resolve,Math.min(60,error.retryAfter>0?error.retryAfter:15)*1000));
+        await pause(Math.min(60,error.retryAfter>0?error.retryAfter:15)*1000,signal);
+        signal.throwIfAborted();
         return api(path,'GET',signal);
       }
     };
     try{
       const v=limits();
-      if(targets)chips.set(targets.map(t=>t.ticker));else targets=(await chips.commit()).map(ticker=>({ticker}));
-      if(id!==generation)return;
+      if(targets)chips.set(targets.map(t=>t.ticker));else targets=(await chips.commit(false,signal)).map(ticker=>({ticker}));
+      if(!task.current())return;
+      task.targets=targets;
       targets=targets.map(t=>({ticker:t.ticker,kind:t.kind ?? sideFor(t.ticker)}));
       if(!targets.length)throw Error('Add a ticker, or import and scan your portfolio.');
       loaded={from:v.from,to:v.to,targets};
       const data=[],errors=[],perTicker=Math.max(2,Math.floor(REQUEST_BUDGET/targets.length)-1);
       let checked=0,listed=0;
       for(const {ticker,kind} of targets){
+        if(!task.current())return;
         try{
           status.textContent=prefix+'Scanning '+ticker+'…';
           const get=expiration=>request('market/chain?'+new URLSearchParams({symbol:ticker,includeClosed:'true',marketOnly:'true',...(expiration?{expiration}:{})}));
           const [first,overview]=await Promise.all([get(),api('market/overview?includeClosed=true&symbols='+encodeURIComponent(ticker),'GET',signal).catch(()=>null)]);
+          if(!task.current())return;
           const earnings=overview?.quotes?.[0]?.earnings;
           const wanted=first.expirations.filter(e=>e.dte>=v.from&&e.dte<=v.to),dates=spaced(wanted,perTicker);
           listed+=wanted.length;checked+=dates.length;
@@ -430,19 +442,29 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
                 if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
                 const snapshotChain=researchSnapshot(chain);
                 data.push(...(kind==='CALL'?snapshotChain.calls:snapshotChain.puts).map(c=>({...chainContract(snapshotChain,c,kind),calendar:earnings,exDividend:chain.exDividend ?? overview?.quotes?.[0]?.exDividend,earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
-              }catch(err){errors.push(ticker+' '+e.date+': '+err.message);}
+              }catch(err){if(task.ignore(err))throw err;errors.push(ticker+' '+e.date+': '+err.message);}
             }));
           }
-        }catch(err){errors.push(ticker+': '+err.message);}
+        }catch(err){if(task.ignore(err))throw err;errors.push(ticker+': '+err.message);}
       }
-      if(id!==generation)return;
+      if(!task.current())return;
       if(data.length||!errors.length)finish(data,v);
       const note=checked<listed?'Checked '+checked+' of '+listed+' expirations, evenly spaced. ':'';
       status.textContent=prefix+(errors.length?(data.length?'Partial scan: ':'Scan failed. ')+errors.join('; '):'Scan complete. '+note+'Gross returns before fees.');
-    }catch(err){if(id===generation)status.textContent=err.message;}
+    }catch(err){
+      if(!task.ignore(err))status.textContent=err.message;
+      else if(task.current())status.textContent='';
+    }finally{if(task.current())active=null;}
   }
   form.onsubmit=e=>{e.preventDefault();void run();};
-  function accountChanged(){renderSnapshot();renderRibbon();void loadHistory();if(raw)applyFilters();}
+  function accountChanged(){
+    renderSnapshot();renderRibbon();void loadHistory();
+    if(!raw && !active)return;
+    const targets=active ? active.targets : loaded?.targets;
+    if(strategy==='AUTO' && targets?.some(t=>t.kind && t.kind!==sideFor(t.ticker))){
+      void run(targets.map(({ticker})=>({ticker})));
+    }else applyFilters();
+  }
   account.onchange=accountChanged;
   function setAccounts(list,usd=null){
     accounts=list;synced=usd;
@@ -459,7 +481,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
     chips.set([symbol]);setStrategy(kind);return run([{ticker:symbol,kind}]);
   },setAccounts,reset(){
-    details.close();generation++;clearTimeout(expiryTimer);active?.abort();raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
+    details.close();scans.cancel();active=null;clearTimeout(expiryTimer);raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
     for(const [key,input] of Object.entries(inputs))input.value=defaults[key];
     chips.set([]);tickerInput.value='';setStrategy('AUTO');markPresets();setAccounts([]);
     cards.replaceChildren();output.replaceChildren();compare.hidden=diagnosis.hidden=true;

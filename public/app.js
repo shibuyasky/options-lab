@@ -1,3 +1,4 @@
+import {latestRequest} from './lib/safeFetch.js';
 import {normalizeAccounts, selectAccount} from './accountState.js';
 import {setupAttention} from './accountAttention.js';
 let optionQuotes = false;
@@ -422,7 +423,10 @@ async function serverApi(path, method = 'GET', signal, body = {}) {
     method, signal, credentials: 'same-origin', cache: 'no-store',
     ...(method !== 'GET' ? {headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)} : {}),
   });
-  const payload = await response.json().catch(() => null);
+  const payload = await response.json().catch(error => {
+    if (signal?.aborted || error?.name === 'AbortError') throw error;
+    return null;
+  });
   if (!response.ok || !payload) {
     const message = response.status === 401 ? 'Your session has expired. Sign in again to continue.' :
       response.status === 429 ? 'Too many requests. Wait a moment and try again.' :
@@ -495,7 +499,7 @@ const LIVE_SYNC_INTERVAL_MS = 10 * 60 * 1000;
 let lastSyncedTimestampMs = null;
 let balanceTimestampMs = null;
 let positionTimestampMs = null;
-let portfolioRequest = 0;
+const portfolioRequests = latestRequest();
 let liveSyncTimerId = null;
 let liveTickerTimerId = null;
 let liveSyncPaused = false;
@@ -685,7 +689,7 @@ function updateConnectionStatus(connected, syncedAt, balancesAsOf, positionsAsOf
 }
 
 function resetBrokerage() {
-  portfolioRequest++;
+  portfolioRequests.cancel();
   lastSyncAttemptMs = 0;
   liveSyncPaused = movedOnly = false;
   liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
@@ -714,9 +718,9 @@ function resetBrokerage() {
 }
 
 async function loadBrokerage(snapshot) {
-  const request = ++portfolioRequest;
-  const {signal} = brokerageSession;
-  const outdated = () => signal.aborted || request !== portfolioRequest;
+  const request = portfolioRequests.start(brokerageSession.signal);
+  const {signal} = request;
+  const outdated = () => !request.current();
   if (!snapshot) feedback(brokerStatus, 'Loading your portfolio…', 'loading');
   busy(brokerTables, true);
   if (!brokerTables.childElementCount) brokerTables.append(skeleton());
@@ -767,12 +771,12 @@ async function loadBrokerage(snapshot) {
         const theta = data.currencies.find(item => item.currency === 'USD')?.dailyThetaDecay;
         lastThetaMove = Number.isFinite(theta) && previousTheta !== null ? theta - previousTheta : null;
         renderPortfolioMovement(prevNetLiquidity, theta);
-      } catch {
-        if (!outdated()) feedback(brokerStatus,'Broker balances loaded. Risk analytics unavailable.');
+      } catch (error) {
+        if (!request.ignore(error)) feedback(brokerStatus,'Broker balances loaded. Risk analytics unavailable.');
       }
     }
   } catch (error) {
-    if (outdated()) return;
+    if (request.ignore(error)) return;
     const initialLoad = !brokerConnection.textContent;
     if (initialLoad) {
       ccAlerts.update();
@@ -994,7 +998,7 @@ function setupScanner(api) {
       const summary = completed + ' of ' + symbols.length + ' tickers scanned · ' + templateName;
       feedback(status, failed ? summary + '. See unavailable tickers below.' : summary, failed ? 'error' : 'success');
     } catch (error) {
-      if (!signal.aborted) {
+      if (!signal.aborted && error?.name !== 'AbortError') {
         target.replaceChildren(emptyState('No scan results', 'Review the filters and try another scan.'));
         feedback(status, error.message, 'error');
       }
@@ -1055,7 +1059,7 @@ const scanner = setupScanner(brokerApi);
 async function scannerApi(path, method, signal) {
   if (!path.startsWith('market/chain?') || !robinhoodSelected()) return brokerApi(path, method, signal);
   try { return await localQuotes.localChain(path, signal); }
-  catch (error) { if (signal?.aborted) throw error; return serverApi(path, method, signal); }
+  catch (error) { if (signal?.aborted || error?.name === "AbortError") throw error; return serverApi(path, method, signal); }
 }
 const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
   imports: document.getElementById('wheel-imports'),
