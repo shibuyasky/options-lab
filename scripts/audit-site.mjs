@@ -604,6 +604,9 @@ try{
   assert.equal(await evaluate("document.querySelector('#account-age').dataset.stale"),'true');
   assert.match(await evaluate("document.querySelector('#account-age').textContent"),/Broker 1d ago/);
   assert.match(await evaluate("document.querySelector('#broker-snapshot').textContent"),/Positions 1d ago/);
+  // QA-08: the live account badge is readable at the top of the page.
+  const modeBadge=await evaluate("(()=>{scrollTo(0,0);const e=document.querySelector('#account-mode'),r=e.getBoundingClientRect();return [e.textContent,r.width>0&&r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight]})()");
+  assert.deepEqual(modeBadge,['Broker account · USD',true],'Live badge is readable without scrolling');
   report.checks.push(step);
   step='Failed sync keeps the last synced holdings and shows the reason';
   syncFailure='Brokerage link not found. Reconnect your brokerage to resume syncing.';
@@ -1325,7 +1328,11 @@ try{
   await evaluate("document.querySelector('#paper-candidates button[data-ticket]').click()");
   await until("document.querySelector('dialog.contract-review[open]')!==null");
   if(width) await renderCheck('Review drawer');
-  await evaluate("[...document.querySelectorAll('dialog.contract-review[open] button')].find(b=>b.textContent==='Confirm paper trade').click()");
+  // QA-08: a side drawer on desktop, a full-width bottom sheet on phones, never a sideways scroll.
+  await until("(()=>{const r=document.querySelector('dialog.contract-review[open]').getBoundingClientRect();return innerWidth>=1100 ? Math.abs(r.right-innerWidth)<=1 : Math.abs(r.bottom-innerHeight)<=1 && Math.abs(r.left)<=1 && Math.abs(r.width-innerWidth)<=1})()");
+  assert.equal(await evaluate("Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)"),0,'no sideways scroll with the sheet open');
+  // A real click: Playwright refuses one on a covered button.
+  await context.pages()[0].getByRole('button',{name:'Confirm paper trade'}).click({timeout:3000});
   await until("document.querySelector('dialog.contract-review[open]')===null && document.querySelector('#paper-journal-toggle')!==null");
   await evaluate("document.querySelector('.brand').click()");
   await until("document.querySelector('#market-symbol').textContent==="+JSON.stringify(ticket.ticker)+" && document.querySelector('#market-card .trading-chart')?.dataset.markers==='1'");

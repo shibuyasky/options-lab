@@ -700,6 +700,15 @@ async function audit(browser,width) {
       await page.waitForFunction(pinned,null,{timeout:5000}).catch(()=>bug('Tabs','Tab bar is not pinned below the header while scrolling.','Keep #stack-tabs sticky at the header height.'));
       await page.locator('#stack-tab-paper').click();
       await page.waitForFunction(()=>scrollY<2,null,{timeout:5000}).catch(()=>bug('Tabs','Switching tabs did not return to the top.','Scroll to the top on tab change.'));
+      // QA-11: arrow keys move selection and focus along the tab bar and wrap at the ends.
+      const order=await page.locator('#stack-tabs [role=tab]').evaluateAll(list=>list.map(t=>t.id));
+      await page.locator('#stack-tab-paper').focus();
+      let at=order.indexOf('stack-tab-paper');
+      for(const key of ['ArrowRight','ArrowRight','ArrowLeft','ArrowLeft','ArrowLeft','ArrowRight']){
+        await page.keyboard.press(key);
+        at=(at+(key==='ArrowRight'?1:-1)+order.length)%order.length;
+        await page.locator('#'+order[at]+'[aria-selected=true]:focus').waitFor();
+      }
       await tab(page,'finder');
       await page.locator('#wheel-radar > summary').click();
       await page.locator('#wheel-radar-form textarea').fill(symbols.join(' '));

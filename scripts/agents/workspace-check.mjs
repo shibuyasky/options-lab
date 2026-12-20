@@ -31,6 +31,13 @@ export async function checkWorkspace(ctx) {
       await page.locator('#stack-tab-'+(name==='finder'?'chain':name)+'[aria-selected=true]').waitFor({state:'attached'});
       await assertPaper(page);
     }
+    // QA-11: the tab survives a reload.
+    for(const name of ['finder','chain','paper']){
+      await page.evaluate(n=>location.hash=n,name);
+      await page.reload();
+      await page.locator('#stack-tab-'+(name==='finder'?'chain':name)+'[aria-selected=true]').waitFor({state:'attached'});
+      assert.equal(new URL(page.url()).hash,'#'+name);
+    }
     await page.goto(preview+'/?fixture=live');
     await page.locator('#mode-live[aria-pressed=true]').waitFor({state:'attached'});
     await page.locator('#tab-portfolio').evaluate(b=>b.click());
@@ -58,6 +65,16 @@ export async function checkWorkspace(ctx) {
       await dismiss();
       await card.waitFor({state:'hidden'});
     }
+    // QA-10: with the chart open, Esc closes the command palette first and only then the chart.
+    await page.locator('.brand').evaluate(b=>b.click());
+    await card.waitFor();
+    await page.keyboard.press('Control+k');
+    await page.locator('#command-palette[open]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('#command-palette').waitFor({state:'hidden'});
+    assert.ok(await card.isVisible(),'Esc closed only the palette');
+    await page.keyboard.press('Escape');
+    await card.waitFor({state:'hidden'});
     assert.deepEqual(errors,[]);
   }finally{await page.close();}
 }
