@@ -10,7 +10,7 @@ export async function checkWorkspace(ctx) {
   const syncedAt=new Date().toISOString();
   const portfolio={connected:true,usd:{netLiquidity:6082,syncedAt,balancesAsOf:syncedAt,positionsAsOf:syncedAt,
     buyingPower:582,putCollateral:0,unreservedCash:582},accounts:[{account_id:'sample',account:{id:'sample',name:'Sample USD'},
-    positions:[{kind:'equity',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],
+    positions:[{kind:'stock',ticker:'NVDA',currency:'USD',quantity:100,averageCost:48,marketValue:5500}],
     balances:[{currency:'USD',cash:582,buyingPower:582}]}]};
   await page.route(preview+'/api/**',route=>{
     const path=new URL(route.request().url()).pathname;

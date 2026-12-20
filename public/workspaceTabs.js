@@ -386,7 +386,9 @@ function setupJournal(api, onStats) {
     node('p', `Based on realized P&L across all ${number(total)} journal ${total === 1 ? 'entry' : 'entries'}. Breakeven trades count toward the total.`, 'builder-note'));
     const counts = {all: total, auto, manual};
     for (const button of viewButtons) button.textContent = `${viewLabels[button.dataset.view]} (${number(counts[button.dataset.view])})`;
+    const drafts = new Map(entriesData.filter(entry => entry.draft !== undefined).map(entry => [entry.id, entry.draft]));
     entriesData = page.entries;
+    for (const entry of entriesData) if (drafts.has(entry.id)) entry.draft = drafts.get(entry.id);
     nextCursor = page.nextCursor;
     loadMore.hidden = !nextCursor;
     // Keep the filter bar attached so a pressed filter button keeps focus.
@@ -483,6 +485,8 @@ function setupJournal(api, onStats) {
     if (onStats && entry.source === 'broker' && trade?.action === 'Sold to open' && (trade.currency ?? 'USD') === 'USD' && trade.expiration >= marketDay(Date.now())) {
       const stats = action('Stats', () => onStats({ticker: entry.ticker, kind: trade.side, strike: trade.strike, expiration: trade.expiration, contracts: trade.contracts, entry: trade.price}));
       stats.setAttribute('aria-label', 'Stats for ' + entry.ticker + ' ' + money(trade.strike) + ' ' + dateLabel(trade.expiration));
+      article.classList.add('inspectable');
+      article.onclick = e => { if (!e.target.closest('button,details,a,textarea,input,select,label')) stats.click(); };
       controls.append(stats);
     }
     if (!auto) controls.append(action('Edit', () => edit(entry)));
@@ -531,7 +535,7 @@ function setupJournal(api, onStats) {
     load: () => request.run('Loading notes…', async signal => {
       if (!list.childElementCount) list.append(node('h2', 'Recent notes'), skeleton());
       busy(list, true);
-      try { await refresh(signal); } finally {
+      try { await refresh(signal, view, keptLimit()); } finally {
         if (!signal.aborted) {
           const pending = list.querySelector('.skeleton');
           if (pending) pending.replaceWith(emptyState('Notes unavailable', 'Select Journal again to reload.', 'h3'));

@@ -362,9 +362,20 @@ async function manageQueue(page,result) {
     assert.ok(picks.length,'No practice '+kind+(ticker ? ' on '+ticker : ''));
     const {r,i} = picks[0];
     await tickets.nth(i).click();
+    const slider = drawer.getByRole('slider',{name:'Limit price between the bid and the ask'});
+    const before = Number(await slider.inputValue());
+    assert.equal(before,r.bid);
+    if (r.ask > r.bid) {
+      await slider.press('End');
+      assert.equal(Number(await slider.inputValue()),r.ask);
+      await drawer.locator('[data-price=target]').click();
+    }
+    const chosen = Number(await slider.inputValue());
+    assert.ok(chosen>=r.bid && chosen<=r.ask);
+    assert.equal(cents(amount(await drawer.locator('[data-stat=credit]').first().evaluate(el=>el.firstChild.textContent))),cents(chosen)*100*(r.contracts ?? 1));
     await drawer.getByRole('button',{name:'Confirm paper trade'}).click();
     await tickets.nth(i).filter({hasText:/^Filled P-\d+$/}).waitFor();
-    return {r,id:(await tickets.nth(i).innerText()).replace('Filled ',''),credit:cents(r.bid)*100*(r.contracts ?? 1)};
+    return {r,id:(await tickets.nth(i).innerText()).replace('Filled ',''),credit:cents(chosen)*100*(r.contracts ?? 1)};
   }
   const seed = await fill('PUT');
   await (await expand(seed.id)).getByRole('button',{name:'Simulate Assignment',exact:true}).click();
@@ -404,6 +415,9 @@ async function manageQueue(page,result) {
       await updated.click();
     }
     const text = await drawer.innerText();
+    assert.match(text,/Annualized roll yield/);
+    await drawer.locator('.impact-stress summary').click();
+    assert.match(await drawer.innerText(),/Position −20%/);
     const debit = cents(amount(text.match(/Est\. debit (\$[\d,.]+)/)[1]));
     const [,strike,,credit] = text.match(new RegExp(leg.r.kind+' · (\\$[\\d,.]+) · (\\d{4}-\\d{2}-\\d{2}) · Est\\. credit (\\$[\\d,.]+)'));
     const next = {strike:amount(strike),credit:cents(amount(credit))};
@@ -707,7 +721,9 @@ async function audit(browser,width) {
 async function save(){
   const stamp=new Date().toISOString();
   const date=new Date(stamp).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
-  const sha=execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8'}).trim();
+  let sha='unavailable';
+  try { sha=execFileSync('git',['rev-parse','--short','HEAD'],{encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim(); }
+  catch { /* Git metadata is optional. Keep the browser result when child processes are unavailable. */ }
   const n=runs.reduce((s,r)=>s+r.fills.length,0);
   const lines=['---','title: Paper agent UX findings','updated: '+date,'owner: astra',
     'tags: [options-lab, research, audit]','base: '+sha,'---','','# Paper Wheel discovery',
@@ -756,7 +772,7 @@ try {
 }catch(e){
   fatal=true;
   bug(phase,'Browser run stopped.','Check local Chromium availability, Preview access and the paper-mode boundary.',0);
-  console.error('Paper discovery stopped at',phase,e.name);
+  console.error('Paper discovery stopped at',phase,e.name,/spawn EPERM/.test(e.message) ? 'spawn EPERM' : e.code ?? '');
 }finally{
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);

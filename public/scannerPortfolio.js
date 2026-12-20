@@ -6,26 +6,12 @@ import {money, number} from './ui.js';
 
 export const ALL_ACCOUNTS = 'all';
 const tickerPattern = /^[A-Z][A-Z0-9.-]{0,14}$/;
-const usd = account => account.balances?.find(balance => balance.currency === 'USD');
-const amount = value => value == null || String(value).trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+import {accountSummary} from './accountState.js';
+export {accountSummary};
 /** Sum of the known values, or null when none is known. */
 const total = values => values.some(value => value !== null) ? values.reduce((sum, value) => sum + (value ?? 0), 0) : null;
 
 export const chosenAccounts = (accounts, id) => id === ALL_ACCOUNTS ? accounts : accounts.filter(account => account.account_id === id);
-
-/**
- * USD totals for one or more accounts. `partial` means at least one account reported no USD net value or cash.
- * Pass the server's `synced` totals when every account is selected: the header shows those, so both always agree.
- */
-export function accountSummary(all, synced = null) {
-  const accounts = synced ? all.filter(account => !synced.incompleteAccounts?.some(item => item.id === account.account_id)) : all;
-  const net = accounts.map(account => amount(usd(account)?.netValue)), cash = accounts.map(account => amount(usd(account)?.cash));
-  const stamps = accounts.map(account => Date.parse(account.synced_at)).filter(Number.isFinite);
-  const owed = cash.reduce((sum, value) => sum + Math.max(0, -(value ?? 0)), 0);
-  return {net: synced ? amount(synced.netLiquidity) : total(net), cash: total(cash), marginDebit: owed, buyingPower: total(accounts.map(account => amount(usd(account)?.buyingPower))),
-    freeCash: total(accounts.map((account, i) => cash[i] < 0 ? 0 : cspCash(account))), lots: liveLots(all).reduce((sum, lot) => sum + lot.capacity, 0),
-    syncedAt: stamps.length ? Math.min(...stamps) : null, partial: accounts.length < all.length || net.includes(null) || cash.includes(null)};
-}
 
 /** "Robinhood Individual (••8855) — Net $6,641.68 · Cash $0.00 · 1 CC-ready". Never shows an account id. */
 export function accountOption(accounts, label = accountLabel(accounts[0]?.account), synced = null) {

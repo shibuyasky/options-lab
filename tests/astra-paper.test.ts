@@ -6,6 +6,10 @@ import {createPaperLedger} from '../public/paperLedger.js';
 import {sizeContracts,stress} from '../public/paperSizer.js';
 // @ts-ignore Browser module
 import {allocate} from '../public/profitAllocator.js';
+// @ts-ignore Browser module
+import {portfolioImpact} from '../public/portfolioImpact.js';
+// @ts-ignore Browser module
+import {markSpread} from '../public/paperManagement.js';
 
 test('share locks span FIFO lots and survive partial sales',()=>{
   const l=createPaperLedger();
@@ -76,4 +80,47 @@ test('two long calls buy at ask and exit at bid, stale legs rejected',()=>{
   assert.ok(fill());
   assert.equal(l.snapshot().cash,99990);
   assert.equal(l.snapshot().realized,-10);
+});
+
+test('call profit joins the reinvestable pool only when the shares leave, including earlier rolls',()=>{
+  const l=createPaperLedger();
+  const put={id:'P1',ticker:'XYZ',kind:'PUT',strike:50,bid:2,spot:40,contracts:1,expiration:'2026-12-18'};
+  const call={id:'C1',ticker:'XYZ',kind:'CALL',strike:55,bid:1.5,ask:1.6,spot:40,contracts:1,expiration:'2026-12-18'};
+  assert.ok(l.record(put) && l.assign('P1','2026-12-18') && l.record(call));
+  assert.ok(l.close('C1',.5,'2026-12-20'));
+  assert.equal(l.snapshot().realized,100);
+  assert.equal(l.snapshot().sweep,0);
+  assert.ok(l.record({...call,id:'C2'}));
+  assert.ok(l.close('C2',.5,'2026-12-21',{...call,id:'C3',expiration:'2027-01-15'}));
+  assert.equal(l.snapshot().sweep,0);
+  assert.ok(l.assign('C3','2027-01-15'));
+  // Shares 500, put 200, first call 100, rolled call 100, last call 150.
+  assert.equal(l.snapshot().realized,1050);
+  assert.equal(l.snapshot().sweep,1050);
+});
+
+test('an SPY purchase does not restart the split of the profit pool',()=>{
+  const a={net:100000,power:50000,sweep:10000,value:0};
+  assert.deepEqual(allocate(a,'Core Compounder',null),[5000,5000,0,0]);
+  assert.deepEqual(allocate({...a,sweep:5000,distributed:5000},'Core Compounder',null),[5000,0,0,0]);
+  assert.deepEqual(allocate({...a,sweep:7000,distributed:3000},'Balanced Hybrid',60),[4000,0,2000,1000]);
+});
+
+test('open spreads count toward ticker stress, the 20% cap and current marks',()=>{
+  const spread={ticker:'XYZ',kind:'PUT',low:100,high:105,contracts:2,mark:-44000,loss:60000,expiration:'2026-12-18'};
+  const account={net:20000,power:20000,trades:[],holdings:[],spreads:[spread]};
+  const row={ticker:'XYZ',kind:'PUT',strike:100,bid:2,spot:100,contracts:1};
+  assert.equal(portfolioImpact(row,{...account,spreads:[]}).down20,-1800);
+  assert.equal(portfolioImpact(row,account).down20,-2360);
+  assert.equal(portfolioImpact(row,{...account,spreads:[{...spread,closed:true}]}).down20,-1800);
+  assert.equal(sizeContracts({...row,strike:20},{...account,spreads:[]}).count,2);
+  assert.equal(sizeContracts({...row,strike:20},account).count,1);
+  const now=Date.parse('2026-12-11T18:00:00Z'), at=new Date(now).toISOString();
+  const leg=(strike:number,bid:number,ask:number)=>({strike,kind:'PUT',bid,ask,quoteAt:at});
+  const chain={asOf:at,retrievedAt:at,puts:[leg(100,30,30.2),leg(105,34.8,35)],calls:[]};
+  const p={...spread};
+  markSpread(p,{...chain,asOf:new Date(now-3600000).toISOString()},now);
+  assert.equal(p.mark,-44000,'stale rows never move a mark');
+  markSpread(p,chain,now);
+  assert.equal(p.mark,-100000);
 });

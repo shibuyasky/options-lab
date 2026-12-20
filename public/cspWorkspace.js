@@ -1,3 +1,5 @@
+import {earningsRisk,eventGuard} from './eventGuard.js';
+import {researchSnapshot} from './components/wheelSearch.js';
 import {node,money,number,timeLabel,dateLabel} from './ui.js';
 import {calendarDays} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
@@ -65,7 +67,7 @@ const TABLE=[
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
 /** onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
-export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
+export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=()=>[]}={}) {
   const button=(label,handler,className)=>{const b=node('button',label,className);b.type='button';b.onclick=handler;return b;};
   const group=(label,className='scan-pills')=>{const g=node('div',undefined,className);g.setAttribute('role','group');g.setAttribute('aria-label',label);return g;};
   const field=(parent,label,input)=>{const wrap=node('label',label+' ');wrap.append(input);parent.append(wrap);return input;};
@@ -126,6 +128,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   notes.append(node('summary','Ranking notes (at the bid) and trade history'),summary,decision,historyNote,scanHistory);
   const manual=node('details',undefined,'scan-manual'), csv=node('textarea'), reviewed=node('input'), apply=button('Analyze reviewed rows',()=>{
     try{
+      onImport?.();
       if(!reviewed.checked)throw Error('Review and confirm the snapshot first.');
       const data=parseRows(csv.value),v=limits();
       generation++;active?.abort();loaded={from:0,to:45};showRejected=true;showAll=false;selected=[];
@@ -136,13 +139,14 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   field(manual,'Rows',csv);field(manual,'I verified the original snapshot, contract terms, multiplier and quotes',reviewed);manual.append(apply);
   csv.oninput=()=>{reviewed.checked=false;};
   root.classList.add('scan-workspace');
-  root.append(importBar,form,diagnosis,cards,output,compare,notes,manual);
+  root.append(importBar,form,diagnosis,cards,output,compare,notes);
+  (imports ?? root).append(manual);
 
-  const chosen=()=>chosenAccounts(accounts,account.value);
+  const chosen=()=>chosenAccounts(accounts,account.value).filter(a=>!synced?.incompleteAccounts?.some(item=>item.id===a.account_id));
   const details=createContractDetails({
-    context:r=>({position:position(r,chosen()),snapshot:chosen().length?capacitySource(chosen()):'',history:r.kind==='CALL'?null:history.get(r.ticker)}),
+    context:r=>({account:accountSummary(chosen(),totals()),position:position(r,chosen()),snapshot:chosen().length?capacitySource(chosen()):'',history:r.kind==='CALL'?null:history.get(r.ticker)}),
     actions:(r,close)=>[...actions(r,opening(r)).children].map(b=>{const go=b.onclick;b.onclick=()=>{close();go();};return b;})});
-  function setStrategy(value){strategy=value;manual.hidden=value==='CALL';for(const b of strategies.children)b.setAttribute('aria-pressed',String(b.dataset.value===value));}
+  function setStrategy(value){strategy=value;manual.hidden=!imports && value==='CALL';for(const b of strategies.children)b.setAttribute('aria-pressed',String(b.dataset.value===value));}
   function markPresets(){for(const [b,values] of presets)b.setAttribute('aria-pressed',String(Object.entries(values).every(([key,value])=>inputs[key].valueAsNumber===value)));}
   function limits(){
     const v=Object.fromEntries(Object.entries(inputs).map(([k,e])=>[k,e.valueAsNumber]));
@@ -246,7 +250,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
       if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':r.source==='manual'?'Manual snapshots cannot open a ticket.':'This contract is filtered out. See the takeaway above.';
       box.append(review);
     }
-    if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker)));
+    if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker,r,position(r,chosen()).basis)));
     return box;
   }
   function renderCards(matches){
@@ -270,7 +274,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(estimatedDelta(r)?'. Delta is modeled from the feed’s implied volatility.':'')),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');
-      tags.append(badgeOf(r));
+      tags.append(badgeOf(r),node('small','Bid '+dollars(r.bid)+' · Target '+dollars(targetPrice(r))+' est.'),eventGuard(r));
       card.append(head,list,tags,actions(r,open));
       return card;
     }));
@@ -323,7 +327,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
     const oldest=[...quotes.values()].filter(q=>q.feed===mainFeed).sort((a,b)=>(a.at ?? 0)-(b.at ?? 0))[0];
     const body=table.createTBody();
     shown.forEach((r,index)=>{
-      const tr=body.insertRow(),key=keyOf(r),box=node('input');
+      const tr=body.insertRow(),key=keyOf(r),box=node('input'),risk=earningsRisk(r.expiration,r.calendar);
       const open=()=>{opened=key;details.open(r);};
       tr.onclick=event=>{if(!event.target.closest('input,button,label'))open();};
       box.type='checkbox';box.checked=selected.includes(key);box.disabled=!box.checked&&selected.length===2;box.title='Compare';
@@ -333,6 +337,7 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
         const cell=tr.insertCell(),stack=node('div',undefined,'scan-cell'),[main,note]=lines(r);
         cell.dataset.label=title;if(align)cell.dataset.align=align;if(i===1||i===2)cell.title=priceNote(r);
         stack.append(node('strong',main),...(note?[node('small',note)]:[]));
+        if(i===0 && risk?.inside){const warning=node('small',risk.text,'event-warning');warning.title=risk.detail;stack.append(warning);}
         if(i===0){const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
         else cell.append(stack);
       });
@@ -423,7 +428,8 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
             await Promise.all(dates.slice(i,i+3).map(async e=>{
               try{const chain=e.date===first.expiration?first:await get(e.date);
                 if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
-                data.push(...(kind==='CALL'?chain.calls:chain.puts).map(c=>({...chainContract(chain,c,kind),earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
+                const snapshotChain=researchSnapshot(chain);
+                data.push(...(kind==='CALL'?snapshotChain.calls:snapshotChain.puts).map(c=>({...chainContract(snapshotChain,c,kind),calendar:earnings,exDividend:chain.exDividend ?? overview?.quotes?.[0]?.exDividend,earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
               }catch(err){errors.push(ticker+' '+e.date+': '+err.message);}
             }));
           }
@@ -448,9 +454,9 @@ export function setupCsp(root,api,{onReview,onChart,watchlist=()=>[]}={}) {
   }
   setStrategy('AUTO');markPresets();setAccounts([]);
   compare.hidden=diagnosis.hidden=true;
-  return {run:(symbol,target)=>{
+  return {run:(symbol,target,kind='PUT')=>{
     if(target){inputs.low.value=target.low;inputs.high.value=target.high;}
-    setStrategy('PUT');return run([{ticker:symbol,kind:'PUT'}]);
+    chips.set([symbol]);setStrategy(kind);return run([{ticker:symbol,kind}]);
   },setAccounts,reset(){
     details.close();generation++;clearTimeout(expiryTimer);active?.abort();raw=null;rows=[];selected=[];restore=null;prices=new Map();pricesFor='';
     for(const [key,input] of Object.entries(inputs))input.value=defaults[key];

@@ -1,4 +1,5 @@
-import {committed, decisionMetrics, portfolioImpact} from './portfolioImpact.js';
+import {eventGuard} from './eventGuard.js';
+import {committed, decisionMetrics, impactAtLimit} from './portfolioImpact.js';
 import {node, money} from './ui.js';
 import {symbolName} from './tickerSuggest.js';
 import {closeReviewUntil, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
@@ -23,29 +24,47 @@ function metrics(items) {
 const percent = value => Number.isFinite(value) ? format(value,2)+'%' : '—';
 
 // strip: a ticket row already shows DTE, term / 30d yield and score in its columns, so the strip leaves them out.
-export function decisionPanel(r,account,dte = r.dte,{strip = false} = {}) {
+export function decisionPanel(r,account,dte = r.dte,{strip = false, limit = r.bid, basis, closing} = {}) {
   const {term,monthly,spread,confidence,score} = decisionMetrics(r,dte);
-  const impact = portfolioImpact(r,account);
+  const impact = impactAtLimit(r,account,limit,closing);
   const panel = node('div',undefined,'decision-panel');
   const chip = (text,extra = '') => node('span',text,('chip '+extra).trim());
   const source = r.source === 'simulated' ? 'Modeled · ' : r.lastClose ? 'Last close · ' : '';
   if (!strip) panel.append(node('strong','At the bid · '+percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Score '+score+'/100'));
   if (r.source === 'simulated') panel.append(chip('IV Rank unknown · Practice gate'));
-  panel.append(chip('Capital committed '+(impact ? percent(impact.allocation) : '· Paper only')),
+  panel.append(chip('Capital committed '+(impact ? percent(impact.allocation) : '· unavailable')),
     chip('Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' ('+percent(spread)+' of mid)')),
     chip(source+'Liquidity: '+confidence));
   const details = node('details');
-  details.append(node('summary','Portfolio Impact'));
+  details.className = 'impact-stress';
+  details.append(node('summary',strip ? 'Portfolio Impact' : 'Portfolio Impact & Stress'));
   if (impact) {
     const {concentration,assignment,down10,down20,warnings} = impact;
-    const change = n => money(n)+(account.net > 0 ? ' ('+percent(100*n/account.net)+')' : '');
+    const change = n => Number.isFinite(n) ? money(n)+(account.net > 0 ? ' ('+percent(100*n/account.net)+')' : '') : '—';
+    const cost = r.kind === 'PUT' ? r.strike : basis ?? r.heldBasis ?? r.spot;
+    const netPrice = limit - (closing?.price ?? 0);
+    const termAtLimit = 100*netPrice/(r.kind === 'PUT' ? r.strike : r.spot);
+    const days = closing ? calendarDays(r.expiration, Date.parse(closing.trade.expiration+'T16:00:00Z')) : dte;
+    const stress = drop => {
+      const spot = r.spot*(1-drop);
+      const pnl = r.kind === 'PUT' ? Math.min(0,spot-r.strike) : Math.min(spot,r.strike)-cost;
+      return money(Math.round((netPrice+pnl)*10000)*(r.contracts ?? 1)/100);
+    };
     if (warnings.length) panel.append(chip(warnings.join(' · '),'impact-warning'));
-    details.append(metrics([[r.ticker+' after assignment',percent(concentration)],
+    details.append(metrics([
+      [closing ? 'Incremental return' : 'Holding-period return',percent(termAtLimit)],
+      ['30-day pace',days > 0 ? percent(termAtLimit*30/days) : '—'],
+      ['Annualized pace',days > 0 ? percent(termAtLimit*365/days) : '—'],
+      ['Breakeven after net premium',money(cost-netPrice)],
+      ['Available cash after trade',money(impact.remaining)],
+      ...(account.shorts ? [['Est. buying power after trade',money(impact.buyingPower)]] : []),
+      ['Position −10%',stress(.1)],['Position −20%',stress(.2)],
+      [r.ticker+' after assignment',percent(concentration)],
       ['All put assignments',money(assignment)],['−10% '+r.ticker,change(down10)],['−20% '+r.ticker,change(down20)]]),
       node('small','Shares at spot after all '+r.ticker+' puts assign'+(r.kind === 'CALL' ? ' and this call delivers shares' : '')+
         ', divided by current equity. All puts use gross strike cost. Stress uses intrinsic value at expiry for this ticker only, including shares and open options.'),
-      node('small','Warnings at 25% concentration or under 10% equity in free cash after the trade.'));
-  } else details.append(node('small','Open Paper to estimate assignment and downside against your simulated account.'));
+      node('small','Position P&L includes net premium and any covering shares at '+money(cost)+'. Warnings above 25% concentration or below 10% free cash. Buying power assumes cash security, before broker margin adjustments.'));
+  } else details.append(node('small','A complete synced USD snapshot or Paper account is required to estimate portfolio impact.'));
   details.append(node('small','Volume '+(r.volume ?? '—')+' · OI '+(r.openInterest ?? '—')+
     (r.source === 'simulated' ? ' · Modeled inputs cannot verify market liquidity.' : ' · Liquidity estimates do not guarantee a fill.')));
   panel.append(details);
@@ -67,12 +86,12 @@ export function reviewValues(r, account) {
   const put = r.kind === 'PUT';
   const contracts = r.contracts ?? 1;
   const cover = !put && account.coverLots?.(r.ticker,r.strike,contracts);
-  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(10000*contracts) : undefined;
+  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(10000*contracts) : !put ? r.heldBasis : undefined;
   const credit = Math.round(r.bid * 100) * contracts;
   const reserve = put ? r.strike * 100 * contracts : 0;
   const allocation = account.net > 0 ? committed(r) / account.net * 100 : null;
   const payoff = price => credit + 100 * contracts * (put ? Math.min(0,price-r.strike) : Math.min(price,r.strike)-(basis ?? r.spot));
-  return {credit, allocation, reserve, remaining:account.power + credit - reserve, payoff, basis};
+  return {credit, allocation, reserve, remaining:(account.power ?? account.freeCash ?? NaN) + credit - reserve, payoff, basis};
 }
 
 // A dismissed review retains the selection for other tabs, but cannot authorize a fill.
@@ -135,7 +154,7 @@ export function watchQuote(r, badge, confirm, message) {
 
 import {sizeContracts} from './paperSizer.js';
 
-export function createReview({selectTicker, inspect, eligible, fill}) {
+export function createReview({selectTicker, inspect, openChart, eligible, fill}) {
   const dialog = node('dialog', undefined, 'contract-review');
   dialog.setAttribute('aria-labelledby','review-title');
   document.body.append(dialog);
@@ -173,6 +192,7 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const badge = node('span',source,'review-source');
     const company = symbolName(r.ticker);
     header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
+    header.append(eventGuard(r));
     if (r.reviewOnly) header.append(node('strong', (r.repair ? 'Repair call · ' : '') +
       (r.watch ? 'Watchlist · needs 100 sh' : r.needsCoverage ? 'Requires 100 free shares' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
     const terms = node('div'), preview = node('section',undefined,'review-payoff');
@@ -185,7 +205,12 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
     const output = node('output');
     const owned = account.holdings.find(h=>h.ticker === r.ticker)?.shares ?? 0;
     // Every dollar figure follows the chosen limit. Eligibility and the panel below keep the bid.
+    let decision;
     function draw() {
+    const next = decisionPanel(r,account,dte,{limit,basis});
+    next.querySelector('details').open = decision?.querySelector('details').open ?? false;
+    decision?.replaceWith(next);
+    decision = next;
     const {credit, reserve, remaining, payoff} = reviewValues({...r,bid:limit},account);
     const plot = payoffPlot(r.spot,payoff);
     slider.oninput = () => {
@@ -229,11 +254,17 @@ export function createReview({selectTicker, inspect, eligible, fill}) {
       dismiss();
     };
     const actions = node('footer');
-    actions.append(full,confirm);
+    actions.append(full);
+    if (openChart) {
+      const chart = node('button','Open Chart');
+      chart.onclick = () => { dismiss(); openChart(r.ticker,{...r,limit},basis); };
+      actions.append(chart);
+    }
+    actions.append(confirm);
     const times = node('small','Stock / option · '+feedTimes(r.asOf,r.quoteAt));
     times.title = 'Stock '+(r.asOf ?? '—')+' · Option '+(r.quoteAt ?? '—');
     if (account.trades) negotiator.root.append(node('small','Paper fills at the limit you choose. The bid is the only price someone is offering now; a real order at a higher limit may wait or never fill.'));
-    dialog.replaceChildren(header,negotiator.root,terms,decisionPanel(r,account,dte),preview,times,message,actions);
+    dialog.replaceChildren(header,negotiator.root,terms,decision,preview,times,message,actions);
     if (account.trades) {
       const {count,reason}=sizeContracts(r,account);
       const controls=node('div',undefined,'desk-actions');

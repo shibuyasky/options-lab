@@ -41,7 +41,7 @@ export function badge(text, tone = '') {
 }
 
 /** Cash for a table cell. Negative broker cash is money owed, so it reads as a margin debit. */
-export const cashCell = (value, code) => Number(value) < 0 ? badge('Margin Debit ' + money(-value, code), 'warning') : money(value, code);
+export const cashCell = (value, code) => Number(value) < 0 ? badge('Margin Debit ' + money(-value, code) + ' · Available Cash ' + money(0,code), 'warning') : money(value, code);
 
 export function emptyState(title, description, level = 'h2') {
   const block = node('div', undefined, 'empty-state');

@@ -67,6 +67,16 @@ export async function exerciseDesk(page,spots){
   await page.locator('#paper-notice').filter({hasText:/in-target/}).waitFor();
   await tab('positions');
   spots.NVDA=154.75;
+  const sellShares=async()=>{
+    await tab('positions');
+    await page.getByRole('button',{name:'Sell Shares',exact:true}).click();
+    await page.locator('#paper-quote').filter({hasText:/delayed/i}).waitFor();
+    await click('buy');
+    cash+=cents(spots.NVDA)*100;
+    await reconcile();
+    await tab('positions');
+    assert.equal((await holdings(page)).length,0);
+  };
   try{
     await page.clock.fastForward(125000);
     const box=page.locator('[data-trade="P-1"]');
@@ -80,8 +90,12 @@ export async function exerciseDesk(page,spots){
     await confirm.click();
     cash-=debit;
     await reconcile();
+    assert.ok(await metric('Realized Wheel P&L')>0,'Profitable CC close');
+    assert.equal(await metric('Sweep-eligible profit'),0,'Call profit stays in the open cycle while its shares are held');
+    spots.NVDA=165;
+    await sellShares();
     const profit=await metric('Sweep-eligible profit');
-    assert.ok(profit>0,'Profitable CC close');
+    assert.ok(profit>0,'Closed cycle funds the sweep pool');
     await tab('reinvest');
     await click('sample');
     await page.click('#paper-presets button:has-text("Bull Call")');
@@ -98,9 +112,10 @@ export async function exerciseDesk(page,spots){
     await reconcile();
     await tab('journal');
     const rows=page.locator('#paper-journal tbody tr');
-    assert.equal(await rows.count(),4);
+    assert.equal(await rows.count(),5);
     await page.selectOption('#paper-journal select.journal-sort','pnl_desc');
-    assert.equal(await rows.first().locator('td').first().innerText(),'P-1');
+    // The share sale earned more than the call buyback.
+    assert.deepEqual([await rows.nth(0).locator('td').first().innerText(),await rows.nth(1).locator('td').first().innerText()],['Sell stock','P-1']);
     await page.selectOption('#paper-journal select.journal-sort','date_desc');
     assert.match(await rows.first().innerText(),/Bull CALL spread/);
     await check('journal');
@@ -111,16 +126,8 @@ export async function exerciseDesk(page,spots){
     assert.equal(await file.failure(),null);
     let csv='';
     for await(const chunk of await file.createReadStream())csv+=chunk.toString();
-    assert.equal(csv.trim().split(/\r?\n/).length,5);
+    assert.equal(csv.trim().split(/\r?\n/).length,6);
     assert.match(csv,/Bull CALL spread/);
-    await tab('positions');
-    await page.getByRole('button',{name:'Sell Shares',exact:true}).click();
-    await page.locator('#paper-quote').filter({hasText:/delayed/i}).waitFor();
-    await click('buy');
-    cash+=cents(spots.NVDA)*100;
-    await reconcile();
-    await tab('positions');
-    assert.equal((await holdings(page)).length,0);
     console.log('PASS desk',page.viewportSize().width,'stock, CC, CSP, both sources, winning close, spread, journal, CSV · reconciled cents');
   }finally{spots.NVDA=158.75}
 }

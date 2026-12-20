@@ -303,19 +303,20 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
     request?.abort();
     const {signal} = request = new AbortController();
     scanning = true;
-    const {lots, authorized, live: signedIn} = context();
+    const {lots, authorized, live: signedIn, pins = []} = context();
+    const watchlist = [...new Set([...settings.watch,...pins])];
     scannedAt = Date.now();
     const rules = {...CC_RULES, ...settings};
     try {
       const read = chainReader(authorized, signal), retry = radarRequests(signal);
-      const found = await scanCcSignals({lots, watch: settings.watch, rules, signal, chain: (...args) => retry(() => read(...args)),
+      const found = await scanCcSignals({lots, watch: watchlist, rules, signal, chain: (...args) => retry(() => read(...args)),
         quotes: tickers => quotes(tickers, signal),
         ivRanks: (tickers, marks) => signedIn ? readIvRanks(tickers, signal, api, undefined, marks) : Promise.resolve(new Map()),
         bars: async ticker => (await api('market/chart?symbol=' + encodeURIComponent(ticker) + '&interval=1d&range=6m', 'GET', signal)).bars});
       if (signal.aborted) return;
       result = found;
       failed = false;
-      checkedAt = lots.length || settings.watch.length ? Date.now() : null;
+      checkedAt = lots.length || watchlist.length ? Date.now() : null;
       notify();
     } catch {
       if (signal.aborted) return;

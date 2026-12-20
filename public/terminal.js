@@ -64,7 +64,7 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
+export function setupTerminal({commands:quickCommands = () => [], showMarketHome, chartMove, onSymbol, onPreset, onTab, onLeaderboard, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
 
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
@@ -90,7 +90,12 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
   commandTrigger.setAttribute('aria-label', 'Open command palette');
   byId('watchlist').append(...[...watch.values()].map(item => item.button));
 
-  const persist=()=>{try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}};
+  const defaultSymbols = new Set(watch.keys());
+  const pins = () => [...watch.keys()].filter(t=>!defaultSymbols.has(t));
+  const persist=()=>{
+    try{localStorage.setItem('options-watch',JSON.stringify([...watch.keys()]));}catch{}
+    byId('watchlist').dispatchEvent(new Event('pinschange'));
+  };
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
   try{const saved=JSON.parse(localStorage.getItem('options-watch'));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
   // Company names and typos resolve to the listed ticker before it joins the watchlist.
@@ -307,6 +312,7 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     for (const [ticker, [name]] of symbols) {
       if (!found.some(match => match.symbol === ticker)) commands.push({label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker)});
     }
+    commands.unshift({label:'Open Weekly Leaderboard',detail:'Workspace',run:onLeaderboard});
     commands.push({label:'Toggle S&R',detail:'Market Snapshot',run:()=>{showMarketHome();chart.toggleLevels();}});
     if (mode==='paper') {
       for (const [label,id] of [['Scan Market','scan'],['Open Journal','journal-toggle'],['Reset Paper','reset'],['Trade Stock','stock']]) {
@@ -334,6 +340,7 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     }
     if (mode === 'live') {
       for (const tab of document.querySelectorAll('.workspace-tabs [role="tab"]')) {
+        if (tab.id==='tab-leaderboard') continue;
         commands.push({label: tab.textContent.trim(), detail: 'Workspace', run: () => onTab(tab)});
       }
     } else if (mode === 'paper') {
@@ -347,7 +354,14 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     if (validTicker.test(ticker) && !symbols.has(ticker) && !found.some(match => match.symbol === ticker)) {
       matches.push({label: 'Load ' + ticker, detail: 'Symbol', run: () => selectSymbol(ticker)});
     }
-    return matches;
+    const needle = query.toLowerCase();
+    const actions = quickCommands('',mode === 'live').filter(item=>item.label.toLowerCase().includes(needle));
+    const direct = matches.filter(item=>item.detail==='Workspace' && item.label.toLowerCase().startsWith(needle));
+    const terms = query.match(/^(?:scan\s+|open\s+)?([a-z][a-z0-9.-]{0,14})(?:\s+(?:ccs?|chart|strategy builder))?$/i);
+    const symbol = terms?.[1].toUpperCase();
+    const jumps = !actions.length && !direct.length && validTicker.test(symbol ?? '') ?
+      quickCommands(symbol,mode==='live').filter(item=>item.detail==='Ticker' && item.label.toLowerCase().includes(needle)) : [];
+    return [...direct,...actions,...jumps,...matches.filter(item=>!direct.includes(item))];
   }
 
   function setActive(index, focus = false) {
@@ -425,9 +439,17 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     }
   });
 
-  function setAccount({net, power, free, collateral, pnl, delta, theta, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
+  function setAccount({net, power, free, marginDebit, collateral, active, realized, pnl, delta, theta, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
     chart.redraw(); // Paper fills and settlements change the chart's trade markers and strike lines.
     byId('net-label').textContent = 'Net liquidity' + scope;
+    const debit = byId('account-debit');
+    debit.hidden = !(marginDebit > 0);
+    debit.textContent = debit.hidden ? '' : 'Margin Debit ' + usd(marginDebit) + ' · ';
+    if (mode === 'live') {
+      byId('power-label').textContent = 'Available Cash / Buying power';
+      byId('account-cycles').textContent = active ?? '—';
+      byId('account-premium').textContent = usd(realized);
+    }
     byId('account-free').textContent = usd(free);
     byId('account-collateral').textContent = usd(collateral);
     for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {
@@ -474,5 +496,5 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
   }
 
   void poll();
-  return {setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price, redrawChart: () => chart.redraw()};
+  return {pins, setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price, redrawChart: () => chart.redraw()};
 }

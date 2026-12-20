@@ -1,0 +1,316 @@
+import {money,node} from '../ui.js';
+import {decisionPanel} from '../contractReview.js';
+import {priceNegotiator} from './priceNegotiator.js';
+import {createTradingChart,fetchChart} from './tradingChart.js';
+
+const fields = {
+  rank_index:'#',ticker:'Ticker',stock_price:'Stock Price',day_change_pct:'% Day',strike:'Strike',
+  expiration_date:'Expiry',dte:'DTE',mark_price:'Mark',roc_pct:'ROC %',annualized_yield_pct:'Ann. Yield',
+  otm_pct:'% OTM',delta:'Delta',iv_pct:'IV %',open_interest:'OI',days_to_er:'Days to ER',wheel_score:'Wheel Score'
+};
+const columns=[['rank_index'],['ticker'],['stock_price','day_change_pct'],['strike','expiration_date','dte'],
+  ['mark_price'],['roc_pct','annualized_yield_pct'],['otm_pct','delta'],['iv_pct','open_interest'],['days_to_er'],['wheel_score']];
+const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
+  minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
+const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.40',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
+const shortDate=value=>new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+const pct=x=>x==null?'—':x.toFixed(2)+'%';
+const signed=x=>(x>0?'+':'')+pct(x);
+const tone=x=>x>0?'up':x<0?'down':'';
+const box=(cls,...items)=>{
+  const el=node('div',undefined,cls);
+  el.append(...items);
+  return el;
+};
+function button(label,click,cls=''){
+  const b=node('button',label,cls);
+  b.type='button';
+  b.onclick=click;
+  return b;
+}
+function select(title,items,change){
+  const el=node('select');
+  el.setAttribute('aria-label',title);
+  for(const [value,text] of items) el.add(new Option(text,value));
+  el.onchange=()=>change(el.value);
+  return el;
+}
+
+function openDetail(r,account,chartOnly,stage){
+  const controller=new AbortController();
+  const put=r.strategy==='csp';
+  const dialog=node('dialog',undefined,'contract-review lb-detail'+(chartOnly?' lb-chart':''));
+  const title=(chartOnly?'Chart':'Review Ticket')+' · '+r.ticker+' '+money(r.strike)+(put?' Put':' Call');
+  dialog.setAttribute('aria-label',title);
+  dialog.dataset.owner=account?'#paper/leaderboard':'#leaderboard';
+  dialog.append(box('lb-line',node('h2',title),button('Close',()=>dialog.close())),
+    node('p',r.source+' · '+r.expiration_date+' · '+r.dte+' DTE at snapshot · '+(stage?'Paper draft':account?'Archive review only':'Live review only')));
+  let chart;
+  const cover=put?null:account?.coverLots?.(r.ticker,r.strike,1);
+  const basis=cover?cover.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/10000:undefined;
+  if(chartOnly){
+    const breakeven=(put?r.strike:basis??r.stock_price)-r.mark_price;
+    dialog.append(node('p','Strike '+money(r.strike)+' · Breakeven '+money(breakeven)+' at mark'+
+      (put?'':basis!=null?' using Paper basis':' assuming purchase at snapshot spot')));
+    chart=createTradingChart({fetchBars:fetchChart,strikes:()=>[{price:r.strike,title:'Strike'},{price:breakeven,title:'Breakeven'}]});
+    dialog.append(chart.root);
+  } else {
+    const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,score:r.wheel_score,
+      openInterest:r.open_interest,deltaSource:r.delta_source,reviewOnly:true};
+    dialog.append(node('p',r.reason_summary+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)),
+      node('p','Snapshot prices are for comparison only. Verify current quotes and coverage in Strategy Builder.'));
+    if(!put) dialog.append(node('p',basis!=null?'Eligible Paper basis '+money(basis):'Coverage unverified. Requires 100 eligible shares at or below strike.'));
+    const impact=decisionPanel(trade,put||cover?account:null);
+    impact.querySelector('details').append(node('p',put?'One put reserves '+money(r.strike*100)+' before credit.':
+      'One covered call commits 100 shares worth '+money(r.stock_price*100)+' at snapshot spot.'));
+    if(stage){
+      const message=node('p','To stage a simulated order, check the exact contract against the current Paper source. Snapshot limits do not carry over.');
+      message.setAttribute('role','status');
+      const submit=button('Check quote & stage Paper order',async()=>{
+        submit.disabled=true;
+        message.textContent='Checking current quote, Wheel limits and coverage…';
+        try {
+          const open=await stage(trade,controller.signal);
+          if (!dialog.open || controller.signal.aborted) return;
+          if (open) { dialog.close(); open(); return; }
+          message.textContent='No eligible Paper quote. Check the expiry, delta, yield, liquidity and account coverage.';
+        } catch {
+          message.textContent='Current quote unavailable. No order staged.';
+        } finally {submit.disabled=false;}
+      },'button-primary');
+      dialog.append(message,submit);
+    }
+    dialog.append(priceNegotiator(trade,{price:r.bid}).root,impact);
+  }
+  document.body.append(dialog);
+  dialog.onclose=()=>{controller.abort();chart?.destroy();dialog.remove();};
+  dialog.showModal();
+  void chart?.load(r.ticker);
+}
+
+function row(r,account,stage){
+  const tr=node('tr');
+  tr.dataset.rank=r.rank_index;
+  const review=()=>openDetail(r,account?.(),false,stage);
+  for(const group of columns){
+    const td=node('td');
+    for(const key of group){
+      const value=r[key];
+      let text=value, cls='';
+      if(value==null){text='—';cls='muted';}
+      else if(['stock_price','strike','mark_price'].includes(key)) text=money(value);
+      else if(key==='day_change_pct'){text=signed(value);cls=tone(value);}
+      else if(key.endsWith('_pct')) text=pct(value);
+      else if(key==='expiration_date') text=shortDate(value);
+      else if(key==='dte'||key==='days_to_er') text=value+'d';
+      else if(key==='delta') text=(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+value.toFixed(2);
+      else if(key==='open_interest') text=value.toLocaleString('en-US');
+      if(key==='wheel_score') cls='score '+(value>=80?'up':value>=65?'cool':'muted');
+      if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
+      const el=key==='ticker'?button(text,review,'symbol'):node('span',text,cls);
+      el.dataset.field=key;
+      el.dataset.value=value??'';
+      el.dataset.label=fields[key];
+      if(key==='wheel_score') el.title=r.reason_summary;
+      if(key==='days_to_er' && value==null) el.title='No verified earnings date';
+      if(key==='delta' && r.delta_source==='estimated_bs') el.title='Black–Scholes estimate';
+      if(key==='mark_price') el.title='Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
+      td.append(el);
+      if(key==='ticker'){
+        el.title=r.company_name+' · '+r.source;
+        td.append(node('small',r.company_name));
+      }
+    }
+    tr.append(td);
+  }
+  const actions=node('td');
+  const chart=button('',()=>openDetail(r,account?.(),true),'lb-graph');
+  chart.title='Open Chart';
+  chart.setAttribute('aria-label','Chart '+r.ticker);
+  chart.innerHTML='<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 2v16h16M5 13l4-5 3 2 6-7"/></svg>';
+  actions.append(box('lb-line',button('Review',review,'lb-review'),chart));
+  tr.append(actions);
+  return tr;
+}
+
+export function setupLeaderboard(root,hash,account,stage){
+  let params,request,timer;
+  const value=k=>params.get(k)??String(defaults[k]??'');
+  function update(changes,debounce=false){
+    for(const [key,v] of Object.entries({page:1,...changes})){
+      if(v==='' || String(v)===String(defaults[key])) params.delete(key);
+      else params.set(key,String(v));
+    }
+    history.replaceState(null,'',hash+(params.size?'?'+params:''));
+    clearTimeout(timer);
+    request?.abort();
+    root.setAttribute('aria-busy','true');
+    timer=setTimeout(load,debounce?280:0);
+  }
+  const direction=()=>value('sortDir')==='desc'?'asc':'desc';
+  const sortBy=k=>update({sortBy:k,sortDir:k===value('sortBy')?direction():'desc'});
+  const strategy=box('lb-line segmented');
+  for(const [key,title] of [['csp','Short Puts (CSPs)'],['cc','Covered Calls (CCs)']]){
+    const b=button(title,()=>update({strategy:key}));
+    b.dataset.strategy=key;
+    strategy.append(b);
+  }
+  const weeks=select('Week',[],week=>update({week}));
+  const pulse=box('lb-pulse'),stamp=box('lb-line muted');
+  const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),node('span','Weekly Archive','lb-tag')),
+    strategy,weeks,pulse,stamp,node('small','Market research at midpoint. Rankings ignore personal holdings. Yield is annualized without compounding. ER dates may be estimates. Unknown dates (—) stay visible.'));
+  const inputs={};
+  function field(key,label,type){
+    const input=node('input');
+    inputs[key]=input;
+    input.type=type;
+    input.name=key;
+    input.setAttribute('aria-label',label);
+    if(type==='checkbox') input.onchange=()=>update({[key]:input.checked});
+    else {
+      if(type==='number'){input.min='0';input.step='any';input.placeholder='Any';}
+      else input.placeholder='Ticker or company';
+      input.oninput=()=>update({[key]:input.value},true);
+    }
+    const wrapper=node('label',type==='number'?label:undefined);
+    wrapper.append(input);
+    if(type==='checkbox') wrapper.append(label);
+    return wrapper;
+  }
+  const pills=box('lb-line');
+  for(const [name,min,max] of [['All','',''],['Under $50','','49.99'],['$50–$150','50','150'],['$150+','150','']]){
+    const b=button(name,()=>update({minStockPrice:min,maxStockPrice:max}));
+    b.dataset.min=min;b.dataset.max=max;pills.append(b);
+  }
+  const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
+    box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
+    box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries(Object.keys(inputs).map(k=>[k,'']))))));
+  const sort=select('Sort by',Object.entries(fields),sortBy);
+  const arrow=button('',()=>update({sortDir:direction()}));
+  arrow.setAttribute('aria-label','Reverse sort direction');
+  const caption=node('strong');
+  const toolbar=box('lb-line lb-toolbar',caption,'Sort by',sort,arrow);
+  const table=node('table'), head=table.createTHead().insertRow(), body=table.createTBody();
+  for(const group of columns){
+    const th=node('th');
+    for(const k of group){
+      const b=button(fields[k],()=>sortBy(k));
+      b.dataset.sort=k;
+      th.append(b);
+    }
+    head.append(th);
+  }
+  head.append(node('th','Action'));
+  const status=node('p');
+  status.setAttribute('role','status');
+  const footer=box('lb-line lb-footer');
+  root.append(box('lb-top',info,criteria),toolbar,status,box('lb-table',table),footer);
+
+  function sync(){
+    for(const [k,input] of Object.entries(inputs)){
+      if(input.type==='checkbox') input.checked=value(k)==='true';
+      else if(document.activeElement!==input) input.value=value(k);
+    }
+    for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
+    for(const b of strategy.children) b.setAttribute('aria-pressed',String(value('strategy')===b.dataset.strategy));
+    sort.value=value('sortBy');
+    arrow.textContent=value('sortDir')==='asc'?'↑':'↓';
+    for(const b of head.querySelectorAll('button')){
+      const active=b.dataset.sort===sort.value;
+      b.textContent=fields[b.dataset.sort]+(active?' '+arrow.textContent:'');
+      b.setAttribute('aria-pressed',String(active));
+    }
+  }
+  function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks}){
+    weeks.replaceChildren();
+    for(const w of availableWeeks){
+      const fri=new Date(Date.parse(w.week_start)+4*86400000);
+      const end=shortDate(fri);
+      const label=w.current?'This Week · '+shortDate(w.week_start)+'–'+(fri.getUTCDate()>4?fri.getUTCDate():end):w.week_label;
+      weeks.add(new Option(label,w.week_start));
+    }
+    if(s) weeks.value=s.week_start;
+    pulse.replaceChildren();
+    for(const [key,name] of [['sp500','S&P 500'],['nasdaq','Nasdaq'],['vix','VIX']]){
+      const change=m?.[key+'Pct'];
+      pulse.append(box('',name,node('strong',m?.[key]?.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})??'—'),
+        node('span',signed(change),tone(change))));
+    }
+    stamp.replaceChildren();
+    if(s){
+      const time=new Date(s.refreshed_at).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
+      stamp.append(node('span',s.data_source,s.status==='sample'?'lb-tag warn':'lb-tag'),
+        'Last refreshed '+time+' ET'+(s.status.startsWith('partial')?' · Partial scan':'')+(s.status.includes('mixed')?' · Mixed feeds':''));
+    }
+    caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+' contracts';
+    const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
+    const prepare=current && s.status!=='sample' ? stage : null;
+    body.replaceChildren(...rows.map(r=>row(r,account,prepare)));
+    status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
+    if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
+    const {page,pageSize,totalPages,totalItems}=p;
+    const controls=box('lb-line');
+    function link(label,n){
+      const b=button(label,()=>update({page:n}));
+      b.disabled=n<1||n>totalPages;
+      if(n===page) b.setAttribute('aria-current','page');
+      controls.append(b);
+    }
+    link('Previous',page-1);
+    let last=0;
+    for(let i=1;i<=totalPages;i++){
+      if(i!==1 && i!==totalPages && Math.abs(page-i)>2 && !(page<4&&i<=5)) continue;
+      if(last && last<i-1) controls.append('…');
+      link(String(i),i);last=i;
+    }
+    link('Next',page+1);
+    const size=select('Per page',[[20,'20'],[50,'50']],pageSize=>update({pageSize}));
+    size.value=pageSize;
+    footer.replaceChildren(node('span','Showing '+(totalItems?(page-1)*pageSize+1:0)+'–'+Math.min(page*pageSize,totalItems)+' of '+totalItems+' ranked contracts'),controls,'Per page',size);
+    root.dataset.page=page;
+    root.dataset.source=s?.data_source??'';
+    root.dataset.strategy=s?.strategy??'';
+  }
+  async function load(){
+    sync();
+    request?.abort();
+    const controller=request=new AbortController();
+    root.setAttribute('aria-busy','true');
+    status.textContent='Loading weekly snapshot…';
+    try {
+      const options={signal:controller.signal};
+      const [response,archive]=await Promise.all([
+        fetch('/api/leaderboard?'+params,options),
+        fetch('/api/leaderboard/weeks?strategy='+value('strategy'),options).then(r=>r.ok?r.json():null).catch(()=>null)
+      ]);
+      if(!response.ok) throw Error();
+      const data=await response.json();
+      if(Array.isArray(archive) && archive.some(w=>w.week_start===data.snapshot?.week_start)) data.availableWeeks=archive;
+      if(!controller.signal.aborted) render(data);
+    } catch {
+      if(!controller.signal.aborted){
+        body.replaceChildren();footer.replaceChildren();pulse.replaceChildren();stamp.replaceChildren();
+        status.replaceChildren('Snapshot unavailable. ',button('Retry',load));
+      }
+    } finally {
+      if(!controller.signal.aborted) root.setAttribute('aria-busy','false');
+    }
+  }
+  function activate(){
+    const container=root.closest('#workspace,#paper-workspace');
+    if(root.hidden || container?.hidden){
+      if(params) root.ownerDocument.querySelector('.lb-detail[open][data-owner="'+hash+'"]')?.close();
+      clearTimeout(timer);request?.abort();
+      if(params && !account && !container?.hidden && location.hash.split('?')[0]===hash) history.replaceState(null,'',location.pathname+location.search);
+      return;
+    }
+    params=new URLSearchParams(location.hash.split('?')[0]===hash?location.hash.split('?')[1]:'');
+    if(location.hash.split('?')[0]!==hash) history.replaceState(null,'',hash);
+    void load();
+  }
+  const observer=new MutationObserver(activate);
+  const options={attributes:true,attributeFilter:['hidden']};
+  observer.observe(root,options);
+  const container=root.closest('#workspace,#paper-workspace');
+  if(container) observer.observe(container,options);
+}

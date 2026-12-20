@@ -1,7 +1,7 @@
 import {vertical} from './paperLedger.js';
 import {setupPanels} from './paperPanels.js';
 import {stress} from './paperSizer.js';
-import {setupManagement, markTrade, freshMark} from './paperManagement.js';
+import {setupManagement, markSpread, markTrade, freshMark} from './paperManagement.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
 import {metricGrid,dataTable, feedback, journalSortSelect, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
@@ -75,17 +75,19 @@ export function checkPaper(row, account, now = Date.now()) {
   return {...row, dte, monthly, score};
 }
 
-export async function candidates(h, account, reported, api, signal, selected) {
+export async function candidates(h, account, reported, api, signal, selected, lookup) {
+  // A leaderboard lookup supplies identity only. Never use the snapshot price or Greeks for a fill.
+  const target = selected ?? lookup;
   let referenceSpot;
   const load = expiration => loadChain({api, signal, mode:reported ? 'live' : 'paper',
     symbol:h.ticker, referenceSpot, expiration});
-  const first = await load(selected?.expiration);
+  const first = await load(target?.expiration);
   signal.throwIfAborted();
   referenceSpot = first.spot;
   const closed = reported && isLastClose(first);
   if(reported&&!closed&&first.dataSource==='delayed')return {rows:[],delayed:first};
   if (!(reported ? first.dataSource === 'live' || closed : first.dataSource === 'simulated')) throw Error('Wrong source');
-  const {chains:loaded, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
+  const {chains:loaded, missing} = target ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
   signal.throwIfAborted();
   const chains = loaded.filter(c=>c.spot === first.spot);
   if (chains.length !== loaded.length) missing.push('inconsistent spot');
@@ -101,13 +103,18 @@ export async function candidates(h, account, reported, api, signal, selected) {
       markTrade(t,mark,chain);
     }
   }
+  for (const p of account.spreads ?? []) {
+    const chain = !p.closed && p.ticker === h.ticker && (p.source !== 'simulated') === reported && chains.find(c => c.expiration === p.expiration);
+    if (chain) markSpread(p,chain,now);
+  }
   for (const kind of ['PUT','CALL']) {
     const key = kind === 'PUT' ? 'puts' : 'calls';
     const own = chains.map(c => ({...c,[key]:c[key].filter(r => r.kind === kind && r.expiration === c.expiration && r.deltaSource === 'reported')}));
     const pool = closed ? closingComparison(own,kind,h.basis).rows : reported ? wheelDecision(own,kind,now,h.basis).rows :
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
-    const best = pool.filter(r => !selected || (identity({...selected,ticker:h.ticker}) === identity(r) && selected.bid === r.bid && selected.source === r.source))
+    const best = pool.filter(r => !target || (identity({...target,ticker:h.ticker}) === identity(r) &&
+        (!selected || (selected.bid === r.bid && selected.source === r.source))))
       .map(r => checkPaper(selected ? {...r,contracts:selected.qty ?? 1} : r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
     if (best) rows.push(best);
   }
@@ -152,7 +159,7 @@ function button(text, action) {
   return b;
 }
 
-export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}, selectTicker, inspect) {
+export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChange = () => {}, selectTicker, inspect, liveAccount = () => null, openChart) {
   const el = name => document.getElementById('paper-' + name);
   const source = el('source'), notice = el('notice'), management = el('management'), journal = el('journal');
   const journalSort = journalSortSelect(), journalBody = node('div');
@@ -165,7 +172,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   let controller, refreshDecisions;
   const eligible = row => !row.reviewOnly && active() && (source.value === 'reported') === (row.source !== 'simulated') &&
     checkPaper(row,paper.snapshot());
-  const review = createReview({selectTicker, inspect, eligible, fill(row, origin, limit) {
+  const review = createReview({selectTicker, inspect, openChart, eligible, fill(row, origin, limit) {
     const checked = eligible(row), trade = checked && negotiatedFill(checked,limit);
     if (!trade || origin?.signal.aborted) return false;
     trade.id = 'P-' + (paper.snapshot().journal.length + 1);
@@ -192,7 +199,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     document.getElementById('wheel-radar-results').replaceChildren();
     onPositionChange(ticker);
     showPaper();
-  });
+  },openChart);
   const selectedButton = document.getElementById('selected-contract');
   function openReview(row, origin) {
     if (active() && checkPaper(row,paper.snapshot())) {
@@ -200,10 +207,21 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       paper.render();
       cockpit.refresh();
     }
-    review.open(row,active() ? paper.snapshot() : {holdings:row.liveShares ? [{ticker:row.ticker,shares:row.liveShares}] : []},origin);
+    review.open(row,active() ? paper.snapshot() : liveAccount() ?? {holdings:row.liveShares ? [{ticker:row.ticker,shares:row.liveShares}] : []},origin);
     selectedButton.hidden = !active();
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
+  }
+  async function prepareLeaderboard({ticker,kind,strike,expiration},signal) {
+    const reported=source.value==='reported';
+    if (!active() || (reported && !authorized)) return null;
+    const account=paper.snapshot();
+    const holding=account.holdings.find(h=>h.ticker===ticker) ?? {ticker};
+    const {rows}=await candidates(holding,account,reported,api,signal,null,{kind,strike,expiration});
+    signal.throwIfAborted();
+    const row=rows[0];
+    if (!row || !eligible(row)) return null;
+    return () => openReview(row);
   }
   const shock=el('shock');
   function simulate() {
@@ -284,7 +302,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     }
     const deskEntries=entries.map(t=>({...t,strategy:PAPER_STRATEGY[t.kind],cells:[
       t.rolledFrom?t.id+' ← '+t.rolledFrom:t.id,t.opened,label(t),money(credit(t)),t.settlement?'Released':t.kind==='PUT'?money(t.strike*100*t.contracts):t.contracts*100+' shares',
-      rules(t),modeName(t),t.settlement?settlementText(t.settlement):'Open']}));
+      rules(t),modeName(t),t.settlement?settlementText(t.settlement):button('Open · Stats',()=>cockpit.inspect(t))]}));
     for(const t of [...account.stockFills,...account.spreads]){
       const stock=t.quantity!=null;
       const strategy=stock?(t.quantity>0?'Buy stock':'Sell stock'):(t.long?'Long ':'Bull ')+t.kind+(t.long?'':' spread');
@@ -304,7 +322,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     const list=sortPaperJournal(deskEntries.filter(t=>(!tickerFilter.value||t.ticker===tickerFilter.value)&&(!strategyFilter.value||t.strategy===strategyFilter.value)),journalSort.value);
     const headers=['Trade','Opened','Contract','Cash flow','Reserved','Alerts','Source','Settlement'];
     csv.onclick=()=>{
-      const lines=[headers,...list.map(t=>t.cells)].map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(','));
+      const lines=[headers,...list.map(t=>t.cells)].map(row=>row.map(value=>'"'+String(value instanceof Node ? value.textContent : value).replaceAll('"','""')+'"').join(','));
       const a=node('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));a.download='paper-journal.csv';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
@@ -478,5 +496,5 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     void scan([el('ticker').value],el('candidates'),notice,null,'CALL');
     el('desk').scrollIntoView();
   });
-  return {scan,reset,stage,trade:preset.trade,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
+  return {scan,reset,stage,prepareLeaderboard,trade:preset.trade,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
 }

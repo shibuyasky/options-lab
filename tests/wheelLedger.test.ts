@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Activity} from 'snaptrade-typescript-sdk';
-import {cumulativeWheelPremium,normalizeWheelTransactions,reconcileWheelCycles,wheelMetrics} from '../src/services/wheelLedger.ts';
+import {cumulativeWheelPremium,normalizeWheelTransactions,putCycleResults,reconcileWheelCycles,wheelMetrics} from '../src/services/wheelLedger.ts';
 import type {WheelEvent} from '../src/services/wheelLedger.ts';
 import {readAccountTransactions} from '../src/services/snaptrade.ts';
 import type {snaptradeClient} from '../src/services/snaptrade.ts';
@@ -165,4 +165,24 @@ test('transaction pagination rejects an offset that repeats a prior page',async(
     data:{data:[{}],pagination:{offset:0,total:2}},
   })}} as unknown as ReturnType<typeof snaptradeClient>;
   await assert.rejects(readAccountTransactions(sdk,{userId:'user',userSecret:'secret'},'account'),/incomplete/);
+});
+
+test('each closed put cycle books its profit once, on the fill that closed it',()=>{
+  const total=(events:WheelEvent[])=>[...putCycleResults(reconcileWheelCycles(events))];
+  const other={...put,strike:48};
+  // Two puts in one cycle expire together: the last expiration carries the whole result.
+  const pair=total([event('a','2026-09-01','open',put,200),event('b','2026-09-02','open',other,150),
+    event('ax','2026-09-18','expire'),event('bx','2026-09-18','expire',other)]);
+  assert.equal(pair.length,1);
+  assert.equal(pair[0][1],350);
+  // Two buybacks on one date.
+  const split=total([event('a','2026-09-01','open',put,400,2),event('c1','2026-09-10','close',put,-100),event('c2','2026-09-10','close',put,-100)]);
+  assert.deepEqual(split.map(([,pnl])=>pnl),[200]);
+  // A new put on the expiration date must not hide the finished cycle.
+  assert.deepEqual(total([event('a','2026-09-01','open',put,200),event('ax','2026-09-18','expire'),
+    event('n','2026-09-18','open',{...put,expiration:'2026-10-16'},90)]),[['ax',200]]);
+  // A timed roll keeps the cycle open, so the buyback books nothing.
+  const next={...put,expiration:'2026-10-16'};
+  assert.deepEqual(total([event('a','2026-09-01','open',put,200),event('c','2026-09-10T15:00:00.000Z','close',put,-300),
+    event('r','2026-09-10T15:00:01.000Z','open',next,350),event('rx','2026-10-16','expire',next)]),[['rx',250]]);
 });

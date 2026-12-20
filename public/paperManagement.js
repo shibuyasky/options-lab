@@ -1,3 +1,7 @@
+import {createTradeStats, rollMetrics} from './components/tradeStatsDrawer.js';
+import {rollCredit} from './components/spreadNegotiator.js';
+import {decisionPanel} from './contractReview.js';
+import {eventGuard} from './eventGuard.js';
 import {node, money, metricGrid} from './ui.js';
 import {calendarDays, CLOCK_SKEW_MS, marketDay, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {dividendGuardrail, rollCandidates} from './components/coveredCallPlaybook.js';
@@ -15,6 +19,16 @@ export function markTrade(t, row, chain) {
   t.markUntil = expiry({...chain,quoteAt:row.quoteAt});
   t.latest = {spot:chain.spot,asOf:chain.asOf,retrievedAt:chain.retrievedAt,source:chain.dataSource ?? row.source,bid:row.bid,ask:row.ask,exDividend:row.exDividend ?? chain.exDividend};
 }
+/** Re-price an open Paper spread or long option from fresh rows: sell what is long at the bid, buy back what is short at the ask. */
+export function markSpread(p, chain, now = Date.now()) {
+  const rows = p.kind === 'PUT' ? chain.puts : chain.calls;
+  const quote = strike => rows.find(r => r.strike === strike && r.kind === p.kind && Number.isFinite(r.bid) && r.bid >= 0 && r.ask >= r.bid &&
+    [r.quoteAt,chain.asOf,chain.retrievedAt].every(v => now + CLOCK_SKEW_MS >= Date.parse(v) && now - Date.parse(v) < QUOTE_MAX_AGE_MS));
+  const low = quote(p.low), high = p.long ? null : quote(p.high);
+  if (!low || !p.long && !high) return;
+  p.mark = (Math.round(low.bid*100) - (p.long ? 0 : Math.round(high.ask*100)))*100*p.contracts;
+  p.markAt = chain.retrievedAt;
+}
 
 const etTime=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';
 export function attention(trades, now = Date.now()) {
@@ -31,9 +45,12 @@ export function attention(trades, now = Date.now()) {
     const row = {...t,...t.latest,intrinsic:undefined,ask:t.mark};
     const risk = dividendGuardrail(row,t.dividend ?? row.exDividend,marketDay(now));
     if (days <= 0) add(0,days < 0 ? 'Expired · review settlement' : 'Expires today');
+    else if (days <= 3) add(1,days+' DTE · expiration risk');
     if (stale) add(2,'Stale quote · last ask '+money(t.mark)+' · '+etTime(t.markAt));
     else {
       if (risk) add(risk.tone === 'bad' ? 1 : 4,'R5 · '+risk.label+' · '+risk.detail);
+      const cushion = (t.kind === 'PUT' ? row.spot-t.strike : t.strike-row.spot)/row.spot;
+      if (row.spot > 0 && cushion <= .02) add(1,cushion <= 0 ? 'ITM / ATM' : 'Within 2% of strike');
       if (t.profit && t.mark <= t.bid/2) add(3,'50% profit target reached · Target '+target(t)+' · Ask '+money(t.mark));
     }
     if (t.review && days > 0 && days <= 21) add(4,days+' DTE · inside 21-day review window');
@@ -73,7 +90,7 @@ function usable(t,r) {
 }
 
 const ROLL_LIMIT = 10;
-export function setupManagement(paper,api,active,render,changed) {
+export function setupManagement(paper,api,active,render,changed,openChart) {
   const queue = document.getElementById('paper-attention');
   const dialog = node('dialog',undefined,'contract-review');
   document.body.append(dialog);
@@ -109,16 +126,24 @@ export function setupManagement(paper,api,active,render,changed) {
       const net = Math.round(next.bid*qty)-debit;
       const delta = next.strike-current.strike;
       const put = t.kind === 'PUT';
+      const estimate = rollCredit(current,next);
+      const metrics = rollMetrics(t,next,current.spot,next.bid-current.ask);
+      const replacement = {...next,contracts:t.contracts};
+      const basis = t.cover?.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/(qty*100);
+      if (estimate) dialog.append(node('p','Negotiated target '+money(estimate.target*qty)+' net · Paper settles BTC at ask and STO at bid.'));
+      dialog.append(eventGuard(next),decisionPanel(replacement,paper.snapshot(),next.dte,{
+        limit:next.bid,basis:Number.isFinite(basis) ? basis : undefined,closing:{trade:t,price:current.ask}
+      }));
       dialog.append(node('h3','Sell to open'),node('p',label(next)+' · Est. credit '+money(Math.round(next.bid*qty))),
         metricGrid([[net >= 0 ? 'Net credit' : 'Net debit',money(Math.abs(net))],
-          ['Added DTE',Math.round((Date.parse(next.expiration)-Date.parse(current.expiration))/86400000)],
+          ['Added DTE',metrics.added],['Annualized roll yield',Number.isFinite(metrics.annualized) ? metrics.annualized.toFixed(2)+'%' : '—'],
           ['Strike improvement',money(put ? -delta : delta)],[put ? 'Collateral change' : 'Upside change',money(delta*qty)]]),
         node('p','Rules carried over · '+([t.review && '21 DTE',t.profit && '50% profit'].filter(Boolean).join(' · ') || 'None')));
     }
     const diff = quoteDiff(alert,current,t);
     let reviewed = !diff;
     const valid = () => dialog.open && paper.snapshot().market.get(t.ticker)?.spot === current.spot && has(t) && current.ask === t.mark && current.strike === t.strike && current.expiration === t.expiration &&
-      usable(t,current) && (!next || (usable(t,next) && next.spot === current.spot && next.bid > 0 && calendarDays(next.expiration,Date.now()) <= 45));
+      usable(t,current) && (!next || (usable(t,next) && next.spot === current.spot && next.bid > 0 && !next.researchOnly && (t.kind==='PUT' ? next.strike<=t.strike : next.strike>=t.strike && t.cover.every(({lot})=>next.strike*100>=lot.basis)) && calendarDays(next.expiration,Date.now()) <= 45));
     const confirm = action(next ? 'Confirm paper roll' : 'Confirm paper close',()=>{
       if (!reviewed || !valid()) return expire();
       const event = paper.close(t.id,current.ask,marketDay(Date.now()),next && {...next,id:'P-'+(paper.snapshot().journal.length+1)});
@@ -209,20 +234,24 @@ export function setupManagement(paper,api,active,render,changed) {
         }));
         return;
       }
-      const {chains,missing} = await scanWheelDates(first,load,signal);
+      const [{chains,missing},overview] = await Promise.all([scanWheelDates(first,load,signal),
+        t.source === 'simulated' ? null : api('market/overview?includeClosed=true&symbols='+encodeURIComponent(t.ticker),'GET',signal).catch(()=>null)]);
       if (signal.aborted || !has(t)) return;
       const rows = rate(chains).filter(r=>r.spot === current.spot && usable(t,r));
-      // Most relevant first: closest to 30 DTE, then the strike closest to the current one.
-      const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length).map(i=>i.row) :
-        rows.filter(r=>r.expiration > t.expiration && !r.reasons.length && r.bid > 0))
-          .sort((a,b)=>Math.abs(a.dte-30)-Math.abs(b.dte-30) || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
+      const netTarget = r => rollCredit(current,r)?.target ?? r.bid-current.ask;
+      const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length && t.cover.every(({lot})=>i.row.strike*100>=lot.basis)).map(i=>i.row) :
+        rows.filter(r=>r.expiration > t.expiration && r.strike <= t.strike && !r.reasons.length && r.bid > 0))
+          .sort((a,b)=>netTarget(b)-netTarget(a) || Math.abs(a.dte-30)-Math.abs(b.dte-30) || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
       status.textContent = (choices.length ? 'Buyback ask '+money(current.ask)+' · Later expirations through 45 DTE' :
         'No later eligible contracts through 45 DTE.')+(missing.length ? ' Some dates unavailable.' : '');
       const items = choices.map((row,i) => {
+        row.calendar = overview?.quotes?.[0]?.earnings;
+        const {improvement,added,annualized} = rollMetrics(t,row,row.spot,netTarget(row));
         const net = Math.round((row.bid-current.ask)*100*t.contracts);
         const item = node('article',undefined,'paper-alert');
         item.hidden = i >= ROLL_LIMIT;
         item.append(node('strong',label(row)),node('p',(net >= 0 ? 'Credit ' : 'Debit ')+money(Math.abs(net))),
+          node('small','Target net '+money(netTarget(row)*100*t.contracts)+' · +'+added+' days · Strike improvement '+money(improvement)+' · Annualized '+annualized.toFixed(2)+'%'),eventGuard(row),
           action('Review paper roll',()=>ticket(t,current,row,alert)));
         return item;
       });
@@ -243,8 +272,18 @@ export function setupManagement(paper,api,active,render,changed) {
       if (!signal.aborted) status.textContent = 'Could not refresh this contract. Check source, expiry and market hours.';
     }
   }
+  const stats = createTradeStats({
+    paper:{mark:freshMark,manage:(t,mode)=>{ if (has(t)) void manage(t,mode,alertQuote(t)); }},
+    openChart(ticker,lines) { openChart?.(ticker,lines); }
+  });
+  function inspect(t) {
+    if (!has(t)) return;
+    const basis = t.cover?.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/(t.contracts*10000);
+    void stats.open({...t,position:t,entry:t.bid,fillBid:t.quotedBid ?? t.bid,fillAsk:t.ask,basis:Number.isFinite(basis) ? basis : null});
+  }
   function actions(t,quote=alertQuote(t)) {
     const group = node('div',undefined,'paper-actions');
+    group.append(action('Stats',()=>inspect(t)));
     for (const mode of ['Close','Compare rolls',...(t.kind === 'CALL' ? ['Check dividend'] : [])])
       group.append(action(mode,()=>manage(t,mode,quote)));
     return group;
@@ -272,12 +311,19 @@ export function setupManagement(paper,api,active,render,changed) {
     meter.setAttribute('aria-label','Portfolio risk');
     meter.value = risk ?? 1;
     queue.append(node('span','Portfolio risk '+(risk===null ? 'unavailable' : (risk*100).toFixed(1)+'%')),meter);
+    const exposure = new Map(account.holdings.map(h=>[h.ticker,h.price*h.shares]));
+    for (const t of account.trades) if (t.kind === 'PUT')
+      exposure.set(t.ticker,(exposure.get(t.ticker) ?? 0)+100*t.contracts*t.strike);
+    queue.append(metricGrid([['Capital deployed',money(account.value+account.reserved)],
+      ['Unlocked share lots',account.holdings.reduce((n,h)=>n+h.available,0)],
+      ['Active short contracts',account.trades.reduce((n,t)=>n+t.contracts,0)],
+      ['Top ticker / net',account.net > 0 ? (100*Math.max(0,...exposure.values())/account.net).toFixed(1)+'%' : '—']]));
     if (released) queue.append(node('span','Released Collateral (gross puts) '+money(released)));
     const now = Date.now();
     if (account.trades.length) timer = setTimeout(refresh,Math.min(60000,...account.trades.map(t=>
       markExpiry(t)-now).filter(ms=>ms>0)));
   }
-  return {actions,refresh,reset() { cancel(); clearTimeout(timer); },
+  return {actions,inspect,refresh,reset() { stats.close(); cancel(); clearTimeout(timer); },
     checkDividend(t,current,dividend) {
       if (!has(t) || !usable(t,current)) return;
       paper.snapshot().markMarket({...current,symbol:t.ticker});

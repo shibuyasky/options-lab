@@ -58,7 +58,7 @@ test('a buyback mirrors the ladder from the bid side', () => {
   assert.equal(limitMetrics(.45, {bid: .30, ask: .60, side: 'buy_to_close'}).extraDollarsVsNatural, 15);
   assert.equal(fillOdds(.60, .30, .60, 'buy_to_close').label, 'Instant');
   assert.equal(fillOdds(.30, .30, .60, 'buy_to_close').label, 'Unlikely at Bid');
-  assert.equal(negotiate({bid: 0, ask: .05, side: 'buy_to_close'}).target, .05);
+  assert.equal(negotiate({bid: 0, ask: .05, side: 'buy_to_close'}).target, null);
 });
 
 test('bad quotes give an honest warning, never a price', () => {

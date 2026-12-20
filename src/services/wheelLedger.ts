@@ -25,7 +25,7 @@ type Status='put_open'|'shares_held'|'call_open'|ClosedStatus;
 interface Cycle {
   id:string; ticker:string; currency:string; startedAt:string; closedAt:string|null;
   status:Status; shares:number; shareCost:number; capital:number; netPremium:number;
-  rolledContracts:number; openOptions:OpenOption[];
+  rolledContracts:number; openOptions:OpenOption[]; closedBy?:string;
 }
 interface CyclePremium { date:string; netPremium:number }
 type BuildingCycle=Omit<Cycle,'status'|'openOptions'> & {
@@ -216,6 +216,7 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
           const previous=active;
           if(previous?.closingStatus==='put_closed'&&buybacks.some(fill=>fill.cycle===previous&&fill.kind==='PUT'&&fill.key!==key)) {
             previous.closedAt=null;
+            delete previous.closedBy;
             previous.closingStatus=null;
           } else {
             active={
@@ -282,6 +283,7 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
         }
         if(!cycle.legs.size&&!cycle.shares) {
           cycle.closedAt=event.date;
+          cycle.closedBy=event.id;
           cycle.closingStatus=option.kind==='CALL'?'called_away':event.action==='expire'?'put_expired':'put_closed';
         }
       }
@@ -308,6 +310,10 @@ export function reconcileWheelCycles(events:readonly WheelEvent[],includePremium
   }
   return [...groups.values()].flatMap(history=>replayGroup(history,includePremiumEvents));
 }
+
+/** Realized P&L by fill: each closed put-only cycle is booked once, on the fill that closed it. */
+export const putCycleResults=(cycles:readonly (Pick<Cycle,'netPremium'|'closedBy'>&{status:string})[])=>new Map(cycles.filter(cycle=>cycle.closedBy&&cycle.status.startsWith('put_'))
+  .map(cycle=>[cycle.closedBy,cycle.netPremium]));
 
 export function cumulativeWheelPremium(events:readonly {currency:string;date:string;netPremium:number}[]) {
   const byCurrency=new Map<string,Map<string,number>>();
@@ -447,15 +453,15 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
       await settleProvisional(c,tenantId,accountId,event.ticker,tradedOn));
   }
   const fresh=events.filter(optionFill).filter(event=>recent(event,stored.some(row=>!row.event||optionFill(row.event)))&&JOURNALED_ACTIONS.has(event.action));
-  const history=rows.map(row=>row.event).filter(optionFill);
+  const history=rows.map(row=>row.event).filter(optionFill), results=putCycleResults(cycles);
   for(const event of fresh) {
     // Advice reflects the cycle as it stood right after this fill: replay fills up to its date plus this one, so a
     // later premium never leaks in. Same-date fills are included because SnapTrade often stamps them all midnight UTC.
     const at=Date.parse(event.date);
     const cycle=reconcileWheelCycles([...history.filter(other=>other.ticker===event.ticker&&other.currency===event.currency&&
       Date.parse(other.date)<=at&&other.id!==event.id),event]).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
-    const entry=brokerJournalEntry(accountId,event,cycle?{status:cycle.status,closedAt:cycle.closedAt,netPremium:cycle.netPremium,
-      adjustedCostBasis:wheelMetrics(cycle,now).adjustedCostBasis}:null,tradeDate(event.date));
+    const entry=brokerJournalEntry(accountId,event,cycle?{netPremium:cycle.netPremium,
+      adjustedCostBasis:wheelMetrics(cycle,now).adjustedCostBasis}:null,tradeDate(event.date),results.get(event.id)??null);
     if(entry) await upsertAutoJournal(c,tenantId,entry,await settleProvisional(c,tenantId,accountId,event.ticker,tradeDate(event.date)));
   }
 }

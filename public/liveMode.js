@@ -4,7 +4,7 @@ export function liveReady(session, health) {
     ['ok', 'configured', 'public_fallback'].includes(health.checks?.marketFeed);
 }
 
-export function setupLiveMode({readSession, readHealth, readPortfolio, activate, signIn, connect, paper}) {
+export function setupLiveMode({readSession, readHealth, readPortfolio, activate, signIn, connect, paper, leaderboardActive}) {
   const byId = id => document.getElementById(id);
   const drawer = byId('live-drawer');
   const status = byId('live-setup-status');
@@ -54,6 +54,12 @@ export function setupLiveMode({readSession, readHealth, readPortfolio, activate,
       if (current !== generation) return;
       session = results[0].status === 'fulfilled' ? results[0].value : null;
       health = results[1].status === 'fulfilled' ? results[1].value : null;
+      // Public rankings need no linked brokerage. The app still validates the Live session on activation.
+      if (leaderboardActive?.() && session?.authenticated === true && session.mode === 'live') {
+        if (drawer.open) drawer.close();
+        await activate();
+        return;
+      }
       if (liveReady(session, health)) {
         const portfolio = await readPortfolio();
         if (current !== generation) return;

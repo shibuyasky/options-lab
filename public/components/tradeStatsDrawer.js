@@ -1,9 +1,11 @@
+import {eventGuard} from '../eventGuard.js';
+import {decisionPanel} from '../contractReview.js';
 // Stats for one open short option: P&L, fill quality, safety and the next step. Review only: it never places, closes or rolls anything.
 import {chainContract, quoteBadge} from '../csp.js';
 import {accountLabel} from '../formatters.js';
 import {dateLabel, money, node} from '../ui.js';
 import {loadChain} from './chainData.js';
-import {calendarDays} from './optionMath.js';
+import {calendarDays, quotesFresh, CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS} from './optionMath.js';
 import {priceNegotiator, signedMoney} from './priceNegotiator.js';
 import {limitMetrics, negotiate, rollCredit} from './spreadNegotiator.js';
 
@@ -61,6 +63,7 @@ export function tradeStats(trade, quote, now = Date.now()) {
     termReturnPct: worth?.termReturnPct ?? null, monthlyPct: worth?.monthlyPct ?? null, breakeven: worth?.breakeven ?? null, maxProfit: worth?.maxProfit ?? null,
     basisSource: worth?.basisSource ?? null, pnlAt,
     edge: sold && low !== null ? {atFill, bid: low, ask: high, vsBid: Math.round((entry - low) * 10000) / 100 * contracts,
+      vsBidPct: low > 0 ? 100*(entry-low)/low : null,
       vsMid: Math.round((entry - (low + high) / 2) * 10000) / 100 * contracts, position: high > low ? 100 * (entry - low) / (high - low) : null} : null,
   };
   const testing = cushion !== null && (cushion <= 0 || stats.cushionPct < 2) || absDelta !== null && absDelta >= .45;
@@ -73,21 +76,36 @@ export function tradeStats(trade, quote, now = Date.now()) {
   return stats;
 }
 
+export function rollMetrics(trade, next, spot, netPrice) {
+  const call = trade.kind === 'CALL';
+  const days = (Date.parse(next.expiration)-Date.parse(trade.expiration))/86400000;
+  const capital = call ? spot : next.strike;
+  return {added:days, improvement:(call ? 1 : -1)*(next.strike-trade.strike),
+    annualized:days > 0 && capital > 0 && finite(netPrice) ? netPrice*36500/(capital*days) : null};
+}
+
+function currentMarket(chain,row,now) {
+  if (!chain.provider || !row) return false;
+  const age = now-Date.parse(row.quoteAt);
+  return chain.dataSource === 'live' && chain.marketState !== 'closed' && quotesFresh(chain,now) &&
+    age >= -CLOCK_SKEW_MS && age <= QUOTE_MAX_AGE_MS;
+}
+
 /** Later expirations at the same strike or better, best target credit first. Each needs a bid and |delta| at most 0.40. */
 export function rollChoices(trade, current, chains, now = Date.now()) {
   const call = trade.kind === 'CALL';
-  return chains.flatMap(chain => (call ? chain.calls : chain.puts).filter(row => row.expiration > trade.expiration && (call ? row.strike >= trade.strike && row.strike > chain.spot : row.strike <= trade.strike && row.strike < chain.spot) &&
-    (row.multiplier ?? 100) === 100 && finite(row.delta) && Math.abs(row.delta) <= .4).map(row => ({row, dte: calendarDays(row.expiration, now), credit: rollCredit(current, row)})))
-    .filter(choice => choice.credit).sort((a, b) => b.credit.target - a.credit.target || a.dte - b.dte).slice(0, 4);
+  return chains.flatMap(chain => (call ? chain.calls : chain.puts).filter(row => currentMarket(chain,row,now) && row.expiration > trade.expiration && (!call || !(trade.basis > 0) || row.strike >= trade.basis) && (call ? row.strike >= trade.strike && row.strike > chain.spot : row.strike <= trade.strike && row.strike < chain.spot) &&
+    (row.multiplier ?? 100) === 100 && !row.researchOnly && !['modeled','estimated_bs'].includes(row.deltaSource) && finite(row.delta) && (call ? row.delta > 0 : row.delta < 0) && Math.abs(row.delta) <= .4).map(row => ({row, spot:chain.spot, dte: calendarDays(row.expiration, now), credit: rollCredit(current, row)})))
+    .filter(choice => choice.credit && choice.dte > 0).sort((a, b) => b.credit.target - a.credit.target || a.dte - b.dte).slice(0, 4);
 }
 
 /**
  * lookup(trade) returns what the last broker sync knows about the contract, or null. openChart(trade, lines) draws the lines.
  * sync() refreshes the broker and may be absent when none is connected.
  */
-export function createTradeStats({api, lookup = () => null, openChart, sync, canSync = () => false}) {
+export function createTradeStats({api, account, paper, lookup = () => null, openChart, sync, canSync = () => false}) {
   const dialog = node('dialog', undefined, 'contract-review trade-stats');
-  dialog.setAttribute('aria-label', 'Live trade stats');
+  dialog.setAttribute('aria-label', paper ? 'Paper trade stats' : 'Live trade stats');
   document.body.append(dialog);
   let request, trade = null;
   // The close event arrives late: another trade may already be open by then.
@@ -133,25 +151,44 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
 
   async function showRolls(box, chain, row, signal) {
     box.replaceChildren(node('p', 'Comparing later expirations…'));
+    if (!currentMarket(chain,row,Date.now())) return box.replaceChildren(node('p','No later strike verified. Rolls require fresh broker quotes and reported delta.'));
     const later = chain.expirations.filter(e => e.date > trade.expiration), window = later.filter(e => { const days = calendarDays(e.date, Date.now()); return days >= 21 && days <= 45; });
     const dates = (window.length ? window : later).slice(0, 3);
     const loaded = (await Promise.allSettled(dates.map(e => loadChain({api, signal, mode: 'live', symbol: trade.ticker, expiration: e.date})))).flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
     if (signal.aborted) return;
-    const choices = rollChoices(trade, row, loaded);
-    if (!choices.length) return box.replaceChildren(node('p', loaded.length ? 'No later strike pays a usable bid within |Δ| 0.40.' : 'Later expirations could not be loaded. Try again shortly.'));
+    const choices = currentMarket(chain,row,Date.now()) ? rollChoices(trade, row,
+      loaded.filter(c => c.provider === chain.provider && c.dataSource === chain.dataSource)) : [];
+    if (!choices.length) return box.replaceChildren(node('p', loaded.length ? 'No later strike verified. Rolls require fresh broker quotes, reported |Δ| ≤ 0.40 and a safe strike.' : 'Later expirations could not be loaded. Try again shortly.'));
     const list = node('ul', undefined, 'roll-list');
-    for (const {row: next, dte, credit} of choices) {
+    for (const {row: next, spot, dte, credit} of choices) {
       const item = node('li'), net = credit.target * 100 * trade.contracts, natural = credit.natural * 100 * trade.contracts;
       item.append(node('strong', money(next.strike) + (trade.kind === 'CALL' ? ' call · ' : ' put · ') + dateLabel(next.expiration) + ' · ' + dte + ' DTE'),
         node('span', (net >= 0 ? 'Net credit ' : 'Net debit ') + money(Math.abs(net)) + ' at target prices · ' + signedMoney(natural) + ' at bid and ask'));
+      const {added,improvement,annualized} = rollMetrics(trade,next,spot,credit.target);
+      const closePrice = negotiate({...row,side:'buy_to_close'}).target;
+      const openPrice = negotiate(next).target;
+      const proposal = {...next,kind:trade.kind,ticker:trade.ticker,contracts:trade.contracts,spot,calendar:trade.calendar};
+      item.append(node('span','BTC '+money(closePrice)+' · STO '+money(openPrice)+' · +'+added+' DTE · Strike improvement '+money(improvement)+' · Annualized roll yield '+pct(annualized)),
+        eventGuard(proposal));
+      const state = account?.();
+      const held = state?.shorts.find(t=>t.ticker===trade.ticker && t.expiration===trade.expiration && t.kind===trade.kind &&
+        t.strike===trade.strike && t.accountId===trade.accountId && t.contracts===trade.contracts);
+      if (held) item.append(decisionPanel(proposal,state,dte,{limit:openPrice,basis:trade.basis,closing:{trade:held,price:closePrice}}));
       list.append(item);
     }
+    const stamps = [chain,...loaded.filter(c=>choices.some(choice=>choice.row.expiration===c.expiration))].flatMap(c=>[c.asOf,c.retrievedAt]);
+    const deadline = Math.min(...[...stamps,row.quoteAt,...choices.map(c=>c.row.quoteAt)].map(Date.parse))+QUOTE_MAX_AGE_MS;
+    const expiry = setTimeout(()=>box.replaceChildren(node('p','Roll quotes expired. Refresh before comparing.')),Math.max(0,deadline-Date.now()));
+    signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true});
     box.replaceChildren(list, node('p', 'Buys back at the ask side and sells at the bid side, each at its negotiated target. Review only: nothing is ordered.'));
   }
 
   function render(chain, row, failure, signal) {
     const quote = row ? {...row, spot: chain.spot} : null, s = tradeStats(trade, quote), call = trade.kind === 'CALL';
-    const source = trade.source === 'synced' ? badge('Synced position', 'positive') : badge(trade.source === 'manual' ? 'Manual / Unsynced Preview' : 'Not in the latest sync', 'warning');
+    if (s.next.key === 'profit' && ((!paper && !currentMarket(chain,row,Date.now())) || !(row.ask <= trade.entry/2))) {
+      s.next = {label:'Check buyback ask',tone:'warning',text:'The midpoint is indicative. A profit alert requires a fresh live ask at or below half the entry credit.'};
+    }
+    const source = paper ? badge('Paper position · simulated fill','warning') : trade.source === 'synced' ? badge('Synced position', 'positive') : badge(trade.source === 'manual' ? 'Manual / Unsynced Preview' : 'Not in the latest sync', 'warning');
     const feed = row ? quoteBadge({...chainContract(chain, row, trade.kind), lastClose: chain.marketState === 'closed' || chain.dataSource === 'close'}) : null;
     const quoteChip = feed ? badge(feed.text, feed.tone) : badge('No current quote', 'warning');
     if (feed) quoteChip.title = feed.title;
@@ -159,7 +196,7 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
       (trade.account ? ' · ' + trade.account : ''), source, quoteChip);
 
     const sign = value => value === null ? '' : value < 0 ? 'negative' : 'positive';
-    const pnl = card('Live P&L & Profit Capture', [['Entry credit', money(s.entryCredit), 'entry'], ['Current mark (mid)', s.mark === null ? '—' : money(s.mark) + ' / sh', 'mark'],
+    const pnl = card(paper ? 'Paper P&L & Profit Capture' : 'Live P&L & Profit Capture', [['Entry credit', money(s.entryCredit), 'entry'], ['Current mark (mid)', s.mark === null ? '—' : money(s.mark) + ' / sh', 'mark'],
       ['Open P&L', s.openPnl === null ? '—' : signedMoney(s.openPnl), 'pnl', sign(s.openPnl), 'At the midpoint. Before fees.'], ['If closed at the ask', s.pnlAtAsk === null ? '—' : signedMoney(s.pnlAtAsk), 'pnl-ask', sign(s.pnlAtAsk)],
       ['Profit captured', s.pctCaptured === null ? '—' : s.pctCaptured.toFixed(1) + '%', 'captured']], captureBar(s.pctCaptured));
     if (row) pnl.append(priceNegotiator({...row, spot: chain.spot, strike: trade.strike, kind: trade.kind, side: 'buy_to_close', contracts: trade.contracts}, {
@@ -167,7 +204,7 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
     if (failure) pnl.append(node('p', failure, 'scan-warning'));
 
     const e = s.edge, edge = card('Negotiation & Execution Edge', e ? [['Your fill', money(trade.entry) + ' / sh', 'fill'], [e.atFill ? 'Quote at your fill' : 'Quote now', money(e.bid) + ' – ' + money(e.ask), 'fill-quote'],
-      ['Price improvement vs bid', signedMoney(e.vsBid), 'edge-bid', sign(e.vsBid)], ['Versus midpoint', signedMoney(e.vsMid), 'edge-mid', sign(e.vsMid)]] : [['Your fill', finite(trade.entry) ? money(trade.entry) + ' / sh' : '—', 'fill']],
+      ['Price improvement vs bid', signedMoney(e.vsBid), 'edge-bid', sign(e.vsBid)], ['Improvement %', pct(e.vsBidPct), 'edge-pct'], ['Versus midpoint', signedMoney(e.vsMid), 'edge-mid', sign(e.vsMid)]] : [['Your fill', finite(trade.entry) ? money(trade.entry) + ' / sh' : '—', 'fill']],
     node('p', !e ? 'A quote and your fill price are needed to measure this.' : e.atFill ? 'Measured against the quote at the time you sold.' : 'Your broker does not send the quote from the moment you sold, so this compares your fill with the quote now. It also includes any price move since.'));
 
     const safety = card('Safety, Greeks & Outcome', [['Stock price', money(quote?.spot), 'spot'], ['OTM cushion', s.cushion === null ? '—' : signedMoney(s.cushion) + ' (' + s.cushionPct.toFixed(1) + '%)', 'cushion', sign(s.cushion)],
@@ -177,14 +214,23 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
       [call ? 'Max total profit if called away' : 'Max total profit', money(s.maxProfit), 'max-profit']],
     ...(call && s.basisSource ? [node('p', 'Breakeven and max profit use ' + (s.basisSource === 'average cost' ? 'your average cost of ' + money(trade.basis) : 'today’s price, because no single share cost is synced') + '.')] : []));
 
+    safety.append(eventGuard({...trade,spot:quote?.spot,bid:row?.bid,exDividend:chain?.exDividend}));
     const rolls = node('div', undefined, 'trade-rolls'), next = card('Next Step', [], badge(s.next.label, s.next.tone), node('p', s.next.text), rolls);
     next.querySelector('.badge').dataset.stat = 'guidance';
     const actions = node('div', undefined, 'trade-stats-actions');
     if (openChart) actions.append(button('Open Chart (Strike & Breakeven Lines)', () => {
       const lines = [{price: trade.strike, title: (call ? 'CC ' : 'CSP ') + trade.strike}, ...(s.breakeven === null ? [] : [{price: s.breakeven, title: 'BE'}])];
+      if (trade.basis > 0) lines.push({price:trade.basis,title:'Avg cost'});
       dialog.close();
       openChart(trade.ticker, lines);
     }));
+    if (paper) {
+      const manage = mode => { dialog.close(); paper.manage(trade.position,mode); };
+      actions.append(button('Preview Roll',()=>manage('Compare rolls')),button('Close position',()=>manage('Close')));
+      dialog.replaceChildren(header,pnl,edge,safety,next,actions,node('p','Practice only · Both legs of a roll require Paper confirmation.'));
+      dialog.dataset.state='ready';
+      return;
+    }
     const roll = button('Preview Roll Candidates', () => { roll.disabled = true; void showRolls(rolls, chain, row, signal).finally(() => { roll.disabled = false; }); });
     roll.disabled = !row || s.dte < 0;
     if (roll.disabled) roll.title = 'Needs a current quote for this contract.';
@@ -200,6 +246,7 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
     dialog.replaceChildren(header, pnl, edge, safety, next, actions, footer);
     dialog.scrollTop = top;
     dialog.dataset.state = 'ready';
+    if (trade.previewRoll) { roll.click(); next.scrollIntoView({block:'start'}); }
   }
 
   async function open(input) {
@@ -212,9 +259,22 @@ export function createTradeStats({api, lookup = () => null, openChart, sync, can
       source: known?.trade ? 'synced' : input.source === 'manual' ? 'manual' : 'unmatched'};
     dialog.dataset.state = 'loading';
     if (!dialog.open) { dialog.replaceChildren(frame(trade.ticker, 'Loading the current quote…')); dialog.showModal(); dialog.scrollTop = 0; }
+    if (paper) {
+      const t = input.position;
+      const mark = paper.mark(t);
+      const quote = mark == null ? null : {...t,...t.latest,bid:t.latest?.bid ?? t.quotedBid ?? t.bid,ask:mark,quoteAt:t.markAt};
+      render(quote && {...quote,symbol:t.ticker,dataSource:t.source},quote,quote ? '' : 'Stale quote · refresh the Paper scan to update this mark.',signal);
+      return;
+    }
     let chain = null, row = null, failure = '';
     try {
-      chain = await loadChain({api, signal, mode: 'live', symbol: trade.ticker, expiration: trade.expiration});
+      const [loaded, overview] = await Promise.all([
+        loadChain({api, signal, mode:'live',symbol:trade.ticker,expiration:trade.expiration}),
+        api('market/overview?includeClosed=true&symbols='+encodeURIComponent(trade.ticker),'GET',signal).catch(()=>null)
+      ]);
+      if (signal.aborted) return;
+      chain = loaded;
+      trade.calendar = overview?.quotes?.[0]?.earnings;
       row = (trade.kind === 'CALL' ? chain.calls : chain.puts).find(r => r.strike === trade.strike) ?? null;
       if (!row) failure = 'The feed does not list this strike, so live values are unavailable.';
     } catch (error) {

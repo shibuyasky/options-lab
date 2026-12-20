@@ -196,6 +196,11 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
       ['Ticker', 'Position', 'Quantity', 'Avg. cost', 'Market value', 'Unrealized P&L', 'Expiry', 'Actions'], rows,
       {level: 'h3', numeric: [2, 3, 4, 5]}) : emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3'));
     table.querySelectorAll('tbody tr').forEach((row, index) => {
+      const stats = row.querySelector('button[aria-label^="Stats "]');
+      if (stats) {
+        row.classList.add('inspectable');
+        row.onclick = e => { if (!e.target.closest('button,a,input,select,summary')) stats.click(); };
+      }
       const change = matches[index].change;
       row.dataset.tracked = '1';
       if (Math.abs(change) >= .005) {
@@ -310,7 +315,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       stopStress?.();
       stopStress = null;
       risk = node('div', undefined, 'overview-live-risk');
-      current = {accounts, synced, usd: {netLiquidity:synced?.netLiquidity, optionsBuyingPower:synced?.buyingPower}, rows: null};
+      current = {accounts, synced, usd: {netLiquidity:synced?.net, optionsBuyingPower:synced?.buyingPower}, rows: null};
       riskRoot.replaceChildren();
       if (!accounts.length) {
         previous.clear();

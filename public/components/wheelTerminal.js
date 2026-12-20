@@ -1,9 +1,11 @@
+import {contractCompare} from './contractCompare.js';
+import {eventGuard} from '../eventGuard.js';
 import {node} from '../ui.js';
 import {builderComparison, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTier, scoreTone} from './wheelScore.js';
-import {quoteBadge} from '../csp.js';
+import {estimatedDelta, quoteBadge} from '../csp.js';
 import {pricedAt, priceNegotiator, priceNote, pricingToggle, targetPrice} from './priceNegotiator.js';
 import {qualified, renderStrikeLadder, shortDay} from './strikeLadder.js';
 import {contractPlan, copyText} from './tradePlan.js';
@@ -80,7 +82,8 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   price.dataset.panel = 'price';
   price.append(summary, priceNegotiator({...quoted, avgCostBasis: side === 'CALL' ? costBasis : null}, {price: limit, onPrice(value) { drawStats(value); onLimit(value); }}).root);
   panel.append(grid);
-  if (row.earningsFlag) {
+  if (!row.practice) panel.append(eventGuard(row));
+  if (row.practice && row.earningsFlag) {
     const p = node('p', undefined, 'wheel-note wheel-earnings');
     p.append(badge({label: row.earningsFlag.label, tone: 'warn'}), document.createTextNode(' ' + row.earningsFlag.date + '. Expect a larger move and wider quotes.'));
     panel.append(p);
@@ -237,7 +240,7 @@ function ceilingCard(ceiling, chain, costBasis, selected) {
     card.append(scale);
   }
   const grid = node('div', undefined, 'wheel-best-grid');
-  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE' + (plan.monthly ? ' · Monthly' : '')), stat('Delta', fixed(row.delta, 2)),
+  grid.append(stat('Strike', usd(row.strike) + ' · ' + row.dte + ' DTE' + (plan.monthly ? ' · Monthly' : '')), stat(estimatedDelta(row) ? 'Est. Δ' : 'Delta', fixed(row.delta, 2)),
     stat('Credit / share', plan.premium !== null ? usd(plan.premium) : '—'),
     stat('Effective break-even' + (plan.basisSource === 'spot' ? ' (today’s price)' : ''), plan.breakEven !== null ? usd(plan.breakEven) : '—'),
     stat('FOMO point', plan.fomo !== null ? usd(plan.fomo) : '—'), stat('Upside to strike', percent(plan.upsidePct)));
@@ -324,10 +327,10 @@ const th = (title, tip) => { const cell = node('th', title); if (tip) cell.title
 function rollComparator(rows, chain, state, onChange, held) {
   const spot = Number.isFinite(chain.spot) ? chain.spot : null;
   const sources = rollSources(rows, spot);
-  // An actual paper position is reviewable even outside the near-the-money shortlist.
+  // A held call is always listed, even outside the near-the-money shortlist.
   for (const h of held) {
-    const row = rows.find(r => h.reviewRoll && h.strike === r.strike && h.expiration === r.expiration &&
-      h.provider === r.provider && h.source === r.source && r.ask > 0);
+    const row = rows.find(r => h.strike === r.strike && h.expiration === r.expiration &&
+      (!h.reviewRoll || h.provider === r.provider && h.source === r.source) && r.ask > 0);
     if (row && !sources.includes(row)) sources.push(row);
   }
   const drawer = node('details', undefined, 'wheel-roll-compare');
@@ -564,6 +567,7 @@ const VIEW_KEY = 'options-lab.strategy-view';
 export function setupWheelTerminal(root, inspect, shortCalls = () => [], review, {onWeek, openChart} = {}) {
   const find = id => root.querySelector('#wheel-' + id);
   const view = find('view'), compare = find('compare'), strikesPane = find('strikes'), strikeCount = find('strike-count');
+  const selections = new Map();
   const panes = {picks: find('best-card'), ladder: strikesPane, payoff: compare}, tabs = [...root.querySelectorAll('.wheel-tabs [role=tab]')];
   const capButtons = [...root.querySelectorAll('#wheel-delta-caps button')], strikeState = {qualified: false};
   let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false, pricing = 'target', chosen = null;
@@ -766,7 +770,10 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     // From 4 to 8 PM the chain is not "closed" yet, but its quotes are already the last close.
     const closedAt = reviewAt ?? rows.find(row => row.lastClose)?.closeAt, closed = history || Boolean(closedAt);
     const from = reviewAt ? marketToday(Date.parse(reviewAt)) : marketToday();
-    for (const row of annotated) row.earningsFlag = earningsInWindow(row.expiration, earnings, from);
+    for (const row of annotated) {
+      row.calendar = search?.earnings;
+      row.earningsFlag = earningsInWindow(row.expiration, earnings, from);
+    }
     const best = rated.match;
     const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
@@ -802,7 +809,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
         actions.append(button);
       };
       if (!manual && review && preview.bid > 0) action('Review Ticket', () => review(chosen || pricing === 'bid' ? {...preview, limit: chosen?.price ?? preview.bid} : preview), 'button-primary review-wheel');
-      if (!manual && openChart) action('Open Chart', () => openChart(chain.symbol), 'chart-wheel');
+      if (!manual && openChart) action('Open Chart', () => openChart(chain.symbol,{...preview,kind:side,limit:chosen?.price ?? priced(preview).limit},costBasis), 'chart-wheel');
       if (!manual && !history && !preview.reviewOnly) action('Inspect payoff ↗', () => inspect(preview, side, costBasis), 'inspect-wheel');
       const note = node('span', '', 'copy-plan-status');
       note.setAttribute('role', 'status');
@@ -846,6 +853,13 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
       (rows.some(row => row.deltaSource === 'estimated_bs') ? ' Est. Δ is Black-Scholes from the feed’s implied volatility, because ' + chain.provider + ' sends no Greeks.' : ''), 'wheel-note'));
     card.append(context);
 
+    const eligible = rows.filter(row=>!row.reasons.length && row.dte > 0 && row.bid > 0 && row.ask >= row.bid && row.spot > 0);
+    if (eligible.length) {
+      const key = chain.symbol+'|'+side;
+      if (!selections.has(key)) selections.set(key,[]);
+      const contracts = [preview,...eligible.filter(row=>row!==preview)].filter(Boolean).map(row=>row===preview && chosen ? pricedAt(row,chosen.price) : priced(row));
+      compare.append(contractCompare(contracts,costBasis,selections.get(key)));
+    }
     if (preview) compare.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
     const visible = goodOnly ? rows.filter(qualified) : rows;
     compare.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'

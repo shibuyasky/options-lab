@@ -43,7 +43,7 @@ export function renderStrikeLadder(pane, options) {
   const choice = node('div', undefined, 'wheel-mode-switch');
   choice.setAttribute('role', 'group');
   choice.setAttribute('aria-label', 'Strikes shown');
-  for (const [label, id, on] of [['All strikes', 'strike-all', false], ['Matches only', 'strike-qualified', true]]) {
+  for (const [label, id, on] of [['All Strikes', 'strike-all', false], ['Qualified Only', 'strike-qualified', true]]) {
     const button = node('button', label, state.qualified === on ? 'button-primary' : '');
     button.type = 'button';
     button.id = id;
@@ -91,6 +91,7 @@ export function renderStrikeLadder(pane, options) {
     const name = node('th', price(row.strike), 'strike-strike');
     name.scope = 'row';
     if (!week) name.append(node('small', shortDay(row.expiration)));
+    if (row.earningsFlag) name.append(node('small','Earnings Inside DTE','event-warning'));
     tr.append(name);
     const mid = Number.isFinite(row.bid) && Number.isFinite(row.ask) && row.bid >= 0 && row.ask >= row.bid ? (row.bid + row.ask) / 2 : null;
     for (const [field, text] of [['bid', price(row.bid)], ['ask', price(row.ask)], ['mid', price(mid)], ['delta', price(row.delta) + (!estimated && row.deltaSource === 'estimated_bs' ? ' est.' : '')], ['iv', row.iv > 0 ? (row.iv * 100).toFixed(1) + '%' : '—'],
@@ -112,7 +113,7 @@ export function renderStrikeLadder(pane, options) {
   scroll.tabIndex = 0;
   scroll.setAttribute('role', 'region');
   scroll.setAttribute('aria-label', 'Strike ladder');
-  scroll.append(shown.length ? table : node('p', state.qualified ? 'No strike passes every check. Switch to All strikes to see why each one is out.' :
+  scroll.append(shown.length ? table : node('p', state.qualified ? 'No strike passes every check. Switch to All Strikes to see why each one is out.' :
     'No contracts were returned for this expiration.', 'wheel-note'));
   function center() {
     if (!spotRow || !scroll.clientHeight) return;

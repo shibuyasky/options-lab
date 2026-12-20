@@ -1,6 +1,8 @@
 // "Copy trade plan" export: one Markdown block per contract for a trading journal.
 // It repeats only figures already on screen and labels where each quote came from and when.
 
+import {estimatedDelta} from '../csp.js';
+
 const finite = value => typeof value === 'number' && Number.isFinite(value);
 const usd = value => finite(value) ? '$' + value.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}) : '—';
 const pct = value => finite(value) ? value.toFixed(2) + '%' : '—';
@@ -11,7 +13,7 @@ function markdown(plan) {
   const rows = [
     ['Contract', plan.contract], ['Expiration', (plan.expiration ?? '—') + (finite(plan.dte) ? ' (' + plan.dte + ' DTE)' : '')],
     ['Strike', usd(plan.strike)], ['Bid / ask', usd(plan.bid) + ' / ' + usd(plan.ask)], ['Credit', plan.credit],
-    ['30-day yield', plan.yield30], ['Delta', finite(plan.delta) ? plan.delta.toFixed(2) : 'not recorded'],
+    ['30-day yield', plan.yield30], [plan.estimated ? 'Est. Δ' : 'Delta', finite(plan.delta) ? plan.delta.toFixed(2) : 'not recorded'],
     ['Break-even', plan.breakEven], ['Quote', plan.quote], ['Guardrails', plan.guardrails],
   ];
   return ['### ' + cell(plan.title), '', ...(plan.banner ? ['> ' + cell(plan.banner), ''] : []), '| Field | Value |', '| --- | --- |',
@@ -31,7 +33,7 @@ export function contractPlan(row, {side, symbol, dataSource, provider, costBasis
   return markdown({
     title: symbol + ' ' + (put ? 'cash-secured put' : 'covered call') + ' · sell to open', contract: symbol + ' ' + usd(row?.strike) + ' ' + (put ? 'put' : 'call'),
     expiration: row?.expiration, dte: row?.dte, strike: row?.strike, bid: row?.bid, ask: row?.ask,
-    credit: finite(row?.premium) ? usd(row.premium) + ' per contract at the bid' : '—', yield30: pct(row?.monthly), delta: row?.delta,
+    credit: finite(row?.premium) ? usd(row.premium) + ' per contract at the bid' : '—', yield30: pct(row?.monthly), delta: row?.delta, estimated: Boolean(row) && estimatedDelta(row),
     breakEven, quote: [row?.provider ?? provider, dataSource, row?.quoteAt ? 'quoted ' + row.quoteAt : 'quote time unavailable'].filter(Boolean).join(' · '),
     guardrails: guardrails.length ? guardrails.join('; ') : 'No quote-check failures',
     banner: dataSource === 'close' ? 'Closing quotes, not live. Re-check bid and ask at the open.' : dataSource === 'simulated' ? 'Simulated practice quotes, not market prices.' : null,

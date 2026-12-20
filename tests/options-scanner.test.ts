@@ -335,3 +335,19 @@ test('Yahoo stock snapshot cannot stand in for the later SPY options close',()=>
     for (const minutes of [1,16]) assert.equal(closeReviewUntil(snapshot,Date.parse(asOf)+minutes*60000),0);
   }
 });
+
+test('Yahoo research uses the fetched snapshot despite an old strike trade and rejects stale snapshots on both sides',async()=>{
+  const chain=await yahooChain('FIGR',27.19);
+  for (const side of ['CALL','PUT']) {
+    const key=side==='CALL'?'calls':'puts';
+    const strikes=(chain[key] as object[]).map(c=>({...c,delta:null,quoteAt:iso(-7*86400000),lastTradeDate:iso(-7*86400000)}));
+    const snapshot={...chain,[key]:strikes,asOf:undefined,retrievedAt:undefined,fetchedAt:iso()};
+    const result=builderComparison([snapshot],side,now,null,{},builder);
+    assert.ok(result.match && result.match.researchOnly && result.match.reviewOnly);
+    assert.equal(result.match.deltaSource,'estimated_bs');
+    assert.ok(side==='CALL'?result.match.delta>0:result.match.delta<0);
+    assert.ok(result.rows.every((r:Row & {bid:number;ask:number})=>r.bid>0 && r.ask>=r.bid || r.reasons.length));
+    const late=builderComparison([snapshot],side,now+21*60000,null,{},builder);
+    assert.equal(late.match??late.closest,undefined);
+  }
+});

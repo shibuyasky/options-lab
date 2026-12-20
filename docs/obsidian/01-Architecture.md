@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -17,24 +17,31 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Area | Files |
 |---|---|
 | Shell, live sync, header | `index.html`, `app.js`, `liveMode.js`, `terminal.js` |
-| Portfolio | `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js` |
-| Chain + Wheel | `components/optionStrategyLab.js` coordinates quotes, holdings and reviews. `wheelTerminal.js` switches Top Picks, `strikeLadder.js` and Payoff & Compare. `wheelSearch.js` keeps review-only research separate from strict Wheel decisions. See also `optionChainTable.js`, `wheelScore.js` and `optionMath.js`. |
+| Portfolio | `accountState.js` selects USD balances, debit, coverage and short exposure for the header, Overview, Scanner, Builder and Ledger. `accountAttention.js` checks fresh buybacks, strike risk and expiry. See `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js`. |
+| Chain + Wheel | `components/optionStrategyLab.js` coordinates quotes, holdings and reviews. `wheelTerminal.js` switches Top Picks, `strikeLadder.js` and Payoff & Compare (`contractCompare.js`). `wheelSearch.js` keeps review-only research separate from strict Wheel decisions. See also `optionChainTable.js`, `wheelScore.js` and `optionMath.js`. |
 | Options Scanner | `csp.js` (ranking, diagnosis, quote badge), `cspWorkspace.js` (UI, shared with Research), `scannerReview.js` (Contract Details drawer, status pill, plain-English takeaway), `scannerPortfolio.js` (account labels, CC/CSP sizing, position text), `tickerChips.js` (multi-ticker field) |
 | Journal, alerts | `workspaceTabs.js`, `marketAlerts.js` |
 | Covered Call signals | `components/ccSignals.js` shares rules with the server. `components/notificationCenter.js` renders the Live and Paper cards, bell and session toast. Daily snoozes are local to this browser. |
-| Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` |
+| Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` and Import / Sync in Wheel Ledger. |
 | Tickets (paper) | `tradeTicket.js`, `ticketPreview.js`, `components/stagedGuardrail.js` |
-| Builder and analysis | `strategyBuilder.js`, `autopilot.js`, `backtestChart.js` |
+| Builder and analysis | `strategyBuilder.js`, `autopilot.js` in AI Portfolio Insights, `backtestChart.js`. Ctrl+K in `app.js` routes tickers and workspace actions. |
+| Quote review | `components/priceNegotiator.js` uses `spreadNegotiator.js` in sync with the TS service. `contractReview.js`, `portfolioImpact.js` and `eventGuard.js` calculate stress and event warnings. `components/tradeStatsDrawer.js` previews rolls. Only `paperManagement.js` can confirm simulated rolls. |
 | Shell, portfolio and ladder styles | `styles.css`, `autopilot.css`, `components/optionStrategyLab.css` |
 
 ## UI routes under `/api/`
 - Sync now uses POST `brokers/sync` and applies its response immediately. Disabled authorizations, empty investment lists and pending balances or positions fail before replacing snapshots. GET `portfolio` reads the tenant snapshot. Both use `portfolioAnalytics.ts → syncedUsd`. GET `portfolio/telemetry` adds risk analytics. Keep market estimates separate from synced net equity.
 - Use the oldest USD sync, balance and position timestamps. Flag provider lag after ten minutes or if unknown. Reserve short puts at strike × size × quantity within each account. Sum nonnegative unreserved cash.
-- GET `wheel` reads imported transactions, POST imports and PATCH changes tracking. Header metrics count tracked USD cycles and net premiums on cycles closed within 30 days. Hide them if open cycles disagree with positions.
+- GET `wheel` reads imported transactions, POST imports and PATCH changes tracking. Header metrics count tracked USD cycles and net premiums on cycles closed within 30 days. On mismatch, suppress realized premium and use known short contract counts for activity. A connected, empty ledger contributes zero premium.
 - Scanner and Research use GET `market/chain`, `market/overview` and `market/symbols`. Insights use POST `analysis/portfolio` and `analysis/autopilot`.
 - Price charts use GET `market/chart?symbol&interval&range` (`src/services/equityChart.ts`): 9 intervals (1m–1mo), ranges clamped to each interval's span, Yahoo v8 (1h bars grouped into 4h) or Alpaca SIP bars, UTC epoch-second bars. Public per-IP like `market/tape` (throttled before validation); with Alpaca it needs a signed-in allowed tenant. The client is `public/components/tradingChart.js` on TradingView Lightweight Charts v5, vendored at `public/vendor/lightweight-charts.mjs` (Apache-2.0, license beside it) and served from `'self'`; pure math in `chartLevels.js`.
 - Trade Guardrails uses GET/POST `trades/proposals`. See GET `risk/status`. Other tools use `strategies`, `journal`, `alerts` and POST `backtest`.
 - Covered Call alerts use GET `alerts/status` (booleans only) and POST `alerts/test` (3 per 10 minutes across all accounts), both signed in. GET `cron/covered-call-watch` needs `Authorization: Bearer $CRON_SECRET` and returns counts only, because GitHub Actions logs of this repository are public.
+
+## Weekly market leaderboard
+- Public GET `/api/leaderboard` and `/api/leaderboard/weeks` serve shared research. POST `/api/leaderboard/refresh` requires the cron bearer or a rate-limited admin session with the registered origin. It has a short scan budget.
+- `leaderboardStore.ts` initializes `weekly_leaderboard_snapshots` and `weekly_leaderboard_entries` when they are missing, which needs the owner's `DATABASE_URL`, and grants `options_lab_runtime` access. The deployed app falls back to `APP_DATABASE_URL`, whose role cannot create tables. Until the owner has run it once, Preview serves a short live scan per server instance. One transaction replaces both current New York week rankings. Prior weeks are read-only. Local JSON is ignored by Git and ephemeral on Vercel.
+- Set the owner `DATABASE_URL` as a GitHub Actions secret only. Vercel Preview needs no new variable. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
+- `leaderboardView.js` shares one view across `#paper/leaderboard` and `#leaderboard`. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
 ## API and services
 - **One router:** `api/[...route].ts`.

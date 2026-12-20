@@ -258,22 +258,20 @@ export interface BrokerJournalEvent {
   contract: {kind: 'PUT' | 'CALL'; strike: number; expiration: string; multiplier: number}; contracts: number; netPremium: number;
 }
 export interface BrokerJournalCycle {
-  status: string; closedAt: string | null; netPremium: number; adjustedCostBasis: number | null;
+  netPremium: number; adjustedCostBasis: number | null;
 }
 /** Short-option lifecycle fills that get a journal row. Long options and share trades are not Wheel decisions. */
 export const JOURNALED_ACTIONS = new Set(['open', 'close', 'expire', 'assign']);
 
 /** `cycle` is the Wheel cycle as it stood right after this fill; `tradedOn` is the fill's New York trade date. */
 export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent, cycle: BrokerJournalCycle | null,
-  tradedOn: string): AutoJournalEntry | null {
+  tradedOn: string, realizedPnl: number | null = null): AutoJournalEntry | null {
   if (!JOURNALED_ACTIONS.has(event.action)) return null;
   const side = event.contract.kind;
   const {strike, expiration, multiplier} = event.contract;
   const shares = event.contracts * multiplier;
   const price = event.action === 'open' || event.action === 'close' ? cents(Math.abs(event.netPremium) / shares) : null;
   const basis = cycle?.adjustedCostBasis ?? null;
-  // Realized P&L belongs only to the fill that closed a put-only cycle, so it is never repeated on earlier rows.
-  const putCycleClosed = cycle?.closedAt === event.date && (cycle.status === 'put_expired' || cycle.status === 'put_closed');
   const label = {open: 'Sold to open', close: 'Bought to close', expire: 'Expired', assign: side === 'PUT' ? 'Assigned' : 'Called away'}[
     event.action as 'open' | 'close' | 'expire' | 'assign'];
   let advice: Advice;
@@ -316,7 +314,7 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
     source: 'broker', sourceRef: `broker:${accountId}:${event.id}`, tradedOn,
     trade: {ticker: event.ticker, strategy: strategyName(side), side, action: label, strike, expiration,
       contracts: event.contracts, price, credit: event.action === 'open' ? cents(event.netPremium) : null, delta: null,
-      monthlyYieldPct: null, realizedPnl: putCycleClosed ? cents(cycle!.netPremium) : null, quoteAt: null, currency: event.currency},
+      monthlyYieldPct: null, realizedPnl: realizedPnl === null ? null : cents(realizedPnl), quoteAt: null, currency: event.currency},
     advice,
   };
 }

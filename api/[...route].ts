@@ -23,7 +23,8 @@ import {readWheelLedger,refreshWheelLedger,syncWithJournal,updateWheelTracking} 
 import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
-import {edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
+import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
+import {createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -50,6 +51,12 @@ const sessionCookie = '__Host-ol';
 const cookieFlags = 'Path=/; Secure; HttpOnly; SameSite=Strict';
 const services = new Map([['brokers',brokers],['strategies',strategies],['portfolio',portfolio],
   ['journal',journal],['opportunities',opportunities],['orders',orders]]);
+
+const adminRefreshLimit=createTenantLimiter({max:2,windowMs:300_000,scope:'leaderboard-refresh'});
+async function refreshResult(){
+  const snapshots=await refreshLeaderboard(true);
+  return {updated:snapshots.map(({strategy,total_contracts,status})=>({strategy,total_contracts,status}))};
+}
 
 export default async function handler(req:ApiRequest,res:ServerResponse) {
  const started = performance.now();
@@ -120,6 +127,16 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
    return send(200, diagnostics);
   }
+  if (route==='leaderboard' || route==='leaderboard/weeks') {
+   await publicTapeLimit(req.headers);
+   const page=await leaderboardPage(url.searchParams);
+   return send(200,route==='leaderboard'?page:page.availableWeeks);
+  }
+  if (route==='leaderboard/refresh') {
+   if (cronAuthorized(req.headers.authorization)) return send(200,await refreshResult());
+   if (req.headers.authorization || !/(?:^|;\s*)__Host-ol=[A-Za-z0-9_-]{43}(?=;|$)/.test(req.headers.cookie??''))
+    return send(401,{error:'Unauthorized'});
+  }
   if (route === 'cron/covered-call-watch') {
    if (!cronAuthorized(req.headers.authorization)) return send(401,{error:'Unauthorized'},'cron_unauthorized');
    return send(200,await runCoveredCallWatch());
@@ -175,6 +192,11 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   const u = await identity(cookie);
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
+  if (route==='leaderboard/refresh') {
+   if(u.role!=='admin') return send(401,{error:'Unauthorized'});
+   await adminRefreshLimit(u.id);
+   return send(200,await refreshResult());
+  }
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(cookie);
   if(path==='quotes/robinhood/connect'||path==='quotes/robinhood/status') {

@@ -117,17 +117,17 @@ test('advice is deterministic, honest about missing data, and never scales 0-DTE
   assert.match(entry.advice.nextStep, /roll up and out/);
   const call = {id: 'tx:1', ticker: 'ABC', currency: 'USD', date: '2026-07-06T15:00:00.000Z', action: 'open',
     contract: {kind: 'CALL' as const, strike: 48, expiration: '2026-08-21', multiplier: 100}, contracts: 1, netPremium: 120};
-  const below = brokerJournalEntry('acct', call, {status: 'call_open', closedAt: null, netPremium: 300, adjustedCostBasis: 49}, '2026-07-06');
+  const below = brokerJournalEntry('acct', call, {netPremium: 300, adjustedCostBasis: 49}, '2026-07-06');
   assert.equal(below?.advice.tone, 'warn');
   assert.match(below!.advice.warnings[0], /below your adjusted basis \$49\.00/);
   assert.equal(below?.sourceRef, 'broker:acct:tx:1');
   assert.equal(brokerJournalEntry('acct', {...call, action: 'buy'}, null, '2026-07-06'), null, 'share trades are not journaled');
   const expired = brokerJournalEntry('acct', {...call, action: 'expire', contract: {...call.contract, kind: 'PUT'}},
-    {status: 'put_expired', closedAt: call.date, netPremium: 120, adjustedCostBasis: null}, '2026-07-06');
+    {netPremium: 120, adjustedCostBasis: null}, '2026-07-06', 120);
   assert.equal(expired?.trade.realizedPnl, 120);
   assert.equal(expired?.tradedOn, '2026-07-06');
   const earlier = brokerJournalEntry('acct', {...call, contract: {...call.contract, kind: 'PUT'}},
-    {status: 'put_expired', closedAt: '2026-08-01T00:00:00.000Z', netPremium: 120, adjustedCostBasis: null}, '2026-07-06');
+    {netPremium: 120, adjustedCostBasis: null}, '2026-07-06');
   assert.equal(earlier?.trade.realizedPnl, null, 'P&L only on the fill that closed the cycle');
   assert.equal(expired?.trade.strategy, 'Cash-secured put');
 });

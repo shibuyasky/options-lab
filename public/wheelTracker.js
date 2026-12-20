@@ -13,7 +13,7 @@ const stageIndex = {put_open: 0, shares_held: 1, call_open: 2, called_away: 3, p
 
 export function ledgerKpis(data, now = Date.now()) {
   const tracked = data?.cycles?.filter(c => c.tracked && c.currency === 'USD');
-  if (!data?.connected || !tracked?.length || tracked.some(c=>!c.closedAt && c.positionsMatch !== true)) {
+  if (!data?.connected || !tracked || (data.cycles.length && !tracked.length) || tracked.some(c=>!c.closedAt && c.positionsMatch !== true)) {
     return {active:null, realized:null};
   }
   const closed = tracked.filter(c => c.closedAt &&
@@ -155,6 +155,8 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
       button.setAttribute('aria-label', 'Stats for ' + cycle.ticker + ' ' + name);
       button.onclick = () => onStats({ticker: cycle.ticker, accountId: cycle.accountId, account, kind: leg.kind, strike: leg.strike, expiration: leg.expiration, contracts: leg.contracts});
       line.append(node('span', name + ' · ' + leg.contracts + (leg.contracts === 1 ? ' contract' : ' contracts')), button);
+      line.classList.add('inspectable');
+      line.onclick = event => { if (!event.target.closest('button')) button.click(); };
       legs.append(line);
     }
     item.append(stats, ...(legs.childElementCount ? [legs] : []), trackCycle);
@@ -165,7 +167,7 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
     const active = cycles.filter(c => c.tracked && !c.closedAt);
     const closed = cycles.filter(c => c.tracked && c.closedAt);
     const excluded = cycles.filter(c => !c.tracked);
-    results.replaceChildren(metricGrid([['Active cycles', number(active.length)], ['Closed cycles', number(closed.length)],
+    results.replaceChildren(metricGrid([['All tracked currencies · closed cycles', number(closed.length)],
       ...premiumTotals.map(p => ['Net premium · ' + p.currency, money(p.netPremium, p.currency)])]));
     if (premiumHistory.length) {
       const chart = node('section', undefined, 'surface premium-history');

@@ -61,8 +61,8 @@ test('inspect links accept only a complete, real contract', () => {
 });
 
 test('roll choices never roll down a call or offer a strike in the money', () => {
-  const row = (strike: number, bid: number, delta: number) => ({expiration: '2027-01-15', strike, bid, ask: bid + .1, delta, multiplier: 100});
-  const chain = {spot: 29.5, calls: [row(28, 2, .6), row(29, 1.5, .5), row(31, 1, .35), row(33, .5, .2), row(34, 0, .1)], puts: []};
+  const row = (strike: number, bid: number, delta: number) => ({quoteAt:new Date(now).toISOString(),expiration: '2027-01-15', strike, bid, ask: bid + .1, delta, multiplier: 100});
+  const chain = {dataSource:'live',provider:'Fixture',retrievedAt:new Date(now).toISOString(),asOf:new Date(now).toISOString(),spot: 29.5, calls: [row(28, 2, .6), row(29, 1.5, .5), row(31, 1, .35), row(33, .5, .2), row(34, 0, .1)], puts: []};
   const choices = rollChoices(call, {bid: .9, ask: 1}, [chain], now);
   assert.deepEqual(choices.map((c: any) => c.row.strike), [31, 33]);
   assert.ok(choices[0].credit.natural <= choices[0].credit.target);

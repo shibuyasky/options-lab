@@ -1,0 +1,149 @@
+import {setTimeout as delay} from 'node:timers/promises';
+import {DAY_MS} from '../market-date.ts';
+import {funds,universe} from '../config/leaderboardUniverse.ts';
+import {createAlpacaMarketData} from './alpacaMarketData.ts';
+import {createMarketFeeds, marketDataFeeds,positive} from './marketDataFeeds.ts';
+import type {FeedContract,FeedQuote} from './marketDataFeeds.ts';
+import {daysUntil,evaluateContract,weekStart} from './leaderboardEngine.ts';
+import type {Entry,Source} from './leaderboardEngine.ts';
+import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
+
+export function sampleSnapshots(now=Date.now()){
+  const entries:Entry[]=[];
+  const monday=Date.parse(weekStart(now));
+  Object.keys(universe).forEach((ticker,i)=>{
+    const price=20+(i*37)%320;
+    for(const kind of ['CALL','PUT'] as const) for(let j=0;j<4;j++){
+      const strike=Math.round(price*(1+(kind==='PUT'?-1:1)*(.06+j*.022)));
+      const bid=Math.round(price*(1.9-j*.18))/100;
+      const row=evaluateContract(ticker,{price,pctChange:(i%17-8)*.32},{
+        symbol:ticker,kind,strike,bid,ask:bid+.05,volume:32+i*3,openInterest:350+i*23,
+        expiration:new Date(monday+(18+7*j)*DAY_MS).toISOString().slice(0,10),
+        multiplier:100,last:null,iv:.39+i%7*.03,delta:null,gamma:null,theta:null,vega:null,rho:null
+      },null,now,'Sample Snapshot');
+      if(row) entries.push(row);
+    }
+  });
+  return snapshots(entries,{sp500:5920,sp500Pct:.42,nasdaq:19420,nasdaqPct:.72,vix:16.3,vixPct:-2.1},now);
+}
+
+async function retry<T>(work:()=>Promise<T|null>,signal:AbortSignal) {
+  for(let i=0;i<2&&!signal.aborted;i++){
+    const result=await work().catch(()=>null);
+    if(result) return result;
+    if(!i) await delay(350,{},{signal}).catch(()=>{});
+  }
+  return null;
+}
+
+export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe)}={}) {
+  const time=Date.now(), signal=AbortSignal.timeout(fast?5500:15*60_000);
+  const send:typeof fetch=(url,init)=>fetcher(url,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
+  const get=marketDataFeeds(send,Date.now,fast?1700:5000);
+  const feeds=createMarketFeeds({...env,OPTION_CHAIN_PROVIDER:'tradier'},get,send);
+  const alpaca=createAlpacaMarketData(env,send);
+  async function index(symbol:string){
+    const url=new URL('https://query1.finance.yahoo.com/v8/finance/chart/'+encodeURIComponent(symbol)+'?interval=1d&range=5d');
+    type Chart={chart:{result?:{meta:{regularMarketPrice:number},indicators:{quote:{close:(number|null)[]}[]}}[]}};
+    const result=(await get<Chart>(url,15000,{'User-Agent':'Mozilla/5.0'}))?.chart?.result?.[0];
+    const price=positive(result?.meta?.regularMarketPrice);
+    const prev=positive(result?.indicators?.quote?.[0]?.close?.at(-2));
+    return price ? {price,pct:prev?(price/prev-1)*100:null} : null;
+  }
+  const [sp,nd,vx]=await Promise.all(['^GSPC','^IXIC','^VIX'].map(s=>retry(()=>index(s),signal)));
+  const pulse={sp500:sp?.price??null,sp500Pct:sp?.pct??null,nasdaq:nd?.price??null,nasdaqPct:nd?.pct??null,
+    vix:vx?.price??null,vixPct:vx?.pct??null};
+  const entries:Entry[]=[];
+  const dates=(all:string[])=>all.filter(d=>daysUntil(d,time)>=1 && daysUntil(d,time)<=45)
+    .sort((a,b)=>Math.abs(daysUntil(a,time)-24)-Math.abs(daysUntil(b,time)-24)).slice(0,fast?1:2);
+
+  async function scan(ticker:string){
+    const event=funds.has(ticker)?null:(await feeds.nasdaq(ticker,false,time).catch(()=>null))?.earningsDate;
+    let er=event && daysUntil(event,time)>=0 ? event : null;
+    const rows=(source:Source,quote:FeedQuote|null,contracts:FeedContract[])=>{
+      if(!quote) return null;
+      const picks=contracts.flatMap(c=>{
+        if(daysUntil(c.expiration,time)>45) return [];
+        const r=evaluateContract(ticker,quote,c,er,time,source);
+        return r?[r]:[];
+      });
+      return picks.length?picks:null;
+    };
+    if(feeds.tradierConfigured()){
+      const picks=await retry(async()=>{
+        const quote=await feeds.tradierQuote(ticker,time);
+        if(!quote) return null;
+        const contracts:FeedContract[]=[];
+        for(const d of dates(await feeds.tradierDates(ticker))) contracts.push(...await feeds.tradierChain(ticker,d));
+        return rows('Tradier',quote,contracts);
+      },signal);
+      if(picks) return picks;
+    }
+    if(env.ALPACA_MARKET_DATA_KEY && env.ALPACA_MARKET_DATA_SECRET){
+      const picks=await retry(async()=>{
+        const data=await alpaca.chain(ticker,time);
+        return rows('Alpaca',data.quote,data.contracts);
+      },signal);
+      if(picks) return picks;
+    }
+    return retry(async()=>{
+      const first=await feeds.yahooChain(ticker,null);
+      if(!funds.has(ticker)) er ??= first.earningsDate;
+      const contracts:FeedContract[]=[];
+      for(const d of dates(first.expirations)){
+        const chain=first.contracts.some(c=>c.expiration===d)?first:await feeds.yahooChain(ticker,d);
+        contracts.push(...chain.contracts.filter(c=>c.expiration===d));
+      }
+      return rows('Yahoo Delayed',first.quote,contracts);
+    },signal);
+  }
+  // The shared feed caps each host at 120 requests/min. Pace full sweeps in 20-symbol windows.
+  for(let i=0;i<symbols.length&&!signal.aborted;i+=5){
+    const batch=await Promise.all(symbols.slice(i,i+5).map(scan));
+    for(const picks of batch) if(picks) entries.push(...picks);
+    if(!fast && i+5<symbols.length && entries.length && (i+5)%20===0) await delay(61000);
+  }
+  return snapshots(entries,pulse,time,new Set(entries.map(r=>r.ticker)).size<symbols.length);
+}
+
+let refreshing:Promise<ReturnType<typeof snapshots>>|undefined;
+export async function refreshLeaderboard(fast=false) {
+  refreshing ??= scanMarket({fast}).then(async batch=>{
+    if(batch.length){
+      const existing=await readSnapshots(new URLSearchParams());
+      const current=existing.find(s=>s.week_start===weekStart() && s.status!=='sample');
+      // A short HTTP scan must not displace a deep, complete worker run.
+      if(current && batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count) return [];
+      await saveSnapshots(batch);
+    }
+    return batch;
+  }).finally(()=>{refreshing=undefined;});
+  return refreshing;
+}
+
+// Public reads may warm an empty store but cannot publish to the permanent archive.
+// Concurrent requests for the weeks and rows share one bounded scan on a cold instance.
+let fallback: {week:string; until:number; batch:Promise<ReturnType<typeof snapshots>>}|undefined;
+function temporaryWeek(week:string) {
+  if(!fallback || fallback.week!==week || Date.now()>=fallback.until){
+    const batch=scanMarket({fast:true}).catch(()=>[]).then(async fresh=>{
+      if(!archiveUrl() && fresh.length) await saveSnapshots(fresh).catch(()=>{});
+      return fresh.length===2 ? fresh : [...fresh,...sampleSnapshots().filter(s=>!fresh.some(r=>r.strategy===s.strategy))];
+    });
+    fallback={week,until:Date.now()+15*60_000,batch};
+  }
+  return fallback.batch;
+}
+
+export async function leaderboardPage(q:URLSearchParams) {
+  const all=await readSnapshots(q).catch(()=>[]);
+  const week=weekStart();
+  const strategy=q.get('strategy')==='cc'?'cc':'csp';
+  const current=all.find(s=>s.week_start===week && s.strategy===strategy);
+  const staleSample=current?.status==='sample' && Date.now()-Date.parse(current.refreshed_at)>15*60_000;
+  if(!current || staleSample){
+    const fresh=await temporaryWeek(week);
+    return pageFrom([...all.filter(s=>s.week_start!==week),...fresh],q);
+  }
+  return pageFrom(all,q);
+}

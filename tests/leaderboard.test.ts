@@ -1,0 +1,150 @@
+import {test} from 'node:test';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import handler from '../api/[...route].ts';
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {evaluateContract,queryEntries,sorts,weekStart} from '../src/services/leaderboardEngine.ts';
+import {sampleSnapshots,scanMarket} from '../src/services/leaderboardRefresh.ts';
+import {pageFrom,readSnapshots,saveSnapshots} from '../src/services/leaderboardStore.ts';
+import type {Snapshot} from '../src/services/leaderboardStore.ts';
+
+const time=Date.parse('2026-12-14T17:00Z');
+const contract={symbol:'NVDA',kind:'PUT' as const,bid:1.8,ask:2.2,strike:90,expiration:'2027-01-13',multiplier:100,
+  delta:-.21,volume:310,openInterest:600,iv:.37,gamma:null,theta:null,vega:null,rho:null,last:null};
+const quote={price:100,previousClose:99};
+const put=evaluateContract('NVDA',quote,contract,'2027-01-20',time,'Tradier')!;
+const call=evaluateContract('NVDA',quote,{...contract,kind:'CALL',strike:110,delta:.23},null,time,'Tradier')!;
+test('midpoint ROC, simple annualization and signed OTM use strategy collateral',()=>{
+  for(const r of [put,call]){
+    assert.equal(r.mark_price,2);
+    assert.equal(r.dte,30);
+    assert.equal(r.otm_pct,10);
+    assert.equal(r.roc_pct,2/(r.strategy==='csp'?90:100)*100);
+    assert.equal(r.annualized_yield_pct,r.roc_pct*365/30);
+    assert.ok(Math.abs(r.spread_pct-20)<1e-10);
+  }
+  assert.equal(call.days_to_er,null);
+  assert.equal(call.earnings_safe,false);
+});
+test('cushion and liquidity outrank event lotteries, broken contracts are discarded',()=>{
+  const rate=(overrides:object,er:string|null=null)=>evaluateContract('NVDA',quote,{...contract,...overrides},er,time,'Tradier');
+  const trap=rate({strike:99,delta:-.48,iv:2,bid:4,ask:9,openInterest:2,volume:0},'2026-12-15')!;
+  assert.ok(put.wheel_score>trap.wheel_score+40);
+  assert.ok(put.wheel_score>rate({},'2026-12-20')!.wheel_score);
+  for(const patch of [{bid:0},{bid:3},{expiration:'2026-12-14'},{ask:NaN},{multiplier:null}]) assert.equal(rate(patch),null);
+  assert.equal(evaluateContract('NVDA',{price:0},contract,null,time,'Tradier'),null);
+  for(const kind of ['CALL','PUT']){
+    const r=rate({kind,strike:kind==='CALL'?110:90,delta:null})!;
+    assert.equal(r.delta_source,'estimated_bs');
+    assert.equal(Math.sign(r.delta),kind==='CALL'?1:-1);
+  }
+});
+const samples=sampleSnapshots(time);
+test('all sort keys order both ways with stable ties and nulls last',()=>{
+  for(const sortBy of sorts) for(const sortDir of ['asc','desc']){
+    const values=sortBy==='ticker'?['ZZZ','AAA']:sortBy==='expiration_date'?['2027-02-01','2027-01-01']:
+      sortBy==='delta'?[-.1,-.3]:[200,120];
+    const rows=values.map((value,i)=>({...put,[sortBy]:value,rank_index:sortBy==='rank_index'?Number(value):i+1}));
+    const result=queryEntries(rows,new URLSearchParams({sortBy,sortDir,excludeEarningsInDte:'false'}));
+    assert.deepEqual(result.rows.map(r=>r[sortBy]),sortDir==='desc'?values:values.reverse());
+  }
+  assert.equal(queryEntries([call,put],new URLSearchParams('sortBy=days_to_er')).rows[1],call);
+});
+test('filters and page bounds on both strategies',()=>{
+  for(const snapshot of samples){
+    for(const p of [0,1,2,3,100]){
+      const {pagination,rows}=pageFrom(samples,new URLSearchParams({page:String(p),strategy:snapshot.strategy}));
+      assert.equal(pagination.page,Math.max(1,Math.min(p,pagination.totalPages)));
+      assert.ok(pagination.totalPages>=3);
+      assert.equal(rows[0].strategy,snapshot.strategy);
+      assert.equal(rows[0].rank_index,(pagination.page-1)*20+1);
+    }
+    const page=queryEntries(snapshot.rows,new URLSearchParams('minStockPrice=50&maxStockPrice=150&pageSize=50'));
+    assert.ok(page.rows.length>0 && page.rows.every(r=>r.stock_price>=50 && r.stock_price<=150));
+  }
+  const entries=[put,{...put,days_to_er:30},{...put,days_to_er:31},call];
+  const count=(q:string)=>queryEntries(entries,new URLSearchParams(q)).pagination.totalItems;
+  assert.equal(count(''),3);
+  assert.equal(count('excludeEarnings31d=true'),2);
+  assert.equal(count('excludeEarningsInDte=false'),4);
+  assert.equal(count('minStrike=100&search=vidi'),1);
+});
+test('ET Monday boundary and frozen weekly JSON archive',async()=>{
+  assert.equal(weekStart(Date.parse('2026-12-14T04:59Z')),'2026-12-07');
+  const dir=await mkdtemp(join(tmpdir(),'weekly-')),file=join(dir,'archive.json');
+  try {
+    await saveSnapshots(samples,time,file);
+    await saveSnapshots(sampleSnapshots(time+1000),time+1000,file);
+    const next=time+7*86400000;
+    await saveSnapshots(sampleSnapshots(next),next,file);
+    await assert.rejects(saveSnapshots(samples,next,file));
+    const all:Snapshot[]=JSON.parse(await readFile(file,'utf8'));
+    assert.equal(all.length,4);
+    assert.equal(all[0].refreshed_at,new Date(time+1000).toISOString());
+    assert.equal(pageFrom(all,new URLSearchParams()).availableWeeks[0].week_start,'2026-12-21');
+  } finally {await rm(dir,{recursive:true});}
+});
+test('Tradier chain and reported greeks use existing parser',async()=>{
+  const expiration=new Date(Date.now()+20*86400000).toISOString().slice(0,10);
+  const batch=await scanMarket({fast:true,symbols:['SPY'],env:{TRADIER_API_TOKEN:'fixture'},fetcher:async input=>{
+    const {pathname}=new URL(String(input));
+    if(pathname.endsWith('quotes')) return Response.json({quotes:{quote:{last:100,prevclose:98}}});
+    if(pathname.endsWith('expirations')) return Response.json({expirations:{date:[expiration]}});
+    if(pathname.endsWith('chains')) return Response.json({options:{option:{symbol:'SPY',root_symbol:'SPY',contract_size:100,
+      option_type:'put',strike:90,bid:1,ask:1.1,greeks:{delta:-.2,mid_iv:.3}}}});
+    return Response.json({chart:{result:[{meta:{regularMarketPrice:20},indicators:{quote:[{close:[19,20]}]}}]}});
+  }});
+  assert.equal(batch[0].data_source,'Tradier');
+  assert.equal(batch[0].market_context_json.vix,20);
+  assert.equal(batch[0].rows[0].delta_source,'broker');
+});
+test('refresh fails closed before touching the archive',async()=>{
+  const before=process.env.CRON_SECRET;
+  const server=createServer(handler).listen(0,'127.0.0.1');
+  try {
+    await once(server,'listening');
+    const address=server.address();
+    assert.ok(address && typeof address!=='string');
+    const url='http://127.0.0.1:'+address.port+'/api/leaderboard/refresh';
+    delete process.env.CRON_SECRET;
+    assert.equal((await fetch(url,{method:'POST'})).status,401);
+    process.env.CRON_SECRET='test-only-secret-value';
+    assert.equal((await fetch(url,{method:'POST',headers:{Authorization:'Bearer invalid'}})).status,401);
+    assert.equal((await fetch(url)).status,405);
+  } finally {
+    server.close();
+    if(before) process.env.CRON_SECRET=before; else delete process.env.CRON_SECRET;
+  }
+});
+test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_TEST_DATABASE_URL},async()=>{
+  const before=process.env.DATABASE_URL, appBefore=process.env.APP_DATABASE_URL;
+  try {
+    process.env.DATABASE_URL=process.env.LEADERBOARD_TEST_DATABASE_URL;
+    const data=sampleSnapshots().map(s=>({...s,status:'ready',data_source:'Tradier' as const}));
+    await assert.rejects(saveSnapshots(data),/Sample rows/);
+    for(const s of data) s.rows=s.rows.map(r=>({...r,source:'Tradier' as const}));
+    await saveSnapshots(data);
+    await saveSnapshots(data);
+    for(const strategy of ['csp','cc']){
+      const rows=await readSnapshots(new URLSearchParams({strategy}));
+      assert.equal(rows.length,1);
+      assert.equal(rows[0].rows.length,200);
+      assert.equal(rows[0].rows[0].ticker,data.find(s=>s.strategy===strategy)!.rows[0].ticker);
+    }
+    // The deployed app has only APP_DATABASE_URL, whose role may not create tables.
+    const url=new URL(process.env.DATABASE_URL!);
+    url.username='options_lab_runtime';
+    delete process.env.DATABASE_URL;
+    process.env.APP_DATABASE_URL=url.href;
+    const fresh='../src/services/leaderboardStore.ts?runtime';
+    const runtime=await import(fresh) as typeof import('../src/services/leaderboardStore.ts');
+    assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,200);
+    await runtime.saveSnapshots(data);
+  } finally {
+    if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;
+    if(appBefore) process.env.APP_DATABASE_URL=appBefore; else delete process.env.APP_DATABASE_URL;
+  }
+});

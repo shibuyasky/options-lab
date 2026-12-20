@@ -1,6 +1,7 @@
 import {node, timeLabel} from '../ui.js';
 import {contractKey, expectedMove, quotedPrice, sourceLabel} from './chainData.js';
 import {calendarDays} from './optionMath.js';
+import {estimatedDelta} from '../csp.js';
 
 export const usd = new Intl.NumberFormat('en-US', {style: 'currency', currency: 'USD'}).format;
 const decimal = new Intl.NumberFormat('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2}).format;
@@ -71,7 +72,8 @@ function metricCell(contract, name, depthMax) {
   const format = depth ? integer : name === 'iv' ? n => (n * 100).toFixed(1) + '%' : decimal;
   const cell = node('td', undefined, depth ? 'lab-depth' : undefined);
   if (depth && Number.isFinite(value)) cell.style.setProperty('--depth', (100 * Math.sqrt(value / depthMax[name])) + '%');
-  cell.append(node('span', display(value, format)));
+  const estimated = (name === 'delta' || name === 'theta') && Number.isFinite(value) && estimatedDelta(contract);
+  cell.append(node('span', display(value, format) + (estimated ? ' est.' : '')));
   return cell;
 }
 

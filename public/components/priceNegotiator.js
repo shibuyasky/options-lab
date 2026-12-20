@@ -45,13 +45,13 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
   const heading = node('header'), odds = node('span', undefined, 'badge');
   odds.dataset.stat = 'odds';
   odds.title = 'Rule of thumb from where this limit sits between the bid and the ask. It is not a measured probability.';
-  heading.append(node('h3', sell ? 'Negotiate your price' : 'Negotiate the buyback'));
+  heading.append(node('h3', sell ? 'Negotiate your price' : 'Negotiate the buyback' + ' · Target ' + money(plan.target)));
   root.append(heading);
   if (!plan.ok) {
     root.append(...plan.warnings.map(text => node('p', text, 'negotiator-warning')));
     return {root, price: null, ok: false};
   }
-  const quality = node('span', 'Spread: ' + plan.quality.label + ' · ' + plan.spreadPct.toFixed(0) + '%', 'badge');
+  const quality = node('span', 'Spread quality: ' + plan.quality.label + ' · ' + plan.spreadPct.toFixed(0) + '%', 'badge');
   quality.dataset.tone = {good: 'positive', warn: 'warning', bad: 'negative'}[plan.quality.tone];
   heading.append(quality, odds);
 
@@ -121,7 +121,7 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
     less.disabled = current <= bid;
     more.disabled = current >= ask;
     for (const chip of chips.children) chip.setAttribute('aria-pressed', String(Number(chip.dataset.value) === current));
-    odds.textContent = 'Fill odds: ' + likely.label;
+    odds.textContent = 'Est. fill odds: ' + likely.label;
     odds.dataset.tone = oddsTone[likely.key];
     const gain = m.extraDollarsVsNatural ? signedMoney(m.extraDollarsVsNatural) + (m.pctBoostVsNatural === null ? '' : ' (' + (sell ? '+' : '−') + m.pctBoostVsNatural.toFixed(0) + '% vs ' + (sell ? 'Bid' : 'Ask') + ')') : '';
     const lines = sell ? [['Upfront credit', money(m.total), 'credit', gain], ['Term return', pct(m.termReturnPct), 'term'], ['30-day pace', pct(m.monthlyPct), 'pace'],

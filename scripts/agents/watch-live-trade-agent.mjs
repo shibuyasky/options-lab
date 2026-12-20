@@ -21,7 +21,7 @@ const symbol = flags.symbol.toUpperCase(), expiry = flags.expiry ?? '', strike =
 if (!/^[A-Z][A-Z0-9.-]{0,14}$/.test(symbol) || !/^\d{4}-\d\d-\d\d$/.test(expiry) || !(strike > 0) || !(credit > 0) || !['call', 'put'].includes(flags.type.toLowerCase())) throw Error('Give --symbol, --expiry YYYY-MM-DD, --strike, --type call|put and --credit');
 const today = new Date().toLocaleDateString('en-CA', {timeZone: 'America/New_York'});
 if (expiry < today) throw Error(symbol + ' ' + expiry + ' has expired. Pass the contract you hold now, for example: npm run agent:watch-live-trade -- --expiry YYYY-MM-DD --strike 30');
-const REPORT = 'docs/obsidian/research/live-trade-agent-report.md', STEPS = 9;
+const REPORT = target || headed ? 'docs/obsidian/research/live-trade-agent-report.md' : 'dist/audit/live-trade-agent-report.md', STEPS = 11;
 const shotDir = path.posix.join('dist/audit/live-trade-agent', flags.label.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
 const run = createRun({steps: STEPS, headed, target, shotDir}), {checks, facts, issues, breathe, hud, say, begin, pageText, check, glide, click, shot} = run;
 const improvements = [];
@@ -32,7 +32,7 @@ let page;
 // Made-up account holding the example contract in the Overview, the Wheel Ledger and the Journal.
 const opened = new Date(Date.now() - 7 * 864e5).toISOString();
 const sample = {
-  accounts: make => [make('sample', 'Sample Margin', '****0001', 1500, 4200, [...(call ? [{kind: 'equity', ticker: symbol, currency: 'USD', quantity: 200, averageCost: 25, marketValue: 5400}] : []),
+  accounts: make => [make('sample', 'Sample Margin', '****0001', 1500, 4200, [...(call ? [{kind: 'stock', ticker: symbol, currency: 'USD', quantity: 200, averageCost: 25, marketValue: 5400}] : []),
     {kind: 'option', ticker: symbol, currency: 'USD', quantity: -1, multiplier: 100, putCall: kind, strike, expiration: expiry, averageCost: credit, marketValue: -credit * 100}])],
   cycles: [{id: 'sample-cycle', accountId: 'sample', account: {name: 'Sample Margin', number: '****0001'}, ticker: symbol, currency: 'USD', status: call ? 'call_open' : 'put_open', netPremium: credit * 100, capital: 2500, shares: call ? 100 : 0,
     tracked: true, positionsMatch: true, rolledContracts: 0, openOptions: [{kind, strike, expiration: expiry, multiplier: 100, contracts: 1}], startedAt: opened, closedAt: null, rawCostBasis: call ? 25 : null, adjustedCostBasis: call ? 25 - credit : null, annualizedYield: null}],
@@ -58,7 +58,20 @@ try {
   else { browser = await chromium.launch(options); context = await browser.newContext(view); }
   await context.addInitScript(installHud, origin);
   run.page = page = context.pages()[0] ?? await context.newPage();
-  const consoleErrors = [];
+  const consoleErrors = [], networkErrors = [];
+  page.on('response', r=>{if (r.url().startsWith(origin+'/') && r.status()>=400) networkErrors.push(r.status()+' '+new URL(r.url()).pathname);});
+  page.on('requestfailed',r=>{if (r.url().startsWith(origin+'/') && !/ABORTED/.test(r.failure()?.errorText ?? '')) networkErrors.push(new URL(r.url()).pathname);});
+  async function layout(name) {
+    for (const [width,height] of [[1280,800],[1920,1080],[390,844],[1440,900]]) {
+      await page.setViewportSize({width,height});
+      const overflow = await page.evaluate(async ()=>{
+        await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+        const elements = [document.documentElement,...document.querySelectorAll('dialog[open],.scan-table,.strike-scroll,#market-card')];
+        return Math.max(...elements.filter(e=>e.clientWidth).map(e=>e.scrollWidth-e.clientWidth));
+      });
+      check(name+' at '+width+'×'+height+' has 0 px horizontal overflow',overflow===0,overflow+' px');
+    }
+  }
   page.on('pageerror', error => consoleErrors.push(error.message));
   page.on('console', message => { if (message.type() === 'error' && page.url().startsWith(origin)) consoleErrors.push(message.text() + ' ' + (URL.canParse(message.location().url) ? new URL(message.location().url).pathname : '')); });
   const stats = page.locator('dialog.trade-stats[open]'), ticket = page.locator('dialog.contract-review[open]:not(.trade-stats):not(.scan-review)');
@@ -79,6 +92,8 @@ try {
   await page.locator('#workspace').waitFor({state: 'visible', timeout: target && headed ? 90000 : 20000})
     .catch(() => { throw Error('The signed-in workspace did not open in time. Sign in once in the agent window (npm run agent:watch-live-trade), then run it again.'); });
   await page.waitForFunction(() => !document.querySelector('#account-net').textContent.includes('—'), null, {timeout: 20000}).catch(() => check('Synced balances loaded', false, 'No USD balance appeared within 20 s'));
+  await page.locator('#tab-portfolio').click();
+  await layout('Overview');
   await shot('overview');
 
   await begin('Sync the broker and look for ' + named);
@@ -171,7 +186,7 @@ try {
     if (daysLeft > 0) same('30-day pace', shown.pace, term * 30 / daysLeft, .1);
     same('Effective breakeven', shown.breakeven, base - fill);
     same('Max total profit', shown['max-profit'], (call ? strike - base + fill : fill) * units);
-    check('A next step is suggested', /On Track|Take-Profit Window|Testing Strike|Quote needed/.test(shown.guidance ?? ''), target ? pageText(shown.guidance) : shown.guidance);
+    check('A next step is suggested', /On Track|Take-Profit Window|Testing Strike|Quote needed|Check buyback ask/.test(shown.guidance ?? ''), target ? pageText(shown.guidance) : shown.guidance);
     if (!target) facts.push(['Example contract', symbol + ' ' + expiry + ' $' + strike.toFixed(2) + ' ' + flags.type + ' · bid ' + dollars(contract.bid) + ' / ask ' + dollars(contract.ask) + ' · ' + quote.provider + (quote.marketState === 'closed' ? ' last close' : ' ' + quote.dataSource) + ' · made-up fill at ' + dollars(credit)]);
   }
 
@@ -196,6 +211,7 @@ try {
     check('Roll preview lists net prices or says why not', /Net (credit|debit) \$[\d,.]+ at target prices|No later strike|could not be loaded/.test(rolls), pageText(rolls.split('\n').slice(0, 2).join(' ')));
     check('Roll preview is review only', !/No later|could not/.test(rolls) ? /Review only: nothing is ordered/.test(rolls) : true);
     await stats.locator('.trade-rolls').evaluate(e => e.scrollIntoView({block: 'center'}));
+    await layout('Stats and roll drawer');
     await shot('rolls');
   }
   check('The drawer has no order button', !await stats.getByRole('button', {name: /submit|place|confirm|send order/i}).count());
@@ -209,13 +225,39 @@ try {
   check('Chart draws the breakeven line', breakeven !== null && chart.strikes.split(' ').some(value => near(Number(value), breakeven, .01)), pageText(chart.strikes));
   check('Chart opens without console errors', consoleErrors.length === errorsBefore, pageText(consoleErrors.slice(errorsBefore).join('; ')));
   await breathe(1200);
+  await layout('Market Snapshot');
   await shot('chart');
   await click(page.locator('#market-hide'), 'Closing the chart');
 
+  await begin('Search for FIGR and inspect the Scanner');
+  await click(page.locator('#tab-scanner'),'Opening the Options Scanner');
+  const scanner = page.locator('#csp-workspace');
+  const search = scanner.locator('.scan-tickers input');
+  await search.fill('figre');
+  const suggestion = scanner.locator('.ticker-suggest [role=option]').filter({hasText:'FIGR'}).first();
+  await click(suggestion,'Choosing FIGR from figre');
+  check('Fuzzy ticker resolves to FIGR',await scanner.locator('.ticker-chip').filter({hasText:'FIGR'}).count()===1);
+  await click(scanner.locator('[data-value=CALL]'),'Covered calls');
+  await click(scanner.locator('.scan-form > .button-primary'),'Scan FIGR');
+  await page.waitForFunction(()=>/Scan complete|Partial scan|Scan failed|No listed|limit reached/.test(document.querySelector('#csp-workspace .scan-status').textContent),null,{timeout:120000});
+  const rejected = scanner.getByRole('button',{name:/Show .*filtered out/});
+  if (!await scanner.locator('tbody tr').count() && await rejected.count()) await click(rejected,'Inspect filtered strikes');
+  const table = scanner.locator('.scan-table');
+  check('Scanner has seven columns and no repeated feed labels',await table.locator('thead th').count()===7 &&
+    !/Avg cost unknown|Delayed · Yahoo/.test(await table.locator('tbody').innerText()));
+  await layout('Scanner');
+  await shot('scanner');
   await begin('Strategy Builder pricing and the contract in the ladder');
   await click(page.locator('#tab-strategy'), 'Opening the Strategy Builder');
   await page.locator('#lab-symbol').fill(symbol);
   await page.locator('#lab-symbol').press('Enter');
+  await click(page.locator(call ? '#wheel-cat-csp' : '#wheel-cat-cc'),'Check the other side of the chain');
+  await click(page.locator('#wheel-tab-picks'),'Top Picks');
+  await page.waitForFunction(s=>{const t=document.querySelector('#wheel-best-card').textContent;return t.includes(s) && t.includes('listed expirations checked');},symbol,{timeout:120000});
+  await layout('Top Picks');
+  await click(page.locator('#wheel-tab-ladder'),'Strike Ladder');
+  await page.locator('.strike-table tbody tr:not(.strike-spot)').first().waitFor();
+  await layout('Strike Ladder');
   await click(page.locator(call ? '#wheel-cat-cc' : '#wheel-cat-csp'), 'Ranking ' + symbol);
   await click(page.locator('#wheel-tab-picks'), 'Top Picks');
   const card = page.locator('#wheel-best-card');
@@ -229,7 +271,7 @@ try {
     const [bid, goal] = await prices();
     check('Upfront credit uses the target by default', near(number((await boxes())[1].split('\n').at(-1)), goal * 100, .05), pageText((await boxes())[1].replace('\n', ' ')));
     await click(builder.locator('[data-pricing=bid]'), 'Pricing: Bid (Instant)');
-    check('Bid pricing shows the guaranteed credit', near(number((await boxes())[1].split('\n').at(-1)), bid * 100, .05), pageText((await boxes())[1].replace('\n', ' ')));
+    check('Bid pricing uses the quoted credit', near(number((await boxes())[1].split('\n').at(-1)), bid * 100, .05), pageText((await boxes())[1].replace('\n', ' ')));
     await click(builder.locator('[data-pricing=target]'), 'Pricing: Target (Mid)');
     await click(details.locator('summary').first(), 'Opening the inline negotiator');
     await details.locator('.negotiator').waitFor({state: 'visible'});
@@ -323,10 +365,16 @@ try {
     await field.press('Tab');
     check('A price ' + name + ' is pulled back inside the quote', near(Number(await field.inputValue()), limit, .001), pageText(await field.inputValue()));
   }
+  await begin('Check assignment exposure and downside');
+  await click(ticket.locator('.impact-stress summary'),'Portfolio Impact & Stress');
+  const stress = await ticket.locator('.impact-stress').innerText();
+  check('Both downside scenarios and concentration have values', ['Position −10%','Position −20%','after assignment'].every(label=>stress.toLowerCase().includes(label.toLowerCase())) && !/NaN|undefined/.test(stress));
+  await layout('Review ticket and stress');
   check('Live stays review only', /Review only/.test(await ticket.innerText()) && !await ticket.getByRole('button', {name: /confirm/i}).filter({visible: true}).and(ticket.locator(':enabled')).count());
   await click(ticket.locator('.review-close'), 'Closing the ticket');
 
   await begin('Write the scorecard');
+  check('No network errors during the mission',networkErrors.length===0,pageText(networkErrors.slice(0,4).join(', ')));
   check('No console errors during the mission', !consoleErrors.length, pageText([...new Set(consoleErrors)].slice(0, 4).join('; ')));
 } catch (error) {
   check('Step completed', false, pageText(error.message.split('\n')[0]));

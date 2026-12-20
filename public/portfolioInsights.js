@@ -105,5 +105,7 @@ export function setupPortfolioInsights(request, table) {
       }
     }
   });
-  return {reset};
+  return {reset, outdated() {
+    if (!active && results.childElementCount && !results.querySelector('.empty-state')) feedback(status, 'Holdings were synced after this report. Run it again for current figures.', 'warning');
+  }};
 }

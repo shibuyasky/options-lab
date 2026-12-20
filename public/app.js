@@ -1,3 +1,5 @@
+import {normalizeAccounts, selectAccount} from './accountState.js';
+import {setupAttention} from './accountAttention.js';
 let optionQuotes = false;
 import {accountLabel} from './formatters.js';
 import * as localQuotes from './robinhoodLocal.js';
@@ -9,11 +11,12 @@ import {setupTradeTicket} from './tradeTicket.js';
 import {setupOptionStrategyLab} from './components/optionStrategyLab.js';
 import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
+import {setupLeaderboard} from './components/leaderboardView.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {checkPaper, setupPaperDesk} from './paperDesk.js';
 import {setupNotificationCenter} from './components/notificationCenter.js';
-import {liveLots, paperLots} from './components/ccSignals.js';
+import {paperLots} from './components/ccSignals.js';
 import {setupTerminal} from './terminal.js';
 import {setupCsp} from './cspWorkspace.js';
 import {cspSymbol,cspTarget} from './csp.js';
@@ -26,7 +29,16 @@ import {createTradeStats, parseInspect, syncedTrade} from './components/tradeSta
 let portfolioConnected=false;
 // Signed-in state from the last session check. Paper hides the Live workspace, so its visibility cannot stand in for this.
 let sessionAuthenticated = false;
-let liveCash = null;
+let brokerUsd = null, ledger = {}, accountState = selectAccount([]);
+function publishAccount() {
+  accountState = selectAccount(syncedAccounts, brokerUsd, ledger);
+  if (workspace.hidden) return;
+  const {net, buyingPower:power, freeCash:free, marginDebit, collateral, active, realized, partial} = accountState;
+  document.getElementById('ledger-state').textContent = active == null && realized == null ? '' :
+    'USD · '+(active ?? '—')+' active · Realized premium · 30d '+money(realized);
+  terminal.setAccount({net,power,free,marginDebit,collateral,active,realized,
+    scope:partial ? ' · partial' : syncedAccounts.length > 1 ? ' · all accounts' : ''});
+}
 let syncedAccounts=[];
 let portfolioSyncAvailable=false;
 let brokerageSyncing=false;
@@ -215,8 +227,7 @@ function resetWorkspace() {
   workspace.hidden = true;
   resetBrokerage();
   scanner.reset();
-  overviewAutopilot.reset();
-  scannerAutopilot.reset();
+  insightsAutopilot.reset();
   overview.reset();
   strategyBuilder.reset();
   portfolioInsights.reset();
@@ -230,6 +241,8 @@ function openPaper() {
   liveMode.cancel();
   if (!paperWorkspace.hidden) return;
   const signedIn = sessionAuthenticated;
+  const target = new URL(location.href).hash;
+  if (target.split('?')[0] === '#leaderboard') history.replaceState(null, '', '#paper/'+target.slice(1));
   resetWorkspace();
   sessionControls.hidden = !signedIn;
   sessionGate.hidden = true;
@@ -304,7 +317,10 @@ async function renderSession(message, requestedView) {
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   workspace.hidden = false;
+  const target = new URL(location.href).hash;
+  if (target.split('?')[0] === '#paper/leaderboard') history.replaceState(null, '', target.replace('#paper/','#'));
   terminal.setMode('live');
+  if (new URL(location.href).hash.split('?')[0] === '#leaderboard') document.getElementById('tab-leaderboard').click();
   // Wait for loadBrokerage before classifying a pinned symbol as unheld.
   if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
@@ -479,6 +495,7 @@ let liveSyncTimerId = null;
 let liveTickerTimerId = null;
 let liveSyncPaused = false;
 let liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
+let lastSyncAttemptMs = 0;
 let prevNetLiquidity = null;
 let prevDailyTheta = null;
 // Change since the previous sync; null until two syncs have been seen.
@@ -610,13 +627,13 @@ function scheduleLiveSyncLoop() {
     liveSyncTimerId = null;
     await syncBrokerage();
     if (!liveSyncTimerId) scheduleLiveSyncLoop();
-  }, liveBackoffMs);
+  }, lastSyncAttemptMs ? Math.max(1000, lastSyncAttemptMs + liveBackoffMs - Date.now()) : liveBackoffMs);
 }
 
 if (!window.__optionsLabVisibilityBound) {
   window.__optionsLabVisibilityBound = true;
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && portfolioSyncAvailable && !liveSyncPaused) {
+    if (!document.hidden && portfolioSyncAvailable && !liveSyncPaused && Date.now() - lastSyncAttemptMs >= liveBackoffMs) {
       void syncBrokerage();
     }
     scheduleLiveSyncLoop();
@@ -659,6 +676,7 @@ function updateConnectionStatus(connected, syncedAt, balancesAsOf, positionsAsOf
 
 function resetBrokerage() {
   portfolioRequest++;
+  lastSyncAttemptMs = 0;
   liveSyncPaused = movedOnly = false;
   liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
   wheelHoldings.hidden=true;
@@ -666,7 +684,12 @@ function resetBrokerage() {
   portfolioConnected = false;
   syncedAccounts = [];
   portfolioSyncAvailable = false;
-  liveCash = null;
+  brokerUsd = null;
+  ledger = {};
+  accountState = selectAccount([]);
+  attention.clear();
+  document.getElementById('ledger-state').textContent = '';
+  inspectedStrikes = null;
   brokerageSyncing = false;
   // A new session must not compare its values with the previous one's.
   positionDrawer.close();
@@ -693,12 +716,16 @@ async function loadBrokerage(snapshot) {
     portfolioConnected = portfolio.connected === true;
     portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
+    portfolio.accounts = normalizeAccounts(portfolio.accounts);
     syncedAccounts = portfolio.accounts;
+    brokerUsd = portfolio.usd;
+    publishAccount();
+    attention.update(accountState);
     ccAlerts.update();
     tradeTicket.setAccounts(portfolio.accounts);
     csp.setAccounts(portfolio.accounts, portfolio.usd);
     optionLab.syncHolding();
-    const held = portfolio.accounts.flatMap(({account,positions}) => (positions??[])
+    const held = accountState.accounts.flatMap(({account,positions}) => (positions??[])
       .filter(p=>p.kind==='equity' && Number(p.quantity)>0 && /^[A-Z][A-Z0-9.-]{0,14}$/.test(p.ticker))
       .map(p=>{
         const option=new Option(p.ticker+' · '+accountLabel(account),p.ticker);
@@ -712,14 +739,10 @@ async function loadBrokerage(snapshot) {
       : connectBroker.hidden ? emptyState('No synced holdings', 'Open the paper workspace to explore a sample portfolio.')
         : emptyState('Connect your brokerage', 'Sync accounts to unlock portfolio risk and trade proposals.');
     const usd = portfolio.usd;
-    const header = {net:usd?.netLiquidity, power:usd?.buyingPower, collateral:usd?.putCollateral, free:usd?.unreservedCash, 
-      scope:usd?.partial ? ' · partial' : portfolio.accounts.length > 1 ? ' · all accounts' : ''};
-    liveCash = Number.isFinite(usd?.unreservedCash) ? usd.unreservedCash : null;
-    terminal.setAccount(header);
     liveNet = null;
     const previousTheta = prevDailyTheta;
     recordPortfolioMovement(usd?.netLiquidity, null);
-    overview.render(portfolio.accounts, empty, usd, optionQuotes);
+    overview.render(portfolio.accounts, empty, accountState, optionQuotes);
     applyMovedOnlyFilter();
     updateConnectionStatus(portfolioConnected, usd?.syncedAt, usd?.balancesAsOf, usd?.positionsAsOf);
     // A sub-account without USD balances (e.g. a crypto wallet) is left out of the header totals; say which one.
@@ -760,6 +783,7 @@ async function syncBrokerage(afterConnection = false) {
   if (brokerageSyncing || (!portfolioSyncAvailable && !afterConnection)) return;
   const {signal} = brokerageSession;
   brokerageSyncing = true;
+  lastSyncAttemptMs = Date.now();
   updateSyncButton();
   feedback(brokerStatus, 'Syncing brokerage accounts…', 'loading');
   try {
@@ -768,9 +792,9 @@ async function syncBrokerage(afterConnection = false) {
     if (!snapshot.connected || !Array.isArray(snapshot.accounts) || !snapshot.accounts.length)
       throw new Error('SnapTrade returned no investment accounts.');
     liveBackoffMs = LIVE_SYNC_INTERVAL_MS;
-    portfolioInsights.reset();
-    overviewAutopilot.reset();
-    scannerAutopilot.reset();
+    // A sync must not discard a report, prompt or staged ticket. Say that it predates the new holdings instead.
+    portfolioInsights.outdated();
+    insightsAutopilot.outdated();
     await Promise.all([loadBrokerage(snapshot), wheelTracker.load()]);
     if (signal.aborted) return;
     workspaceTabs.journalChanged();
@@ -969,12 +993,13 @@ function setupScanner(api) {
 
 const portfolioInsights = setupPortfolioInsights(brokerApi, dataTable);
 const strategyBuilder = setupStrategyBuilder(brokerApi);
-const wheelTracker = setupWheelTracker(brokerApi, ({active, realized}) => {
-  document.getElementById('account-cycles').textContent = number(active);
-  document.getElementById('account-premium').textContent = money(realized);
+const wheelTracker = setupWheelTracker(brokerApi, next => {
+  ledger = next;
+  publishAccount();
 }, {onStats: openTradeStats});
 const tradeTicket = setupTradeTicket(brokerApi);
 const tabIcons = {
+  leaderboard: 'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2v2a5 5 0 0 0 5 5 M18 5h4v2a5 5 0 0 1-5 5 M12 15v5 M7 21h10',
   portfolio: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   scanner: 'M3 9V4h5 M16 4h5v5 M21 15v5h-5 M8 20H3v-5 M3 12h18',
   insights: 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z',
@@ -1007,12 +1032,14 @@ async function scannerApi(path, method, signal) {
   catch (error) { if (signal?.aborted) throw error; return serverApi(path, method, signal); }
 }
 const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
+  imports: document.getElementById('wheel-imports'),
+  onImport: () => document.getElementById('tab-scanner').click(),
   watchlist: () => terminal.watchlist(),
-  onChart(ticker) { terminal.selectSymbol(ticker); showMarketHome(); },
+  onChart: contractChart,
   onReview(row, {accountId, contracts}) {
     stagedGuardrail.clear();
     tradeTicket.prefill({ticker: row.ticker, strategy: row.kind === 'CALL' ? 'covered-call' : 'cash-secured-put', expiration: row.expiration,
-      contracts, strike: row.strike, limitPrice: row.limit ?? row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ''}, accountId);
+      contracts, strike: row.strike, limitPrice: row.limit ?? row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ['estimated','confirmed'].includes(row.calendar?.status) ? row.calendar.date ?? '' : ''}, accountId);
     const tab = document.getElementById('tab-ticket');
     tab.click();
     tab.focus();
@@ -1036,29 +1063,38 @@ const autopilotOptions = {
     document.getElementById('trade-proposal-picker').focus();
   },
 };
-const overviewAutopilot = setupAutopilot(document.getElementById('overview-autopilot'), autopilotOptions);
-const scannerAutopilot = setupAutopilot(document.getElementById('scanner-autopilot'), autopilotOptions);
+const insightsAutopilot = setupAutopilot(document.getElementById('insights-autopilot'), autopilotOptions);
 function openAutopilotScan(input, label) {
-  const tab = document.getElementById('tab-scanner');
+  const tab = document.getElementById('tab-insights');
   tab.click();
   tab.focus();
-  void scannerAutopilot.run(input, label);
+  void insightsAutopilot.run(input, label);
 }
 const positionDrawer = node('dialog', undefined, 'live-drawer position-drawer');
 positionDrawer.setAttribute('aria-labelledby', 'position-title');
 document.body.append(positionDrawer);
 let inspectedStrikes = null;
-const tradeStats = createTradeStats({api: scannerApi, lookup: trade => syncedTrade(syncedAccounts, trade), sync: () => syncBrokerage(), canSync: () => portfolioSyncAvailable,
-  openChart(ticker, lines) {
-    inspectedStrikes = {ticker, lines};
-    terminal.selectSymbol(ticker);
-    showMarketHome();
-    terminal.redrawChart();
-  }});
+function contractChart(ticker, row, basis) {
+  if (Array.isArray(row)) return showTradeChart(ticker,row);
+  const cost = basis ?? row.heldBasis ?? accountState.holdings.find(h => h.ticker === ticker)?.basis;
+  const base = row.kind === 'PUT' ? row.strike : cost ?? row.spot;
+  const lines = [{price:row.strike,title:'Strike'}, {price:base-(row.limit ?? row.bid),title:'BE'}];
+  if (cost > 0) lines.push({price:cost,title:'Avg cost'});
+  showTradeChart(ticker,lines);
+}
+function showTradeChart(ticker,lines) {
+  inspectedStrikes = {ticker,lines:lines.filter(line => line.price > 0)};
+  terminal.selectSymbol(ticker);
+  showMarketHome();
+  terminal.redrawChart();
+}
+const tradeStats = createTradeStats({api: scannerApi, account: () => accountState, lookup: trade => syncedTrade(syncedAccounts, trade), sync: () => syncBrokerage(), canSync: () => portfolioSyncAvailable,
+  openChart:showTradeChart});
+const attention = setupAttention(document.getElementById('live-attention'), scannerApi, openTradeStats);
 function openTradeStats(trade) { void tradeStats.open(trade); }
 function inspectPosition(action, position) {
   if (action === 'Inspect') return tradeStats.form();
-  if (action === 'Stats') return openTradeStats({ticker: position.ticker, accountId: position.accountId, account: position.account, kind: position.optionKind, strike: position.strike,
+  if (action === 'Stats' || (action === 'Roll' && position.units < 0)) return openTradeStats({previewRoll:action === 'Roll', ticker: position.ticker, accountId: position.accountId, account: position.account, kind: position.optionKind, strike: position.strike,
     expiration: position.expiry, contracts: -position.units, entry: Math.abs(position.basis) || null});
   const {ticker, account, accountId, strike, expiry, optionKind, units, basis, currency, value} = position;
   const title = node('h2', action + ' · ' + ticker);
@@ -1134,8 +1170,23 @@ for (const [i, tab] of stackTabs.entries()) {
     next.focus();
   });
 }
-/** #paper opens the Paper workspace (and its mode toggle); #finder and #chain open the lab inside Live or the signed-out stack. */
+function openLeaderboard() {
+  if (!workspace.hidden) {
+    document.getElementById('tab-leaderboard').click();
+    return;
+  }
+  if (paperWorkspace.hidden) openPaper();
+  else showStack('paper');
+  document.querySelector('[data-paper="leaderboard"]').click();
+}
+document.getElementById('launch-leaderboard').onclick = openLeaderboard;
+
 function routeHash(name) {
+  if (name.split('?')[0] === 'leaderboard') {
+    if (workspace.hidden) history.replaceState(null, '', '#paper/'+name);
+    openLeaderboard();
+    return true;
+  }
   if (name.startsWith('paper/')) name='paper';
   if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
   if ((name === 'finder' || name === 'chain') && !workspace.hidden) {
@@ -1149,12 +1200,16 @@ window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
 // Scroll offsets include the pinned tab bar; 0 when it is hidden (signed in).
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
-showStack(location.hash.slice(1)) || showStack('paper');
+if(location.hash.split('?')[0]!=='#leaderboard') showStack(location.hash.slice(1)) || showStack('paper');
+setupLeaderboard(document.getElementById('panel-leaderboard'),'#leaderboard');
+setupLeaderboard(document.querySelector('[data-desk="leaderboard"]'),'#paper/leaderboard',
+  ()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal));
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
   ccAlerts.update();
-}, ticker => optionLab.selectTicker(ticker), (row,basis) => optionLab.inspectWheel(row,row.kind,basis));
+}, ticker => optionLab.selectTicker(ticker), (row,basis) => optionLab.inspectWheel(row,row.kind,basis),
+  () => workspace.hidden ? null : accountState, contractChart);
 document.getElementById('paper-login').onclick=()=>startLogin(true).catch(()=>{
   document.getElementById('paper-reason').textContent='Sign-in unavailable. Check the login configuration or switch to Practice Model.';
 });
@@ -1186,18 +1241,18 @@ function openOptionLab(stack = 'chain') {
 const optionLab = setupOptionStrategyLab(optionLabRoot, {
   paperDesk,
   // Cash that can still secure a new put: the synced account's unreserved cash, or Paper buying power.
-  availableCash: () => paperWorkspace.hidden ? liveCash : paper.snapshot().power,
+  availableCash: () => paperWorkspace.hidden ? accountState.freeCash : paper.snapshot().power,
   // Synced shares of a ticker: free covered calls, and the highest average cost across accounts so no lot is called away at a loss.
   holding(symbol) {
     if (workspace.hidden || !syncedAccounts.length) return null;
-    const lot = liveLots(syncedAccounts).find(item => item.ticker === symbol);
-    const costs = syncedAccounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'equity' && p.ticker === symbol && p.currency === 'USD' && Number(p.quantity) > 0)
+    const lot = accountState.holdings.find(item => item.ticker === symbol);
+    const costs = accountState.accounts.flatMap(({positions}) => positions ?? []).filter(p => p.kind === 'equity' && p.ticker === symbol && p.currency === 'USD' && Number(p.quantity) > 0)
       .map(p => Number(p.averageCost));
     const basis = lot?.capacity ? lot.basis : costs.length && costs.every(cost => cost > 0) ? Math.max(...costs) : null;
     return {shares: lot?.shares ?? 0, capacity: lot?.capacity ?? 0, basis};
   },
-  openChart(symbol) { terminal.selectSymbol(symbol); showMarketHome(); },
-  api: brokerApi,
+  openChart: contractChart,
+  api: scannerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
   onInspect() { if (workspace.hidden) showStack('chain'); },
   // Short calls the user holds on a ticker (synced brokerage, or open paper calls): opens the roll tools for them.
@@ -1247,18 +1302,44 @@ function paperChartTrades(ticker) {
 }
 function paperChartStrikes(ticker) {
   // Live has no strike list of its own: it shows the trade opened from the stats drawer.
-  if (paperWorkspace.hidden) return inspectedStrikes?.ticker === ticker ? inspectedStrikes.lines : [];
+  if (inspectedStrikes?.ticker === ticker) return inspectedStrikes.lines;
+  if (paperWorkspace.hidden) return [];
   return paper.snapshot().trades.filter(t => t.ticker === ticker).flatMap(t => [{price: t.strike, title: (t.kind === 'PUT' ? 'CSP ' : 'CC ') + t.strike},
     ...(t.kind === 'PUT' ? [{price: t.strike - t.bid, title: 'BE'}] : [])]);
 }
 const terminal = setupTerminal({
   showMarketHome, chartMove:optionLab.chartMove, chartTrades: paperChartTrades, chartStrikes: paperChartStrikes,
   presets,
+  commands(ticker,live) {
+    const items = [];
+    const add = (label,run,detail=ticker ? 'Ticker' : 'Quick action') => items.push({label,run,detail});
+    if (ticker) {
+      if (live) add('Scan '+ticker+' CCs',()=>{
+        document.getElementById('tab-scanner').click();
+        void csp.run(ticker,null,'CALL');
+      });
+      add('Open '+ticker+' Chart',()=>{terminal.selectSymbol(ticker);showMarketHome();});
+      add(ticker+' Strategy Builder',()=>{terminal.selectSymbol(ticker);openOptionLab('finder');});
+    }
+    if (ticker) return items;
+    if (live) {
+      add('Sync Broker',()=>document.getElementById('sync-broker').click());
+      add('Inspect Open Trade',()=>accountState.shorts.length ? openTradeStats(accountState.shorts[0]) : tradeStats.form());
+    }
+    add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
+    add('Toggle Pricing Target/Bid',()=>{
+      const toggle = [...document.querySelectorAll('.pricing-toggle [aria-pressed="true"]')].find(button=>button.offsetWidth) ?? document.querySelector('.pricing-toggle [aria-pressed="true"]');
+      const key = toggle?.dataset.pricing === 'bid' ? 'target' : 'bid';
+      document.querySelectorAll('.pricing-toggle [data-pricing="'+key+'"]').forEach(button=>button.click());
+    });
+    return items;
+  },
   onOptionLab: () => openOptionLab('chain'),
   onReferencePrice(symbol, price) {
     if (paperWorkspace.hidden) optionLab.updateReference(symbol, price);
   },
   onMode(mode) {
+    inspectedStrikes = null;
     mainContent.dataset.mode = mode;
     if (mode !== 'paper') paperDesk.reset();
     showQuoteSource();
@@ -1283,6 +1364,7 @@ const terminal = setupTerminal({
     }
     if (!paperWorkspace.hidden) paper.setSymbol(symbol);
   },
+  onLeaderboard: openLeaderboard,
   onTab(tab) {
     tab.click();
     tab.focus();
@@ -1308,6 +1390,7 @@ function showMarketHome(){
 }
 // Closed by default; once Paper or Live is open the card is the only thing left in #terminal-home, so hide both.
 function hideMarket(){
+  inspectedStrikes=null;
   const hadFocus=marketCard.contains(document.activeElement);
   marketCard.hidden=true;
   if(sessionGate.hidden)terminalHome.hidden=true;
@@ -1320,6 +1403,9 @@ document.getElementById('watchlist').addEventListener('click',event=>{
   activeTickerClick=event.target.closest('.watch-item')?.getAttribute('aria-pressed')==='true';
 },true);
 document.getElementById('market-hide').addEventListener('click',hideMarket);
+document.addEventListener('pointerdown',event=>{
+  if (marketOpen() && !event.target.closest('#market-card,#watchlist,dialog,.ticker-suggest,.brand') && !document.querySelector('dialog[open]')) hideMarket();
+});
 // The chart (toolbar, canvas, axes, ranges) is interactive: double-click resets axes there, so it never closes the card.
 marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button, .trading-chart'))hideMarket();});
 document.addEventListener('keydown',event=>{
@@ -1349,6 +1435,7 @@ const liveMode = setupLiveMode({
   },
   readHealth: () => brokerApi('health'),
   readPortfolio: () => brokerApi('portfolio'),
+  leaderboardActive: () => location.hash.split('?')[0] === '#paper/leaderboard',
   activate: () => renderSession(''),
   signIn: () => startLogin(true),
   async connect() {
@@ -1360,12 +1447,13 @@ const liveMode = setupLiveMode({
   paper: openPaper,
 });
 const paperSource = document.getElementById('paper-source');
+document.getElementById('watchlist').addEventListener('pinschange',()=>ccAlerts.update());
 const ccAlerts = setupNotificationCenter({
   api: brokerApi,
   context() {
-    const reported = {live: sessionAuthenticated, authorized: sessionAuthenticated};
+    const reported = {live: sessionAuthenticated, authorized: sessionAuthenticated, pins: terminal.pins()};
     if (!paperWorkspace.hidden) return {mode: 'paper', lots: paperLots(paper.snapshot()), ...reported, authorized: sessionAuthenticated && paperSource.value === 'reported'};
-    if (!workspace.hidden) return {mode: 'live', lots: liveLots(syncedAccounts), ...reported};
+    if (!workspace.hidden) return {mode: 'live', lots: accountState.holdings, ...reported};
     return {mode: 'preview', lots: [], ...reported};
   },
   showOpportunities(mode) {

@@ -19,7 +19,7 @@ const REPORT = 'docs/obsidian/research/figr-visual-agent-audit.md', SHOTS = 'dis
 const shotDir = path.posix.join(SHOTS, flags.label.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
 
 // A margin debit, no free 100-share lot, a small second account, and one whose balances the broker has not timed.
-const accounts = account => [account('margin', 'Sample Margin', '****0001', -5250.25, 6100.5, [{kind: 'equity', ticker: 'FIGR', currency: 'USD', quantity: 40, averageCost: 25, marketValue: 1200}]),
+const accounts = account => [account('margin', 'Sample Margin', '****0001', -5250.25, 6100.5, [{kind: 'stock', ticker: 'FIGR', currency: 'USD', quantity: 40, averageCost: 25, marketValue: 1200}]),
   account('cash', 'Sample Cash', '****0002', 12.5, 12.5), {...account('pending', 'Sample Pending', '****0003', 5, 5), account: {id: 'pending', name: 'Sample Pending', number: '****0003', dataFreshness: {balancesAsOf: null, positionsAsOf: null}}}];
 const run = createRun({steps: STEPS, headed, target, shotDir}), {checks, facts, issues, breathe, hud, say, begin, pageText, check, glide, click, shot} = run;
 let page;
@@ -116,7 +116,6 @@ try {
     facts.push(['Scanner', skip]);
     await say(skip);
     await shot('no-match');
-    step += 5;
   } else await inspectMatches();
 
   async function inspectMatches() {

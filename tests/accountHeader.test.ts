@@ -15,9 +15,10 @@ test('header separates open cycles from net premiums on tracked USD cycles close
 });
 
 test('header leaves unavailable ledger values blank instead of fabricating zero premiums', () => {
-  for(const data of [null, {connected:false,cycles:[cycle]}, {connected:true,cycles:[]}]) {
+  for(const data of [null, {connected:false,cycles:[cycle]}]) {
     assert.deepEqual(ledgerKpis(data,now), {active:null,realized:null});
   }
+  assert.deepEqual(ledgerKpis({connected:true,cycles:[]},now), {active:0,realized:0});
   assert.deepEqual(ledgerKpis({connected:true, cycles:[{...closed,netPremium:null}]},now), {active:0,realized:null});
   for (const entry of [{...cycle, currency:'CAD'}, {...cycle, positionsMatch:false}, {...cycle, tracked:false}]) {
     assert.deepEqual(ledgerKpis({connected:true,cycles:[entry]},now), {active:null,realized:null});

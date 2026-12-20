@@ -68,6 +68,15 @@ export async function scanWheelDates(first, load, signal, horizon = 45, continue
 export const IV_RANK_UNAVAILABLE = 'IV Rank unavailable (regime unverified)';
 const MODELED = ['Modeled quote', 'Reported delta'];
 
+// Yahoo lastTradeDate is the last execution, not the timestamp of the quoted market.
+// Only the research comparison uses the snapshot clock. Keep the strict inputs intact.
+export function researchSnapshot(chain) {
+  if (chain.dataSource !== 'delayed' || chain.provider !== 'Yahoo') return chain;
+  const timed = rows => (rows ?? []).map(row => ({...row,quoteAt:null,snapshotTimed:true}));
+  return {...chain,asOf:chain.asOf ?? chain.fetchedAt,retrievedAt:chain.retrievedAt ?? chain.fetchedAt,
+    calls:timed(chain.calls),puts:timed(chain.puts)};
+}
+
 /** Black-Scholes delta, signed by side, for contracts the feed sent without one. A reported delta always wins. */
 function withEstimates(chain, side, now) {
   const key = side === 'PUT' ? 'puts' : 'calls';
@@ -90,7 +99,7 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
   horizon = finderHorizon(horizon);
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
-    return rateContracts(builder ? withEstimates(chain, side, now) : chain, side, now, horizon, builder ? builderLimits(builder) : undefined).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
+    return rateContracts(builder ? withEstimates(researchSnapshot(chain), side, now) : chain, side, now, horizon, builder ? builderLimits(builder) : undefined).map(row => Object.assign(row, {sigma: moveSigma(row, atmIv)}));
   });
   for (const row of rows) {
     if (row.lastClose) row.closeAt ??= row.quoteAt ?? row.asOf;
@@ -135,6 +144,7 @@ export const isLastClose = chain => chain?.dataSource === 'close' || (chain?.mar
  * In the Strategy Builder a delayed feed without option times (Yahoo) is timed by its chain.
  */
 export function closingComparison(chains, side, costBasis, gate = {}) {
+  if (gate.builder) chains = chains.map(researchSnapshot);
   const robinhood = chains[0]?.dataSource === 'close';
   const provider = chains[0]?.provider;
   const times = c => [c.asOf, ...c.calls.map(q => q.quoteAt), ...c.puts.map(q => q.quoteAt)].map(t => Date.parse(t)).filter(Number.isFinite);

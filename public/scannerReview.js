@@ -1,3 +1,5 @@
+import {decisionPanel} from './contractReview.js';
+import {eventGuard} from './eventGuard.js';
 // Contract Details drawer for the Options Scanner: four plain-English cards. It never places or fills anything.
 import {quoteBadge} from './csp.js';
 import {wholeMoney} from './scannerPortfolio.js';
@@ -60,7 +62,7 @@ export function createContractDetails({actions, context}) {
   }
   /** The cards and buttons that depend on the chosen limit. */
   function priced(r) {
-    const {position: p, snapshot, history} = context(r), call = r.kind === 'CALL';
+    const {position: p, snapshot, history, account} = context(r), call = r.kind === 'CALL';
     const profit = card('Your Profit Upfront', [
       ['Credit collected', p.credit === null ? '—' : wholeMoney(p.credit) + (p.count > 1 ? ' (' + p.count + ' × ' + wholeMoney(r.premium) + ')' : '')],
       ['Return', pct(r.actual) + ' this trade' + (r.monthly === null ? '' : ' · ' + r.monthly.toFixed(1) + '% 30-day pace')],
@@ -74,6 +76,7 @@ export function createContractDetails({actions, context}) {
     ...(call && !p.owned ? [node('p', 'Assumes 100 shares at today’s price (' + wholeMoney(r.spot * 100) + ').')] : []),
     ...(history ? [node('p', 'Your past ' + r.ticker + ' puts: ' + history.closed + ' closed, ' + history.wins + ' gains, ' + history.losses + ' losses, ' + money(history.net) + ' net.')] : []),
     ...(snapshot ? [node('small', snapshot)] : []));
+    if (account && r.bid>0 && r.ask>=r.bid) holdings.append(decisionPanel({...r,contracts:p.count},account,r.dte,{basis:p.basis,limit:r.limit ?? r.bid}));
     const footer = node('footer');
     footer.append(...actions(r, () => dialog.close()));
     return [profit, holdings, footer];
@@ -90,9 +93,14 @@ export function createContractDetails({actions, context}) {
     header.append(close, pill, node('h2', contractTitle(r)), node('p', (call ? 'Covered call' : 'Cash-secured put') + ' · ' + dateLabel(r.expiration) + ' · ' + r.dte + (r.dte === 1 ? ' day' : ' days') + ' left'));
 
     // The profit, upside and ticket follow the limit. The takeaway, filters and ranking keep the bid.
-    const negotiator = priceNegotiator({...r, kind: r.kind ?? 'PUT', avgCostBasis: p.basis}, {price: r.limit ?? r.bid, onPrice(price) { picked = true; current = pricedAt(r, price); draw(); }});
+    const negotiator = priceNegotiator({...r,contracts:p.count, kind: r.kind ?? 'PUT', avgCostBasis: p.basis}, {price: r.limit ?? r.bid, onPrice(price) { picked = true; current = pricedAt(r, price); draw(); }});
     let shown = priced(current);
-    function draw() { const next = priced(current); shown.forEach((element, i) => element.replaceWith(next[i])); shown = next; }
+    function draw() {
+      const next = priced(current), details = next[1].querySelector('.impact-stress');
+      if (details) details.open = shown[1].querySelector('.impact-stress')?.open ?? false;
+      shown.forEach((element, i) => element.replaceWith(next[i]));
+      shown = next;
+    }
     const {text, warnings} = takeaway(r, p.basis);
     const simple = card('Simple Takeaway', [], node('p', text, 'scan-takeaway'), ...warnings.map(warning => node('p', warning, 'scan-warning')));
 
@@ -102,7 +110,7 @@ export function createContractDetails({actions, context}) {
     source.title = quote.title;
     const market = card('Market & Liquidity Check', [], badge, node('p', 'Spread ' + (Number.isFinite(r.spread) ? r.spread.toFixed(1) + '%' : '—') + ' · OI ' + number(r.openInterest) + ' · Vol ' + number(r.volume)),
       node('p', 'Bid ' + money(r.bid) + ' · Ask ' + money(r.ask) + (r.iv > 0 ? ' · IV ' + (100 * r.iv).toFixed(0) + '%' : '')),
-      ...(r.earnings ? [node('p', 'Earnings before expiration: ' + r.earnings)] : []), source);
+      eventGuard(r), source);
 
     const [profit, holdings, footer] = shown;
     dialog.replaceChildren(header, negotiator.root, profit, holdings, simple, market, footer);

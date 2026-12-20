@@ -64,7 +64,7 @@ export function negotiate(quote: Quote): Negotiation {
   if (!finite(quote.bid) || !finite(quote.ask) || quote.bid < 0 || quote.ask <= 0) return none('No usable bid and ask, so no limit price can be suggested.');
   const bid = toCents(quote.bid), ask = toCents(quote.ask), width = ask - bid;
   if (width < 0) return none('Crossed quote: the bid is above the ask. Refresh before choosing a price.');
-  if (sell && bid === 0) return none('No bid: nobody is offering to buy this contract, so any credit is a guess.');
+  if (bid === 0) return none('No bid: a two-sided market is required to suggest a limit.');
   const mid = (bid + ask) / 2, tick = tickCents(bid, ask, mid), spread = 100 * width / mid;
   const thin = finite(quote.openInterest) && quote.openInterest < 50 || quote.volume === 0;
   const snap = (value: number, way: keyof typeof round) => toCents(snapPrice(value / 100, bid / 100, ask / 100, way)!);
@@ -73,12 +73,12 @@ export function negotiate(quote: Quote): Negotiation {
   let target: number, start: number, limit: number;
   if (sell) {
     target = snap(bid + width * lean, 'down');
-    limit = roomy ? bid + tick : bid;
-    start = Math.max(target, Math.min(ask - tick, Math.max(target + tick, snap(bid + width * 2 / 3, 'near'))));
+    limit = roomy ? snap(bid + 1, 'up') : bid;
+    start = Math.max(target, Math.min(snap(ask - 1, 'down'), Math.max(snap(target + 1, 'up'), snap(bid + width * 2 / 3, 'near'))));
   } else {
     target = Math.max(tick, snap(ask - width * lean, 'up'));
-    limit = roomy ? ask - tick : ask;
-    start = Math.min(target, Math.max(bid + tick, Math.min(target - tick, snap(ask - width * 2 / 3, 'near'))));
+    limit = roomy ? snap(ask - 1, 'down') : ask;
+    start = Math.min(target, Math.max(snap(bid + 1, 'up'), Math.min(snap(target - 1, 'down'), snap(ask - width * 2 / 3, 'near'))));
   }
   const rung = (key: Rung['key'], label: string, cents: number, note: string): Rung => ({key, label, price: cents / 100, note, odds: fillOdds(cents, bid, ask, side)});
   const rungs = sell ? [rung('start', 'Start / Stretch', start, 'Patient · Lower fill odds'), rung('target', 'Sweet Spot / Target', target, 'Recommended · Best value'),
@@ -89,7 +89,6 @@ export function negotiate(quote: Quote): Negotiation {
   if (spread > VERY_WIDE) warnings.push('Very wide spread (' + spread.toFixed(0) + '% of mid). The midpoint is an estimate, not a price anyone has offered.');
   else if (spread > WIDE) warnings.push('Wide spread (' + spread.toFixed(0) + '% of mid). Use a limit order, and expect a partial walk to the ' + (sell ? 'bid.' : 'ask.'));
   if (thin) warnings.push('Thin trading, so the target leans toward the ' + (sell ? 'bid.' : 'ask.'));
-  if (!sell && bid === 0) warnings.push('No bid: the option may expire worthless, so compare paying to close with waiting.');
   if (width && sell) warnings.push('The full ask (' + usd(ask) + ') is what sellers hope for. Buyers rarely pay it, so a limit there usually sits unfilled.');
   const walk = usd(Math.abs(start - target)), worst = usd(sell ? bid : ask);
   const playbook = !width ? 'Bid and ask match at ' + usd(bid) + ', so there is nothing to negotiate.' :

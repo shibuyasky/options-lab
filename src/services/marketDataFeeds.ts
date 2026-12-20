@@ -1,4 +1,4 @@
-import {DAY_MS, optionDte} from '../market-date.ts';
+import {DAY_MS, marketDate, optionDte} from '../market-date.ts';
 import {yahooFetch} from './yahooSession.ts';
 
 export const QUOTE_TTL = 15_000;
@@ -251,7 +251,7 @@ export function tradierKey(env: NodeJS.ProcessEnv = process.env) {
 type YahooOption = {contractSymbol?: string; strike?: number; bid?: number; ask?: number; lastPrice?: number; volume?: number;
   openInterest?: number; impliedVolatility?: number; contractSize?: string};
 type YahooOptions = {optionChain?: {result?: {expirationDates?: number[];
-  quote?: {regularMarketPrice?: number; regularMarketTime?: number; regularMarketPreviousClose?: number; bid?: number; ask?: number};
+  quote?: {regularMarketPrice?: number; regularMarketTime?: number; regularMarketPreviousClose?: number; earningsTimestampStart?: number; earningsTimestampEnd?: number; bid?: number; ask?: number};
   options?: {expirationDate?: number; calls?: YahooOption[]; puts?: YahooOption[]}[]}[]}};
 const YAHOO_TIMEOUT = 6_000;
 
@@ -391,7 +391,10 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
             multiplier: option.contractSize === 'REGULAR' && sameRoot(root, symbol) ? 100 : null,
             ...prices({bid: option.bid, ask: option.ask, volume: option.volume, open_interest: option.openInterest}, undefined, iv, option.lastPrice)}];
         })));
-      return {answered: Boolean(result), quote, expirations: array(result?.expirationDates).map(isoDate).filter(Boolean), contracts};
+      // Only use a single dated event. Do not pick an arbitrary day from an earnings window.
+      const start=positive(result?.quote?.earningsTimestampStart);
+      const earningsDate=start && start===result?.quote?.earningsTimestampEnd && iso(start*1000) ? marketDate(start*1000) : null;
+      return {answered: Boolean(result), quote, earningsDate, expirations: array(result?.expirationDates).map(isoDate).filter(Boolean), contracts};
     },
     /** Why the last option requests failed, in words a user can act on. */
     feedProblems() {

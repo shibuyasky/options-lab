@@ -76,7 +76,7 @@ export function createPaperLedger(start = 100000) {
       optionPnl += position.mark-position.cost;
     }
     return {stockFills:[...stockFills],spreads:[...spreads],cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
-      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), sweep:dollars(Math.max(0,Math.min(realized,closed)-distributed)),
+      optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), distributed:dollars(distributed), sweep:dollars(Math.max(0,Math.min(realized,closed)-distributed)),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
       holdings, trades, journal:[...journal], market, markMarket, coverLots};
   }
@@ -151,7 +151,16 @@ export function createPaperLedger(start = 100000) {
     cash = after;
     realized += pnl;
     if (next) next.cyclePnl = (old.cyclePnl ?? 0)+pnl;
-    else closed += (old.cyclePnl ?? 0)+pnl;
+    else if (old.kind === 'CALL') {
+      // The cycle is still open: call profit counts as closed only when the covered shares leave.
+      let left = (old.cyclePnl ?? 0)+pnl, shares = units(old);
+      for (const {lot,count} of old.cover) {
+        const part = Math.round(left*count/shares);
+        lot.carry += part;
+        left -= part;
+        shares -= count;
+      }
+    } else closed += (old.cyclePnl ?? 0)+pnl;
     return old.settlement;
   }
 
@@ -184,7 +193,7 @@ export function createPaperLedger(start = 100000) {
       cash += amount;
       if (!lots.some(lot => lot.ticker === t.ticker && lot.remaining)) marks.delete(t.ticker);
       realized += stock + premium;
-      closed += stock + premium;
+      closed += stock + premium + (t.cyclePnl ?? 0);
       Object.assign(event,{type:'Called away',stock:dollars(stock),premium:dollars(premium),pnl:dollars(stock+premium)});
     }
     t.settlement = Object.freeze(event);

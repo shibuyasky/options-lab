@@ -6,6 +6,8 @@ import {sizeContracts} from './paperSizer.js';
 import {allocate,presets} from './profitAllocator.js';
 import {readIvRanks} from './components/wheelRadar.js';
 import {vertical} from './paperLedger.js';
+import {estimatedDelta} from './csp.js';
+import {reviewValues} from './contractReview.js';
 
 const el=id=>document.getElementById('paper-'+id);
 const time=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';
@@ -42,12 +44,13 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     el('chart').disabled=el('buy').disabled=true;
   }
   function go(key,write=true){
+    key=key.split('?')[0];
     if(!tabs.some(t=>t.dataset.paper===key)) key='positions';
     if(page==='trade' && key!=='trade') clear();
     page=key;
     for(const t of tabs) t.setAttribute('aria-pressed',String(t.dataset.paper===key));
     for(const section of pages) section.hidden=section.dataset.desk!==key;
-    if(write) history.replaceState(null,'','#paper/'+key);
+    if(write && location.hash.split('?')[0]!=='#paper/'+key) history.replaceState(null,'','#paper/'+key);
     sessionStorage.setItem('paper-page',key);
     body.scrollTop=0;
     requestAnimationFrame(fit);
@@ -216,7 +219,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       b.dataset.strike=r.strike;
       b.dataset.bid=r.bid;
       b.dataset.cost=cost;
-      records.push({values,open,allowed,cells:[b,amount(r.bid),amount(r.ask),amount(values[3]),r.delta?.toFixed(3)??'—',pct(r.iv*100),pct(monthly),amount(cost),rec,c.dataSource]});
+      records.push({values,open,allowed,cells:[b,amount(r.bid),amount(r.ask),amount(values[3]),r.delta==null?'—':r.delta.toFixed(3)+(estimatedDelta(r)?' est.':''),pct(r.iv*100),pct(monthly),amount(cost),rec,c.dataSource]});
     }
     if(closing){outcome.textContent='Matching contracts unavailable. Refresh the chain.';return}
     const headers=['Strike','Bid','Ask','Mid','Delta','IV','30d yield','Risk / cost','Rec. qty','Source'];
@@ -258,7 +261,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     });
     function update(){
       const q=+count.value,a=paper.snapshot(),call=kind==='CALL',premium=short?r.bid:spread?spread.cost/100:r.ask;
-      const basis=a.holdings.find(h=>h.ticker===c.symbol)?.basis??c.spot;
+      const basis=(short&&call&&Number.isSafeInteger(q)&&q>0?reviewValues({...row,contracts:q},a).basis:null)??a.holdings.find(h=>h.ticker===c.symbol)?.basis??c.spot;
       const be=short&&call?basis-premium:r.strike+(call?1:-1)*premium;
       const profit=spread?(other.strike-r.strike)*100-cost:short?100*(premium+(call?r.strike-basis:0)):call?Infinity:100*(r.strike-premium);
       const loss=short?100*be:cost;

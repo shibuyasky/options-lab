@@ -103,7 +103,7 @@ export async function loadChain({api, mode, symbol, expiration, referenceSpot, s
       !data.expirations?.some(item => item.date === data.expiration)) {
     throw new Error('The market feed returned an incomplete option chain.');
   }
-  const now = Date.parse(data.retrievedAt);
+  const now = Date.parse(data.retrievedAt ?? data.fetchedAt);
   const expirations = data.expirations.map(item => ({...item, days: expiryDays(item.date, now)}));
   const chain = {...data, expirations, days: expirations.find(item => item.date === data.expiration).days};
   return {...chain, expirations: expirations.map(item => item.date === chain.expiration ? {...item, iv: chainIv(chain)} : item)};
