@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="/components/account.css">
 </head>
 <body>
-  <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
+  <dialog id="live-drawer" data-owner-only class="live-drawer" aria-labelledby="live-drawer-heading">
     <div class="drawer-heading"><h2 id="live-drawer-heading">Switch to Live Account</h2><button type="button" id="close-live-drawer" aria-label="Close Live account setup">✕</button></div>
     <p>Connect your brokerage with SnapTrade to load your holdings and balances.</p>
     <dl id="live-checks" class="live-checks" aria-label="Live service status"></dl>
@@ -41,12 +41,12 @@
       <div class="terminal-controls">
         <button type="button" id="open-option-lab" class="button-quiet" aria-label="Option Chain"><span class="lab-nav-full">Option Chain</span><span class="lab-nav-short" aria-hidden="true">Chain</span></button>
         <span id="feed-status" class="feed-status" data-source="simulated" role="status"><i aria-hidden="true"></i><span>Simulated</span></span>
-        <div class="mode-toggle" role="group" aria-label="Account workspace mode">
+        <div class="mode-toggle" data-owner-only role="group" aria-label="Account workspace mode">
           <button type="button" id="mode-paper" aria-pressed="true">Paper</button>
           <button type="button" id="mode-live" aria-pressed="false">Live</button>
         </div>
         <button type="button" id="refresh-toggle" aria-label="Auto-refresh market quotes" aria-pressed="true"><span class="refresh-icon" aria-hidden="true"></span><span>Auto 5s</span></button>
-        <div id="session-controls" class="session-controls" hidden>
+        <div id="session-controls" data-owner-only class="session-controls" hidden>
           <span class="session-role sr-only" aria-label="Session role" id="role"></span>
           <button type="button" id="switch-paper" class="button-quiet">Paper</button>
           <button type="button" id="logout" class="button-quiet">Sign out</button>
@@ -58,10 +58,10 @@
       <div class="account-mode"><span class="eyebrow" id="account-mode">Demo / Practice Balance</span><span id="account-age">Simulated · USD</span></div>
       <dl class="account-summary" aria-label="USD account summary" tabindex="0">
         <div><dt id="net-label">Net liquidity</dt><dd id="account-net">—</dd></div>
-        <div data-account-live hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
+        <div data-account-live data-owner-only hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
         <div><dt id="power-label">Buying power</dt><dd><span id="account-debit" hidden></span><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
-          <div data-account-live hidden><dt title="Tracked USD cycles from the last Wheel Ledger import">Active cycles · Ledger</dt><dd id="account-cycles">—</dd></div>
-        <div data-account-live hidden><dt title="Net option premiums on tracked USD cycles closed in the past 30 days">Realized premium · 30d</dt><dd id="account-premium">—</dd></div>
+          <div data-account-live data-owner-only hidden><dt title="Tracked USD cycles from the last Wheel Ledger import">Active cycles · Ledger</dt><dd id="account-cycles">—</dd></div>
+        <div data-account-live data-owner-only hidden><dt title="Net option premiums on tracked USD cycles closed in the past 30 days">Realized premium · 30d</dt><dd id="account-premium">—</dd></div>
         <div data-account-demo><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
         <div data-account-demo><dt title="Portfolio beta-weighted delta in equivalent SPY shares">β-Weighted Δ</dt><dd id="account-delta">—</dd></div>
         <div data-account-demo><dt>Daily Theta $</dt><dd id="account-theta">—</dd></div>
@@ -84,15 +84,24 @@
   <main id="main-content" tabindex="-1" data-stack="paper">
     <div id="stack-tabs" class="stack-tabs" role="tablist" aria-label="Terminal sections">
       <button type="button" role="tab" id="stack-tab-paper" data-stack="paper" aria-selected="true">Paper Workspace</button>
+      <button type="button" role="tab" id="stack-tab-scanner" data-stack="scanner" aria-controls="stack-scanner" aria-selected="false" tabindex="-1">Options Scanner</button>
+      <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Strategy Builder</button>
       <button type="button" role="tab" id="stack-tab-leaderboard" data-stack="leaderboard" aria-controls="stack-leaderboard" aria-selected="false" tabindex="-1">Leaderboard</button>
-      <button type="button" role="tab" id="stack-tab-finder" data-stack="finder" aria-selected="false" tabindex="-1">Wheel Finder</button>
-      <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Chain &amp; Builder</button>
+      <button type="button" role="tab" id="stack-tab-journal" data-stack="journal" aria-selected="false" tabindex="-1">Trade Journal</button>
     </div>
+    <aside id="welcome" class="welcome" aria-label="Welcome" hidden>
+      <p><strong>Welcome to Options Lab.</strong> Explore delayed market scans and the Weekly Leaderboard, or create a free account to save your paper trades &amp; watchlist.</p>
+      <button type="button" id="welcome-create" class="button-primary">Create Account</button>
+      <button type="button" id="welcome-close" aria-label="Dismiss welcome message">✕</button>
+    </aside>
     <p id="cc-live" class="sr-only" role="status"></p>
+    <section id="stack-scanner" role="tabpanel" aria-labelledby="stack-tab-scanner" hidden>
+      <header class="view-header"><div><h1>Options Scanner</h1><p>Scan up to 10 tickers for covered calls and cash-secured puts. Quotes are delayed.</p></div></header>
+    </section>
     <section id="stack-leaderboard" class="lb" role="tabpanel" aria-labelledby="stack-tab-leaderboard" hidden></section>
     <button id="selected-contract" type="button" hidden></button>
-    <div id="terminal-home" class="terminal-home">
-      <section id="session-gate" class="auth-card" aria-labelledby="auth-heading">
+    <div id="terminal-home" class="terminal-home" hidden>
+      <section id="session-gate" data-owner-only class="auth-card" aria-labelledby="auth-heading">
         <p class="eyebrow">Options workspace</p>
         <h1 id="auth-heading">Find a Wheel contract<span>.</span></h1>
         <form class="wheel-search-entry"><label>Stock ticker <input name="ticker" placeholder="NVDA" type="search" maxlength="15" required></label><button class="button-primary">Find Wheel contracts</button></form>
@@ -115,8 +124,8 @@
     <section id="paper-workspace" class="view" aria-labelledby="paper-heading" hidden>
       <header class="view-header">
         <div><h1 id="paper-heading" tabindex="-1">Paper workspace</h1>
-        <p>Practice with a simulated portfolio. Changes last until you leave this workspace.</p></div>
-        <button type="button" id="leave-paper">Return to live workspace or sign-in</button>
+        <p><span id="paper-saved" role="status">Simulated portfolio. Trades reset when you leave or reload. Create a free account to keep them.</span></p></div>
+        <button type="button" id="leave-paper" data-owner-only>Return to live workspace or sign-in</button>
       </header>
       <div id="paper-summary"></div>
       <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
@@ -173,7 +182,7 @@
       <section data-desk="scanner" id="paper-desk" hidden>
         <div class="desk-actions"><label>Radar source <select id="paper-source"><option value="paper">Practice model</option><option value="reported">Reported quotes · read only</option></select></label>
         <button class="button-primary" id="paper-scan">Scan Watchlist</button></div>
-        <div id="paper-fallback" hidden class="data-card"><p id="paper-reason"></p><button id="paper-login">Sign in for Reported Quotes</button><button id="paper-practice">Switch to Practice Model</button></div>
+        <div id="paper-fallback" hidden class="data-card"><p id="paper-reason"></p><button id="paper-login" data-owner-only>Sign in for Reported Quotes</button><button id="paper-practice">Switch to Practice Model</button></div>
         <p id="paper-notice" role="status"></p><div id="paper-candidates"></div>
       </section>
       <section data-desk="reinvest" id="paper-allocation" class="pd-grid" hidden>
@@ -192,6 +201,10 @@
           <div>
             <p class="eyebrow">Options terminal</p>
             <h1 id="lab-heading" tabindex="-1">Wheel contract finder</h1>
+          </div>
+          <div id="lab-stacks" class="wheel-mode-switch" role="group" aria-label="Strategy Builder pages">
+            <button type="button" id="stack-tab-finder" data-stack="finder">Wheel Picks</button>
+            <button type="button" id="lab-stack-chain" data-stack="chain">Chain &amp; Payoff</button>
           </div>
           <form id="lab-symbol-form" class="lab-symbol-form">
             <label for="lab-symbol" class="sr-only">Underlying ticker</label>
@@ -260,9 +273,9 @@
             <button type="button" role="tab" id="wheel-tab-payoff" data-view="payoff" aria-controls="wheel-compare">Payoff &amp; Compare</button>
           </div>
           <div id="wheel-feed" class="wheel-feed">
-            <span id="wheel-feed-status" role="status">Practice chain · Sign in for brokerage quotes</span>
-            <button type="button" id="wheel-access">Sign in for quotes</button>
-            <select id="wheel-holdings" hidden aria-label="Scan a synced holding"></select>
+            <span id="wheel-feed-status" role="status">Practice chain</span>
+            <button type="button" id="wheel-access" data-owner-only>Sign in for quotes</button>
+            <select id="wheel-holdings" data-owner-only hidden aria-label="Scan a synced holding"></select>
           </div>
         </div>
         <div id="wheel-view" class="wheel-view">
@@ -322,7 +335,7 @@
         <div class="lab-ticket-body"></div>
       </section>
     </div>
-    <div id="workspace" class="workspace" hidden>
+    <div id="workspace" data-owner-only class="workspace" hidden>
       <aside class="workspace-sidebar" aria-label="Workspace navigation">
         <p class="eyebrow">Workspace</p>
         <div class="workspace-tabs" role="tablist" aria-label="Workspace tools" aria-orientation="vertical">

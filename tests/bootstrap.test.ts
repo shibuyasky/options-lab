@@ -66,13 +66,16 @@ test('a PostgreSQL connection failure still serves HTTP 200 demo bootstrap and h
   const address = server.address();
   assert.ok(address && typeof address !== 'string');
   const base = `http://127.0.0.1:${address.port}/api/`;
+  const signedIn = await fetch(base + 'auth/session', {headers: {Cookie: 'ol-user=' + 'a'.repeat(43)}});
+  assert.equal(signedIn.status, 503, 'an unreadable account is never treated as the owner');
+  assert.doesNotMatch(await signedIn.text(), /private-test-value|postgresql:/);
   const session = await fetch(base + 'auth/session', {headers: {Cookie: '__Host-ol=' + 'a'.repeat(43)}});
   assert.equal(session.status, 200);
   const body = await session.json();
   assert.equal(body.mode, 'demo');
   assert.equal(body.authenticated, false);
   assert.equal(body.user, null);
-  assert.equal(body.workspace.state, 'unavailable');
+  assert.equal(body.workspace.state, 'signed-out');
   const health = await fetch(base + 'health');
   assert.equal(health.status, 200);
   const details = await health.json();

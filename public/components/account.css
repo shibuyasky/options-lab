@@ -4,7 +4,7 @@ body[data-account] #logout {display:none}
 .user-pill {display:flex;align-items:center;gap:.4rem;min-width:0;max-width:17rem;padding:.3rem .65rem;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12px;white-space:nowrap}
 .user-pill strong,.user-handle {overflow:hidden;text-overflow:ellipsis}
 .user-handle {color:var(--muted)}
-.owner-badge {padding:.1rem .4rem;border:1px solid #287d6c;border-radius:999px;background:#113931;color:var(--mint);font-size:11px;font-weight:600}
+.owner-badge {padding:.1rem .4rem;border:1px solid #287d6c;border-radius:999px;background:#113931;color:var(--mint);font-size:12px;font-weight:600}
 
 .auth-modal {width:min(calc(100% - 1.5rem),25rem);max-height:calc(100dvh - 1.5rem);overflow-y:auto}
 .auth-modal form:not([hidden]) {display:grid;gap:.75rem}
@@ -22,6 +22,14 @@ body[data-account] #logout {display:none}
 .field-error:empty, .auth-modal .feedback:empty {display:none}
 .auth-modal [aria-invalid=true] {border-color:#e46a6a}
 
+/* Until the server confirms the owner, nothing of Live shows. For everyone else app.js then removes these elements. */
+body:not([data-account=owner]) [data-owner-only] {display:none!important}
+#stack-scanner .scan-owned {display:none}
+#lab-stacks [aria-pressed=true] {color:var(--mint);background:var(--nav-active);border-color:#295452}
+#stack-scanner {width:100%;max-width:1520px;margin-inline:auto;padding:12px 24px 24px}
+.welcome:not([hidden]) {display:flex;align-items:center;gap:.75rem;margin:.6rem var(--space) 0;padding:.6rem .8rem;border:1px solid #295452;border-radius:.6rem;background:var(--nav-active);font-size:13px}
+.welcome p {flex:1;margin:0}
+.welcome button {flex:0 0 auto;min-height:2.2rem;font-size:12px;white-space:nowrap}
 main[data-mode=live] #stack-admin {display:none}
 #stack-admin {width:100%;max-width:1520px;margin-inline:auto;padding:12px 24px 24px}
 .owner-admin:not([hidden]) {display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
@@ -50,7 +58,7 @@ main[data-mode=live] #stack-admin {display:none}
   .masthead > .command-trigger :is(span,kbd) {display:none}
 }
 @media (max-width: 900px) {
-  #stack-admin {padding-inline:12px}
+  #stack-admin, #stack-scanner {padding-inline:12px}
   .masthead {flex-wrap:wrap}
   .account-controls:not([hidden]) {order:1}
   .masthead > .command-trigger, .masthead > .cc-bell {order:2}
@@ -68,8 +76,12 @@ main[data-mode=live] #stack-admin {display:none}
 }
 @media (max-width: 515px) {
   .account-controls button {min-height:2.2rem;padding-inline:.45rem}
-  .user-pill {max-width:8.2rem;padding-inline:.5rem}
+  .user-pill {max-width:9rem;padding-inline:.5rem}
   body[data-account] .brand > span:last-child {display:none}
-  .stack-tabs:has(#stack-tab-admin) {gap:.15rem;padding-inline:.3rem}
-  .stack-tabs:has(#stack-tab-admin) [role=tab] {font-size:11px;padding-inline:.1rem}
+  .stack-tabs {gap:.15rem;padding-inline:.3rem}
+  .stack-tabs [role=tab] {padding-inline:.1rem}
+  .stack-tabs:has(#stack-tab-admin) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .welcome:not([hidden]) {flex-wrap:wrap;margin-inline:.6rem}
+  .welcome p {flex:1 0 100%}
+  .welcome #welcome-create {flex:1}
 }

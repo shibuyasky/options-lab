@@ -70,7 +70,7 @@ export function createContractDetails({actions, context}) {
 
     const held = p.shares ? number(p.shares) + ' shares' + (p.basis > 0 ? ' · Avg ' + money(p.basis) : '') : '0 shares held';
     const holdings = card('Your Holdings & Total Upside', [['You own', held],
-      [call ? 'Calls you can sell' : 'Puts your cash covers', p.contracts === null ? 'Sync an account' : String(p.contracts)],
+      [call ? 'Calls you can sell' : 'Puts your cash covers', p.contracts === null ? 'Unknown' : String(p.contracts)],
       ...(call ? [['Max total profit if called away', p.maxProfit === null ? '—' : wholeMoney(p.maxProfit)]] :
         [['Max total profit', p.credit === null ? '—' : wholeMoney(p.credit)], ['Cash needed per contract', wholeMoney(r.collateral)]])],
     ...(call && !p.owned ? [node('p', 'Assumes 100 shares at today’s price (' + wholeMoney(r.spot * 100) + ').')] : []),

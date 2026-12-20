@@ -62,17 +62,19 @@ export async function assertPaper(page) {
   // Launched, not necessarily the visible tab: the paper stack splits into Paper / Finder / Chain tabs.
   if (new URL(page.url()).origin !== preview || await page.locator('#paper-workspace').evaluate(el => el.hidden) ||
       await page.locator('#workspace').isVisible() ||
-      await page.locator('#mode-paper').getAttribute('aria-pressed') !== 'true' ||
-      await page.locator('#mode-live').getAttribute('aria-pressed') === 'true' ||
+      // Only the owner has the Paper | Live switch. A visitor's page must not contain it.
+      await page.evaluate(() => document.body.dataset.account === 'owner' ? document.querySelector('#mode-paper')?.getAttribute('aria-pressed') !== 'true' ||
+        document.querySelector('#mode-live')?.getAttribute('aria-pressed') === 'true' : Boolean(document.querySelector('[data-owner-only]'))) ||
       !/Demo \/ Practice Balance/i.test(await page.locator('#account-mode').innerText())) {
     throw new Error('Paper-only boundary lost');
   }
 }
 
-/** Switch the signed-out stack tab (paper | finder | chain) when the tab bar is shown. */
+/** Switch the front page (paper | finder | chain) when the tab bar is shown. Finder and chain are the two pages of Strategy Builder. */
 export async function tab(page, name) {
-  const button = page.locator('#stack-tab-' + name);
+  const button = page.locator('#stack-tab-' + (name === 'paper' ? 'paper' : 'chain'));
   if (await button.isVisible() && await button.getAttribute('aria-selected') !== 'true') await button.click();
+  if (name !== 'paper') await page.locator('#lab-stacks [data-stack=' + name + ']').click();
 }
 
 export async function paperCash(page) {

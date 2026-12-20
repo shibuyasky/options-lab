@@ -232,7 +232,7 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
     const quiet = result.notes.filter(s => !s.verdict && !snoozed.has(s.ticker) && (s.capacity || s.watch));
     const empty = failed ? 'Could not check quotes. The next check runs automatically.'
       : checkedAt ? 'No covered call signal right now.' : context().lots.length || settings.watch.length
-        ? 'Checking today’s quotes…' : 'Buy or sync 100 shares, or add a ticker in the bell.';
+        ? 'Checking today’s quotes…' : 'Own 100 shares, or add a ticker in the bell.';
     if (workspace) {
       const head = node('div', undefined, 'cc-heading');
       head.append(node('h2', 'Covered Call Opportunities · Today'), button('CC Watchlist', openPanel, 'button-quiet'));
@@ -394,7 +394,7 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
   async function readChannels() {
     channels.replaceChildren();
     if (!context().live) {
-      channels.append(node('li', 'Sign in to see email, phone and webhook status.'));
+      channels.append(node('li', 'Email, phone and webhook alerts belong to the Live workspace.'));
       return;
     }
     try {
@@ -419,7 +419,7 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
         const {data} = await api('alerts/test', 'POST');
         for (const [key, label] of Object.entries(channelNames)) parts.push(label + ': ' + outcomes[data.channels[key]]);
       } catch (error) { parts.push(error.message); }
-    } else parts.push('Sign in to test email, phone and webhook delivery.');
+    }
     tested.textContent = parts.join(' · ');
     test.disabled = false;
   }

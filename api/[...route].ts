@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {appOrigins} from '../src/services/robinhoodSession.ts';
 import {marketQuotes,connectBroker,credentials,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
-import {marketDataEngine} from '../src/services/marketDataEngine.ts';
+import {marketDataEngine,publicMarketEngine} from '../src/services/marketDataEngine.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import {brokers} from '../src/services/brokers.ts';
 import {strategies} from '../src/services/strategies.ts';
@@ -24,8 +24,8 @@ import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
-import {AccountError,listAccounts,manageAccount,readAccount,register,SESSION_DAYS,signIn,signOut} from '../src/services/userAuthStore.ts';
-import {accountNameLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
+import {AccountError,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
+import {accountNameLimiter,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -55,6 +55,22 @@ const accountCookie = () => process.env.VERCEL ? '__Host-ol-user' : 'ol-user';
 const accountFlags = () => 'Path=/; HttpOnly; SameSite=Lax' + (process.env.VERCEL ? '; Secure' : '');
 const services = new Map([['brokers',brokers],['strategies',strategies],['portfolio',portfolio],
   ['journal',journal],['opportunities',opportunities],['orders',orders]]);
+
+// Ticker lookups and delayed chains hold nobody's data, so signed-out visitors and members may read them.
+const openMarket = new Set(['market/chain','market/overview','market/screener','market/symbols']);
+type Brokerage = Parameters<typeof marketDataEngine.overview>[1];
+async function marketRoute(engine: typeof marketDataEngine, path: string, params: URLSearchParams, brokerage?: Brokerage): Promise<[number, object]> {
+ const includeClosed = params.get('includeClosed')==='true';
+ if(path==='market/overview')return [200,await engine.overview(params.get('symbols'),brokerage,includeClosed)];
+ if(path==='market/screener')return [200,await engine.screener(params.get('rank'),params.get('maxPrice'))];
+ if(path==='market/symbols')return [200,await engine.symbols(params.get('q'),params.get('mode')==='typeahead')];
+ const chain=await engine.chain(params.get('symbol'),params.get('expiration'),includeClosed);
+ if(params.get('marketOnly')==='true' && chain.dataSource==='simulated'){
+  const {code,message}=(chain as {unavailable?:{code:string;message:string}}).unavailable ?? {code:'market_feed_unavailable',message:'Option quotes are temporarily unavailable. Try again shortly.'};
+  return [code==='market_feed_unavailable'?503:404,{error:message,code}];
+ }
+ return [200,chain];
+}
 
 const adminRefreshLimit=createTenantLimiter({max:2,windowMs:300_000,scope:'leaderboard-refresh'});
 async function refreshResult(){
@@ -197,9 +213,18 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    await manageAccount(account, adminUserId!, status);
    return send(200,{ok:true});
   }
-  const member = account?.role === 'member';
+  if (path === 'account/state') {
+   if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
+   await tenantLimit(account.id);
+   if (!schema) return send(200,await readState(account.id));
+   const {revision, ...data} = await readApiBody(req, route, schema);
+   return send(200,{revision:await writeState(account.id, data, revision as number)});
+  }
+  // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
+  const owner = account?.role === 'owner';
+  const ownerOnly = () => account ? send(403,{error:'Owner access required',code:'owner_required'}) : send(401,{error:'Authentication required',code:'authentication_required'});
   if (path === 'auth/session' && schema) {
-   if (member) return send(403,{error:'Live brokerage is available to the owner account only.',code:'owner_required'});
+   if (!owner) return ownerOnly();
    await readApiBody(req, route, schema);
    const config = authConfig();
    if (!config) return send(503,{error:'Sign-in is unavailable on this deployment.',code:'auth_unconfigured'}, 'auth_unconfigured');
@@ -220,10 +245,15 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
 
   if (path === 'auth/session' && method === 'GET') {
-   const session = await bootstrap(member ? '' : cookie, url.searchParams.get('mode') === 'demo');
-   return send(200, member ? {...session,liveBlocked:true,capabilities:{...session.capabilities,signIn:false}} : session);
+   const session = await bootstrap(owner ? cookie : '', url.searchParams.get('mode') === 'demo');
+   return send(200, owner ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
   }
-  const u = member ? null : await identity(cookie);
+  const u = owner ? await identity(cookie) : null;
+  if (!u && openMarket.has(path) && !usesAlpaca()) {
+   await publicTapeLimit(req.headers, publicMarketLimiter);
+   return send(...await marketRoute(publicMarketEngine, path, url.searchParams));
+  }
+  if (!owner) return ownerOnly();
   if (!u || !canRead(u.role)) return send(401,{error:'Authentication required',code:'authentication_required'});
   rateLimitStore = await tenantLimit(u.id);
   if (route==='leaderboard/refresh') {
@@ -344,22 +374,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     load:async (symbols:string[],signal:AbortSignal)=>
      (await tenant(sessionHash,c=>marketQuotes(c,u.id,symbols.join(','),undefined,signal))).quotes,
    } : undefined;
-   return send(200,await marketDataEngine.overview(url.searchParams.get('symbols'),brokerage,url.searchParams.get('includeClosed')==='true'));
+   return send(...await marketRoute(marketDataEngine,path,url.searchParams,brokerage));
   }
-  if(path==='market/screener'&&method==='GET'){
-   return send(200,await marketDataEngine.screener(url.searchParams.get('rank'),url.searchParams.get('maxPrice')));
-  }
-  if(path==='market/symbols'&&method==='GET'){
-   return send(200,await marketDataEngine.symbols(url.searchParams.get('q'),url.searchParams.get('mode')==='typeahead'));
-  }
-  if(path==='market/chain'){
-   const chain=await marketDataEngine.chain(url.searchParams.get('symbol'),url.searchParams.get('expiration'),url.searchParams.get('includeClosed')==='true');
-   if(url.searchParams.get('marketOnly')==='true' && chain.dataSource==='simulated'){
-    const {code,message}=(chain as {unavailable?:{code:string;message:string}}).unavailable ?? {code:'market_feed_unavailable',message:'Option quotes are temporarily unavailable. Try again shortly.'};
-    return send(code==='market_feed_unavailable'?503:404,{error:message,code});
-   }
-   return send(200,chain);
-  }
+  if(openMarket.has(path))return send(...await marketRoute(marketDataEngine,path,url.searchParams));
   if(path.startsWith('market/options/')&&method==='GET'){
    const symbol=path.slice('market/options/'.length).toUpperCase();
    const params=url.searchParams;

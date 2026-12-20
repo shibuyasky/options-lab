@@ -19,8 +19,9 @@ console.info = console.warn = () => {}; // The router logs one line per request.
 const root = path.resolve('public'), types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.json': 'application/json'};
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost'), json = body => res.writeHead(200, {'Content-Type': 'application/json'}).end(JSON.stringify(body));
-  if (/^\/api\/(auth|admin|portfolio|brokers|wheel|journal)\b/.test(url.pathname)) return handler(req, res);
+  if (/^\/api\/(auth|account|admin|portfolio|brokers|wheel|journal)\b/.test(url.pathname)) return handler(req, res);
   if (url.pathname === '/api/leaderboard') return json(pageFrom(sampleSnapshots(), url.searchParams));
+  if (url.pathname === '/api/leaderboard/weeks') return json(pageFrom(sampleSnapshots(), url.searchParams).availableWeeks);
   if (url.pathname === '/api/health') return json({core: {live: false}, checks: {}});
   if (url.pathname.startsWith('/api/market/')) return json({dataSource: 'delayed', bars: [], quotes: (url.searchParams.get('symbols') ?? '').split(',').filter(Boolean)
     .map(symbol => ({symbol, dataSource: 'delayed', price: 55, pctChange: 1, sparkline: [54, 55], asOf: new Date().toISOString(), provider: 'QA fixture'}))});
@@ -44,8 +45,8 @@ async function run(width, height, username) {
   const page = await browser.newPage({viewport: {width, height}});
   page.setDefaultTimeout(8000);
   const errors = [], at = width + 'px ';
-  page.on('pageerror', error => errors.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.stack));
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text() + (message.text().includes('403') ? '' : ' ' + message.location().url)); });
   const status = async route => (await page.request.get(origin + '/api/' + route)).status();
   const layout = async where => {
     check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), at + where + ': no sideways scroll');
@@ -69,7 +70,46 @@ async function run(width, height, username) {
   const everySize = async where => { for (const size of sizes) { await page.setViewportSize({width: size, height}); await layout(where + '-' + size); } };
   await page.goto(origin + '/');
   await page.locator('#account-create').waitFor();
+  const tabNames = ['Paper Workspace', 'Options Scanner', 'Strategy Builder', 'Leaderboard', 'Trade Journal'];
+  // Nothing of the owner's Live workspace may be in the page, not even hidden.
+  const visitorPage = async who => {
+    await page.waitForFunction(() => !document.querySelector('[data-owner-only]'));
+    check(await page.locator('#workspace, .mode-toggle, #live-drawer, #login, #session-controls, [id*=admin]').count() === 0, at + who + ': no Live or owner elements');
+    assert.deepEqual((await page.locator('#stack-tabs [role=tab]:visible').allInnerTexts()).map(text => text.trim()), tabNames);
+    if (who === 'visitor') check(await page.locator('#account-net').innerText() === '$100,000.00', at + 'the only balance is the practice one');
+    assert.deepEqual((await page.locator('body').innerText()).split('\n').filter(line => /Sign in for|Robinhood|Margin Debit|Sync a/i.test(line)), [], at + who + ': no brokerage prompts');
+  };
+  const everyTab = async who => {
+    for (const [id, shown] of [['scanner', '#stack-scanner .scan-workspace'], ['chain', '#option-lab-home'], ['leaderboard', '#stack-leaderboard table'], ['journal', '#paper-journal'], ['paper', '#paper-positions, [data-desk=positions]']]) {
+      await page.click('#stack-tab-' + id);
+      await page.locator(shown).first().waitFor();
+      check(await page.locator('#stack-tab-' + id).getAttribute('aria-selected') === 'true', at + who + ' ' + id + ' is highlighted');
+      if (id === 'journal') check(await page.evaluate(() => { const {top} = document.querySelector('#paper-journal').getBoundingClientRect(); return top >= 0 && (top < innerHeight / 2 || top < innerHeight && scrollY + innerHeight >= document.documentElement.scrollHeight - 1); }), at + who + ': Trade Journal opens at the journal');
+      await layout(who + '-tab-' + id);
+    }
+  };
+  await visitorPage('visitor');
+  check(/create a free account/i.test(await page.locator('#welcome').innerText()), at + 'the welcome banner invites a new visitor');
   await everySize('signed-out');
+  await everyTab('visitor');
+  await page.click('#welcome-create');
+  check(await page.locator('#auth-register').isVisible(), at + 'the banner opens Create Account');
+  await page.keyboard.press('Escape');
+  await page.click('#welcome-close');
+  await page.reload();
+  await page.locator('#account-create').waitFor();
+  check(await page.locator('#welcome').isHidden(), at + 'a dismissed banner stays away');
+  await page.evaluate(() => document.querySelector('.watch-item').click());
+  await page.waitForRequest(request => request.url().includes('/api/market/chart'), {timeout: 5000}).catch(() => {});
+  check(await page.evaluate(() => performance.getEntriesByType('resource').some(entry => entry.name.includes('/api/market/chart'))), at + 'the price chart loads for a visitor');
+  await page.click('[data-paper=trade]');
+  await page.fill('#paper-symbol', 'AAPL');
+  await page.press('#paper-symbol', 'Enter');
+  await page.locator('#paper-buy:enabled').waitFor();
+  await page.getByRole('button', {name: 'Buy shares', exact: true}).click();
+  const cash = () => page.locator('#paper-summary').getAttribute('data-cash');
+  await page.waitForFunction(() => document.querySelector('#paper-summary').dataset.cash === '$94,500.00');
+  const spent = await cash();
   await page.click('#account-create');
   await page.click('#auth-register [type=submit]');
   check(await page.locator('#auth-register .field-error:visible').count() === 3, at + 'empty form explains each field');
@@ -86,20 +126,31 @@ async function run(width, height, username) {
   check((await pill.innerText()).includes('Bruce') && !(await pill.innerText()).includes('OWNER'), at + 'header shows Bruce as a member');
   check(await page.locator('[id*=admin]').count() === 0 && !(await page.content()).includes('Users (Owner)'), at + 'no owner elements in the page');
   check(await status('admin/users') === 403, at + 'the user list refuses Bruce');
-  for (const route of ['portfolio', 'portfolio/telemetry', 'brokers', 'wheel', 'journal']) check(await status(route) === 401, at + route + ' is closed to Bruce');
+  for (const route of ['portfolio', 'portfolio/telemetry', 'brokers', 'wheel', 'journal']) check(await status(route) === 403, at + route + ' is closed to Bruce');
   await page.evaluate(() => { location.hash = '#admin-users'; });
-  await page.waitForFunction(() => location.hash === '#paper');
-  await page.click('#mode-live');
-  await page.locator('#live-drawer').waitFor();
-  check(/owner account only/.test(await page.locator('#live-setup-status').innerText()) && !await page.locator('#live-connect').isVisible(), at + 'Live explains itself to a member');
-  await page.click('#close-live-drawer');
+  await page.waitForFunction(() => location.hash.startsWith('#paper'));
+  await visitorPage('member');
+  check(await cash() === spent, at + 'trades made before signing up move into the account');
+  await page.goto(origin + '/?reload=1');
+  await pill.waitFor();
+  await page.waitForFunction(cash => document.querySelector('#paper-summary').dataset.cash === cash, spent);
+  check(await page.locator('#paper-saved').isVisible() && /saved to your account/i.test(await page.locator('#paper-saved').innerText()), at + 'Paper says trades are saved');
+  await everyTab('member');
   await page.evaluate(() => { document.querySelector('#manage-watch').click(); });
   await page.fill('#watch-ticker', 'ZZZ');
   await page.evaluate(() => document.querySelector('#watch-edit').requestSubmit());
   const stored = await page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('options-watch')));
   check(!stored.includes('options-watch'), at + 'a member never writes the shared watchlist');
-  await page.keyboard.press('Escape');
+  await page.evaluate(() => document.querySelector('#watch-manager').close()); // Escape may only close the suggestions.
   await everySize('member');
+  await signOut();
+  check(await cash() === '$100,000.00', at + 'the next visitor starts with an empty Paper account');
+  await page.click('#account-signin');
+  await fill('login', {identifier: username, password});
+  await page.click('#auth-login [type=submit]');
+  await pill.waitFor();
+  await page.waitForFunction(cash => document.querySelector('#paper-summary').dataset.cash === cash, spent);
+  check(await page.evaluate(() => [...document.querySelectorAll('.watch-item')].some(item => item.textContent.includes('ZZZ'))), at + 'trades and watchlist return after signing in again');
   await signOut();
 
   if (username === 'bruce') {
@@ -116,6 +167,9 @@ async function run(width, height, username) {
     await page.click('#auth-login [type=submit]');
   }
   await page.locator('.owner-badge').waitFor();
+  check(await page.locator('#mode-live').isVisible(), at + 'the owner keeps the Live switch');
+  await page.waitForFunction(() => document.querySelector('#paper-summary').dataset.cash === '$100,000.00' || document.querySelector('#paper-workspace').hidden);
+  await page.locator('#launch-paper:visible').click({timeout: 2000}).catch(() => {}); // The owner may land on the Live sign-in page.
   await page.click('#stack-tab-admin');
   const row = page.locator('#stack-admin tbody tr', {hasText: '@' + username}).first();
   await row.waitFor();
@@ -138,7 +192,7 @@ async function run(width, height, username) {
     '/api/portfolio': {connected: false, accounts: []}, '/api/wheel': {data: {connected: false, cycles: [], premiumHistory: [], premiumTotals: []}}};
   await page.route('**/api/**', route => {
     const name = new URL(route.request().url()).pathname;
-    return /^\/api\/(auth\/me|admin|market|leaderboard)/.test(name) ? route.continue() : route.fulfill({json: live[name] ?? {data: []}});
+    return /^\/api\/(auth\/me|account|admin|market|leaderboard)/.test(name) ? route.continue() : route.fulfill({json: live[name] ?? {data: []}});
   });
   await page.goto(origin + '/?live=1');
   await page.locator('#tab-admin').click();
@@ -161,7 +215,7 @@ try {
   await run(390, 844, 'bruce.m');
   console.log('Accounts', checks, 'checks 0 errors');
 } catch (error) {
-  console.error('Accounts FAILED after', checks, 'checks:', error.message);
+  console.error('Accounts FAILED after', checks, 'checks:', error.stack);
   process.exitCode = 1;
 } finally {
   await browser.close();

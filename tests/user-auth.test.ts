@@ -78,14 +78,31 @@ test('accounts: sign-up, owner gate, member isolation and disabling', async t =>
   assert.deepEqual(list.data.stats, {totalUsers: 2, activeUsers: 2, membersCount: 1, ownersCount: 1, newLast7Days: 2, activeLast24Hours: 2});
   assert.deepEqual(list.data.users.map((u: {username: string; loginCount: number; activeSessions: number}) => [u.username, u.loginCount, u.activeSessions]), [['bruce', 1, 1]]);
 
-  // Someone else's live cookie in the same browser: without a member account it reaches the (absent) session database, with one it is ignored.
+  // An Auth0 cookie left in the browser opens nothing for a visitor or a member. The owner's own request goes on to the (absent) session database.
   const live = '__Host-ol=' + token();
-  for (const path of ['portfolio', 'brokers', 'wheel', 'journal']) {
-    if (!audit) assert.equal((await call(path, {cookie: live})).status, 503);
-    assert.equal((await call(path, {cookie: live + '; ' + bruce.cookie})).status, 401, path + ' stays closed to members');
+  for (const path of ['portfolio', 'portfolio/telemetry', 'brokers', 'brokers/accounts', 'wheel', 'journal', 'alerts', 'alerts/status', 'trades/proposals', 'orders/list',
+    'opportunities/list', 'strategies', 'market/quotes', 'market/options/SPY', 'market/option-quotes', 'quotes/robinhood/status', 'risk/status']) {
+    const visitor = await call(path, {cookie: live}), member = await call(path, {cookie: live + '; ' + bruce.cookie});
+    assert.deepEqual([visitor.status, visitor.data.code], [401, 'authentication_required'], path + ' stays closed to visitors');
+    assert.deepEqual([member.status, member.data.code], [403, 'owner_required'], path + ' stays closed to members');
+    if (!audit) assert.equal((await call(path, {cookie: live + '; ' + owner.cookie})).status, 503);
   }
+  for (const cookie of ['', bruce.cookie]) assert.equal((await call('market/screener?rank=wrong', {cookie})).status, 400, 'market data needs no account');
+
+  // Saved Paper trades and watchlists belong to one account.
+  const put = (cookie: string, body: object) => call('account/state', {method: 'PUT', cookie, body});
+  assert.equal((await call('account/state', {cookie: live})).status, 401);
+  assert.equal((await put('', {revision: 0})).status, 401);
+  assert.deepEqual((await call('account/state', {cookie: bruce.cookie})).data, {revision: 0});
+  const trades = {watchlist: ['SPY', 'AMD'], paper: {cash: 123}};
+  assert.deepEqual((await put(bruce.cookie, {...trades, revision: 0, userId: owner.data.user.id})).status, 400, 'a client cannot name the account');
+  assert.deepEqual((await put(bruce.cookie, {...trades, revision: 0})).data, {revision: 1});
+  assert.deepEqual((await put(bruce.cookie, {...trades, revision: 0})).status, 409, 'an old tab cannot overwrite newer trades');
+  assert.deepEqual((await put(bruce.cookie, {...trades, revision: 1})).data, {revision: 2});
+  assert.deepEqual((await call('account/state', {cookie: bruce.cookie})).data, {...trades, revision: 2});
+  assert.deepEqual((await call('account/state', {cookie: owner.cookie})).data, {revision: 0}, 'another account sees its own');
   const session = (await call('auth/session', {cookie: live + '; ' + bruce.cookie})).data;
-  assert.deepEqual([session.authenticated, session.liveBlocked, session.capabilities.signIn], [false, true, false]);
+  assert.deepEqual([session.authenticated, session.capabilities.signIn], [false, false]);
   assert.equal((await call('auth/session', {method: 'POST', cookie: bruce.cookie})).status, 403);
 
   assert.equal((await post('auth/login', {identifier: 'bruce', password: 'wrong-password'})).status, 401);

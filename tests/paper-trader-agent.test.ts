@@ -56,8 +56,9 @@ test('rounding, modeled or old quotes, wrong kind and invalid DTE cannot authori
   assert.equal(result.target,1);
 });
 
-test('signed-out ticker entry and typeahead skip the protected symbol API',async t=>{
+test('ticker entry works without an account, and from the static directory when search is down',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async(url:string)=>{
+    if(url.startsWith('/api/market/symbols?'))return new Response('{}',{status:503});
     if(url!=='/symbols.json')throw Error('Unexpected network call');
     return new Response(JSON.stringify([['NVDA','NVIDIA Corporation'],['OSCR','Oscar Health Inc.']]));
   });
@@ -66,9 +67,9 @@ test('signed-out ticker entry and typeahead skip the protected symbol API',async
   try{
     assert.equal(await lookupSymbols('NV',undefined,{typeahead:true}),null);
     assert.equal((await resolveTicker('nvda')).symbol,'NVDA');
-    // A company name still resolves signed out, from the static directory.
+    // A company name still resolves from the static directory.
     assert.deepEqual(await resolveTicker('oscar'),{symbol:'OSCR',name:'Oscar Health Inc.',corrected:true});
-    assert.ok(fetch.mock.calls.every(call=>call.arguments[0]==='/symbols.json'),'only the public directory is fetched');
+    assert.ok(fetch.mock.calls.some(call=>String(call.arguments[0]).startsWith('/api/market/symbols?')),'search needs no sign-in');
   }finally{
     if(old)Object.defineProperty(globalThis,'document',old);
     else Reflect.deleteProperty(globalThis,'document');

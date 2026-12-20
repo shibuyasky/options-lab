@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import pg from 'pg';
 import handler from '../api/[...route].ts';
 import {hash,token} from '../src/security.ts';
+import {OWNER, ownerCookies, ownerRow, readsAccount} from './ownerAccount.ts';
 
 test('session and logout routes handle absent cookies, authenticated users, and unavailable dependencies', async t => {
   const env = [
@@ -14,10 +15,11 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     'SNAPTRADE_CLIENT_ID', 'SNAPTRADE_CONSUMER_KEY', 'OIDC_ISSUER', 'OIDC_AUDIENCE',
     'OIDC_CLIENT_ID', 'OIDC_JWKS_URL', 'OIDC_TOKEN_TYP', 'RATE_LIMIT_HMAC_KEY',
     'AUTH_GLOBAL_LIMIT_PER_MINUTE', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN', 'VERCEL',
-    'DATABASE_URL', 'OPTION_CHAIN_API_KEY',
+    'DATABASE_URL', 'OPTION_CHAIN_API_KEY', 'OWNER_USERNAMES',
   ];
   const previous = env.map(key => [key, process.env[key]] as const);
   for (const key of env) delete process.env[key];
+  process.env.OWNER_USERNAMES = OWNER;
   t.after(() => {
     for (const [key, value] of previous) {
       if (value === undefined) delete process.env[key];
@@ -43,6 +45,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
       stored = false;
       return {rows: []};
     }
+    if (readsAccount(sql)) return {rows: [ownerRow]};
     assert.match(sql, /auth_api\.read_session/);
     return {rows: stored && sessionHash === hash(session) ? [user] : []};
   });
@@ -57,7 +60,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   const call = (path = 'auth/session', options?: RequestInit) =>
     fetchLocal(`http://127.0.0.1:${address.port}/api/${path}`, options);
   function getSession(value: string) {
-    return call('auth/session', {headers: {Cookie: `theme=light; __Host-ol=${value}`}});
+    return call('auth/session', {headers: {Cookie: `theme=light; ${ownerCookies}; __Host-ol=${value}`}});
   }
   async function expectError(response: Response, status: number, code: string) {
     assert.equal(response.status, status);
@@ -85,7 +88,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   await expectSession(await getSession('%invalid'), 'signed-out');
   await expectError(await call('portfolio?mode=demo&__path=auth/session'), 401, 'authentication_required');
   assert.deepEqual(await (await call('auth/config')).json(), {configured: false});
-  await expectSession(await getSession(session), 'unavailable');
+  await expectSession(await getSession(session), 'signed-out');
   assert.equal(query.mock.callCount(), 0);
   assert.equal(redis.mock.callCount(), 0);
 
@@ -102,19 +105,23 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   const post = (path: string, cookie?: string, requestOrigin = origin) => call(path, {
     method: 'POST', body: '{}', headers: {
       Origin: requestOrigin, 'Content-Type': 'application/json',
-      ...(cookie ? {Cookie: `__Host-ol=${cookie}`} : {}),
+      Cookie: cookie === '' ? '' : `${ownerCookies}; __Host-ol=${cookie ?? ''}`,
     },
   });
   await expectError(await post('auth/session'), 503, 'origin_unconfigured');
   process.env.APP_ORIGIN = origin;
-  const noSession = await post('auth/logout');
+  const noSession = await post('auth/logout', '');
   assert.equal(noSession.status, 200);
   assert.match(noSession.headers.get('set-cookie') ?? '', /^__Host-ol=; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=0$/);
   assert.deepEqual(await noSession.json(), {authenticated: false});
-  await expectError(await post('auth/session'), 503, 'auth_unconfigured');
+  await expectError(await post('auth/session'), 401, 'authentication_required');
   assert.equal(query.mock.callCount(), 0);
 
   process.env.AUTH_DATABASE_URL = 'postgresql://auth@localhost/example';
+  await expectError(await post('auth/session'), 503, 'auth_unconfigured');
+  // The same Auth0 session without the owner account opens nothing.
+  await expectSession(await call('auth/session', {headers: {Cookie: `__Host-ol=${session}`}}), 'signed-out');
+  await expectError(await call('portfolio', {headers: {Cookie: `__Host-ol=${session}`}}), 401, 'authentication_required');
   await expectSession(await getSession(session), 'unavailable', true);
   process.env.APP_DATABASE_URL = 'postgresql://runtime@localhost/example';
   await expectSession(await getSession(session), 'ready', true);
@@ -147,7 +154,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     process.env[key] = previous;
   }
   const signIn = await call('auth/session', {method: 'POST', body: '{}', headers: {
-    'Content-Type': 'application/json', Origin: origin, 'X-Vercel-Forwarded-For': '192.0.2.1',
+    Cookie: ownerCookies, 'Content-Type': 'application/json', Origin: origin, 'X-Vercel-Forwarded-For': '192.0.2.1',
   }});
   await expectError(signIn, 503, 'sign_in_unavailable');
   assert.equal(signIn.headers.get('set-cookie'), null);
@@ -157,11 +164,11 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   await expectSession(await getSession(session), 'ready', true, true, true);
   workspaceAvailable = false;
   await expectSession(await getSession(session), 'unavailable', true, true);
-  await expectSession(await call('auth/session?mode=demo', {headers: {Cookie: `__Host-ol=${session}`}}), 'paper', true, true);
+  await expectSession(await call('auth/session?mode=demo', {headers: {Cookie: `${ownerCookies}; __Host-ol=${session}`}}), 'paper', true, true);
   workspaceAvailable = true;
 
   databaseAvailable = false;
-  await expectSession(await getSession(session), 'unavailable', false, true);
+  await expectError(await getSession(session), 503, 'session_unavailable');
   const failedLogout = await post('auth/logout', session);
   await expectError(failedLogout, 503, 'session_unavailable');
   assert.equal(failedLogout.headers.get('set-cookie'), null);

@@ -23,6 +23,9 @@ const password = z.string().max(128);
 // Unknown keys are dropped, so a client can never send its own role.
 const registration = z.object({displayName: z.string().max(200), username: z.string().max(200), password,
   email: z.string().max(300).nullish(), ownerCode: z.string().max(200).optional()});
+// Paper trades and the watchlist of one account. The browser validates the trades when it loads them; nothing on the server acts on them.
+const accountState = z.strictObject({revision: z.int().min(0), watchlist: z.array(ticker).max(15).optional(),
+  paper: z.record(z.string(), z.unknown()).nullish()});
 const template = z.strictObject({
   name: text(100), minDte: dte, maxDte: dte,
   targetDelta: z.number().min(0).max(1).nullish(), targetOtmPct: percent.nullish(),
@@ -91,6 +94,7 @@ const routes = new Map<string, Methods>([
   ['auth/me', {GET: null}],
   ['auth/register', {POST: registration}],
   ['auth/login', {POST: z.object({identifier: z.string().max(300), password})}],
+  ['account/state', {GET: null, PUT: accountState}],
   ['admin/users', {GET: null}],
   ['admin/users/:id/status', {PATCH: z.strictObject({status: z.enum(['active', 'disabled'])})}],
   ['admin/users/:id/revoke-sessions', {POST: empty}],
@@ -179,7 +183,7 @@ export class InvalidBody extends Error {
 }
 
 export async function readApiBody(req: ApiRequest, route: string, schema: NonNullable<Methods[string]>) {
-  const limit = route === 'backtest' ? 1024 * 1024 : 32 * 1024;
+  const limit = route === 'backtest' || route === 'account/state' ? 1024 * 1024 : 32 * 1024;
   const tooLarge = () => new InvalidBody(413, 'Body too large');
   if (Number(req.headers['content-length']) > limit) throw tooLarge();
   let input: unknown;

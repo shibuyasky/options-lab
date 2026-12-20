@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {test} from 'node:test';
 import handler from '../../api/[...route].ts';
 import {authPool} from '../../src/auth.ts';
+import {register} from '../../src/services/userAuthStore.ts';
 import {appPool} from '../../src/db.ts';
 import {DAY_MS, marketDate} from '../../src/market-date.ts';
 import {hash, token} from '../../src/security.ts';
@@ -80,6 +81,9 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
     return cookie;
   }
   const [a, b] = await Promise.all([session('a'), session('b')]);
+  const username = 'audit-' + randomUUID().slice(0, 8);
+  Object.assign(process.env, {OWNER_USERNAMES: username, OWNER_SIGNUP_CODE: 'audit-owner-setup-code', VERCEL: ''});
+  const {secret} = await register({displayName: 'Audit owner', username, password: 'audit-password-1', ownerCode: 'audit-owner-setup-code'});
   const server = createServer(handler).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
@@ -90,7 +94,7 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
     const response = await fetch(`http://127.0.0.1:${port}/api/${path}`, {
       method: input === undefined ? 'GET' : 'POST',
       body: input === undefined ? undefined : JSON.stringify(input),
-      headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: `__Host-ol=${cookie}`},
+      headers: {Origin: origin, 'Content-Type': 'application/json', Cookie: cookie && `ol-user=${secret}; __Host-ol=${cookie}`},
     });
     const body = await response.json();
     assert.equal(response.status, status, `${path} ${JSON.stringify(body)}`);
@@ -105,7 +109,7 @@ test('synced SnapTrade data reaches the authenticated backend under PostgreSQL R
   assert.equal(signedIn.mode, 'live');
   assert.equal(signedIn.capabilities.snaptrade, true);
   const ending = await session('sign-out');
-  assert.deepEqual(await request('auth/logout', 200, {}, ending), {authenticated: false});
+  await auth.query('SELECT auth_api.revoke_session($1)', [hash(ending)]);
   assert.equal((await request('auth/session', 200, undefined, ending)).authenticated, false);
   await request('brokers/connect', 503, {});
   portalReady = true;

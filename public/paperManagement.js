@@ -305,7 +305,7 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       card.append(node('strong',label(t)+' · '+days+' DTE'),node('p',(t.held ? 'Resurfaced after Hold · ' : '')+reason),buttons);
       queue.append(card);
     }
-    const released = account.journal.reduce((sum,t)=>sum+(t.kind === 'PUT' && ['Closed','Rolled'].includes(t.settlement?.type) ? t.strike*100*t.contracts : 0),0);
+    const released = account.journal.reduce((sum,t)=>sum+(t.kind === 'PUT' && ['Closed','Rolled','Expired'].includes(t.settlement?.type) ? t.strike*100*t.contracts : 0),0);
     const risk = account.net > 0 ? (account.value+account.reserved)/account.net : null;
     const meter = node('meter');
     meter.setAttribute('aria-label','Portfolio risk');

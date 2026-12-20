@@ -17,6 +17,7 @@ export class AccountError extends Error {
 type Row = {id: string; username: string; display_name: string; email: string | null; password_hash: string;
   role: 'owner' | 'member'; status: 'active' | 'disabled'; created_at: Date; last_login_at: Date | null; login_count: number};
 type Listed = Row & {active_sessions: number};
+type Saved = {data: object; revision: number};
 
 const cost = {N: 2 ** 15, r: 8, p: 3, maxmem: 64 * 1024 * 1024};
 export function hashPassword(password: string, salt = randomBytes(16)) {
@@ -79,6 +80,14 @@ const postgres = {
   async status(id: string, status: Row['status']) {
     return (await authPool().query('UPDATE app_users SET status=$2 WHERE id=$1 RETURNING id', [id, status])).rows.length > 0;
   },
+  async state(id: string): Promise<Saved | undefined> {
+    return (await authPool().query('SELECT data,revision FROM app_user_state WHERE user_id=$1', [id])).rows[0];
+  },
+  async saveState(id: string, data: object, revision: number): Promise<number | undefined> {
+    return (await authPool().query(`INSERT INTO app_user_state AS s(user_id,data,revision) VALUES($1,$2,1)
+      ON CONFLICT(user_id) DO UPDATE SET data=excluded.data,revision=s.revision+1,updated_at=now()
+      WHERE s.revision=$3 RETURNING revision`, [id, JSON.stringify(data), revision])).rows[0]?.revision;
+  },
   // shortcut: reads every account, page and aggregate in SQL past a few thousand.
   async all(): Promise<Listed[]> {
     return (await authPool().query(`SELECT u.*,(SELECT count(*)::int FROM app_sessions s
@@ -88,6 +97,7 @@ const postgres = {
 
 const users = new Map<string, Row>();
 const sessions = new Map<string, {userId: string; expires: number}>();
+const states = new Map<string, Saved>();
 /** Local runs and CI without a database. Lasts for this process. */
 const memory: typeof postgres = {
   async create(u, s) {
@@ -118,6 +128,13 @@ const memory: typeof postgres = {
     const user = users.get(id);
     if (user) user.status = status;
     return !!user;
+  },
+  async state(id) { return states.get(id); },
+  async saveState(id, data, revision) {
+    const current = states.get(id)?.revision ?? 0;
+    if (current && current !== revision) return undefined;
+    states.set(id, {data, revision: current + 1});
+    return current + 1;
   },
   async all() {
     return [...users.values()].map(u => ({...u, active_sessions: [...sessions.values()].filter(s => s.userId === u.id && s.expires > Date.now()).length}));
@@ -165,6 +182,16 @@ export async function signIn(identifier: string, password: string, agent = '') {
 export async function readAccount(secret: string): Promise<Account | null> {
   const row = secret ? await store().read(hash(secret)) : undefined;
   return row ? publicUser(row) : null;
+}
+export const readState = async (id: string) => {
+  const saved = await store().state(id);
+  return {...saved?.data, revision: saved?.revision ?? 0};
+};
+/** `revision` is the one the browser loaded, so an old tab cannot overwrite newer trades. */
+export async function writeState(id: string, data: object, revision: number) {
+  const next = await store().saveState(id, data, revision);
+  if (next === undefined) throw new AccountError(409, 'state_conflict', 'Newer changes were saved from another tab or device. Reload to see them.');
+  return next;
 }
 export const signOut = (secret: string) => store().revoke(hash(secret));
 

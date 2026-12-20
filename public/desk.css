@@ -1,5 +1,7 @@
 #paper-workspace {gap:6px;padding-block:6px}
-#paper-workspace header p,#paper-workspace #paper-outcome:empty {display:none}
+#paper-workspace #paper-outcome:empty {display:none}
+#paper-workspace header p {margin:.15rem 0 0;color:var(--muted);font-size:12px}
+#paper-saved[data-state=error] {color:var(--negative,#ff8b9a);font-weight:600}
 #paper-workspace header h1 {font-size:18px;margin:0}
 #paper-workspace [hidden] {display:none!important}
 #paper-workspace :is(.desk-actions,.pd-tabs,.pd-head,#paper-outcome,#paper-presets) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0}

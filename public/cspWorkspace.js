@@ -66,8 +66,8 @@ const TABLE=[
   ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
-/** onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
-export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=()=>[]}={}) {
+/** guest() is true outside Live, where there is no synced account to size against. onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
+export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=()=>[],guest=()=>false}={}) {
   const button=(label,handler,className)=>{const b=node('button',label,className);b.type='button';b.onclick=handler;return b;};
   const group=(label,className='scan-pills')=>{const g=node('div',undefined,className);g.setAttribute('role','group');g.setAttribute('aria-label',label);return g;};
   const field=(parent,label,input)=>{const wrap=node('label',label+' ');wrap.append(input);parent.append(wrap);return input;};
@@ -240,13 +240,13 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   function opening(r){
     const {contracts,best}=maxContracts(r,chosen());
     const needs=r.kind==='CALL'?'needs 100 free shares':'needs '+dollars(r.collateral)+' cash';
-    return {contracts,best,label:!accounts.length?'Sync an account':contracts===null?'Cash unknown':contracts?String(contracts):'0 · '+needs};
+    return {contracts,best,label:!accounts.length?(guest()?'—':'Sync an account'):contracts===null?'Cash unknown':contracts?String(contracts):'0 · '+needs};
   }
   function actions(r,open){
     const box=node('div',undefined,'scan-actions');
     if(onReview){
-      const review=button('Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:Math.max(1,open.best?.contracts ?? 1)}),'button-primary');
-      review.disabled=r.lastClose||r.source==='manual'||r.reasons.length>0;
+      const practice=guest(),review=button(practice?'Practice in Builder':'Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:Math.max(1,open.best?.contracts ?? 1)}),'button-primary');
+      review.disabled=!practice&&(r.lastClose||r.source==='manual'||r.reasons.length>0);
       if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':r.source==='manual'?'Manual snapshots cannot open a ticket.':'This contract is filtered out. See the takeaway above.';
       box.append(review);
     }
@@ -453,6 +453,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     accountChanged();void refreshPrices();
   }
   setStrategy('AUTO');markPresets();setAccounts([]);
+  scanHistory.classList.add('scan-owned');historyNote.classList.add('scan-owned');importBar.classList.add('scan-owned');account.parentElement.classList.add('scan-owned');
   compare.hidden=diagnosis.hidden=true;
   return {run:(symbol,target,kind='PUT')=>{
     if(target){inputs.low.value=target.low;inputs.high.value=target.high;}

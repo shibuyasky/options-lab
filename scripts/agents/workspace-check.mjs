@@ -17,6 +17,7 @@ export async function checkWorkspace(ctx) {
     if(path==='/api/brokers/sync')return route.fulfill({status:503,json:{error:'Authorization disabled',data:{reconnect:true}}});
     const json=path==='/api/auth/session'?{authenticated:true,user:{id:'fixture',role:'member'},mode:'live',
       workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}}:
+      path==='/api/auth/me'?{authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}}:path==='/api/account/state'?{revision:0}:
       path==='/api/portfolio'?portfolio:path==='/api/portfolio/telemetry'?{data:{currencies:[],missingBetaTickers:[]}}:{data:[],quotes:[]};
     return route.fulfill({json});
   });
@@ -27,7 +28,7 @@ export async function checkWorkspace(ctx) {
     assert.equal(await page.locator('#paper-source option[value=reported]').evaluate(o=>o.disabled),false);
     for(const name of ['finder','chain','paper']){
       await page.evaluate(n=>location.hash=n,name);
-      await page.locator('#stack-tab-'+name+'[aria-selected=true]').waitFor({state:'attached'});
+      await page.locator('#stack-tab-'+(name==='finder'?'chain':name)+'[aria-selected=true]').waitFor({state:'attached'});
       await assertPaper(page);
     }
     await page.goto(preview+'/?fixture=live');

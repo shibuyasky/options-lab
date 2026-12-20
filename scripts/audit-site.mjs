@@ -42,7 +42,10 @@ const api=(route,q)=>{
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
     case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
-    case 'auth/me':return {authenticated:false,user:null};
+    case 'auth/me':return signedOut ? {authenticated:false,user:null} : {authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}};
+    case 'account/state':return {revision:0};
+    case 'admin/users':return {stats:{totalUsers:1,activeUsers:1,membersCount:0,ownersCount:1,newLast7Days:1,activeLast24Hours:1},
+      users:[{id:'owner',username:'owner',displayName:'Owner',email:null,role:'owner',status:'active',createdAt:'2026-12-01T15:00:00Z',lastLoginAt:'2026-12-10T15:00:00Z',loginCount:1,activeSessions:1}]};
     case 'brokers/sync':
       if(syncFailure)return {status:503,body:{error:syncFailure,data:{reconnect:true}}};
     // falls through
@@ -384,6 +387,7 @@ try{
     signedOut=false;
     step='Leaderboard · signed-in Paper entry';
     await browserPage.goto(origin+'/?signed=1#paper');
+    await browserPage.locator('body[data-account=owner]').waitFor(); // A first sign-in on this device reloads once.
     await visibleClick(paperTab);
     await auditLeaderboard(paperBoard,'signed-in Paper');
     await visibleClick('#mode-live');
@@ -414,15 +418,8 @@ try{
       await renderCheck(step);
       report.checks.push(step);
       if(path==='/'){
-        await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance'");
-        const alias='https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
-        if (origin!==alias && /^https:\/\/options(?:-lab)?-[a-z0-9-]+-kevinmontoya459-5762\.vercel\.app$/.test(origin)) {
-          await until("document.querySelector('#login')?.textContent==='Open Preview Alias' && !document.querySelector('#login').hidden");
-          report.checks.push('Canonical Preview sign-in action');
-        } else if (origin===alias) {
-          await until("document.querySelector('#login')?.textContent==='Sign in to live workspace' && !document.querySelector('#login').hidden && !document.querySelector('#login').disabled");
-          report.checks.push('Sign-in available on registered alias');
-        }
+        await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance' && !document.querySelector('[data-owner-only]')");
+        report.checks.push('Visitors get no Live workspace controls');
         await evaluate("document.querySelector('#open-option-lab').click()");
         for(const [id,label,sign] of [['csp','cash-secured put',-1],['cc','covered call',1]]){
           step='Wheel '+label+' and Good Contracts Only';
@@ -890,7 +887,7 @@ try{
   await evaluate("document.getElementById('tab-portfolio').click();document.getElementById('tab-portfolio').focus()");
   await key(mobile?'ArrowRight':'ArrowDown');
   await until("document.activeElement?.id==='tab-leaderboard'");
-  await key('End');await until("document.activeElement?.id==='tab-backtest'");
+  await key('End');await until("document.activeElement?.id==='tab-admin'");
   await key('Home');await until("document.activeElement?.id==='tab-portfolio'");
   report.checks.push(step);
   step='Trade journal: advice next to an inline note, filters and note save';
@@ -1201,7 +1198,7 @@ try{
   step='Covered Call Opportunities · Live and Paper, toast, bell, review, Paper fill, snooze and WAIT';
   dayChange=2.4;
   // An earlier step pins MSFT. Pinned tickers count as signals, so start from the default watchlist.
-  await evaluate("localStorage.removeItem('options-watch')");
+  await evaluate("localStorage.removeItem('options-watch.owner')");
   await send('Page.navigate',{url:'about:blank'});
   await send('Page.navigate',{url:origin});
   const liveCc="document.querySelector('#live-cc')", paperCc="document.querySelector('#paper-cc')", panel="document.querySelector('.cc-panel')";
@@ -1266,7 +1263,7 @@ try{
   await until(liveCc+"?.textContent.includes('FIGR')");
   assert.equal(await evaluate(toast+".hidden && !"+liveCc+".textContent.includes('NVDA')"),true,'daily snooze and session toast survive reload');
   dayChange=-2.4;
-  await evaluate("localStorage.removeItem('options-lab.cc-snoozed')");
+  await evaluate("localStorage.removeItem('options-lab.cc-snoozed.owner')");
   await send('Page.navigate',{url:'about:blank'});
   await send('Page.navigate',{url:origin});
   await until(liveCc+"?.textContent.includes('Waiting for green day (2)')");
@@ -1274,7 +1271,7 @@ try{
   assert.match(await evaluate(liveCc+".innerText"),/WAIT[^]*NVDA[^]*2 contracts available[^]*-2.40% today/);
   assert.equal(await evaluate(toast+".hidden && document.querySelector('#cc-count').hidden"),true);
   await renderCheck('Covered Call WAIT');
-  await evaluate("localStorage.removeItem('options-lab.cc-alerts');sessionStorage.removeItem('options-lab.cc-toast')");
+  await evaluate("localStorage.removeItem('options-lab.cc-alerts.owner');sessionStorage.removeItem('options-lab.cc-toast')");
   dayChange=undefined;
   report.checks.push(step);
   step='Research Autopilot';await send('Page.navigate',{url:origin+'/research/'});await until("document.querySelector('#research-autopilot .copilot-form')!==null");await renderCheck(step);report.checks.push(step);

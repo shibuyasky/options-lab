@@ -570,9 +570,8 @@ async function audit(browser,width) {
   try{
     await step('Open Paper',async()=>{
       await page.goto(preview+(local?'/#paper':'/'),{waitUntil:'domcontentloaded',timeout:30000});
-      if(!local)await page.locator('#status:not([data-state=loading])').waitFor({timeout:15000});
-      if(!local)await page.locator('#launch-paper').click();
       await page.locator('#paper-workspace').waitFor();
+      await page.waitForFunction(()=>document.body.dataset.account||!document.querySelector('[data-owner-only]'),null,{timeout:15000});
       await assertPaper(page);
       result.net=amount(await page.locator('#account-net').innerText());
       result.cash=await paperCash(page);
@@ -642,7 +641,7 @@ async function audit(browser,width) {
     });
     await step('Wheel Radar',async()=>{
       await page.locator('#open-option-lab').click();
-      assert.equal(await page.locator('#stack-tab-chain').getAttribute('aria-selected'),'true','Option Chain opens Chain & Builder');
+      assert.equal(await page.locator('#stack-tab-chain').getAttribute('aria-selected'),'true','Option Chain opens Strategy Builder');
       assert.match(page.url(),/#chain$/);
       // The tab bar stays pinned under the header (or at the top on phones, where the header scrolls away) with no gap.
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));

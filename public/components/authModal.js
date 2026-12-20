@@ -1,4 +1,5 @@
 import {feedback, node} from '../ui.js';
+import {carryOver} from '../accountSync.js';
 import {accountId, setAccountId} from '../userScope.js';
 
 async function request(path, body) {
@@ -25,7 +26,7 @@ const fields = {
     ['confirm', 'Confirm password', 'new-password'], ['ownerCode', 'Owner setup code', 'one-time-code']],
 };
 
-function createModal() {
+function createModal(visitorState) {
   const dialog = node('dialog', undefined, 'auth-modal');
   dialog.id = 'auth-modal';
   dialog.setAttribute('aria-label', 'Options Lab account');
@@ -123,6 +124,7 @@ function createModal() {
         const body = Object.fromEntries(new FormData(form));
         delete body.confirm;
         const {user} = await request(mode, body);
+        if (mode === 'register') await carryOver(visitorState()).catch(error => alert(error.message));
         switchAccount(user.id);
       } catch (error) {
         submit.disabled = false;
@@ -162,17 +164,16 @@ function createModal() {
   };
 }
 
-/** Header account controls. Resolves with the signed-in account, or null. `settled` waits for an Auth0 callback before any reload. */
-export async function setupAccount({signOut, settled}) {
+/** Header account controls. Resolves with the signed-in account, or null. `visitorState()` is what to keep when a visitor signs up. */
+export async function setupAccount({signOut, visitorState}) {
   const controls = document.getElementById('account-controls');
-  const live = document.getElementById('session-controls');
   let user;
   try { ({user = null} = await request('me')); }
   catch { return null; } // Without the account service the app works as it did before accounts existed.
   if (accountId() !== (user?.id ?? null)) {
     setAccountId(user?.id);
     // The page loaded another person's saved settings. Skip the reload when storage is off, or it would repeat forever.
-    if (accountId() === (user?.id ?? null)) settled.then(() => location.reload());
+    if (accountId() === (user?.id ?? null)) { location.reload(); return new Promise(() => {}); }
   }
   if (user) {
     const pill = node('span', undefined, 'user-pill');
@@ -186,7 +187,7 @@ export async function setupAccount({signOut, settled}) {
     controls.append(pill, leave);
     document.body.dataset.account = user.role;
   } else {
-    const open = createModal();
+    const open = createModal(visitorState);
     const enter = node('button', 'Sign In', 'button-quiet'), create = node('button', 'Create Account', 'button-primary');
     enter.id = 'account-signin';
     create.id = 'account-create';
@@ -194,10 +195,6 @@ export async function setupAccount({signOut, settled}) {
     enter.onclick = () => open('login');
     create.onclick = () => open('register');
     controls.append(enter, create);
-    // A live brokerage session has its own Sign out, so the two buttons become one clearly different action.
-    const sync = () => { create.hidden = !live.hidden; enter.textContent = live.hidden ? 'Sign In' : 'User account'; };
-    new MutationObserver(sync).observe(live, {attributes: true, attributeFilter: ['hidden']});
-    sync();
   }
   controls.hidden = false;
   return user;

@@ -31,10 +31,21 @@ export function vertical(draft,now=Date.now()) {
   return {key,ticker:symbol,kind,contracts,source:chain.dataSource,low:buy.strike,high:sell.strike,spot:chain.spot,cost,mark,reserve,loss};
 }
 
-export function createPaperLedger(start = 100000) {
-  const spreads = [], stockFills = [], journal = [], lots = [], marks = new Map();
-  let cash = cents(start), realized = 0, closed = 0, distributed = 0;
-  const market = new Map();
+/** `saved` is a value from save(). A damaged one throws, so it is never opened or overwritten as if it were valid. */
+export function createPaperLedger(start = 100000, saved) {
+  const {spreads, stockFills, journal, lots} = saved ? structuredClone(saved) : {spreads:[], stockFills:[], journal:[], lots:[]};
+  let {cash, realized, closed, distributed} = saved ?? {cash:cents(start), realized:0, closed:0, distributed:0};
+  const marks = new Map(saved?.marks.map(([ticker,{trade,...mark}]) => [ticker,{...mark,trade:journal[trade]}]));
+  const market = new Map(saved?.market);
+  for (const t of journal) if (t.cover) t.cover = t.cover.map(({lot,count}) => ({lot:lots[lot],count}));
+  if (saved && (saved.v !== 1 || ![cash,realized,closed,distributed].every(Number.isSafeInteger) ||
+      journal.some(t => t.cover?.some(c => !c.lot)) || lots.some(l => ![l.remaining,l.locked,l.basis].every(Number.isSafeInteger)))) throw Error('Saved Paper trades are damaged.');
+  /** Plain JSON. Share lots and trades are shared between entries, so they are written as positions in their lists. */
+  function save() {
+    return {v:1, cash, realized, closed, distributed, spreads, stockFills, lots, market:[...market],
+      marks:[...marks].map(([ticker,mark]) => [ticker,{...mark,trade:journal.indexOf(mark.trade)}]),
+      journal:journal.map(t => t.cover ? {...t,cover:t.cover.map(({lot,count}) => ({lot:lots.indexOf(lot),count}))} : t)};
+  }
   function markMarket({symbol,ticker,spot,dataSource,source,asOf,retrievedAt}) {
     const key = symbol ?? ticker;
     if (!key || !(spot > 0 && Number.isFinite(spot)) || ![asOf,retrievedAt].every(t=>Number.isFinite(Date.parse(t)))) return;
@@ -120,7 +131,9 @@ export function createPaperLedger(start = 100000) {
   function close(id, ask, date, replacement) {
     const old = journal.find(t => t.id === id && !t.settlement);
     const price = n => Number.isFinite(n) && n > 0 && Number.isSafeInteger(cents(n)) && Math.abs(n*100-cents(n)) < 1e-7;
-    if (!old || !price(ask) || (old.mark != null && old.mark !== ask)) return false;
+    // An expired contract has no quote. It leaves at zero, and only settle() decides that it ended worthless.
+    const lapsed = ask === 0 && !replacement && date > old?.expiration;
+    if (!old || !lapsed && (!price(ask) || (old.mark != null && old.mark !== ask))) return false;
     const debit = cents(ask)*units(old);
     if (!Number.isSafeInteger(debit)) return false;
     if (old.kind === 'CALL' && old.cover.some(({lot,count}) => lot.locked < count || lot.remaining < lot.locked)) return false;
@@ -145,7 +158,7 @@ export function createPaperLedger(start = 100000) {
     if (!Number.isSafeInteger(after) || !Number.isSafeInteger(reserved) || after < reserved) return false;
     const pnl = credit(old)-debit;
     if (!Number.isSafeInteger(realized+pnl)) return false;
-    old.settlement = Object.freeze({type:next ? 'Rolled' : 'Closed',date,amount:dollars(debit),pnl:dollars(pnl),rolledTo:next?.id});
+    old.settlement = Object.freeze({type:next ? 'Rolled' : lapsed ? 'Expired' : 'Closed',date,amount:dollars(debit),pnl:dollars(pnl),rolledTo:next?.id});
     if (next) journal.unshift(next);
     else if (old.kind === 'CALL') for (const {lot,count} of old.cover) lot.locked -= count;
     cash = after;
@@ -162,6 +175,27 @@ export function createPaperLedger(start = 100000) {
       }
     } else closed += (old.cyclePnl ?? 0)+pnl;
     return old.settlement;
+  }
+
+  /** Settles an expired short contract from the stock's closing price on expiration day. */
+  function settle(id, price, date) {
+    const t = journal.find(entry => entry.id === id && !entry.settlement);
+    if (!t || !(price > 0 && Number.isFinite(price)) || date <= t.expiration) return false;
+    return (t.kind === 'PUT' ? price < t.strike : price > t.strike) ? assign(id, date) : close(id, 0, date);
+  }
+  /** Same for a long option or vertical spread, which settles at its intrinsic value. */
+  function settleSpread(p, price, date) {
+    if (!spreads.includes(p) || p.closed || !(price > 0 && Number.isFinite(price)) || date <= p.expiration) return false;
+    const worth = strike => Math.max(0, p.kind === 'CALL' ? cents(price)-cents(strike) : cents(strike)-cents(price));
+    endSpread(p, (worth(p.low) - (p.long ? 0 : worth(p.high)))*100*p.contracts, Date.now());
+    return true;
+  }
+  function endSpread(p, mark, now) {
+    const pnl = mark-p.cost;
+    Object.assign(p,{closed:true,closedAt:new Date(now).toISOString(),mark,pnl:dollars(pnl)});
+    cash += mark;
+    realized += pnl;
+    closed += pnl;
   }
 
   function assign(id, date) {
@@ -258,14 +292,7 @@ export function createPaperLedger(start = 100000) {
     if (current) {
       if (current.source!==quote.source || current.contracts!==quote.contracts ||
           cash+quote.mark<cents(snapshot().reserved)-current.reserve) return false;
-      const pnl=quote.mark-current.cost;
-      current.closed=true;
-      current.closedAt=new Date(now).toISOString();
-      current.mark=quote.mark;
-      current.pnl=dollars(pnl);
-      cash+=quote.mark;
-      realized+=pnl;
-      closed+=pnl;
+      endSpread(current,quote.mark,now);
       return true;
     }
     const account=snapshot();
@@ -282,5 +309,5 @@ export function createPaperLedger(start = 100000) {
     spreads.push(quote);
     return true;
   }
-  return {record,assign,snapshot,coverLots,close,stock,spread};
+  return {record,assign,snapshot,coverLots,close,stock,spread,settle,settleSpread,save};
 }

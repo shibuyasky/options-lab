@@ -13,6 +13,7 @@ import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupLeaderboard} from './components/leaderboardView.js';
 import {setupAccount, switchAccount} from './components/authModal.js';
+import {keepAccount} from './accountSync.js';
 import {createOwnerAdmin} from './components/ownerAdminView.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
@@ -350,8 +351,8 @@ async function renderSession(message, requestedView) {
 }
 
 login.addEventListener('click', startLogin);
-document.getElementById('launch-paper').addEventListener('click', openPaper);
-document.getElementById('switch-paper').addEventListener('click', openPaper);
+document.getElementById('launch-paper').addEventListener('click', () => openPaper());
+document.getElementById('switch-paper').addEventListener('click', () => openPaper());
 document.getElementById('leave-paper').addEventListener('click', () => liveMode.open());
 retry.addEventListener('click', () => renderSession(''));
 logout.addEventListener('click', async () => {
@@ -366,7 +367,9 @@ logout.addEventListener('click', async () => {
     showQuoteSource();
     await renderSession('Signed out.');
   } catch (error) {
-    await renderSession(error instanceof AuthRequestError ? error.message : 'Could not confirm sign-out. Try again.');
+    const message = error instanceof AuthRequestError ? error.message : 'Could not confirm sign-out. Try again.';
+    if (!workspace.isConnected) return alert(message); // Only the owner's page has the sign-in card.
+    await renderSession(message);
   } finally {
     logout.disabled = false;
   }
@@ -1036,10 +1039,15 @@ async function scannerApi(path, method, signal) {
 }
 const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
   imports: document.getElementById('wheel-imports'),
+  guest: () => workspace.hidden,
   onImport: () => document.getElementById('tab-scanner').click(),
   watchlist: () => terminal.watchlist(),
   onChart: contractChart,
   onReview(row, {accountId, contracts}) {
+    if (workspace.hidden) {
+      terminal.selectSymbol(row.ticker);
+      return openOptionLab('finder');
+    }
     stagedGuardrail.clear();
     tradeTicket.prefill({ticker: row.ticker, strategy: row.kind === 'CALL' ? 'covered-call' : 'cash-secured-put', expiration: row.expiration,
       contracts, strike: row.strike, limitPrice: row.limit ?? row.bid, bid: row.bid, ask: row.ask, quoteAt: row.quoteAt ?? '', earningsDate: ['estimated','confirmed'].includes(row.calendar?.status) ? row.calendar.date ?? '' : ''}, accountId);
@@ -1145,31 +1153,54 @@ const paper = setupPaperWorkspace(account => terminal.setAccount(account), (tick
 });
 // Links saved before the Leaderboard had its own front tab.
 if (location.hash.startsWith('#paper/leaderboard')) history.replaceState(null, '', '#' + location.hash.slice(7));
+if (location.hash === '#journal') history.replaceState(null, '', '#paper/journal');
 // Read before showStack's default rewrites the hash: only a hash the user opened should route on load.
 const initialHash = location.hash.slice(1).split('/')[0];
 const mainContent = document.getElementById('main-content');
 const stackTabs = [...document.querySelectorAll('#stack-tabs [role=tab]')];
 const stackBoard = document.getElementById('stack-leaderboard');
-/** Front tab outside Live: paper | leaderboard | finder | chain. Kept in the URL hash so a refresh stays put. */
-function showStack(name) {
-  if (!stackTabs.some(tab => tab.dataset.stack === name)) return false;
-  const changed = mainContent.dataset.stack !== name;
-  mainContent.dataset.stack = name;
-  stackBoard.hidden = name !== 'leaderboard';
-  if (changed) mainContent.dispatchEvent(new Event('stackchange'));
-  // A new tab opens at the top, just below the pinned header and tab bar.
-  if (changed) window.scrollTo({top: 0, behavior: name === 'paper' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+const stackScanner = document.getElementById('stack-scanner');
+const cspRoot = document.getElementById('csp-workspace'), liveScanner = cspRoot.parentElement;
+const paperJournal = document.getElementById('paper-journal');
+const labStacks = [...document.querySelectorAll('#lab-stacks button')];
+/** Highlights the front tab. Wheel Picks belongs to Strategy Builder, and Trade Journal is a page of the Paper desk. */
+function markStackTab() {
+  const name = mainContent.dataset.stack;
+  const current = name === 'finder' ? 'chain' : name === 'paper' && !paperWorkspace.hidden && !paperJournal.hidden ? 'journal' : name;
   for (const tab of stackTabs) {
-    const on = tab.dataset.stack === name;
+    const on = tab.dataset.stack === current;
     tab.setAttribute('aria-selected', String(on));
     tab.tabIndex = on ? 0 : -1;
   }
+  for (const button of labStacks) button.setAttribute('aria-pressed', String(button.dataset.stack === name));
+}
+new MutationObserver(markStackTab).observe(paperJournal, {attributes: true, attributeFilter: ['hidden']});
+/** Front page outside Live: paper | scanner | finder | chain | leaderboard. Kept in the URL hash so a refresh stays put. */
+function showStack(name) {
+  if (name !== 'finder' && (name === 'journal' || !stackTabs.some(tab => tab.dataset.stack === name))) return false;
+  const changed = mainContent.dataset.stack !== name;
+  mainContent.dataset.stack = name;
+  stackBoard.hidden = name !== 'leaderboard';
+  stackScanner.hidden = name !== 'scanner';
+  if (changed) mainContent.dispatchEvent(new Event('stackchange'));
+  // A new tab opens at the top, just below the pinned header and tab bar.
+  if (changed) window.scrollTo({top: 0, behavior: name === 'paper' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+  markStackTab();
   // The Leaderboard writes its own hash, with its sort, filters and page.
   if (name !== 'leaderboard' && !(name==='paper' && location.hash.startsWith('#paper/')) && location.hash !== '#' + name) history.replaceState(null, '', '#' + name);
   return true;
 }
+function openStack(name) {
+  if (name === 'leaderboard') return openLeaderboard();
+  const page = name === 'journal' ? 'journal' : name === 'paper' && !paperWorkspace.hidden && !paperJournal.hidden ? 'positions' : null;
+  if (page && paperWorkspace.hidden) openPaper();
+  showStack(page ? 'paper' : name);
+  if (page) document.querySelector('[data-paper="' + page + '"]').click();
+  if (page === 'journal') paperJournal.scrollIntoView({behavior: 'instant'}); // It sits below the account summary.
+}
+for (const button of labStacks) button.onclick = () => showStack(button.dataset.stack);
 function bindStackTab(tab) {
-  tab.addEventListener('click', () => tab.dataset.stack === 'leaderboard' ? openLeaderboard() : showStack(tab.dataset.stack));
+  tab.addEventListener('click', () => openStack(tab.dataset.stack));
   tab.addEventListener('keydown', event => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
     if (!step) return;
@@ -1242,6 +1273,7 @@ function routeHash(name) {
     openLeaderboard();
     return true;
   }
+  if (name === 'journal' || location.hash === '#paper' && !paperWorkspace.hidden) { openStack(name); return true; }
   if (name.startsWith('paper/')) name='paper';
   if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
   if ((name === 'finder' || name === 'chain') && !workspace.hidden) {
@@ -1349,7 +1381,7 @@ function paperChartTrades(ticker) {
     const open = {confirmedAt: t.confirmedAt, tradedOn: t.opened, side: 'sell', label: 'Sell ' + t.kind, action: 'Sold to open', contract,
       price: t.bid, contracts: t.contracts, breakeven: t.kind === 'PUT' ? t.strike - t.bid : null};
     if (!s) return [open];
-    const debit = s.type === 'Closed' || s.type === 'Rolled';
+    const debit = ['Closed','Rolled','Expired'].includes(s.type);
     return [open, {tradedOn: s.date, side: s.type === 'Assigned' || debit ? 'buy' : 'sell', label: s.type, action: s.type, contract,
       price: debit ? s.amount / (100 * t.contracts) : t.strike, contracts: t.contracts, pnl: s.pnl}];
   });
@@ -1380,7 +1412,7 @@ const terminal = setupTerminal({
       add('Sync Broker',()=>document.getElementById('sync-broker').click());
       add('Inspect Open Trade',()=>accountState.shorts.length ? openTradeStats(accountState.shorts[0]) : tradeStats.form());
     }
-    add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
+    if (document.body.dataset.account === 'owner') add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
     add('Toggle Pricing Target/Bid',()=>{
       const toggle = [...document.querySelectorAll('.pricing-toggle [aria-pressed="true"]')].find(button=>button.offsetWidth) ?? document.querySelector('.pricing-toggle [aria-pressed="true"]');
       const key = toggle?.dataset.pricing === 'bid' ? 'target' : 'bid';
@@ -1396,6 +1428,7 @@ const terminal = setupTerminal({
     inspectedStrikes = null;
     mainContent.dataset.mode = mode;
     if (mode !== 'paper') paperDesk.reset();
+    (mode === 'live' ? liveScanner : stackScanner).append(cspRoot);
     showQuoteSource();
     stagedGuardrail.clear();
     optionLab.setMode(mode);
@@ -1409,12 +1442,11 @@ const terminal = setupTerminal({
     }
   },
   onSymbol(symbol) {
-    document.getElementById('watch-symbols').value = symbol;
     optionLab.setSymbol(symbol);
-    tradeTicket.setTicker(symbol);
-    for (const id of ['alert-form', 'journal-form']) {
-      const field = document.getElementById(id).elements.ticker;
-      field.value = symbol;
+    if (workspace.isConnected) {
+      document.getElementById('watch-symbols').value = symbol;
+      tradeTicket.setTicker(symbol);
+      for (const id of ['alert-form', 'journal-form']) document.getElementById(id).elements.ticker.value = symbol;
     }
     if (!paperWorkspace.hidden) paper.setSymbol(symbol);
   },
@@ -1523,10 +1555,35 @@ paperSource.addEventListener('change', () => ccAlerts.update());
 document.getElementById('paper-reset').addEventListener('click', () => ccAlerts.update());
 // ?inspectTrade=FIGR:2026-12-24:29:C:0.45 opens the stats drawer for that contract once the session is known.
 const inspectLink = parseInspect(new URLSearchParams(location.search).get('inspectTrade'));
-const started = initialize().then(() => { if (inspectLink) openTradeStats(inspectLink); });
-void setupAccount({signOut: () => logout.click(), settled: started}).then(async user => {
-  if (user?.role !== 'owner') return;
-  addOwnerAdmin(user);
-  await started;
-  if (initialHash === 'admin-users') openAdmin();
-});
+let savePaper = async () => {};
+/** Everyone but the owner gets Paper on every tab. The Live workspace and its controls leave the page. */
+function openVisitor() {
+  const page = initialHash;
+  openPaper();
+  document.querySelectorAll('[data-owner-only]').forEach(part => part.remove());
+  if (page && page !== 'paper') routeHash(page);
+}
+function setupWelcome(user) {
+  const banner = document.getElementById('welcome'), key = 'options-welcome';
+  try { banner.hidden = Boolean(user || localStorage.getItem(key)); } catch { banner.hidden = Boolean(user); }
+  document.getElementById('welcome-close').onclick = () => {
+    banner.hidden = true;
+    try { localStorage.setItem(key, 'dismissed'); } catch { /* Storage can be disabled. */ }
+  };
+  document.getElementById('welcome-create').onclick = () => document.getElementById('account-create').click();
+}
+void (async () => {
+  // The server decides who the owner is before anything from Live is shown or requested.
+  const user = await setupAccount({
+    async signOut() { await savePaper(); logout.click(); },
+    visitorState: () => ({watchlist: terminal.watchlist(), paper: paper.activity()}),
+  });
+  if (user) savePaper = await keepAccount({paper, terminal, onNote: (text, state) => feedback(document.getElementById('paper-saved'), text, state)});
+  setupWelcome(user);
+  if (user?.role === 'owner') {
+    addOwnerAdmin(user);
+    await initialize();
+    if (initialHash === 'admin-users') openAdmin();
+  } else openVisitor();
+  if (inspectLink) openTradeStats(inspectLink);
+})();

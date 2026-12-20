@@ -99,6 +99,15 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
   };
   function add(t){if(!watch.has(t)){const item=watchItem(t,selectSymbol);watch.set(t,item);byId('watchlist').append(item.button);}}
   try{const saved=JSON.parse(localStorage.getItem(userKey('options-watch')));if(Array.isArray(saved)&&saved.length&&saved.length<=15&&saved.every(t=>validTicker.test(t))){watch.clear();byId('watchlist').replaceChildren();saved.forEach(add);symbol=saved[0];}}catch{}
+  function setWatchlist(list) {
+    watch.clear();
+    byId('watchlist').replaceChildren();
+    list.forEach(add);
+    persist();
+    renderWatch();
+    stopPolling();
+    void poll();
+  }
   // Company names and typos resolve to the listed ticker before it joins the watchlist.
   const manager = byId('watch-manager');
   byId('manage-watch').onclick = () => {
@@ -171,9 +180,11 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
     const asOf = Date.parse(quote?.asOf);
     byId('market-time').textContent = Number.isFinite(asOf) ? marketTime.format(asOf) : '—';
     const underlying = byId('payoff-underlying');
-    underlying.hidden = !chosen;
-    underlying.textContent = chosen ? 'Underlying reference · ' + symbol +
-      (quote ? ' · ' + usd(quote.price) + ' · ' + (source === 'unavailable' ? 'Stale' : quoteSource) : '') : '';
+    if (underlying) { // Only the owner's page has it.
+      underlying.hidden = !chosen;
+      underlying.textContent = chosen ? 'Underlying reference · ' + symbol +
+        (quote ? ' · ' + usd(quote.price) + ' · ' + (source === 'unavailable' ? 'Stale' : quoteSource) : '') : '';
+    }
     syncChart();
   }
 
@@ -452,7 +463,8 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
       byId('account-premium').textContent = usd(realized);
     }
     byId('account-free').textContent = usd(free);
-    byId('account-collateral').textContent = usd(collateral);
+    const reserved = byId('account-collateral'); // Only the owner's page has it.
+    if (reserved) reserved.textContent = usd(collateral);
     for (const [key, value] of Object.entries({net, power, pnl, delta, theta})) {
       const field = byId('account-' + key);
       const signed = ['pnl', 'theta', 'delta'].includes(key);
@@ -497,5 +509,5 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
   }
 
   void poll();
-  return {pins, setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price, redrawChart: () => chart.redraw()};
+  return {pins, setWatchlist, setMode, setAccount, selectSymbol, selectedSymbol: () => chosen ? symbol : '', watchlist: () => [...watch.keys()], quotePrice: ticker => quotes.get(ticker)?.price, redrawChart: () => chart.redraw()};
 }

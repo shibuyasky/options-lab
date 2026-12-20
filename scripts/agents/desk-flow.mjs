@@ -61,7 +61,7 @@ export async function exerciseDesk(page,spots){
   await click('scan');
   await page.locator('#paper-notice').filter({hasText:/in-target/}).waitFor();
   await page.selectOption('#paper-source','reported');
-  await page.locator('#paper-fallback').filter({hasText:/Sign in/}).waitFor();
+  await page.locator('#paper-fallback').filter({hasText:/Reported chains unavailable/}).waitFor();
   await check('reported fallback');
   await click('practice');
   await page.locator('#paper-notice').filter({hasText:/in-target/}).waitFor();

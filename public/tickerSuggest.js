@@ -80,8 +80,6 @@ export function suggestMatches(query, entries, limit = 8) {
 export const localMatches = (query, limit) => suggestMatches(query, directoryRows, limit);
 
 export async function lookupSymbols(query, signal, {typeahead = false} = {}) {
-  // The search API requires sign-in. Paper hides the Live workspace, so read the session controls instead.
-  if (globalThis.document && globalThis.document.getElementById('session-controls')?.hidden !== false) return null;
   const q = String(query ?? '').trim().replace(/\s+/g, ' ');
   if (!q) return null;
   const key = (typeahead ? 't:' : 's:') + q.toUpperCase();

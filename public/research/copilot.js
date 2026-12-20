@@ -33,8 +33,8 @@ function post(path, body, signal) {
 }
 
 const csp = setupCsp(document.getElementById('research-csp'), async (path,method,signal) => {
-  if (!await session) throw new Error('Sign in for provider quotes or import reviewed screenshot rows below.');
-  if (path.startsWith('market/chain?') && localQuotes.selected()) return localQuotes.localChain(path,signal);
+  // Delayed chains are public. Only the owner's workspace can use a Robinhood connection on this computer.
+  if (await session && path.startsWith('market/chain?') && localQuotes.selected()) return localQuotes.localChain(path,signal);
   return api(path,{method,signal});
 });
 void session.then(async connected => {

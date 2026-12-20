@@ -7,6 +7,7 @@ import {marketDataEngine} from '../src/services/marketDataEngine.ts';
 import {diagnosePortfolio} from '../src/services/portfolioAnalysis.ts';
 import {computePortfolioAnalytics} from '../src/services/portfolioAnalytics.ts';
 import {hash} from '../src/security.ts';
+import {OWNER, ownerCookies, ownerRow, readsAccount} from './ownerAccount.ts';
 
 const origin = 'https://app.example';
 const session = 'a'.repeat(43);
@@ -19,7 +20,7 @@ const accounts = [{account_id: 'private-account', account: {name: 'Private accou
 async function call({method = 'POST', body = {}, url = '/api/analysis/portfolio', signedIn = true,
   requestOrigin = origin}: {method?: string; body?: unknown; url?: string; signedIn?: boolean; requestOrigin?: string} = {}) {
   const req = {method, body, url, headers: {origin: requestOrigin, 'content-type': 'application/json',
-    cookie: signedIn ? `__Host-ol=${session}` : ''}};
+    cookie: signedIn ? `${ownerCookies}; __Host-ol=${session}` : ''}};
   const headers = new Map();
   let result: Record<string, unknown> = {};
   const res = {statusCode: 200, setHeader: (key: string, value: string) => headers.set(key, value),
@@ -30,7 +31,7 @@ async function call({method = 'POST', body = {}, url = '/api/analysis/portfolio'
 
 test('portfolio analysis validates, scopes database access to the session, and saves rule-based snapshots', async t => {
   for (const level of ['info', 'warn', 'error'] as const) t.mock.method(console, level, () => {});
-  const env = {APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
+  const env = {OWNER_USERNAMES: OWNER, APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
     AUTH_DATABASE_URL: 'postgresql://auth@localhost/example', UPSTASH_REDIS_REST_URL: 'https://redis.example',
     UPSTASH_REDIS_REST_TOKEN: 'test-only', OPENAI_API_KEY: '', PORTFOLIO_LLM_BASE_URL: '', PORTFOLIO_LLM_API_KEY: ''};
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
@@ -46,6 +47,7 @@ test('portfolio analysis validates, scopes database access to the session, and s
     return Response.json({result: 0});
   });
   t.mock.method(pg.Pool.prototype, 'query', async (sql: string, params: unknown[]) => {
+    if (readsAccount(sql)) return {rows: [ownerRow]};
     assert.match(sql, /auth_api\.read_session/);
     assert.deepEqual(params, [hash(session)]);
     return {rows: [{id: 'server-identity', role: 'member'}]};

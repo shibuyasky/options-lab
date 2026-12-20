@@ -777,7 +777,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     const best = rated.match;
     const worst = rows.findLast(r=>r!==best && r!==rated.closest && r.bid>0 && (r.reasons.length || r.score<GOOD_SCORE)) ?? null;
     const label = side === 'PUT' ? 'cash-secured put' : 'covered call';
-    if(chain.dataSource==='simulated')card.append(node('p','Practice · Simulated Quote · modeled bids and delta for practice only. Sign in for brokerage-market quotes.','wheel-note'));
+    if(chain.dataSource==='simulated')card.append(node('p','Practice · Simulated Quote · modeled bids and delta for practice only.','wheel-note'));
     if(closed && !best && !rated.closest) card.append(node('strong','Market Closed · Last Close · '+(closedAt ? closeTime(closedAt) : 'close time unavailable')+'. Re-check bid and ask at the open.','wheel-headline'));
     const headline = node('div', undefined, 'wheel-summary');
     card.append(headline);

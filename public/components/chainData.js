@@ -19,7 +19,7 @@ export function expectedMove(spot, iv, days) {
   return iv > 0 && days > 0 ? spot * iv * Math.sqrt(days / 365) : null;
 }
 
-export const spotUnavailable = symbol => 'Unable to fetch spot price for ' + symbol + ' — enter a valid symbol or sign in for quotes.';
+export const spotUnavailable = symbol => 'Unable to fetch spot price for ' + symbol + ' — check the symbol or try again shortly.';
 export function previewChain(symbol, requested, referenceSpot, now) {
   if (!(referenceSpot > 0)) throw new Error(spotUnavailable(symbol));
   const volatility = volatilities[symbol] ?? .25 + hash(symbol) % 31 / 100;

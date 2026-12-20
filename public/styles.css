@@ -850,7 +850,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .pos-unmoved-hidden { display: none; }
 #toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */
-/* Signed-out stack in 4 tabs (#paper, #leaderboard, #finder, #chain). Signed in, the lab lives in the workspace and the bar is hidden. */
+/* Front tabs outside Live: #paper, #scanner, #chain (with #finder), #leaderboard and the Paper journal. In Live the bar is hidden. */
 .stack-tabs {
   /* Pinned directly under the sticky header (its measured height); below the header's own dropdowns, above page content. */
   position: sticky; top: var(--header-height); z-index: 19;
@@ -867,9 +867,9 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .stack-tabs [role=tab] { flex: 1 1 0; white-space: normal; line-height: 1.2; font-size: 12px; padding: .35rem .15rem; }
 }
 .stack-tabs [role=tab][aria-selected=true] { color: var(--mint); background: var(--nav-active); border-color: #295452; }
-main[data-mode=live] .stack-tabs { display: none; }
+main[data-mode=live] :is(.stack-tabs, #lab-stacks, #stack-scanner) { display: none; }
 main:not([data-mode=live])[data-stack=paper] #option-lab-home,
-main:not([data-mode=live]):is([data-stack=leaderboard], [data-stack=admin-users]) :is(#terminal-home, #paper-workspace, #option-lab-home),
+main:not([data-mode=live]):is([data-stack=leaderboard], [data-stack=scanner], [data-stack=admin-users]) :is(#terminal-home, #paper-workspace, #option-lab-home),
 main:not([data-mode=live])[data-stack=finder] :is(#terminal-home, #paper-workspace, #option-lab-home .lab-grid, #lab-staged),
 main:not([data-mode=live])[data-stack=chain] :is(#terminal-home, #paper-workspace, .wheel-tabs, #wheel-view, #wheel-radar, #wheel-terminal-controls > .wheel-mode-switch, #wheel-terminal-controls > .wheel-filter-pills) { display: none !important; }
 .wheel-terminal-bar, .wheel-filter-pills {
@@ -1095,7 +1095,7 @@ main:is([data-mode=live], [data-stack=finder]) .option-lab:not([data-view=payoff
 .ticker-suggest [role="option"]:hover, .ticker-suggest [aria-selected="true"] { background: var(--positive-bg); outline: 1px solid var(--accent); }
 .ticker-suggest [role="option"] span { flex: 1; min-width: 0; }
 .ticker-suggest-tag { margin-left: auto; padding: 0 .35rem; border: 1px solid var(--control); border-radius: 4px; font-size: .72em; color: var(--muted); white-space: nowrap; }
-.lab-company { margin: 0 .5rem 0 .3rem; color: var(--muted); font-size: .9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16rem; }
+.lab-company { margin: 0 .5rem 0 .3rem; color: var(--muted); font-size: .9em; }
 .ticker-suggest-heading { padding: .3rem .55rem; font-size: .8em; color: var(--muted); }
 .ticker-note { display: block; margin-top: .35rem; font-size: .85em; opacity: .8; }
 .ticker-note:empty { display: none; }

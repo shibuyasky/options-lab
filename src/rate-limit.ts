@@ -71,6 +71,8 @@ export function publicTapeLimit(headers: Record<string, string | string[] | unde
   try { ip = clientIP(headers); } catch { ip = 'unverified'; } // Off Vercel (local dev) every caller shares one bucket.
   return limiter('ip:' + ip);
 }
+// One scan asks for up to 48 chains, so this leaves room for a scan and some browsing.
+export const publicMarketLimiter = createTenantLimiter({max: 90, scope: 'public-market'});
 // Account sign-in: per address, then per account so many addresses cannot share one guess list.
 export const registerLimiter = createTenantLimiter({max: 20, windowMs: 3_600_000, scope: 'account-register'});
 export const signInLimiter = createTenantLimiter({max: 20, windowMs: 900_000, scope: 'account-sign-in'});

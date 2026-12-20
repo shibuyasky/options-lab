@@ -9,6 +9,11 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
   const call = document.getElementById('paper-call');
   const status = document.getElementById('paper-status');
   let ledger = createPaperLedger(PAPER_STARTING_CASH);
+  // Set only for a signed-in account: its saved trades, and where changes go.
+  let saved, onSave;
+  function changed() {
+    if (onSave) onSave(saved = JSON.parse(JSON.stringify(ledger.save())));
+  }
 
   function render() {
     const {holdings,journal,trades,...summary} = ledger.snapshot();
@@ -66,33 +71,55 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
     render();
   }
   return {
-    open(symbol = '') { ledger = createPaperLedger(PAPER_STARTING_CASH); setSymbol(symbol); },
+    open(symbol = '') { ledger = createPaperLedger(PAPER_STARTING_CASH, saved); setSymbol(symbol); },
+    clear() { ledger = createPaperLedger(PAPER_STARTING_CASH); changed(); setSymbol(''); },
+    /** Keeps this account's trades from now on. `state` is what the server holds, or null for a new account. */
+    keep(state, save) {
+      if (state) createPaperLedger(PAPER_STARTING_CASH, state);
+      saved = state ?? undefined;
+      onSave = save;
+    },
+    /** What a visitor did before creating an account, or null when nothing was traded. */
+    activity() {
+      const {journal, stockFills, spreads} = ledger.snapshot();
+      return journal.length || stockFills.length || spreads.length ? ledger.save() : null;
+    },
+    changed,
     snapshot() { return ledger.snapshot(); },
     coverLots(ticker, strike, contracts) { return ledger.coverLots(ticker, strike, contracts); },
     spread(draft,preset) {
       if (!ledger.spread(draft,preset)) return false;
+      changed();
       render();
       return true;
     },
     stock(symbol,quantity,price,budget) {
       if (!ledger.stock(symbol,quantity,price,budget)) return false;
+      changed();
       setSymbol(symbol);
       return true;
     },
     record(trade) {
       if (!ledger.record(trade)) return false;
+      changed();
       render();
       return true;
     },
     render,
     close(id,ask,date,replacement) {
       const event = ledger.close(id,ask,date,replacement);
-      if (event) render();
+      if (event) { changed(); render(); }
       return event;
     },
     assign(id,date) {
       const event = ledger.assign(id,date);
-      if (event) setSymbol('');
+      if (event) { changed(); setSymbol(''); }
+      return event;
+    },
+    /** `position` is an expired short contract or spread; `price` is the stock's close on expiration day. */
+    settle(position,price,date) {
+      const event = position.id ? ledger.settle(position.id,price,date) : ledger.settleSpread(position,price,date);
+      if (event) { changed(); setSymbol(''); }
       return event;
     },
     preview() { onAccount?.(createPaperLedger(PAPER_STARTING_CASH).snapshot()); },

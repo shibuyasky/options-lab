@@ -404,3 +404,5 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
 }
 
 export const marketDataEngine = createMarketDataEngine();
+/** For visitors: free delayed feeds only. The owner's Tradier token is licensed to the owner, so it never answers for anyone else. */
+export const publicMarketEngine = createMarketDataEngine({env: {...process.env, OPTION_CHAIN_API_KEY: '', TRADIER_ACCESS_TOKEN: '', TRADIER_API_TOKEN: ''}});

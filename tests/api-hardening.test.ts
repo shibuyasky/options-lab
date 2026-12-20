@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import pg from 'pg';
 import handler from '../api/[...route].ts';
 import {hash, token} from '../src/security.ts';
+import {OWNER, ownerCookies, ownerRow, readsAccount} from './ownerAccount.ts';
 
 const origin = 'https://options.example';
 const entryId = '00000000-0000-0000-0000-000000000001';
@@ -13,7 +14,7 @@ const tenantB = '00000000-0000-0000-0000-00000000000b';
 
 test('API validates JSON, enforces session tenant boundaries, and correlates sanitized responses and logs', async t => {
   const env = {
-    APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
+    OWNER_USERNAMES: OWNER, APP_ORIGIN: origin, APP_DATABASE_URL: 'postgresql://runtime@localhost/example',
     AUTH_DATABASE_URL: 'postgresql://auth@localhost/example',
     UPSTASH_REDIS_REST_URL: '', UPSTASH_REDIS_REST_TOKEN: '',
     BROKER_ENCRYPTION_KEY: 'invalid-private-key', SNAPTRADE_CLIENT_ID: '', SNAPTRADE_CONSUMER_KEY: '', OPTION_CHAIN_API_KEY: '',
@@ -44,6 +45,7 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
       assert.equal(sql.text, 'SELECT true AS ok');
       return {rows: [{ok: true}]};
     }
+    if (readsAccount(sql)) return {rows: [ownerRow]};
     assert.match(sql, /auth_api\.read_session/);
     const id = sessions.get(params[0]);
     return {rows: id ? [{id, role: 'member'}] : []};
@@ -85,7 +87,7 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   const call = (path: string, method = 'GET', body?: string, session = sessionA, requestOrigin = origin) =>
     fetch(`http://127.0.0.1:${address.port}/api/${path}`, {
       method, body, headers: {
-        Origin: requestOrigin, 'Content-Type': 'application/json', Cookie: `__Host-ol=${session}`,
+        Origin: requestOrigin, 'Content-Type': 'application/json', Cookie: session && `${ownerCookies}; __Host-ol=${session}`,
         'X-Request-Id': 'client-supplied-secret',
       },
     });
@@ -128,11 +130,10 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   assert.equal(wrongOrigin.status, 403);
   assert.equal(transactions.length, 0);
 
-  const anonymousOverview = await call('market/overview', 'GET', undefined, '');
-  assert.equal(anonymousOverview.status, 401);
-  await anonymousOverview.json();
   const clock = t.mock.method(Date, 'now', () => Date.parse('2026-10-18T17:00:00Z'));
   try {
+    const anonymous = await (await call('market/overview?symbols=SPY', 'GET', undefined, '')).json();
+    assert.equal(anonymous.quotes[0].symbol, 'SPY', 'visitors may read market data');
     const overview = await call('market/overview?symbols=SPY');
     assert.equal(overview.status, 200);
     const {quotes, dataSource} = await overview.json();
