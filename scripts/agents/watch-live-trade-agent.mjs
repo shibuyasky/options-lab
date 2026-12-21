@@ -10,7 +10,7 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {createRun, installHud, localApp, lowContrast, writeReport} from './watch-kit.mjs';
 
-const PREVIEW = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+const PREVIEW = 'https://optionslab-preview.vercel.app';
 const text = {type: 'string'}, flag = {type: 'boolean'};
 const {values: flags} = parseArgs({options: {headed: flag, headless: flag, local: flag, url: text, slowmo: text, symbol: {...text, default: 'FIGR'}, expiry: text, strike: text, type: {...text, default: 'call'}, credit: text, label: {...text, default: 'Latest run'}}});
 const headed = Boolean(flags.headed) && !flags.headless, slowMo = Number(flags.slowmo ?? (headed ? 550 : 0));

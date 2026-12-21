@@ -4,7 +4,7 @@ Options Lab uses a desktop client for [Robinhood Trading MCP](https://robinhood.
 
 Run `npm run quotes:local` on the Windows machine used to open Preview, with Node 22.18 or newer and the project dependencies installed. The connector listens on IPv4 loopback only. Keep it running while using quotes. Restarting it clears the connection. It installs no background startup task.
 
-1. Sign in at the [registered Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/?wheel=robinhood&symbol=NVDA).
+1. Sign in at the [registered Preview](https://optionslab-preview.vercel.app/?wheel=robinhood&symbol=NVDA).
 2. Select **Connect Robinhood quotes** and allow local network access for this origin if prompted. Review Robinhood's requested permissions before authorizing. The grant can include trading. The connector only reads equity quotes, chains, instruments and option quotes.
 3. Return in the same tab. The connector checks an NVDA quote before returning to the Wheel scanner. Choose **Scan a holding** for synced account positions and basis. The visible active chain refreshes every minute. Closed sessions show historical comparisons when timestamps are close enough to the last regular close.
 

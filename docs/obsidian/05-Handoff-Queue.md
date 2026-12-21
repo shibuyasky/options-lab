@@ -10,13 +10,13 @@ tags: [options-lab, handoff]
 
 **Code owner:** none · released by Claude 2026-12-20 after [[research/claude-swarm/00-MASTER-ACTION-PLAN]] waves 1–3 (`ff10d09`, pushed). Remaining plan items are under Ready below.
 
-Start at [Paper Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-hm8fkyec1` (`28da9a2`, includes Codex `8900a96`). Undo target `options-5t12yrm46`. Kevin requested these deployments on 2026-12-20.
 
-**Preview** · [Fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) points to `options-pmv7nf99p` (`28da9a2`), checked 2026-12-20.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-pmv7nf99p` (`28da9a2`), checked 2026-12-20.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -34,7 +34,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
 - [ ] Fill-quote · Save the bid and ask when a sync first sees a new fill, so execution edge uses the quote near the fill · `wheelLedger.ts`, `tradeStatsDrawer.js`
 - [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].
-- [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://options-lab-phase2-kevinmontoya459-5762.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
+- [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://optionslab-preview.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
 - [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
 - [ ] Scan-feed · **User decision:** add `TRADIER_API_TOKEN` to Vercel Preview for live quotes and reported greeks · `marketDataFeeds.ts`
 - [ ] IV-feed · Replace Cboe for IV Rank, IV30 and HV30; its CDN now answers 403 · `marketDataEngine.ts`, `ivHistory.ts`

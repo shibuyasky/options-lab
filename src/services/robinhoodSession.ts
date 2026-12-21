@@ -3,7 +3,7 @@ import {token} from '../security.ts';
 
 export const resource='https://agent.robinhood.com/mcp/trading';
 export const localOrigin='http://localhost:49176';
-export const previewOrigin='https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+export const previewOrigin='https://optionslab-preview.vercel.app';
 export const productionOrigin='https://options-lab-one.vercel.app';
 // The only sites allowed to drive the local connector. Each must be served over HTTPS behind Options Lab sign-in.
 export const appOrigins:readonly string[]=[previewOrigin,productionOrigin];

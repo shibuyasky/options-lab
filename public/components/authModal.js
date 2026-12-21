@@ -168,7 +168,7 @@ function createModal(visitorState) {
 }
 
 /** Header account controls. Resolves with the signed-in account, or null. `visitorState()` is what to keep when a visitor signs up. */
-export async function setupAccount({signOut, visitorState}) {
+export async function setupAccount({signOut, visitorState, auth0Only = false}) {
   const controls = document.getElementById('account-controls');
   let user;
   try { ({user = null} = await request('me')); }
@@ -189,6 +189,8 @@ export async function setupAccount({signOut, visitorState}) {
     leave.onclick = signOut;
     controls.append(pill, leave);
     document.body.dataset.account = user.role;
+  } else if (auth0Only) {
+    return null; // Preview: the Live workspace's Auth0 sign-in is the only way in, so no app-account buttons.
   } else {
     const open = createModal(visitorState);
     const enter = node('button', 'Sign In', 'button-quiet'), create = node('button', 'Create Account', 'button-primary');

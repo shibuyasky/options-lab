@@ -18,7 +18,7 @@ Work on `shibuyasky/options-lab`, branch `feat/astra-6-3-revamp`. Windows checko
 
 **Pending user authorization.** The user was already asked once to authorize Robinhood again on the same PC. First check for a completed connection. Preserve any running connector. Restarting discards its in-memory grant. Ask the user only for actual interactive authorization, never passwords, tokens, cookies, redirect URLs or PowerShell commands.
 
-- [Stable NVDA Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/?wheel=robinhood&symbol=NVDA) is the exact origin required for sign-in and the connector.
+- [Stable NVDA Preview](https://optionslab-preview.vercel.app/?wheel=robinhood&symbol=NVDA) is the exact origin required for sign-in and the connector.
 - [Deployed build](https://options-qr1v205go-kevinmontoya459-5762.vercel.app) is Preview only. No production deployment. No merge to main.
 - Run `./scripts/check-robinhood-handoff.ps1` from the checkout for read-only checks. At handoff the Node listener was on 127.0.0.1 port 49176, PID 34520. PIDs can change. Only start `npm run quotes:local` if the service is absent. A foreground process was launched by Codex and may end with the tool session. There is no Windows startup installation.
 - Read [ROBINHOOD-QUOTES.md](./ROBINHOOD-QUOTES.md). The original hosted callback ended at Robinhood's OAuth error page after Preview returned 200 on connect. The exact provider rejection was never observed. The provider [lists localhost](https://robinhood.com/us/en/support/articles/agentic-trading-overview/) as supported and refers other platforms to support. Registration gave the same public client ID on both origins. It does not establish consent.
@@ -41,7 +41,7 @@ The desktop client registers `http://localhost:49176/callback`, handles PKCE, st
 5. Run `npm run typecheck`, `npm test`, `npm run build`, `npm run audit:site`. Commit verified fixes on this branch and push. For application changes only, run `vercel deploy --yes --environment preview` and `vercel alias set <new-preview-url> options-lab-phase2-kevinmontoya459-5762.vercel.app`. Never deploy production. Run the protected Preview audit below.
 
 ```powershell
-$env:AUDIT_PREVIEW_URL='https://options-lab-phase2-kevinmontoya459-5762.vercel.app'
+$env:AUDIT_PREVIEW_URL='https://optionslab-preview.vercel.app'
 vercel env run '--' node scripts/audit-site.mjs
 ```
 

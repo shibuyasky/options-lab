@@ -23,8 +23,9 @@ body[data-account] #logout {display:none}
 .auth-modal [aria-invalid=true] {border-color:#e46a6a}
 
 /* Until the server confirms an account, nothing of Live shows. app.js then removes what this person may not use. */
-body:not([data-account]) [data-account-only],
-body:not([data-account=owner]) [data-owner-only] {display:none!important}
+/* data-auth0: Preview, where the server lets the Auth0 sign-in alone open Live. */
+body:not([data-account]):not([data-auth0]) [data-account-only],
+body:not([data-account=owner]):not([data-auth0]) [data-owner-only] {display:none!important}
 #stack-scanner .scan-owned {display:none}
 .broker-onboarding:not([hidden]) {display:grid;gap:.75rem;border-inline-start:3px solid var(--mint)}
 .broker-onboarding :is(h2,p,ul) {margin:0}

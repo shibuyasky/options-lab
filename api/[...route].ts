@@ -239,9 +239,12 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
   // A member's workspace hangs on their own account session, so it can never resolve to the owner's Auth0 workspace.
   const owner = account?.role === 'owner';
+  // On Preview, Vercel Authentication already admits only the team, so the Auth0 sign-in alone opens Live.
+  // Leaderboard jobs still need the owner account.
+  const auth0 = owner || process.env.VERCEL_ENV === 'preview';
   const ownerOnly = () => account ? send(403,{error:'Owner access required',code:'owner_required'}) : send(401,{error:'Authentication required',code:'authentication_required'});
   if (path === 'auth/session' && schema) {
-   if (!owner) return ownerOnly();
+   if (!auth0) return ownerOnly();
    await readApiBody(req, route, schema);
    const config = authConfig();
    if (!config) return send(503,{error:'Sign-in is unavailable on this deployment.',code:'auth_unconfigured'}, 'auth_unconfigured');
@@ -262,13 +265,13 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
 
   if (path === 'auth/session' && method === 'GET') {
-   const session = await bootstrap(owner ? cookie : account ? accountSecret : '', url.searchParams.get('mode') === 'demo',
-    owner ? {} : {readIdentity:accountWorkspace});
-   return send(200, owner ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
+   const session = await bootstrap(auth0 ? cookie : account ? accountSecret : '', url.searchParams.get('mode') === 'demo',
+    auth0 ? {} : {readIdentity:accountWorkspace});
+   return send(200, auth0 ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
   }
   if (boardJob && !owner) return ownerOnly();
   const open = openMarket.has(path) && !usesAlpaca();
-  const u = owner ? await identity(cookie) : account && !open ? await accountWorkspace(accountSecret) : null;
+  const u = auth0 ? await identity(cookie) : account && !open ? await accountWorkspace(accountSecret) : null;
   if (!u && open) {
    await publicTapeLimit(req.headers, publicMarketLimiter);
    return send(...await marketRoute(publicMarketEngine, path, url.searchParams));
@@ -281,8 +284,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200,await leaderboardJob(route));
   }
   const b = schema ? await readApiBody(req, route, schema) : {};
-  const sessionHash = hash(owner ? cookie : accountSecret);
-  const engine = owner ? marketDataEngine : publicMarketEngine;
+  const sessionHash = hash(auth0 ? cookie : accountSecret);
+  const engine = auth0 ? marketDataEngine : publicMarketEngine;
   if(path==='quotes/robinhood/connect'||path==='quotes/robinhood/status') {
     if(!appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? '')) return send(409,{error:'Open a registered Options Lab address for Robinhood quotes.'});
     // Separate from the session cookie and RLS session hash. Never accepts an OAuth token.
@@ -314,8 +317,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    return send(200,{quotes:await alpacaMarketData.optionQuotes(symbols)});
   }
   // Email, push and webhook targets are the owner's. Members neither see nor reach them.
-  if(path==='alerts/status'&&!owner)return send(200,{data:{channels:{email:false,push:false,webhook:false},background:false}});
-  if(path==='alerts/test'&&!owner)return ownerOnly();
+  if(path==='alerts/status'&&!auth0)return send(200,{data:{channels:{email:false,push:false,webhook:false},background:false}});
+  if(path==='alerts/test'&&!auth0)return ownerOnly();
   if(path==='alerts/status')return send(200,{data:{channels:deliveryStatus(),background:watchConfigured()}});
   if(path==='alerts/test'){
    await testDeliveryLimit('all');
@@ -412,7 +415,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
    const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
    try{
-    const provider=createOptionChainProvider(owner?process.env:publicEnv,{referenceQuote:async ticker=>{
+    const provider=createOptionChainProvider(auth0?process.env:publicEnv,{referenceQuote:async ticker=>{
      const synced=syncedUnderlyingQuote(accounts,ticker);
      if(synced||!accounts.length)return synced;
      try{

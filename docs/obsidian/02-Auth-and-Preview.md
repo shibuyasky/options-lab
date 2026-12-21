@@ -12,7 +12,7 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 [[00-Home]] · [[01-Architecture]] · deploy details in `docs/DEPLOYMENT.md`
 
 ## Origin and Auth0
-- **Fixed Preview alias:** `https://options-lab-phase2-kevinmontoya459-5762.vercel.app`. It is the exact `APP_ORIGIN` on Preview.
+- **Fixed Preview alias:** `https://optionslab-preview.vercel.app`. It is the exact `APP_ORIGIN` on Preview.
 - **Auth0 PKCE:** callbacks return to the canonical origin only. `src/auth.ts` rejects any origin that is not exact HTTPS.
 - **Session cookie:** Secure, HttpOnly, host-only, SameSite=Strict.
 - **Never** accept a raw deployment URL as a trusted callback or CSRF origin.
@@ -23,7 +23,7 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 - Separate from Auth0. `src/services/userAuthStore.ts` stores them through `AUTH_DATABASE_URL`. Only `options_lab_auth` can read `app_users`, and it cannot change a role. On Vercel a missing database fails. Locally the store is in memory.
 - Cookie `__Host-ol-user`: HttpOnly, Secure, SameSite=Lax, 14 days. The database keeps only a SHA-256 of the token.
 - Owner needs the stored role **and** a place in `OWNER_USERNAMES` or `OWNER_EMAILS`. Claiming a listed name needs `OWNER_SIGNUP_CODE` (16+ characters). Emails are not verified.
-- The router reads the Auth0 cookie only for the owner account. A member's workspace hangs on their own account session. Keep that split ahead of `identity()`.
+- The router reads the Auth0 cookie only for the owner account, except on Preview (`VERCEL_ENV=preview`), where Vercel Authentication admits only the team and Auth0 alone opens Live. Leaderboard jobs and alerts stay owner-only everywhere. A member's workspace hangs on their own account session. Keep that split ahead of `identity()`.
 - Members link SnapTrade themselves. Their SnapTrade user and encrypted secret are in `user_broker_connections`. The owner's earlier workspace stays in `broker_users` behind Auth0. No broker user or secret is ever read from an environment variable.
 - Production is public at `options-lab-one.vercel.app`. A new domain also needs the Production `APP_ORIGIN` and the Auth0 origin lists.
 

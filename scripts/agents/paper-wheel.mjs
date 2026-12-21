@@ -2,7 +2,7 @@ import {wheelDecision} from '../../public/components/wheelSearch.js';
 import {marketDay} from '../../public/components/optionMath.js';
 import {dateLabel} from '../../public/ui.js';
 
-export const preview = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+export const preview = 'https://optionslab-preview.vercel.app';
 export const start = 100_000;
 export const usd = n => Number.isFinite(n) ? n.toLocaleString('en-US',{style:'currency',currency:'USD'}) : 'unknown';
 export const amount = s => {

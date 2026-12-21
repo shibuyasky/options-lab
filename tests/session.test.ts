@@ -115,6 +115,10 @@ test('session and logout routes handle absent cookies, authenticated users, and 
   assert.match(noSession.headers.get('set-cookie') ?? '', /^__Host-ol=; Path=\/; Secure; HttpOnly; SameSite=Strict; Max-Age=0$/);
   assert.deepEqual(await noSession.json(), {authenticated: false});
   await expectError(await post('auth/session'), 401, 'authentication_required');
+  // Preview: the Auth0 exchange no longer waits on an owner account (it reaches the config check instead).
+  process.env.VERCEL_ENV = 'preview';
+  await expectError(await post('auth/session', ''), 503, 'auth_unconfigured');
+  delete process.env.VERCEL_ENV;
   assert.equal(query.mock.callCount(), 0);
 
   process.env.AUTH_DATABASE_URL = 'postgresql://auth@localhost/example';
@@ -224,7 +228,7 @@ test('browser authorization preserves exact audience and callback and rejects co
     assert.match(status.textContent, message);
     config[key] = previous;
   }
-  config.appOrigin = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+  config.appOrigin = 'https://optionslab-preview.vercel.app';
   Object.assign(context.location,{origin:'https://options-giry57xyz-kevinmontoya459-5762.vercel.app',
     search:'?wheel=robinhood&symbol=NVDA&state=discard&code=discard&next=https://other.example'});
   saved = '';

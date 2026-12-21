@@ -1,6 +1,6 @@
 const endpoint='http://localhost:49176';
 // Must match appOrigins in src/services/robinhoodSession.ts.
-const origins=['https://options-lab-phase2-kevinmontoya459-5762.vercel.app','https://options-lab-one.vercel.app'];
+const origins=['https://optionslab-preview.vercel.app','https://options-lab-one.vercel.app'];
 const preference='rh-local-wheel';
 
 export function selected() {

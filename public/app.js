@@ -54,7 +54,7 @@ function updateSyncButton() {
   document.getElementById('sync-help').textContent = portfolioSyncAvailable ? '' : 'Connect a brokerage first';
 }
 const authOrigin = 'https://shibuyasky.us.auth0.com';
-const previewOrigin = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app';
+const previewOrigin = 'https://optionslab-preview.vercel.app';
 function previewEntry() {
   const target = new URL('/', previewOrigin);
   const query = new URLSearchParams(location.search);
@@ -1440,7 +1440,7 @@ const terminal = setupTerminal({
       add('Sync Broker',()=>document.getElementById('sync-broker').click());
       add('Inspect Open Trade',()=>accountState.shorts.length ? openTradeStats(accountState.shorts[0]) : tradeStats.form());
     }
-    if (document.body.dataset.account) add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
+    if (document.body.dataset.account || document.body.dataset.auth0 != null) add('Switch Paper / Live',()=>document.getElementById(live ? 'mode-paper' : 'mode-live').click());
     add('Toggle Pricing Target/Bid',()=>{
       const toggle = [...document.querySelectorAll('.pricing-toggle [aria-pressed="true"]')].find(button=>button.offsetWidth) ?? document.querySelector('.pricing-toggle [aria-pressed="true"]');
       const key = toggle?.dataset.pricing === 'bid' ? 'target' : 'bid';
@@ -1615,14 +1615,18 @@ function setupWelcome(user) {
 }
 void (async () => {
   // The server decides who the owner is before anything from Live is shown or requested.
+  // The server offers Auth0 without an app account only on Preview, where Vercel Authentication admits just the team.
+  const auth0Live = Boolean((await fetch('/api/auth/session').then(r => r.json()).catch(() => null))?.capabilities?.signIn);
   const user = await setupAccount({
     async signOut() { await savePaper(); logout.click(); },
     visitorState: () => ({watchlist: terminal.watchlist(), paper: paper.activity()}),
+    auth0Only: auth0Live,
   });
   if (user) savePaper = await keepAccount({paper, terminal, onNote: (text, state) => feedback(document.getElementById('paper-saved'), text, state)});
-  setupWelcome(user);
-  if (user?.role === 'owner') {
-    addOwnerAdmin(user);
+  setupWelcome(user || auth0Live);
+  if (auth0Live && user?.role !== 'owner') document.body.dataset.auth0 = '';
+  if (user?.role === 'owner' || auth0Live) {
+    if (user?.role === 'owner') addOwnerAdmin(user);
     await initialize();
     if (initialHash === 'admin-users') openAdmin();
   } else await openVisitor(Boolean(user));

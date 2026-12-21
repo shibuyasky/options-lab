@@ -13,7 +13,7 @@
     "audit:agent": "node scripts/audit-site.mjs --agent",
     "agent:paper-trade": "node scripts/agents/paper-trader-agent.mjs",
     "agent:ux-scout": "node --experimental-strip-types --no-warnings scripts/agents/ux-scout-agent.mjs --local",
-    "agent:ux-scout:preview": "node scripts/agents/ux-scout-agent.mjs --url https://options-lab-phase2-kevinmontoya459-5762.vercel.app",
+    "agent:ux-scout:preview": "node scripts/agents/ux-scout-agent.mjs --url https://optionslab-preview.vercel.app",
     "audit:mobile": "node scripts/audit-site.mjs --mobile",
     "agent:watch-figr": "node scripts/agents/watch-figr-cc-agent.mjs --headed --slowmo 550",
     "agent:watch-figr:headless": "node scripts/agents/watch-figr-cc-agent.mjs --headless",

@@ -35,7 +35,7 @@ tags: [options-lab, handoff]
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
 
-1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper. The front tabs read Paper Workspace · Options Scanner · Strategy Builder · Leaderboard, with no Trade Journal.
+1. Open https://optionslab-preview.vercel.app/#paper. The front tabs read Paper Workspace · Options Scanner · Strategy Builder · Leaderboard, with no Trade Journal.
 2. Under the Paper heading, one strip shows Available cash $100,000.00, Realized Wheel P&L, **Details**, Needs Attention · 0, Portfolio risk 0.0% and Reset $100k. Click **Details** to see the other six numbers.
 3. Click **Trade Journal** in the Paper desk tabs. Date: Newest, All tickers, **All strategies** and Export CSV sit on one row, and the journal fills the rest of the screen. Scroll: the whole page moves, with no small inner box.
 4. Click **Positions & Risk**. The Exposure card with the four tiles is at the top.

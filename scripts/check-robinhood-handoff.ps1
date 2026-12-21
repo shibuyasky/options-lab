@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $branch = 'feat/astra-6-3-revamp'
-$origin = 'https://options-lab-phase2-kevinmontoya459-5762.vercel.app'
+$origin = 'https://optionslab-preview.vercel.app'
 git -C $repo status -sb
 git -C $repo log -2 --oneline
 git -C $repo ls-remote origin "refs/heads/$branch"
