@@ -4,62 +4,65 @@ updated: 2026-12-20
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# Strike count selector · UX scout and productivity tweaks · 2026-12-20
+# Paper layout, front nav and Payoff & Compare chart · 2026-12-20
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[ux-scout-backlog]] · branch `feat/astra-6-3-revamp` (pushed). Previous report: the audit fix plan (waves 1–3), now in the changelog.
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · branch `feat/astra-6-3-revamp`. Builds on the strike selector (`6662704`) and the UX scout release (`f7a735b`), which are not deployed yet either.
 
-**Status:** checked locally; not deployed yet. Every deploy of this branch needs migration 013 on Neon first (handoff item Migrate-013), because the branch also carries the Wheel Ledger break-even fix. Production is unchanged (`options-hm8fkyec1`).
+**Status:** checked locally; not deployed. Every deploy of this branch needs migration 013 on Neon first (handoff item Migrate-013), because the branch also carries the Wheel Ledger break-even fix. Preview is still `options-pmv7nf99p` (`28da9a2`) and Production `options-hm8fkyec1`.
+
+**Why Strategy Builder still showed $850 strikes:** the strike selector was never deployed. Neither live page contains it: `#lab-strike-window` is absent from both deployed HTML files. The code is correct locally. Strategy Builder draws an ATM-centered window in both the chain table and the Strike Ladder, while it still fetches the full chain, because Top Picks, leg pricing and the roll comparator score every strike. `?strikes=` on `/api/market/chain` trims the payload for display-only callers.
 
 ## 1. What Moved & Where to Find It
 
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Strikes: 10 20 30 40 All | — | Strategy Builder → "Pick legs from the chain" header, and Strike Ladder tab bar | Shows only the strikes nearest the money: half at or below the ATM strike, half above. Default 20 on desktop and 10 on phones. 10–40 is remembered; All lasts until reload. Counter reads "20 of 141 · ATM $727.5". |
-| Center on spot | Chain panel header | Same button, now "Jump to ATM" | Label only. The chain still opens centered on the spot line. |
-| Chain API | `GET /api/market/chain` | Same, plus `?strikes=10\|20\|30\|40\|all` | Returns only the window and a `strikeWindow` counter; a bad value gets a 400. Without the parameter the full chain comes back as before. |
-| Copy limit order | — | Review ticket → price negotiator | Copies e.g. `STO 1x FIGR Dec 24 2026 $29.00 Call @ $0.45 Limit (Mid)` at your current limit; the button reads "Copied ✓". It is text for you to paste; nothing is sent. |
-| Builder memory | — | Strategy Builder | Remembers ticker, Cash-secured puts / Covered calls, Pricing (Target/Bid) and the DTE horizon, per signed-in account or guest, on this device. |
-| Session pill | — | Header, next to the quote-source badge | Shows Market Open, Pre-Market, After-Hours, Weekend Closed, Holiday Closed or Market Closed, in New York time with holidays and half days. Hover for why off-hours spreads are wider. On phones only the dot shows. |
-| `/` shortcut | — | Anywhere outside a text field | Opens the ticker and command search. Esc closes the search, then the chart or dialog. |
-| Watchlist quick actions | — | Chart card opened from a header ticker | Scan CCs, Scan CSPs and Option Chain buttons. |
-| Empty filtered views | Text only | Same views | A way back: Clear search and Show all entries (Live journal), Clear filters (Paper journal), Reset filters (Paper contracts, Overview holdings). |
-| Phone tap targets | 23–31 px | Same controls | At least 32 px: header Option Chain, Paper/Live, Auto, Sign In, Create Account, sign-in ✕, Review Ticket, strike pills. |
-| UX scout | — | `npm run agent:ux-scout` (`--local`) and `npm run agent:ux-scout:preview` | Crawls every surface at 1440×900 and 390×844 and writes [[ux-scout-backlog]] with screenshots in `dist/audit/ux-scout/`. |
+| Trade Journal | Front tab bar (5th tab) | Paper Workspace → Trade Journal | Front bar is Paper Workspace · Options Scanner · Strategy Builder · Leaderboard (plus Users (Owner) for the owner). `#journal` and `#paper/journal` still open it, with Paper Workspace highlighted. |
+| Paper account summary | 2-row $100,000 grid plus 4 risk cards above every Paper page | One slim strip above the desk tabs | Available cash · Realized Wheel P&L · Details ▾ · Needs Attention · Portfolio risk · Reset $100k. Details opens Net liquidity, Equity holdings, Open option P&L, Reserved cash, Shares / locked, Sweep-eligible profit. |
+| Exposure cards | Above every Paper page | Paper → Positions & Risk → Exposure | Capital deployed, Unlocked share lots, Active short contracts, Top ticker / net, Released collateral. |
+| Paper page scrolling | Inner scroll box sized to the space left (often a sliver) | Whole page scrolls | At 1440×900 the active page starts about 465 px down with 435 px visible. No sideways scrollbar under the summary. |
+| Journal toolbar | 4 stacked full-width bars, "All strategys" | One row (wraps on phones) | Date: Newest · All tickers · All strategies · Export CSV. |
+| Compare expiration P&L | Stretched 1080×240 canvas, oversized text, $0 and profit labels stacked | Same place: Strategy Builder → Payoff & Compare | SVG drawn 1:1 in pixels with 12 px Inter tabular labels. 18% headroom above max profit, Y labels at least 18 px apart, $0 on the dashed line, a separate **Max +$…** tag, 5 price ticks, a dashed crosshair with glowing dots, and a pill reading `price · % · A P&L · B P&L`. |
+| A / B results | Raw text lines | Two cards (emerald A, cyan B; stacked on phones) | `A · Jan 19 $60.00 Call` with P&L at the slider price in green or red, then Bid / Limit, Credit, Breakeven, DTE · 30d pace. |
+| Builder payoff chart | Text scaled with the chart width (≈16 px desktop, ≈9 px phone) | Same chart | Labels stay 12 px at any width. The "Underlying · USD" title is gone because it sat on the last price tick; the ticks already show $. |
+| Chart card (watchlist ticker) | Closed on pointer-down outside it | Closes on click outside it | Clicking a button below the open card no longer misses because the page jumped first. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
 
 After Migrate-013 and the Preview deploy:
 
-1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper. The header shows the session pill. On a Sunday it reads **Weekend Closed**; hover it for the spread note.
-2. Press `/` (not in a text box). The command search opens. Press Esc to close it.
-3. Click **Option Chain** in the header and load SPY. "Pick legs from the chain" shows **Strikes: 10 20 30 40 All** and a counter such as "20 of N · ATM $…". The table has 20 rows centered on the Spot line. On a phone it has 10.
-4. Click 40, then All, then 10. Rows change at once with no loading flash. Reload: your last 10–40 choice stays, while All resets to the default.
-5. Open the **Strike Ladder** tab. It uses the same count. **Jump to ATM** scrolls to the spot line.
-6. Back on **Top Picks**, click **Review Ticket**. In the price negotiator click **Copy limit order**. It reads "Copied ✓", and pasting gives one order line at your limit. Press Esc to close the ticket.
-7. Switch to Covered calls and Pricing Bid, pick a 90-day horizon, then reload. All three choices and the ticker come back.
-8. Click a ticker in the header watchlist. The chart card shows **Scan CCs · Scan CSPs · Option Chain**. Option Chain opens the chain for that ticker.
+1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper. The front tabs read Paper Workspace · Options Scanner · Strategy Builder · Leaderboard, with no Trade Journal.
+2. Under the Paper heading, one strip shows Available cash $100,000.00, Realized Wheel P&L, **Details**, Needs Attention · 0, Portfolio risk 0.0% and Reset $100k. Click **Details** to see the other six numbers.
+3. Click **Trade Journal** in the Paper desk tabs. Date: Newest, All tickers, **All strategies** and Export CSV sit on one row, and the journal fills the rest of the screen. Scroll: the whole page moves, with no small inner box.
+4. Click **Positions & Risk**. The Exposure card with the four tiles is at the top.
+5. Open `#journal` directly. You land on the same Paper journal page.
+6. Click **Strategy Builder**, load SPY and open **Payoff & Compare**. Axis labels are small and sharp, `$0` sits alone on the dashed line, and a green **Max +$…** tag marks the profit plateau. Drag **Stock at expiration**: the crosshair, dots, top pill and A/B cards update together.
+7. On a phone (390 wide), the A and B cards stack and nothing scrolls sideways.
+8. Strike trim: in Strategy Builder the chain table and the Strike Ladder show **Strikes: 10 20 30 40 All** with 20 rows on desktop and 10 on a phone. $850 appears only after **All**.
 
 ## 3. AI Agent Trading Verification
 
-Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full` and `npm run agent:ux-scout`.
+Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`, `npm run agent:ux-scout`.
 
 - PASS · typecheck and build.
-- PASS · `npm test`: 479 passed, 5 skipped (database-gated). New: `strike-window.test.ts` (SPY at $728.41 with 20 strikes centered on $727.50, without $500 or $850; every count; edge clamping; empty and single-strike chains), `ux-productivity.test.ts` (ET session incl. holidays and half days, order text, preferences per account), and an API check for `?strikes=`.
-- PASS · `audit:site` and `audit:mobile`, 0 errors. A new step loads a 141-strike SPY fixture and checks the defaults (20 on desktop, 10 on phones). It clicks 10/20/30/40/All with centered counts, confirms All is not saved, checks the Strike Ladder count and the opening scroll position, and finds 0 px page overflow.
-- PASS · `qa:full`: 73 checks at 1920, 1440, 1280, 1024 and 390; 337 account checks.
-- PASS · paper agent at 1440 and 390, reconciled to the cent.
-- PASS · UX scout: 0 P0, 0 P1, 0 P2. It also checks the new features in the browser: session pill, `/`, Esc, watchlist → Option Chain, and Copy limit order text and confirmation.
-- Fixtures and skips: the audits use fixture quotes. The scout runs the real API locally, signed out with no keys, so Live-only views (Live journal, Overview holdings) were fixed by reading the code, not crawled. Nothing ran against a live broker or in market hours.
+- PASS · `npm test`: 481 passed, 5 skipped (database-gated). New `contract-compare.test.ts`: 18% headroom, $0 always labelled, max profit never an axis label, labels at least 18 px apart, flat and all-profit charts.
+- PASS · `audit:site` (1440) and `audit:mobile` (390), 0 errors. New checks:
+  - Front tabs are exactly the four.
+  - `#paper/journal` toolbar is one row on desktop, reads "All strategies", has no inner scroll box, the strip doesn't scroll sideways, the exposure cards sit on Positions & Risk, and at least 320 px of journal shows at 1440×900.
+  - Compare chart at slider 0, −30% and +30%: no overlapping labels (axis, Max tag and pill), 10–14 px text, SVG width equal to its box, labels inside the plot, no canvas or SVG text, and the cards change with the slider.
+  - Builder payoff chart labels don't overlap and render 10–18 px tall.
+  - The existing SPY strike-count step still checks 20 rows on desktop, 10 on phones and no $850 by default.
+- PASS · `qa:full`: 75 checks at 1920, 1440, 1280, 1024 and 390; 337 account checks.
+- PASS · paper agent at 1440 and 390: stock, covered call, cash-secured put, both quote sources, winning close, spread, journal and CSV, reconciled to the cent.
+- PASS · UX scout: 0 P0, 0 P1, 0 P2.
+- Test fixes, no change to what they verify:
+  - The agents read Paper numbers with `textContent`, since they now sit in the closed Details panel.
+  - The paper agent may GET `/api/leaderboard`, because the tab-key wrap check now lands on Leaderboard.
+  - `qa:full` measures SVG text at drawn size.
+  - The owner QA opens the journal by `#journal`.
+- Fixtures and skips: audits use fixture chains; SPY uses a 141-strike fixture. Nothing ran against the deployed site, a broker or market hours. No deploy, so nothing was checked live.
 
 ## 4. Data Source / Sign-In Requirements
 
-- **Signed out:** everything above works on modeled or delayed quotes. Paper fills are simulated and never reach a broker. Copy limit order only copies text.
-- **Signed in:** Builder memory is kept per account on this device. The Live journal and Overview holdings reset buttons need synced data to appear.
-- **Broker keys:** none needed for these changes.
-
-## Remaining micro-ideas from the scout
-1. Remember the last expiration per ticker.
-2. "Copy all" qualified Top Picks as limit-order lines.
-3. Net credit after fees beside the 30-day yield in the Strike Ladder.
-4. An "Earnings in window" filter chip on the Strike Ladder.
-5. Shortcut hints (/, Esc, Ctrl+K) in the command palette.
+- **Signed out:** everything above works on modeled or delayed quotes. Paper fills are simulated and never reach a broker.
+- **Signed in:** the same layout; Paper trades are saved to the account.
+- **Broker keys:** none needed. The compare chart and cards are estimates before fees, not orders.

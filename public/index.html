@@ -88,7 +88,6 @@
       <button type="button" role="tab" id="stack-tab-scanner" data-stack="scanner" aria-controls="stack-scanner" aria-selected="false" tabindex="-1">Options Scanner</button>
       <button type="button" role="tab" id="stack-tab-chain" data-stack="chain" aria-selected="false" tabindex="-1">Strategy Builder</button>
       <button type="button" role="tab" id="stack-tab-leaderboard" data-stack="leaderboard" aria-controls="stack-leaderboard" aria-selected="false" tabindex="-1">Leaderboard</button>
-      <button type="button" role="tab" id="stack-tab-journal" data-stack="journal" aria-selected="false" tabindex="-1">Trade Journal</button>
     </div>
     <aside id="welcome" class="welcome" aria-label="Welcome" hidden>
       <p><strong>Welcome to Options Lab.</strong> Explore delayed market scans and the Weekly Leaderboard, or create a free account to save your paper trades &amp; watchlist.</p>
@@ -129,10 +128,10 @@
         <p><span id="paper-saved" role="status">Simulated portfolio. Trades reset when you leave or reload. Create a free account to keep them.</span></p></div>
         <button type="button" id="leave-paper" data-account-only>Return to live workspace or sign-in</button>
       </header>
-      <div id="paper-summary"></div>
-      <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
-      <div class="pd-head">
+      <div class="pd-head pd-strip">
+        <div id="paper-summary"></div>
         <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
+        <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
         <button id="paper-reset">Reset $100k</button>
       </div>
       <nav class="pd-tabs" aria-label="Paper desk">
@@ -145,6 +144,7 @@
       <div id="paper-outcome" role="status"></div>
       <div class="pd-body">
       <section data-desk="positions">
+        <section id="paper-risk" class="data-card" aria-label="Exposure"></section>
         <section id="paper-cc" class="cc-workspace" aria-label="Covered Call Opportunities" tabindex="-1"></section>
         <div id="paper-results"></div>
         <div class="data-card"><h2>Open Option &amp; Spread Positions</h2><div id="paper-management"></div></div>

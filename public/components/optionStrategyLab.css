@@ -175,7 +175,7 @@
 .lab-chart-legend .lab-legend-band::before { vertical-align: -.02em; height: .57rem; border: 1px solid #8176ae; background: #a398ff32; }
 .lab-chart-wrap { position: relative; }
 #lab-chart { display: block; width: 100%; height: auto; color: var(--muted); touch-action: pan-y; }
-#lab-chart text { font: 12px var(--mono); fill: currentColor; }
+#lab-chart text { font: 500 calc(12px * var(--px, 1)) Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; fill: #94a3b8; }
 .lab-chart-grid { stroke: #283650; stroke-width: .7; }
 .lab-chart-zero { stroke: #677891; stroke-width: 1; }
 .lab-chart-band { fill: #9b8aff1b; }
@@ -236,7 +236,6 @@
   .lab-leg-field :is(input, select), .lab-stock input { font-size: 1rem; }
   .lab-leg .lab-remove { grid-column: 4; grid-row: 1 / span 2; align-self: center; }
   .lab-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #lab-chart text { font-size: 15px; }
 }
 @media (max-width: 34rem) {
   .lab-nav-full { display: none; }

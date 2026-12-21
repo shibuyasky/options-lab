@@ -41,6 +41,8 @@ function chartRange(analytics, spot, move) {
 export function setupPayoffChart(svg, tooltip, placeholder) {
   const clipId = 'payoff-' + ++chartCount;
   let chart, cursorPrice, keyboard = false;
+  // The viewBox scales geometry with the box; --px undoes that for text, so labels render at a true 12 px at any width.
+  new ResizeObserver(() => { if (svg.clientWidth) svg.style.setProperty('--px', String(width / svg.clientWidth)); }).observe(svg);
 
   function clearCursor() {
     chart?.cursor.setAttribute('visibility', 'hidden');
@@ -145,7 +147,7 @@ export function setupPayoffChart(svg, tooltip, placeholder) {
       svg.append(line(x(tick), top, x(tick), bottom, 'lab-chart-grid'), text(x(tick), bottom + 19, axisPrice(tick)));
     }
     svg.append(line(left, zeroY, right, zeroY, 'lab-chart-zero'),
-      text(left, 17, 'P/L · USD', 'start'), text(right, 293, 'Underlying · USD', 'end'));
+      text(left, 17, 'P/L · USD', 'start')); // The price ticks carry $, so no x-axis title to collide with the last tick.
 
     if (expiryPoints.length) {
       const curve = pathFrom(expiryPoints, x, y);

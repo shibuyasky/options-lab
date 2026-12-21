@@ -21,15 +21,6 @@ const pct=n=>Number.isFinite(n)?n.toFixed(2)+'%':'—';
 const amount=n=>Number.isFinite(n)?money(n):'—';
 const strategies=['PUT','CALL','CALL','PUT','CALL','PUT'];
 export function setupPanels({paper,api,active,render,onPositionChange,checkPaper}) {
-  const body=document.querySelector('.pd-body');
-  function fit(){
-    if(!active()||!body.offsetWidth)return;
-    const top=body.getBoundingClientRect().top+scrollY;
-    body.style.maxHeight=Math.max(180,innerHeight-top-20)+'px';
-  }
-  const resize=new ResizeObserver(fit);
-  for(const item of [el('summary'),el('attention'),el('outcome'),document.querySelector('.pd-tabs'),document.getElementById('stack-tabs')])resize.observe(item);
-  window.addEventListener('resize',fit);
   const tabs=[...document.querySelectorAll('[data-paper]')], pages=[...document.querySelectorAll('[data-desk]')];
   const symbol=el('symbol'), shares=el('shares'), side=el('side'), order=el('order'), unit=el('unit'), limit=el('limit');
   const strategy=el('strategy'), expiry=el('expiry'), dialog=el('payoff'), outcome=el('outcome');
@@ -52,8 +43,9 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     for(const section of pages) section.hidden=section.dataset.desk!==key;
     if(write && location.hash.split('?')[0]!=='#paper/'+key) history.replaceState(null,'','#paper/'+key);
     sessionStorage.setItem('paper-page',key);
-    body.scrollTop=0;
-    requestAnimationFrame(fit);
+    // The page scrolls as a whole now; bring the desk tabs back into view if a switch happens below them.
+    const bar=document.querySelector('.pd-tabs');
+    if(write&&bar.getBoundingClientRect().top<0)bar.scrollIntoView({block:'start'});
     if(key==='journal') render();
     if(key==='reinvest'){plan();void estimates()}
   }

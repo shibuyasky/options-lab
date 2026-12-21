@@ -6,7 +6,7 @@ export async function exerciseDesk(page,spots){
   await assertPaper(page);
   const click=id=>page.click('#paper-'+id);
   const tab=name=>page.click('[data-paper="'+name+'"]');
-  const metric=async label=>amount(await page.locator('#paper-summary').getByText(label,{exact:true}).locator('..').locator('dd').innerText());
+  const metric=async label=>amount(await page.locator('#paper-summary').getByText(label,{exact:true}).locator('..').locator('dd').textContent());
   const cents=n=>Math.round(n*100);
   const check=async label=>{
     await assertPaper(page);
@@ -105,7 +105,7 @@ export async function exerciseDesk(page,spots){
     await sleeve.locator('button').click();
     const ticket=page.locator('#paper-payoff');
     await ticket.waitFor();
-    const loss=cents(amount(await ticket.getByText('Max loss',{exact:true}).locator('..').locator('dd').innerText()));
+    const loss=cents(amount(await ticket.getByText('Max loss',{exact:true}).locator('..').locator('dd').textContent()));
     assert.ok(loss>0 && loss<=cents(profit*.3));
     await ticket.getByText('Execute Paper Trade').click();
     cash-=loss;

@@ -69,7 +69,8 @@ export function inspect(){
   for(const e of document.body.querySelectorAll('*')){
     const r=e.getBoundingClientRect();
     if(!r.width || !r.height || (r.width<=1 && r.height<=1 && getComputedStyle(e).clipPath==='inset(50%)') || !e.checkVisibility({checkVisibilityCSS:true,checkOpacity:true})) continue;
-    const s=getComputedStyle(e), size=parseFloat(s.fontSize);
+    // SVG text sizes are in viewBox units; scale them to the pixels actually drawn.
+    const s=getComputedStyle(e), size=parseFloat(s.fontSize)*(e instanceof SVGElement && e.ownerSVGElement ? e.ownerSVGElement.getScreenCTM()?.a ?? 1 : 1);
     const label=[e,e.parentElement,e.parentElement?.parentElement,e.closest('table')].filter(Boolean)
       .map(x=>x.id || x.classList[0] || x.localName).join('/')+' '+Math.round(r.width)+'x'+Math.round(r.height);
     const fail=reason=>errors.add(reason+' '+label+' '+e.textContent.trim().slice(0,45));

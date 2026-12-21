@@ -9,13 +9,6 @@ tags: [options-lab, qa, ux]
 
 **This run:** 0 P0, 0 P1, 0 P2.
 
-## Before → after (2026-12-20)
-| Run | P0 | P1 | P2 | Notes |
-|---|---|---|---|---|
-| Baseline (scout's first honest pass) | 0 | 15 | 0 | 11 phone tap targets under 32 px (header Option Chain, Paper/Live, Auto 5s, Sign In, Create Account ×2, sign-in ✕, Review Ticket). 4 were scout false positives, since fixed: "IV Rank unavailable" read as a failure flash (×2), and two 32 px targets rounding down to 31.99. |
-| Found by reading code (unreachable signed out) | — | 4 | — | Filtered-empty views with no way back: Live journal search and view, Paper journal filters, Paper contracts filters, Overview holdings filters. |
-| After fixes | 0 | 0 | 0 | Tap targets ≥ 32 px on phones; Clear search / Show all entries / Clear filters / Reset filters buttons added. |
-
 ## Auto-Fix Now (P0/P1)
 None.
 

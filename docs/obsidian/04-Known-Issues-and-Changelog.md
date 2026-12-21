@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-20 · Claude · Paper layout, nav and Payoff & Compare chart
+- Removed the front Trade Journal tab (`#journal`, `#paper/journal` still open it in Paper). Paper: one-row summary strip with Details, exposure cards moved to Positions & Risk, no inner scroll box (`fit()` gone), one-row journal toolbar, "All strategies". Compare chart: SVG at 1:1 px with HTML labels, 18% headroom, `yTicks` 18 px collision rule, Max tag, crosshair pill, A/B cards; `#lab-chart` text counter-scaled to 12 px and its colliding x-axis title dropped. The chart card now closes on a person's click, not pointerdown (clicks below it missed).
+- 481 tests passed, 5 skipped; both audits, `qa:full` 75 checks at five widths, 337 account checks, paper agent and UX scout passed.
+- Open: not deployed (Migrate-013). Root cause of "Builder still shows $850": no deploy since `28da9a2`; the code trims the display, not the fetch.
 ## 2026-12-20 · Claude · UX scout, micro-fixes and four productivity tweaks
 - `npm run agent:ux-scout` (`scripts/agents/ux-scout-agent.mjs`) crawls six surfaces plus the chart, sign-in dialog and review ticket at 1440 and 390 with 10 check types and writes [[research/ux-scout-backlog]]. Baseline 0 P0 / 15 P1 (11 real: phone tap targets) plus 4 dead-end filtered empty states found by reading; after: 0/0/0. Added Copy limit order (negotiator), Builder memory (ticker, CC/CSP, pricing, DTE; per account), an ET session pill, `/` for search and watchlist quick actions.
 - 479 tests passed, 5 skipped; both audits, `qa:full` 73 checks at five widths, 337 account checks, paper agent and the scout passed.
@@ -106,10 +110,6 @@ tags: [options-lab, changelog]
 - Paper workspace widened to 100rem (matches Finder). Each ticket is one nowrap numeric row (`Term / 30d`, Delta with a `modeled` tag, `Source` pill plus one ET time) and a full-width chip strip (IV Rank / practice gate, capital committed, spread, liquidity, concentration warning, Portfolio Impact), with no repeated DTE, 30d or score. `feedTimes` (`wheelTerminal.js`) shows one time, or `stock → option` when they differ. It is shared by the Wheel ranked `Source` column and the review drawer. Exact ISO times stay in `title` and `data-as-of`/`data-option-time`.
 - `audit:site`/`audit:mobile` add a Paper tickets step: zero page, card, scroll and strip overflow, no raw ISO in ticket rows, desktop cells ≤ 90 px, Review trade and Portfolio Impact inside the card and hit-testable (46 checks per viewport). Typecheck, `npm test`, build and `agent:paper-trade -- --local` (2 fills per width) passed.
 - Open: ticket rows show `Dec 18` without the year (Paper is ≤ 45 DTE). Management and journal keep the ISO date. No physical-phone check.
-## 2026-12-15 · Codex · Post-audit hardening
-- Gated polling, throttled Radar exclusions, shared session hours, partial USD coverage, shared Paper marks and review checks.
-- Local verification passed after correcting a typed fixture and Git report access. 341 passed, 2 optional database tests skipped, 45 checks per viewport, 4 Paper fills with fault checks.
-- Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_URL` from `sslmode=require` to `sslmode=verify-full` and test both connections. Verify the origin near `public/app.js:30` (currently `previewOrigin` at line 37) against the fixed Preview alias.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].

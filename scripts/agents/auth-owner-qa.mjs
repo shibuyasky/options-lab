@@ -70,7 +70,7 @@ async function run(width, height, username) {
   const everySize = async where => { for (const size of sizes) { await page.setViewportSize({width: size, height}); await layout(where + '-' + size); } };
   await page.goto(origin + '/');
   await page.locator('#account-create').waitFor();
-  const tabNames = ['Paper Workspace', 'Options Scanner', 'Strategy Builder', 'Leaderboard', 'Trade Journal'];
+  const tabNames = ['Paper Workspace', 'Options Scanner', 'Strategy Builder', 'Leaderboard'];
   // A visitor's page may not contain the Live workspace, not even hidden.
   const visitorPage = async who => {
     await page.waitForFunction(() => !document.querySelector('[data-account-only]'));
@@ -81,9 +81,10 @@ async function run(width, height, username) {
   };
   const everyTab = async who => {
     for (const [id, shown] of [['scanner', '#stack-scanner .scan-workspace'], ['chain', '#option-lab-home'], ['leaderboard', '#stack-leaderboard table'], ['journal', '#paper-journal'], ['paper', '#paper-positions, [data-desk=positions]']]) {
-      await page.click('#stack-tab-' + id);
+      // Trade Journal has no front tab: it is a Paper Workspace page, reached by #journal.
+      if (id === 'journal') await page.evaluate(() => { location.hash = 'journal'; }); else await page.click('#stack-tab-' + id);
       await page.locator(shown).first().waitFor();
-      check(await page.locator('#stack-tab-' + id).getAttribute('aria-selected') === 'true', at + who + ' ' + id + ' is highlighted');
+      check(await page.locator('#stack-tab-' + (id === 'journal' ? 'paper' : id)).getAttribute('aria-selected') === 'true', at + who + ' ' + id + ' is highlighted');
       if (id === 'journal') check(await page.evaluate(() => { const {top} = document.querySelector('#paper-journal').getBoundingClientRect(); return top >= 0 && (top < innerHeight / 2 || top < innerHeight && scrollY + innerHeight >= document.documentElement.scrollHeight - 1); }), at + who + ': Trade Journal opens at the journal');
       await layout(who + '-tab-' + id);
     }

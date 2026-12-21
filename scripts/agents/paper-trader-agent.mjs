@@ -150,7 +150,7 @@ async function batch(page,result,canTrade) {
   await tab(page,'paper');
   await page.click('[data-paper=positions]');
   const buttons = page.locator('#wheel-radar-results button[data-ticket]');
-  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
+  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').textContent());
   const account = {holdings:await holdings(page),power:result.cash,trades:[]};
   let cash=result.cash, reserved=0, equity=0, net=result.net, basis, put;
   async function reconcile() {
@@ -382,7 +382,7 @@ async function faultChecks(page) {
 }
 
 async function manageQueue(page,result) {
-  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').innerText());
+  const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').textContent());
   const ledger = async () => ({cash:await paperCash(page),reserved:await metric('Reserved cash'),realized:await metric('Realized Wheel P&L')});
   const box = id => page.locator('#paper-management details[data-trade="'+id+'"]');
   const expand = async id => {

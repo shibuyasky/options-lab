@@ -22,12 +22,15 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
     const totals = document.getElementById('paper-summary');
     const shares = holdings.reduce((n,h)=>n+h.shares,0);
     const locked = holdings.reduce((n,h)=>n+h.lockedShares,0);
-    totals.replaceChildren(metricGrid([
-      ['Net liquidity',money(summary.net)], ['Available cash',money(summary.power)],
-      ['Equity holdings',money(summary.value)], ['Realized Wheel P&L',money(summary.realized)],
+    // One slim row: the header bar already shows net liquidity, buying power, daily P&L, delta and theta.
+    const more = node('details', undefined, 'paper-summary-more');
+    more.open = Boolean(totals.querySelector?.('details')?.open);
+    more.append(node('summary', 'Details'), metricGrid([
+      ['Net liquidity',money(summary.net)], ['Equity holdings',money(summary.value)],
       ['Open option P&L',money(summary.optionPnl)], ['Reserved cash',money(summary.reserved)],
       ['Shares / locked',shares+' / '+locked], ['Sweep-eligible profit',money(summary.sweep)],
     ]));
+    totals.replaceChildren(metricGrid([['Available cash',money(summary.power)], ['Realized Wheel P&L',money(summary.realized)]]), more);
     if (totals.dataset) {
       totals.dataset.cash = money(summary.cash);
       const meter = document.getElementById('paper-reserve');

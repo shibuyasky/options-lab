@@ -6,12 +6,12 @@
 #paper-workspace [hidden] {display:none!important}
 #paper-workspace :is(.desk-actions,.pd-tabs,.pd-head,#paper-outcome,#paper-presets) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0}
 .pd-head {justify-content:space-between}
-#paper-attention {padding:0;flex:1;min-width:0;max-height:22dvh;overflow:auto}
+#paper-attention {padding:0;flex:1;min-width:0}
 #paper-attention h2 {margin:0;padding:5px 10px;border-radius:30px;background:#133232}
 #paper-workspace .pd-tabs {padding:4px;background:#0e1929;border:1px solid #263548;border-radius:12px}
 .pd-tabs button {flex:1 1 auto;background:none;border-color:transparent;color:#aebdd1}
 #paper-workspace [aria-pressed=true] {background:#143438;color:#74eed6;border-color:#23796e}
-.pd-body {min-width:0;overflow:auto;overscroll-behavior:contain;padding:4px;scrollbar-width:thin}
+.pd-body {min-width:0;padding:4px}
 .pd-body section,.pd-grid>* {min-width:0}
 .pd-body .data-card,#paper-management details,#paper-quote:not(:empty){padding:12px;margin:6px 0;background:#101b2a;border:1px solid #94a3b824;border-radius:12px}
 .pd-body :is(h2,h3,p){margin:5px 0 9px}
@@ -51,3 +51,34 @@
 #paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
 #paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) dd {margin:0;white-space:nowrap;font-size:16px}
 #paper-workspace :is(#paper-impact,#paper-payoff,#paper-journal) .payoff-metrics>div {padding:7px}
+
+/* Paper summary strip: one slim row above the desk tabs; details and exposure live elsewhere. */
+#paper-workspace .pd-strip {gap:6px 14px;padding:6px 10px;background:#0e1929;border:1px solid #263548;border-radius:12px;overflow-x:hidden}
+#paper-workspace .pd-strip #paper-summary {display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;min-width:0}
+#paper-workspace #paper-summary > .payoff-metrics {display:flex;flex-wrap:wrap;gap:4px 14px;margin:0;padding:0;border:0;background:none}
+#paper-workspace #paper-summary .payoff-metrics > div {display:flex;align-items:baseline;gap:6px;padding:0;border:0;background:none;min-width:0}
+#paper-workspace #paper-summary dt {font-size:12px}
+#paper-workspace #paper-summary dd, #paper-workspace #paper-summary div:nth-child(-n+4) dd {margin:0;font-size:14px;font-weight:600}
+.paper-summary-more > summary {cursor:pointer;color:#aebdd1;font-size:12px;min-height:32px;display:flex;align-items:center}
+.paper-summary-more[open] {flex-basis:100%}
+.paper-summary-more[open] > .payoff-metrics {margin-top:4px}
+.pd-strip #paper-attention {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0}
+.pd-strip #paper-attention .paper-alert {flex-basis:100%}
+.pd-strip #paper-attention meter {max-width:86px}
+.pd-strip #paper-reserve {width:80px}
+#paper-risk:empty {display:none}
+#paper-risk .payoff-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
+#paper-journal .journal-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#paper-journal .journal-toolbar > * {width:auto;margin:0}
+@media(max-width:840px){ #paper-risk .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))} }
+.pd-strip #paper-attention {flex:1 1 auto}
+.pd-strip #paper-attention > :is(h2,span) {white-space:nowrap}
+@media(max-width:640px){
+ #paper-workspace .pd-strip {gap:4px 10px;padding:6px 8px}
+ .pd-strip #paper-summary,.pd-strip #paper-attention {flex-basis:100%}
+ .pd-strip #paper-attention h2 {font-size:12px;padding:3px 8px}
+ .pd-strip #paper-reserve {display:none}
+ .pd-strip #paper-reset {margin-left:auto}
+ .paper-summary-more > summary {min-height:32px;padding:0 4px}
+}
+.paper-summary-more .payoff-metrics > div {grid-row:auto!important}

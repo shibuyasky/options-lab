@@ -314,11 +314,13 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
     const exposure = new Map(account.holdings.map(h=>[h.ticker,h.price*h.shares]));
     for (const t of account.trades) if (t.kind === 'PUT')
       exposure.set(t.ticker,(exposure.get(t.ticker) ?? 0)+100*t.contracts*t.strike);
-    queue.append(metricGrid([['Capital deployed',money(account.value+account.reserved)],
+    // The exposure breakdown lives on Positions & Risk, so it never pushes the other desk pages down.
+    const exposureCard = document.getElementById('paper-risk');
+    exposureCard.replaceChildren(node('h2','Exposure'),metricGrid([['Capital deployed',money(account.value+account.reserved)],
       ['Unlocked share lots',account.holdings.reduce((n,h)=>n+h.available,0)],
       ['Active short contracts',account.trades.reduce((n,t)=>n+t.contracts,0)],
       ['Top ticker / net',account.net > 0 ? (100*Math.max(0,...exposure.values())/account.net).toFixed(1)+'%' : '—']]));
-    if (released) queue.append(node('span','Released Collateral (gross puts) '+money(released)));
+    if (released) exposureCard.append(node('span','Released Collateral (gross puts) '+money(released)));
     const now = Date.now();
     if (account.trades.length) timer = setTimeout(refresh,Math.min(60000,...account.trades.map(t=>
       markExpiry(t)-now).filter(ms=>ms>0)));

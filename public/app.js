@@ -1187,10 +1187,10 @@ const stackScanner = document.getElementById('stack-scanner');
 const cspRoot = document.getElementById('csp-workspace'), liveScanner = cspRoot.parentElement;
 const paperJournal = document.getElementById('paper-journal');
 const labStacks = [...document.querySelectorAll('#lab-stacks button')];
-/** Highlights the front tab. Wheel Picks belongs to Strategy Builder, and Trade Journal is a page of the Paper desk. */
+/** Highlights the front tab. Wheel Picks belongs to Strategy Builder; Trade Journal is a page of Paper Workspace (#journal and #paper/journal open it). */
 function markStackTab() {
   const name = mainContent.dataset.stack;
-  const current = name === 'finder' ? 'chain' : name === 'paper' && !paperWorkspace.hidden && !paperJournal.hidden ? 'journal' : name;
+  const current = name === 'finder' ? 'chain' : name;
   for (const tab of stackTabs) {
     const on = tab.dataset.stack === current;
     tab.setAttribute('aria-selected', String(on));
@@ -1198,7 +1198,6 @@ function markStackTab() {
   }
   for (const button of labStacks) button.setAttribute('aria-pressed', String(button.dataset.stack === name));
 }
-new MutationObserver(markStackTab).observe(paperJournal, {attributes: true, attributeFilter: ['hidden']});
 /** Front page outside Live: paper | scanner | finder | chain | leaderboard. Kept in the URL hash so a refresh stays put. */
 function showStack(name) {
   if (name !== 'finder' && (name === 'journal' || !stackTabs.some(tab => tab.dataset.stack === name))) return false;
@@ -1526,8 +1525,10 @@ document.getElementById('watchlist').addEventListener('click',event=>{
   activeTickerClick=event.target.closest('.watch-item')?.getAttribute('aria-pressed')==='true';
 },true);
 document.getElementById('market-hide').addEventListener('click',hideMarket);
-document.addEventListener('pointerdown',event=>{
-  if (marketOpen() && !event.target.closest('#market-card,#watchlist,dialog,.ticker-suggest,.brand') && !document.querySelector('dialog[open]')) hideMarket();
+// On click, not pointerdown: closing first shifts the page up, so the click would land on something else.
+// Only a person's click: code that calls .click() (e.g. a refresh on reselecting a ticker) must not close it.
+document.addEventListener('click',event=>{
+  if (event.isTrusted && marketOpen() && !event.target.closest('#market-card,#watchlist,dialog,.ticker-suggest,.brand') && !document.querySelector('dialog[open]')) hideMarket();
 });
 // The chart (toolbar, canvas, axes, ranges) is interactive: double-click resets axes there, so it never closes the card.
 marketCard.addEventListener('dblclick',event=>{if(!event.target.closest('input, button, .trading-chart'))hideMarket();});

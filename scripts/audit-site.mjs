@@ -707,17 +707,17 @@ try{
   report.checks.push(step);
   step='Watchlist editing and home navigation (dismissal)';
   await evaluate("document.querySelector('.brand').click()");
-  assert.equal(await evaluate("document.querySelector('#terminal-home').hidden"),false);
+  assert.equal(await evaluate("document.querySelector('#terminal-home').hidden"),false,'home opens');
   // Market snapshot closes three ways: the active ticker again, Esc, and the close button.
   const marketHidden = "document.querySelector('#market-card').hidden && document.querySelector('#terminal-home').hidden";
   await evaluate("document.querySelector('.watch-item[aria-pressed=true]').click()");
-  assert.equal(await evaluate(marketHidden),true);
+  assert.equal(await evaluate(marketHidden),true,'active ticker closes');
   await evaluate("document.querySelector('.brand').click();document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))");
-  assert.equal(await evaluate(marketHidden),true);
+  assert.equal(await evaluate(marketHidden),true,'Esc closes');
   await evaluate("document.querySelector('.brand').click();document.querySelector('#market-hide').click()");
-  assert.equal(await evaluate(marketHidden),true);
+  assert.equal(await evaluate(marketHidden),true,'close button closes');
   await evaluate("document.querySelector('.brand').click();document.querySelector('#market-card').dispatchEvent(new MouseEvent('dblclick',{bubbles:true}))");
-  assert.equal(await evaluate(marketHidden),true);
+  assert.equal(await evaluate(marketHidden),true,'double-click closes');
   // Duplicate ids let a second element silently take another's updates (the old #market-close clash).
   assert.deepEqual(await evaluate("JSON.stringify([...document.querySelectorAll('[id]')].map(e=>e.id).filter((id,i,all)=>all.indexOf(id)!==i))"),'[]');
   report.checks.push(step);
@@ -1028,6 +1028,48 @@ try{
   await send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight'});
   await until("!document.querySelector('#lab-tooltip').hidden && document.querySelector('#lab-iv-value').textContent.includes('10.0')");
   report.checks.push(step);
+  {
+    // Builder payoff chart: viewBox geometry, but text counter-scaled to a true 12 px and never overlapping.
+    const t=JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const ls=[...document.querySelectorAll('#lab-chart text')].filter(e=>e.getBBox().width), b=ls.map(e=>e.getBoundingClientRect()), hit=[];
+      for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const p=b[i],q=b[j];
+        if(p.left<q.right-.5&&q.left<p.right-.5&&p.top<q.bottom-.5&&q.top<p.bottom-.5)hit.push(ls[i].textContent+' / '+ls[j].textContent)}
+      return {n:ls.length,hit,heights:b.map(r=>Math.round(r.height))};
+    })())`));
+    assert.ok(t.n>=4,'payoff chart labels: '+t.n);
+    assert.deepEqual(t.hit,[],'payoff chart labels overlap');
+    assert.ok(t.heights.every(h=>h>=10&&h<=18),'payoff chart label heights '+t.heights);
+  }
+  step='Payoff & Compare chart: crisp labels, no overlaps, A/B cards follow the slider';{
+    await until("document.querySelector('.payoff-compare .compare-plot .compare-y')!==null");
+    const chart=async()=>JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const plot=document.querySelector('.payoff-compare .compare-plot');
+      plot.scrollIntoView({block:'center'});
+      const ls=[...plot.querySelectorAll('.compare-x,.compare-y,.compare-max,.compare-pill')].filter(e=>e.offsetWidth);
+      const b=ls.map(e=>e.getBoundingClientRect()), hit=[];
+      for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const p=b[i],q=b[j];
+        if(p.left<q.right-.5&&q.left<p.right-.5&&p.top<q.bottom-.5&&q.top<p.bottom-.5)hit.push(ls[i].textContent+' / '+ls[j].textContent)}
+      const svg=plot.querySelector('svg'), pr=plot.getBoundingClientRect();
+      return {axis:plot.querySelectorAll('.compare-x,.compare-y').length,hit,sizes:ls.map(e=>parseFloat(getComputedStyle(e).fontSize)),
+        oneToOne:Number(svg.getAttribute('width'))===plot.clientWidth&&svg.getAttribute('viewBox')==='0 0 '+plot.clientWidth+' '+plot.clientHeight,
+        inside:b.every(r=>r.left>=pr.left-1&&r.right<=pr.right+1),canvas:document.querySelectorAll('.payoff-compare canvas, .payoff-compare svg text').length,
+        cards:[...document.querySelectorAll('.payoff-compare .compare-card [data-stat=pnl]')].map(e=>e.textContent)};
+    })())`));
+    for(const pct of ['0','-30','30']){
+      await evaluate("{const s=document.querySelector('.payoff-compare .compare-slider input');s.value='"+pct+"';s.dispatchEvent(new Event('input'))}");
+      const c=await chart();
+      assert.ok(c.axis>=7,'5 price ticks and at least 2 dollar ticks: '+c.axis);
+      assert.deepEqual(c.hit,[],'chart labels overlap at '+pct+'%');
+      assert.ok(c.sizes.every(n=>n>=10&&n<=14),'label sizes '+c.sizes);
+      assert.ok(c.oneToOne,'SVG drawn at 1:1 pixels');
+      assert.ok(c.inside,'labels stay inside the plot');
+      assert.equal(c.canvas,0,'no canvas or SVG text');
+      assert.ok(c.cards.length>=1&&c.cards.every(t=>/^[+−-]?\$[\d,]+\.\d{2}$/.test(t)),'card P&L '+c.cards);
+      if(pct==='-30')assert.notDeepEqual(c.cards,(await (async()=>{await evaluate("{const s=document.querySelector('.payoff-compare .compare-slider input');s.value='0';s.dispatchEvent(new Event('input'))}");const z=await chart();await evaluate("{const s=document.querySelector('.payoff-compare .compare-slider input');s.value='-30';s.dispatchEvent(new Event('input'))}");return z.cards})()),'cards follow the slider');
+    }
+    await renderCheck(step);
+  }
+  report.checks.push(step);
   step='Portfolio position drawer and covered call handoff';
   await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Sell CC NVDA\"]').click()");
   await until("document.querySelector('.position-drawer').open");
@@ -1334,6 +1376,31 @@ try{
     await renderCheck('Paper journal');
     await browserPage.click('#paper-journal-toggle',{timeout:3000});
     report.checks.push('Paper stock, allocation, command palette, journal and keyboard focus');
+  }
+  {
+    // Front nav has no Trade Journal; #paper/journal opens it inside Paper Workspace with a one-row toolbar and room to read.
+    const where='Paper layout: nav, summary strip, journal toolbar';
+    await evaluate("location.hash='#paper/journal'");
+    await until("document.querySelector('#paper-journal .journal-toolbar') && !document.querySelector('#paper-journal').hidden");
+    const layout=JSON.parse(await evaluate(`JSON.stringify((()=>{
+      const tabs=[...document.querySelectorAll('#stack-tabs [role=tab]')].filter(t=>t.offsetParent).map(t=>t.textContent.trim()).filter(t=>t!=='Users (Owner)');
+      const bar=[...document.querySelector('#paper-journal .journal-toolbar').children].map(c=>c.getBoundingClientRect());
+      const oneRow=bar.every(b=>b.top<Math.min(...bar.map(o=>o.bottom)));
+      const journal=document.querySelector('#paper-journal').getBoundingClientRect();
+      const body=getComputedStyle(document.querySelector('.pd-body'));
+      return {tabs,oneRow,top:journal.top,options:[...document.querySelectorAll('#paper-journal option')].map(o=>o.text),
+        trapped:body.overflowY!=='visible'||body.maxHeight!=='none',strip:(e=>e.scrollWidth-e.clientWidth)(document.querySelector('.pd-strip')),
+        risk:!!document.querySelector('[data-desk=positions] #paper-risk'),cardsInStrip:!!document.querySelector('.pd-strip #paper-attention .payoff-metrics')};
+    })())`));
+    assert.deepEqual(layout.tabs,['Paper Workspace','Options Scanner','Strategy Builder','Leaderboard'],'front tabs');
+    if(!mobile)assert.ok(layout.oneRow,'journal toolbar is one row'); // Phones wrap it.
+    assert.ok(layout.options.includes('All strategies')&&!layout.options.some(t=>/strategys/.test(t)),'All strategies spelled right');
+    assert.ok(!layout.trapped,'no inner scroll box on the desk body');
+    assert.ok(layout.strip<=1,'summary strip has no sideways scroll');
+    assert.ok(layout.risk&&!layout.cardsInStrip,'exposure cards live on Positions & Risk');
+    if(!mobile)assert.ok(await evaluate('innerHeight')-layout.top>=320,'journal starts above the fold with 320 px visible: top '+layout.top);
+    await renderCheck(where);
+    report.checks.push(where);
   }
   await evaluate("location.hash='#chain'");
   await until("document.querySelector('#stack-tab-chain').getAttribute('aria-selected')==='true' && document.querySelector('#main-content').dataset.stack==='chain'");

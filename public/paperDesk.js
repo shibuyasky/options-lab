@@ -330,7 +330,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       ['Realized P&L',money(account.realized)],['Commissions / fees','$0.00']]);
     for(const [field,key] of [[tickerFilter,'ticker'],[strategyFilter,'strategy']]){
       const previous=field.value;
-      field.replaceChildren(new Option('All '+key+'s',''),...[...new Set(deskEntries.map(t=>t[key]))].map(v=>new Option(v,v)));
+      field.replaceChildren(new Option(key==='strategy'?'All strategies':'All tickers',''),...[...new Set(deskEntries.map(t=>t[key]))].map(v=>new Option(v,v)));
       field.value=previous; if(field.selectedIndex<0)field.selectedIndex=0;
     }
     const list=sortPaperJournal(deskEntries.filter(t=>(!tickerFilter.value||t.ticker===tickerFilter.value)&&(!strategyFilter.value||t.strategy===strategyFilter.value)),journalSort.value);
@@ -340,7 +340,13 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       const a=node('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));a.download='paper-journal.csv';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
-    if(!journal.contains(journalSort))journal.replaceChildren(journalSort,tickerFilter,strategyFilter,csv,journalBody);
+    if(!journal.contains(journalSort)){
+      const toolbar=node('div',undefined,'desk-actions journal-toolbar');
+      toolbar.setAttribute('role','toolbar');
+      toolbar.setAttribute('aria-label','Journal filters');
+      toolbar.append(journalSort,tickerFilter,strategyFilter,csv);
+      journal.replaceChildren(toolbar,journalBody);
+    }
     const empty=node('p','No matching fills. Trades appear here after execution.');
     if(!list.length&&(tickerFilter.value||strategyFilter.value)){
       const clear=node('button','Clear filters');clear.type='button';

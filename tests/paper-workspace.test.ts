@@ -20,7 +20,7 @@ test('a fresh paper account is $100,000 cash only; puts reserve collateral, call
   const ids = ['paper-ticker', 'paper-call', 'paper-status', 'paper-summary', 'paper-results'];
   const elements = Object.fromEntries(ids.map(id => [id, new Element()]));
   const context = vm.createContext({document: {getElementById: (id: string) => elements[id]},
-    createPaperLedger, node: (tag: string, text: string) => tag === 'option' ? {text} : tag==='section'?new Element():tag==='button'?{text,dataset:{}}:text, metricGrid: (entries: unknown) => entries,
+    createPaperLedger, node: (tag: string, text: string) => tag === 'option' ? {text} : tag==='section'||tag==='details'?new Element():tag==='button'?{text,dataset:{}}:text, metricGrid: (entries: unknown) => entries,
     dataTable: (title: string, _headers: unknown, rows: unknown) => ({title, rows}),
     number: String, money: String, dateLabel: String, feedback() {}});
   const source = readFileSync(new URL('../public/paperWorkspace.js', import.meta.url), 'utf8');
