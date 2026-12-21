@@ -305,7 +305,10 @@ try {
 }
 const counts = l => [...findings.values()].filter(f => f.level === l).length;
 const now = `${counts(0)} P0, ${counts(1)} P1, ${counts(2)} P2`;
-await writeFile(backlog, render(previous && args.includes('--compare') ? previous + ' → ' + now : null));
+// A hand-kept "## Before → after" history survives every rewrite.
+const history = existsSync(backlog) ? (await readFile(backlog, 'utf8')).match(/## Before → after[\s\S]*?(?=\n## )/)?.[0] : null;
+const page = render(previous && args.includes('--compare') ? previous + ' → ' + now : null);
+await writeFile(backlog, history ? page.replace('## Auto-Fix Now', history.trimEnd() + '\n\n## Auto-Fix Now') : page);
 for (const f of [...findings.values()].filter(f => f.level <= 1)) console.log(`P${f.level} ${f.check} · ${f.surface} · ${f.viewport} · ${f.selector} · ${f.detail}`);
 console.log('UX scout:', now, '→', backlog);
 if (counts(0) + counts(1)) process.exitCode = 1;
