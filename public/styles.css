@@ -1326,6 +1326,7 @@ body:has(.contract-review[open]) { overflow: hidden; }
 .negotiator-chips button { padding: .4rem .3rem; font-variant-numeric: tabular-nums; }
 .negotiator-stepper { display: grid; grid-template-columns: 2.75rem 6rem 2.75rem minmax(0, 1fr); gap: .4rem; align-items: center; }
 .negotiator-stepper button { padding: 0; min-height: 2.5rem; }
+.negotiator-copy { justify-self: start; min-height: 32px; padding: .2rem .7rem; font-size: 12px; }
 .negotiator-stepper input { width: 100%; min-width: 0; box-sizing: border-box; font-variant-numeric: tabular-nums; }
 .negotiator .review-metrics { margin: 0; }
 .negotiator dd + .badge { margin-top: .3rem; }
@@ -1410,3 +1411,17 @@ body:has(.contract-review[open]) { overflow: hidden; }
   :is(#paper-candidates, #wheel-radar-results) :is(th, td) { padding: .4rem; }
   #wheel-radar-results td :is(button, summary) { min-height: 2.25rem; padding-block: .3rem; }
 }
+
+/* Phones: every header, mode and account control is at least a 32 px tap target (UX scout). */
+@media (max-width: 767px) {
+  #open-option-lab, #mode-paper, #mode-live, #refresh-toggle, #account-controls button, #welcome-create, #auth-modal .auth-heading button,
+  .wheel-actions button, .strike-count button { min-height: 32px; min-width: 32px; }
+}
+.session-pill { display: inline-flex; align-items: center; gap: .35rem; font: 500 12px/1.3 var(--mono); color: var(--muted); white-space: nowrap; cursor: help; }
+.session-pill i { width: .5rem; height: .5rem; border-radius: 50%; background: var(--muted); }
+.session-pill[data-state="open"] { color: var(--mint); }
+.session-pill[data-state="open"] i { background: var(--mint); }
+.session-pill[data-state="pre"] i, .session-pill[data-state="after"] i { background: var(--focus); }
+@media (max-width: 650px) { .session-pill span { display: none; } .session-pill { min-width: 32px; min-height: 32px; justify-content: center; } }
+.market-actions { display: flex; flex-wrap: wrap; gap: .35rem; margin: .4rem 0; }
+.market-actions button { min-height: 32px; padding: .2rem .65rem; font-size: 12px; }

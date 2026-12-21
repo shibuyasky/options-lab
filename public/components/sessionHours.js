@@ -37,3 +37,22 @@ export function sessionHours(day) {
   const early = [Date.UTC(year, 6, 3), thanksgiving + DAY_MS, Date.UTC(year, 11, 24)].includes(day);
   return early ? {close: 13, late: 17} : {close: 16, late: 20};
 }
+
+const nyParts = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23'});
+
+/** US equity session in New York time, holiday- and half-day-aware: open, pre, after, weekend, holiday or closed (overnight). */
+export function marketSession(now = Date.now()) {
+  const p = Object.fromEntries(nyParts.formatToParts(now).map(({type, value}) => [type, value]));
+  const day = Date.UTC(Number(p.year), Number(p.month) - 1, Number(p.day));
+  const minutes = Number(p.hour) * 60 + Number(p.minute);
+  const why = 'Outside regular hours (9:30 AM–4:00 PM ET) fewer market makers quote options, so bid/ask spreads can be much wider.';
+  if (weekday(day) === 0 || weekday(day) === 6) return {state: 'weekend', label: 'Weekend Closed', title: why};
+  const session = sessionHours(day);
+  if (!session) return {state: 'holiday', label: 'Holiday Closed', title: 'US market holiday. ' + why};
+  if (minutes >= 570 && minutes < session.close * 60) return {state: 'open', label: 'Market Open',
+    title: 'Regular session until ' + (session.close === 13 ? '1:00' : '4:00') + ' PM ET. Quotes are tightest now.'};
+  if (minutes >= 240 && minutes < 570) return {state: 'pre', label: 'Pre-Market', title: why};
+  if (minutes >= session.close * 60 && minutes < session.late * 60) return {state: 'after', label: 'After-Hours', title: why};
+  return {state: 'closed', label: 'Market Closed', title: why};
+}

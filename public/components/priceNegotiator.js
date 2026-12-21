@@ -1,6 +1,7 @@
 // Limit-price strip shared by the review drawers, the Strategy Builder pick and the trade stats drawer. It only shows numbers.
 import {money, node} from '../ui.js';
 import {fillOdds, limitMetrics, negotiate, snapPrice, stepPrice} from './spreadNegotiator.js';
+import {copyText, limitMode, limitOrderText} from './tradePlan.js';
 
 const pct = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 export const signedMoney = value => (value < 0 ? '−' : '+') + money(Math.abs(value));
@@ -107,7 +108,18 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
   details.append(node('summary', 'Price ladder and fill notes'));
   for (const rung of plan.rungs) ladder.append(node('li', rung.label + ' · ' + money(rung.price) + ' · ' + rung.note + ' · Fill odds: ' + rung.odds.label));
   details.append(ladder, ...plan.warnings.map(text => node('p', text)));
-  root.append(bar, ends, chips, stepper, readout, node('p', plan.playbook, 'negotiator-playbook'), details);
+  // One click copies the order line at the current limit, ready to paste into a broker ticket by hand.
+  const copy = node('button', 'Copy limit order', 'negotiator-copy');
+  copy.type = 'button';
+  copy.hidden = !(trade.ticker && trade.expiration && Number.isFinite(trade.strike));
+  copy.onclick = async () => {
+    const text = limitOrderText({sell, contracts, ticker: trade.ticker, expiration: trade.expiration, strike: trade.strike, kind: trade.kind,
+      limit: current, mode: limitMode(current, {bid, ask, target: plan.target})});
+    copy.textContent = await copyText(text) ? 'Copied ✓' : 'Copy failed';
+    copy.dataset.copied = text;
+    setTimeout(() => { copy.textContent = 'Copy limit order'; }, 2000);
+  };
+  root.append(bar, ends, chips, stepper, readout, copy, node('p', plan.playbook, 'negotiator-playbook'), details);
 
   function draw() {
     const m = limitMetrics(current, trade), likely = fillOdds(current, bid, ask, plan.side);

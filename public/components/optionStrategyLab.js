@@ -1,3 +1,4 @@
+import {readPrefs, savePrefs} from '../builderPrefs.js';
 import {preferredStrikeLimit, strikePills, windowLabel} from './strikeWindow.js';
 import {latestRequest} from '../lib/safeFetch.js';
 import {cardDetails, decisionPanel} from '../contractReview.js';
@@ -26,7 +27,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const date = read('target-date'), iv = read('iv-shift'), stockToggle = read('stock-toggle');
   const drawChart = setupPayoffChart(read('chart'), read('tooltip'), read('chart-placeholder'));
   const drafts = new Map();
-  let mode = 'preview', symbol = 'SPY', opened = false, sampleAvailable = true;
+  const prefs = readPrefs();
+  let mode = 'preview', symbol = prefs.ticker ?? 'SPY', opened = false, sampleAvailable = true;
+  read('symbol').value = symbol;
+  read('symbol-label').textContent = symbol;
   const selections = latestRequest();
   let chain, table, analytics, context, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
   const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart});
@@ -40,7 +44,10 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   const horizonField = root.querySelector('#wheel-horizon');
   const horizonBadge = root.querySelector('#wheel-horizon-badge');
   const main = root.closest('main');
-  let horizon = 45, week = null;
+  // A saved DTE preset is restored only if the page still offers it.
+  if (prefs.dtePreset && [...horizonField.options].some(o => Number(o.value) === prefs.dtePreset)) horizonField.value = String(prefs.dtePreset);
+  let horizon = finderHorizon(Number(horizonField.value)), week = null;
+  if (horizon !== 45) { horizonBadge.hidden = false; horizonBadge.textContent = 'Custom horizon · 0–' + horizon + ' DTE'; }
   let draft = newDraft();
 
   function newDraft() {
@@ -166,6 +173,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   main?.addEventListener('stackchange', renderExpirations);
   horizonField.addEventListener('change', () => {
     horizon = finderHorizon(Number(horizonField.value));
+    savePrefs({dtePreset: Number(horizonField.value)});
     horizonBadge.hidden = horizon === 45;
     horizonBadge.textContent = horizonBadge.hidden ? '' : 'Custom horizon · 0–' + horizon + ' DTE';
     week = null;
@@ -403,6 +411,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     resetContext();
     renderWheel.resetBasis();
     symbol = next;
+    savePrefs({ticker: symbol});
     read('symbol').value = symbol;
     if (!drafts.has(symbol)) drafts.set(symbol, newDraft());
     draft = drafts.get(symbol);

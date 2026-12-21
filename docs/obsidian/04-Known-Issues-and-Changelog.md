@@ -6,6 +6,14 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-20 · Claude · UX scout, micro-fixes and four productivity tweaks
+- `npm run agent:ux-scout` (`scripts/agents/ux-scout-agent.mjs`) crawls six surfaces plus the chart, sign-in dialog and review ticket at 1440 and 390 with 10 check types and writes [[research/ux-scout-backlog]]. Baseline 0 P0 / 15 P1 (11 real: phone tap targets) plus 4 dead-end filtered empty states found by reading; after: 0/0/0. Added Copy limit order (negotiator), Builder memory (ticker, CC/CSP, pricing, DTE; per account), an ET session pill, `/` for search and watchlist quick actions.
+- 479 tests passed, 5 skipped; both audits, `qa:full` 73 checks at five widths, 337 account checks, paper agent and the scout passed.
+- Open: not deployed (migration 013 pending, see Migrate-013). Scout runs signed out, so Live-only views are covered by code reading, not the crawl.
+## 2026-12-20 · Claude · Strike count selector `6662704`
+- `public/components/strikeWindow.js` (served by `src/services/strikeWindow.ts`): `market/chain?strikes=10|20|30|40|all` returns an ATM-centered window plus `strikeWindow` metadata. The Builder chain table and Strike Ladder draw the window (20 desktop, 10 under 768 px; 10–40 saved, All per page load). The full chain is still fetched for Top Picks, legs and rolls.
+- 476 tests passed, 5 skipped; both audits with a 141-strike SPY fixture at every count, `qa:full` 73 checks at five widths, paper agent passed.
+- Open: payload not reduced for the Builder (see above); ±40% junk trimming for scorers not added.
 ## 2026-12-20 · Claude · Audit fix plan, waves 1–3 `04b4af2`…`ff10d09`
 - [[research/claude-swarm/00-MASTER-ACTION-PLAN]]: break-even counts called-away stock P&L (MATH-08, migration `013_wheel_realized_stock.sql`); sync lock fails fast, pool timeouts (SEC-01/09/10); Greeks-feed status (SEC-03); quiet polling and a separate 120/min quote budget (PERF-04/05); health probe needs the cron secret, 200 s CC-watch budget (SEC-06/07); Autopilot entitlement, import and alert caps, error class in logs (SEC-08/13/14); ticket mid on a tick, no same-day annualizing, IV 0 as missing (MATH-12/14/16). MATH-10 kept and documented (owner). New checks QA-01–11, QA-14; the agent now fails on its own bugs (QA-09).
 - 472 tests passed, 5 skipped; 476 of 477 with PostgreSQL 16 (user-auth passes alone: two files share one audit database). Both audits, `qa:full` 72 checks at five widths, 337 account checks, paper agent passed.

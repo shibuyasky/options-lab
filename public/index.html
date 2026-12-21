@@ -41,6 +41,7 @@
       <div class="terminal-controls">
         <button type="button" id="open-option-lab" class="button-quiet" aria-label="Option Chain"><span class="lab-nav-full">Option Chain</span><span class="lab-nav-short" aria-hidden="true">Chain</span></button>
         <span id="feed-status" class="feed-status" data-source="simulated" role="status"><i aria-hidden="true"></i><span>Simulated</span></span>
+        <span id="session-pill" class="session-pill" tabindex="0"><i aria-hidden="true"></i><span></span></span>
         <div class="mode-toggle" role="group" aria-label="Account workspace mode">
           <button type="button" id="mode-paper" aria-pressed="true">Paper</button>
           <button type="button" id="mode-live" aria-pressed="false">Live</button>
@@ -117,6 +118,7 @@
         <div class="market-heading"><h2 id="market-heading" class="eyebrow">Market snapshot</h2><span class="market-heading-end"><span id="market-source">Simulated</span><button type="button" id="market-hide" class="market-close" aria-label="Hide chart" title="Hide chart (Esc)">×</button></span></div>
         <div class="market-instrument"><strong id="market-symbol">SPY</strong><span id="market-name">SPDR S&amp;P 500 ETF</span></div>
         <div class="market-quote"><strong id="market-price">—</strong><span id="market-change">—</span></div>
+        <div class="market-actions" role="group" aria-label="Quick actions for this ticker"><button type="button" data-quick="cc">Scan CCs</button><button type="button" data-quick="csp">Scan CSPs</button><button type="button" data-quick="chain">Option Chain</button></div>
         <div id="market-price-chart"></div>
         <dl class="market-stats"><div><dt>Prev. close</dt><dd id="market-close">—</dd></div><div><dt>Day low</dt><dd id="market-low">—</dd></div><div><dt>Day high</dt><dd id="market-high">—</dd></div><div><dt>Updated</dt><dd id="market-time">—</dd></div></dl>
       </section>

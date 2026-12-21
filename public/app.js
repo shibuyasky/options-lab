@@ -1512,6 +1512,14 @@ function hideMarket(){
   if(hadFocus)(paperWorkspace.hidden?mainContent:document.getElementById('paper-heading')).focus();
 }
 const marketOpen=()=>!marketCard.hidden&&!terminalHome.hidden;
+// Watchlist quick actions: the card already shows this ticker, and the Builder already follows the selected symbol.
+marketCard.querySelector('.market-actions').addEventListener('click',event=>{
+  const quick=event.target.closest('[data-quick]')?.dataset.quick;
+  if(!quick)return;
+  hideMarket();
+  openOptionLab(quick==='chain'?'chain':'finder');
+  if(quick!=='chain')document.getElementById(quick==='cc'?'wheel-cat-cc':'wheel-cat-csp').click();
+});
 // Read in the capture phase, before the watchlist button marks the new symbol active.
 let activeTickerClick=false;
 document.getElementById('watchlist').addEventListener('click',event=>{

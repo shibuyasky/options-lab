@@ -78,3 +78,21 @@ export async function copyText(text) {
   area.remove();
   return ok;
 }
+
+const orderDay = new Intl.DateTimeFormat('en-US', {timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric'});
+/** One plain-text order line: "STO 1x FIGR Dec 24 2026 $29.00 Call @ $0.45 Limit (Mid)". A note for the user, never sent anywhere. */
+export function limitOrderText({sell = true, contracts = 1, ticker, expiration, strike, kind, limit, mode}) {
+  const day = orderDay.format(new Date(expiration + 'T00:00:00Z')).replace(',', '');
+  return (sell ? 'STO' : 'BTC') + ' ' + contracts + 'x ' + ticker + ' ' + day + ' $' + Number(strike).toFixed(2) + ' ' +
+    (String(kind).toUpperCase() === 'PUT' ? 'Put' : 'Call') + ' @ $' + Number(limit).toFixed(2) + ' Limit' + (mode ? ' (' + mode + ')' : '');
+}
+
+/** Names a limit by where it sits: Bid, Mid, Ask, Target or Custom. */
+export function limitMode(limit, {bid, ask, target}) {
+  const cents = n => Math.round(n * 100);
+  if (cents(limit) === cents(target)) return 'Target';
+  if (cents(limit) === cents((bid + ask) / 2)) return 'Mid';
+  if (cents(limit) === cents(bid)) return 'Bid';
+  if (cents(limit) === cents(ask)) return 'Ask';
+  return 'Custom';
+}

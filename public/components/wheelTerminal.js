@@ -1,3 +1,4 @@
+import {readPrefs, savePrefs} from '../builderPrefs.js';
 import {contractCompare} from './contractCompare.js';
 import {eventGuard} from '../eventGuard.js';
 import {node} from '../ui.js';
@@ -570,11 +571,12 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
   const selections = new Map();
   const panes = {picks: find('best-card'), ladder: strikesPane, payoff: compare}, tabs = [...root.querySelectorAll('.wheel-tabs [role=tab]')];
   const capButtons = [...root.querySelectorAll('#wheel-delta-caps button')], strikeState = {qualified: false};
-  let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false, pricing = 'target', chosen = null;
+  const prefs = readPrefs();
+  let maxDelta = .40, relaxed = false, strikes = null, basisEdited = false, pricing = prefs.pricingMode ?? 'target', chosen = null;
   // The first toolbar row has room. The filter row below does not, and a third row would push the cards off screen.
-  find('terminal-controls').querySelector('.wheel-mode-switch').after(pricingToggle(pricing, value => { pricing = value; chosen = null; render(snapshot); }));
+  find('terminal-controls').querySelector('.wheel-mode-switch').after(pricingToggle(pricing, value => { pricing = value; savePrefs({pricingMode: value}); chosen = null; render(snapshot); }));
   const card = find('best-card'), puts = find('cat-csp'), calls = find('cat-cc'), filter = find('only-good');
-  let side = 'PUT', goodOnly = true, snapshot;
+  let side = prefs.strategy === 'cc' ? 'CALL' : 'PUT', goodOnly = true, snapshot;
   const controls = find('terminal-controls');
   const picker = node('input'); picker.type = 'file'; picker.accept = '.json';
   const fileLabel = node('label', 'Robinhood quote snapshot ', 'wheel-file'); fileLabel.append(picker);
@@ -914,8 +916,8 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     sort = nextSort(sort, key);
     render(snapshot);
   }
-  puts.onclick = () => { side = 'PUT'; render(snapshot); };
-  calls.onclick = () => { side = 'CALL'; render(snapshot); };
+  puts.onclick = () => { side = 'PUT'; savePrefs({strategy: 'csp'}); render(snapshot); };
+  calls.onclick = () => { side = 'CALL'; savePrefs({strategy: 'cc'}); render(snapshot); };
   for (const button of capButtons) button.onclick = () => { maxDelta = Number(button.dataset.cap); render(snapshot); };
   filter.onclick = () => { goodOnly = !goodOnly; render(snapshot); };
   render.resetRoll = () => { rollState.key = null; rollState.open = null; };

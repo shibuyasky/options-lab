@@ -1,4 +1,5 @@
 import {userKey} from './userScope.js';
+import {marketSession} from './components/sessionHours.js';
 import {money} from './ui.js';
 import {createTradingChart, fetchChart} from './components/tradingChart.js';
 import {loadDirectory, localMatches, lookupSymbols, rankMatches, symbolName, tickerForm} from './tickerSuggest.js';
@@ -77,6 +78,17 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
   const input = byId('command-input');
   const results = byId('command-results');
   const status = byId('feed-status');
+  // Honest session pill: New York time, holiday-aware, with why off-hours spreads widen.
+  const sessionPill = byId('session-pill');
+  const showSession = () => {
+    const {state, label, title} = marketSession();
+    sessionPill.dataset.state = state;
+    sessionPill.lastElementChild.textContent = label;
+    sessionPill.title = title;
+    sessionPill.setAttribute('aria-label', label + '. ' + title);
+  };
+  showSession();
+  setInterval(showSession, 60_000);
   const refresh = byId('refresh-toggle');
   const watch = new Map([...symbols.keys()].map(symbol => [symbol, watchItem(symbol, selectSymbol)]));
   const quotes = new Map();
@@ -444,6 +456,13 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
     else setActive(activeOption + (event.key === 'ArrowDown' ? 1 : -1), true);
   });
   document.addEventListener('keydown', event => {
+    // "/" jumps to the ticker and command search, never while typing in a field or with a dialog open.
+    if (event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey && !palette.open &&
+      !event.target.closest?.('input, textarea, select, [contenteditable=""], [contenteditable="true"]') && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      openPalette();
+      return;
+    }
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
       event.preventDefault();
       if (palette.open) closePalette();

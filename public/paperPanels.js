@@ -230,7 +230,14 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       }));
     });
     table.querySelectorAll('tbody tr').forEach((tr,i)=>tr.onclick=e=>{if(!e.target.closest('button'))records[i]?.open()});
-    el('contracts').replaceChildren(records.length?table:node('p','No matches. Adjust expiration, strategy or filters.'));
+    const none=node('p','No matches. Adjust expiration, strategy or filters. ');
+    const reset=button('Reset filters',()=>{
+      // Back to the page's own defaults for the delta, strike and OTM filters.
+      for(const f of [el('delta'),el('min'),el('max'),el('otm')])f.value=f.tagName==='SELECT'?([...f.options].find(o=>o.defaultSelected)??f.options[0])?.value??'':f.defaultValue;
+      renderChain();
+    });
+    none.append(reset);
+    el('contracts').replaceChildren(records.length?table:none);
     if(stageBudget!=null){
       const best=records.filter(v=>v.allowed).sort((x,y)=>Math.abs(x.values[0]-c.spot)-Math.abs(y.values[0]-c.spot))[0];
       stageBudget=null;

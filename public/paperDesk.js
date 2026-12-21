@@ -341,7 +341,13 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };
     if(!journal.contains(journalSort))journal.replaceChildren(journalSort,tickerFilter,strategyFilter,csv,journalBody);
-    journalBody.replaceChildren(stats,list.length?dataTable('Paper Trade Journal',headers,list.map(t=>t.cells)):node('p','No matching fills. Trades appear here after execution.'));
+    const empty=node('p','No matching fills. Trades appear here after execution.');
+    if(!list.length&&(tickerFilter.value||strategyFilter.value)){
+      const clear=node('button','Clear filters');clear.type='button';
+      clear.onclick=()=>{tickerFilter.value='';strategyFilter.value='';render();};
+      empty.append(' ',clear);
+    }
+    journalBody.replaceChildren(stats,list.length?dataTable('Paper Trade Journal',headers,list.map(t=>t.cells)):empty);
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
     if (!active()) return;

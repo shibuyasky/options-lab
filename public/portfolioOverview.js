@@ -194,7 +194,8 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
     });
     table.replaceChildren(rows.length ? dataTable('Synced holdings',
       ['Ticker', 'Position', 'Quantity', 'Avg. cost', 'Market value', 'Unrealized P&L', 'Expiry', 'Actions'], rows,
-      {level: 'h3', numeric: [2, 3, 4, 5]}) : emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3'));
+      {level: 'h3', numeric: [2, 3, 4, 5]}) : emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3',
+      ['Reset filters', () => { search.value = ''; types.value = 'all'; render(); }]));
     table.querySelectorAll('tbody tr').forEach((row, index) => {
       const stats = row.querySelector('button[aria-label^="Stats "]');
       if (stats) {

@@ -432,9 +432,10 @@ function setupJournal(api, onStats) {
     if (event) feedback(status, `Showing ${shown.length} of ${entriesData.length} loaded entries.`);
     if (!entriesData.length) entries.append(view === 'all' ? emptyState('No trade notes yet',
       'Paper submissions and synced brokerage trades appear here automatically. You can also save a note by hand.', 'h3') :
-      emptyState(`No ${viewLabels[view].toLowerCase()} entries`, 'Choose All to see every entry.', 'h3'));
+      emptyState(`No ${viewLabels[view].toLowerCase()} entries`, 'Choose All to see every entry.', 'h3', ['Show all entries', () => void loadEntries('all', 50)]));
     else if (!shown.length) entries.append(emptyState('No matching entries',
-      nextCursor ? 'Change the ticker search or load more entries.' : 'Change the ticker search.', 'h3'));
+      nextCursor ? 'Change the ticker search or load more entries.' : 'Change the ticker search.', 'h3',
+      ['Clear search', () => { search.value = ''; renderEntries(); search.focus(); }]));
   }
 
   function journalCard(entry) {
