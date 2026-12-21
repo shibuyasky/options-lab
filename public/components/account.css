@@ -17,7 +17,7 @@ body[data-account] #logout {display:none}
 .auth-modal label[hidden], .auth-modal form[hidden] {display:none}
 .auth-input {display:flex;gap:.4rem}
 .auth-input input {flex:1;min-width:0}
-.auth-input button {flex:0 0 4rem;font-size:12px}
+.auth-input button {flex:0 0 4rem;font-size:12px;white-space:nowrap;padding-inline:6px}
 .field-error {color:#ff9b9b;font-size:12px}
 .field-error:empty, .auth-modal .feedback:empty {display:none}
 .auth-modal [aria-invalid=true] {border-color:#e46a6a}

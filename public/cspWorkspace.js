@@ -366,7 +366,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
         cell.dataset.label=title;if(align)cell.dataset.align=align;if(i===1||i===2)cell.title=priceNote(r);
         stack.append(node('strong',main),...(note?[node('small',note)]:[]));
         if(i===0 && risk?.inside){const warning=node('small',risk.text,'event-warning');warning.title=risk.detail;stack.append(warning);}
-        if(i===0){stack.append(strategyChip(r.kind));const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
+        if(i===0){stack.firstChild.append(' ',strategyChip(r.kind));const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
         else cell.append(stack);
       });
       const status=tr.insertCell();status.dataset.label='Status';status.append(toned(statusPill(r)));

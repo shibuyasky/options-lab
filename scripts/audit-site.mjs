@@ -1098,6 +1098,8 @@ try{
   report.checks.push(step);
   {
     // Builder payoff chart: viewBox geometry, but text counter-scaled to a true 12 px and never overlapping.
+    // The ResizeObserver sets --px a frame after the last resize, so let the label size settle before measuring.
+    await until("(()=>{const s=document.querySelector('#lab-chart');return s.clientWidth>0 && Math.abs(Number(getComputedStyle(s).getPropertyValue('--px'))*s.clientWidth-s.viewBox.baseVal.width)<1})()").catch(()=>{});
     const t=JSON.parse(await evaluate(`JSON.stringify((()=>{
       const ls=[...document.querySelectorAll('#lab-chart text')].filter(e=>e.getBBox().width), b=ls.map(e=>e.getBoundingClientRect()), hit=[];
       for(let i=0;i<b.length;i++)for(let j=i+1;j<b.length;j++){const p=b[i],q=b[j];
@@ -1534,6 +1536,20 @@ try{
   await renderCheck(step);
   report.checks.push(step);
   await evaluate("document.querySelector('#market-hide').click()");
+  step='Paper Stats drawer shows the Early Exit & Profit Velocity card without overflow';
+  await evaluate("location.hash='#paper'");
+  await until("document.querySelector('[data-paper=positions]')?.offsetParent!==null && document.querySelector('#paper-management details')!==null");
+  await evaluate("document.querySelector('[data-paper=positions]').click();document.querySelector('#paper-management details').open=true");
+  await until("[...document.querySelectorAll('#paper-management button')].some(b=>b.textContent==='Stats'&&b.offsetParent!==null)");
+  await evaluate("[...document.querySelectorAll('#paper-management button')].find(b=>b.textContent==='Stats'&&b.offsetParent!==null).click()");
+  await until("document.querySelector('dialog.trade-stats[open]')?.dataset.state==='ready' && document.querySelector('dialog.trade-stats .exit-card')!==null");
+  // A fresh fill has captured nothing, so the card shows pace figures but no exit signal or action buttons.
+  assert.match(await evaluate("document.querySelector('dialog.trade-stats .exit-card').textContent"),/Early Exit & Profit Velocity.*Velocity pace.*Remaining 30d yield\d+\.\d\d%.*Entry 30d pace\d+\.\d\d%/);
+  assert.equal(await evaluate("document.querySelector('dialog.trade-stats .exit-card').dataset.signal ?? null"),null);
+  assert.equal(await evaluate("Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth, (d=>d.scrollWidth-d.clientWidth)(document.querySelector('dialog.trade-stats[open]')))"),0,'no sideways scroll in Stats');
+  await renderCheck(step);
+  await evaluate("document.querySelector('dialog.trade-stats[open]').close()");
+  report.checks.push(step);
   step='Finder autocomplete: "Oscar" suggests OSCR · Oscar Health and anchors the practice chain to the real spot';
   await evaluate("location.hash='#finder'");
   await until("document.querySelector('#lab-symbol')?.offsetParent!==null");

@@ -191,7 +191,8 @@ async function batch(page,result,canTrade) {
       days>0 && days<=45 && r.dte===days && Math.abs(r.delta)<=.30 && r.score>=65 &&
       (call || pct>=5) && pct<=10 && Math.abs(pct-r.monthly)<1e-8 && r.ask>=r.bid && r.bid>0 &&
       (call?h.available>=1 && r.strike>=h.basis:account.power>=100*r.strike));
-    const cells=await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts();
+    // The CSP/CC strategy chip sits inside the contract cell; compare the contract text without it.
+    const cells=(await button.locator('xpath=ancestor::tr').locator('td').allInnerTexts()).map((text,i)=>i===0?text.replace(/\n?(CSP|CC)$/,''):text);
     // Ticket rows use the short date; management, journal and the report keep the ISO expiration.
     const contract=ticketLabel(r), isoContract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
     const reserve=call?'100 shares':usd(r.strike*100);
@@ -256,6 +257,15 @@ async function batch(page,result,canTrade) {
     assert.ok(canTrade());
     await box.getByRole('button',{name:'Save rules'}).click();
     assert.match(await box.locator('summary').innerText(),/21 DTE · 50% profit/);
+    // Early Exit card: a fresh fill has captured nothing, so pace figures show but no exit signal fires.
+    if(!await box.evaluate(d=>d.open))await box.locator('summary').click(); // Save rules redraws the box closed.
+    await box.getByRole('button',{name:'Stats',exact:true}).click();
+    const exitCard=page.locator('dialog.trade-stats[open] .exit-card');
+    await exitCard.waitFor();
+    assert.match(await exitCard.innerText(),/Remaining 30d yield/);
+    assert.equal(await exitCard.getAttribute('data-signal'),null);
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.trade-stats[open]').waitFor({state:'hidden'});
     result.managed++;
     await page.click('[data-paper=scanner]');
     await page.locator('#paper-scan').click();

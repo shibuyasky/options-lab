@@ -2,7 +2,8 @@ import {strategyChip} from './components/strategyHeader.js';
 import {vertical} from './paperLedger.js';
 import {setupPanels} from './paperPanels.js';
 import {stress} from './paperSizer.js';
-import {setupManagement, markSpread, markTrade, freshMark} from './paperManagement.js';
+import {setupManagement, markSpread, markTrade, freshMark, paperExit} from './paperManagement.js';
+import {exitBadge} from './lib/earlyExit.js';
 import {createReview, cardDetails, decisionPanel} from './contractReview.js';
 import {metricGrid,dataTable, feedback, journalSortSelect, money, node} from './ui.js';
 import {loadChain} from './components/chainData.js';
@@ -301,6 +302,8 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       }), node('p', 'Last ask ' + money(t.mark) + ' · buyback target ≤ ' + money(Math.floor(t.bid * 50 + 1e-8)/100) +
         ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + new Date(t.markAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET'));
       box.append(node('p','Short × '+t.contracts+' · '+calendarDays(t.expiration,Date.now())+' DTE · Entry '+money(t.bid)+' · Mark '+money(t.mark)+' · P&L '+money((t.bid-t.mark)*100*t.contracts)),cockpit.actions(t),...settlement(t));
+      const advice = paperExit(t);
+      if (advice?.signal) box.append(Object.assign(button(exitBadge(advice),()=>cockpit.inspect(t)),{className:'exit-badge',title:advice.reason}));
       box.append(button(t.kind === 'PUT' ? 'Simulate Assignment' : 'Simulate Called Away', () => {
         if (!active()) return;
         const event = paper.assign(t.id,marketDay(Date.now()));

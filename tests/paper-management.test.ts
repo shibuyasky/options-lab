@@ -145,3 +145,13 @@ test('marking shares updates net without resetting the assigned lot cost',()=>{
   assert.ok(before.coverLots('TEST',100,1));
   assert.equal(before.coverLots('TEST',100,2),null);
 });
+
+test('a price-shock exit replaces the plain 50% alert and Snooze Today hides it',()=>{
+  const shock={...put,id:'shock',opened:'2026-12-12',expiration:'2027-01-11',mark:.9};
+  const list=attention([shock],now);
+  assert.equal(list.length,1);
+  assert.equal(list[0].exit.signal,'PRICE_SHOCK_EXIT');
+  assert.match(list[0].reason,/^Price Shock · Close or Roll · Remaining /);
+  assert.doesNotMatch(list[0].reason,/50% profit target/);
+  assert.equal(attention([{...shock,exitSnooze:day}],now).length,0);
+});

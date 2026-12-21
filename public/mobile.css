@@ -85,6 +85,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .lab-symbol-form input { flex:1 1 0; width:auto } /* 16px phone inputs made the fixed 10rem field push "Find contracts" past the edge */
   .strike-count button { min-width:40px } :is(.negotiator-stepper,.desk-actions) button { min-width:44px } /* 40px+ tap targets */
   body button { min-width:0; max-width:100% }
+  .scan-ribbon .scan-holding { max-width:none } /* the ribbon scrolls sideways, so its chips keep their full width */
   body summary { padding-block:10px; cursor:pointer }
   .terminal-header { position:static; max-width:100% }
   .terminal-header .masthead { flex-wrap:nowrap; padding:4px 10px; gap:4px; min-height:52px }
@@ -116,7 +117,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   #account-age { white-space:normal; font-size:12px; padding:0 6px }
   #balance-toggle { grid-area:2/2; align-items:center; justify-content:center; padding:0; font-size:21px; background:transparent }
   #balance-toggle[aria-expanded=true] { transform:rotate(180deg) }
-  .account-summary { grid-area:2/1; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; gap:6px }
+  .account-summary { grid-area:2/1; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; gap:6px; min-width:0; width:auto; max-width:100%; margin:0 } /* stay inside column 1 so the 44px toggle never overlaps */
   .account-summary > div { padding:2px 7px; white-space:normal; min-width:0 }
   .account-summary > div:first-child { padding-left:0 }
   #account-net, .account-summary dd { font-size:15px }
@@ -209,7 +210,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .wheel-runner button { grid-area:auto }
   .wheel-tab-row .wheel-tabs { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px }
   .wheel-tab-row .wheel-tabs button { padding:5px; white-space:normal; line-height:1.3; font-size:12px }
-  .strike-table { min-width:0; table-layout:fixed }
+  .strike-table { min-width:0; table-layout:auto }
   .strike-table :is(th,td) { white-space:normal; padding-inline:1px }
   .strike-table .strike-action button { width:100%; padding:2px }
   .strike-table .strike-status .wheel-score-pill { white-space:normal; padding-inline:2px }
@@ -240,7 +241,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   #lab-side button { flex:1 }
   #lab-side [aria-pressed=true] { color:var(--mint); background:#10332f; border-color:#295452 }
   #lab-ladder { max-height:56dvh }
-  #lab-ladder .lab-chain-table { min-width:0; table-layout:fixed; width:100% }
+  #lab-ladder .lab-chain-table { min-width:0; table-layout:auto; width:100% } /* auto: hidden side columns collapse instead of keeping 1/15 of the width */
   #lab-ladder .lab-chain-table thead tr:first-child,
   #lab-ladder[data-kind=CALL] tr > :not([colspan],:nth-child(4),:nth-child(6),:nth-child(7),:nth-child(8)),
   #lab-ladder[data-kind=PUT] tr > :not([colspan],:nth-child(8),:nth-child(9),:nth-child(10),:nth-child(12)) { display:none }

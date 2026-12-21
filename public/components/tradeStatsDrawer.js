@@ -6,7 +6,8 @@ import {chainContract, quoteBadge} from '../csp.js';
 import {accountLabel} from '../formatters.js';
 import {dateLabel, money, node} from '../ui.js';
 import {loadChain} from './chainData.js';
-import {calendarDays, quotesFresh, CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS} from './optionMath.js';
+import {calendarDays, marketDay, quotesFresh, CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS} from './optionMath.js';
+import {earlyExit} from '../lib/earlyExit.js';
 import {priceNegotiator, signedMoney} from './priceNegotiator.js';
 import {limitMetrics, negotiate, rollCredit} from './spreadNegotiator.js';
 
@@ -228,6 +229,16 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     ...(call && s.basisSource ? [node('p', 'Breakeven and max profit use ' + (s.basisSource === 'average cost' ? 'your average cost of ' + money(trade.basis) : 'today’s price, because no single share cost is synced') + '.')] : []));
 
     safety.append(eventGuard({...trade,spot:quote?.spot,bid:row?.bid,exDividend:chain?.exDividend}));
+    // Paper reads its fresh ask; Live only a current market ask. Brokers send no open date, so Live velocity stays "—".
+    const advice = earlyExit({kind:trade.kind,strike:trade.strike,entry:trade.entry,contracts:trade.contracts,expiration:trade.expiration,today:marketDay(Date.now()),
+      opened:paper ? trade.opened : null,buyback:row && (paper || currentMarket(chain,row,Date.now())) ? row.ask : null,riskBasis:call ? quote?.spot : trade.strike});
+    const velocity = card('Early Exit & Profit Velocity', [['Velocity pace', advice?.velocityRatio == null ? '—' : advice.velocityRatio.toFixed(1) + '×', 'velocity'],
+      ['Remaining 30d yield', advice ? pct(advice.remainingPace30d) : '—', 'remaining-pace'], ['Entry 30d pace', pct(advice?.entryPace30d ?? null), 'entry-pace']],
+      ...(advice?.signal ? [badge(advice.signal === 'PRICE_SHOCK_EXIT' ? 'Price Shock' : 'Fast Profit', 'positive'),
+        node('p','Captured '+advice.profitCapturedPct.toFixed(0)+'% in '+(advice.rawDaysHeld < 1 ? '<1' : advice.rawDaysHeld)+'d ('+advice.velocityRatio.toFixed(1)+'× pace) · Holding pays '+
+          advice.remainingPace30d.toFixed(1)+'%/30d vs. '+advice.entryPace30d.toFixed(1)+'%/30d entry'), node('p', advice.reason, 'exit-reason')] : []));
+    velocity.classList.add('exit-card');
+    if (advice?.signal) velocity.dataset.signal = advice.signal;
     const rolls = node('div', undefined, 'trade-rolls'), next = card('Next Step', [], badge(s.next.label, s.next.tone), node('p', s.next.text), rolls);
     next.querySelector('.badge').dataset.stat = 'guidance';
     const actions = node('div', undefined, 'trade-stats-actions');
@@ -241,7 +252,8 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
       const manage = mode => { dialog.close(); paper.manage(trade.position,mode); };
       actions.append(button('Preview Roll',()=>manage('Compare rolls')));
       footer.prepend(button('Close position',()=>manage('Close'),'button-primary'));
-      dialog.replaceChildren(header,pnl,edge,safety,next,actions,node('p','Practice only · Both legs of a roll require Paper confirmation.'),footer);
+      if (advice?.signal) velocity.append(button('Close Position (BTC)',()=>manage('Close'),'button-primary'),button('Preview Roll',()=>manage('Compare rolls')));
+      dialog.replaceChildren(header,pnl,velocity,edge,safety,next,actions,node('p','Practice only · Both legs of a roll require Paper confirmation.'),footer);
       dialog.dataset.state='ready';
       return;
     }
@@ -255,12 +267,14 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
       if (dialog.open) void open(trade);
     });
     actions.append(roll, refresh, button('Inspect Any Trade', () => form(trade)));
+    if (advice?.signal) velocity.append(badge('Review Only · Copy Order','warning'),button('Close Position (BTC)',()=>pnl.querySelector('.negotiator')?.scrollIntoView({block:'center'})),
+      button('Preview Roll',()=>roll.click()));
     const review = button('Review Only (Live)',null,'button-primary');
     review.disabled = true;
     footer.prepend(review);
     const note = node('p', 'Review only. Options Lab never sends an order to your broker.', 'trade-stats-note');
     const top = dialog.scrollTop;
-    dialog.replaceChildren(header, pnl, edge, safety, next, actions, note, footer);
+    dialog.replaceChildren(header, pnl, velocity, edge, safety, next, actions, note, footer);
     dialog.scrollTop = top;
     dialog.dataset.state = 'ready';
     if (trade.previewRoll) { roll.click(); next.scrollIntoView({block:'start'}); }

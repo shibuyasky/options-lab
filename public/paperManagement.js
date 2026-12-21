@@ -8,6 +8,7 @@ import {calendarDays, CLOCK_SKEW_MS, marketDay, QUOTE_MAX_AGE_MS} from './compon
 import {dividendGuardrail, rollCandidates} from './components/coveredCallPlaybook.js';
 import {loadChain} from './components/chainData.js';
 import {scanWheelDates, wheelDecision} from './components/wheelSearch.js';
+import {earlyExit} from './lib/earlyExit.js';
 
 const expiry = r => Math.min(...[r.quoteAt,r.asOf,r.retrievedAt].map(Date.parse)) + QUOTE_MAX_AGE_MS;
 const markExpiry = t => t.markUntil ?? (t.asOf && t.retrievedAt ? expiry(t) : Date.parse(t.markAt)+QUOTE_MAX_AGE_MS);
@@ -31,6 +32,11 @@ export function markSpread(p, chain, now = Date.now()) {
   p.markAt = chain.retrievedAt;
 }
 
+/** Early-exit advice for an open Paper short, from the fresh ask only (a stale mark never fires). */
+export const paperExit = (t, now = Date.now()) => earlyExit({kind:t.kind,strike:t.strike,entry:t.bid,buyback:freshMark(t,now),opened:t.opened,
+  expiration:t.expiration,today:marketDay(now),contracts:t.contracts,riskBasis:t.kind === 'PUT' ? t.strike : t.latest?.spot ?? t.spot});
+export const exitTitle = e => e.signal === 'PRICE_SHOCK_EXIT' ? 'Price Shock · ' + (e.recommendation === 'CLOSE' ? 'Close' : 'Close or Roll') :
+  'Fast Profit · ' + (e.rawDaysHeld < 1 ? '<1d' : e.rawDaysHeld + 'd');
 const etTime=t=>new Date(t).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET';
 export function attention(trades, now = Date.now()) {
   const alerts = [];
@@ -38,7 +44,7 @@ export function attention(trades, now = Date.now()) {
     const days = calendarDays(t.expiration,now);
     const stale = freshMark(t,now) === null;
     const reasons = [];
-    let priority = 5;
+    let priority = 5, exit = null;
     function add(rank,text) {
       priority = Math.min(rank,priority);
       reasons.push(text);
@@ -52,11 +58,17 @@ export function attention(trades, now = Date.now()) {
       if (risk) add(risk.tone === 'bad' ? 1 : 4,'R5 · '+risk.label+' · '+risk.detail);
       const cushion = (t.kind === 'PUT' ? row.spot-t.strike : t.strike-row.spot)/row.spot;
       if (row.spot > 0 && cushion <= .02) add(1,cushion <= 0 ? 'ITM / ATM' : 'Within 2% of strike');
-      if (t.profit && t.mark <= t.bid/2) add(3,'50% profit target reached · Target '+target(t)+' · Ask '+money(t.mark));
+      const advice = paperExit(t,now);
+      // One card per contract: a velocity or shock signal replaces the plain 50% alert. Snooze hides both until tomorrow.
+      if (t.exitSnooze === marketDay(now)) { /* snoozed: no profit card today */ }
+      else if (advice?.signal) {
+        exit = advice;
+        add(1,exitTitle(advice)+' · Remaining '+advice.remainingPace30d.toFixed(1)+'%/30d vs '+advice.entryPace30d.toFixed(1)+'% target');
+      } else if (t.profit && t.mark <= t.bid/2) add(3,'50% profit target reached · Target '+target(t)+' · Ask '+money(t.mark));
     }
     if (t.review && days > 0 && days <= 21) add(4,days+' DTE · inside 21-day review window');
     const reason = reasons.join(' · ');
-    if (reason && t.held !== reason) alerts.push({t,days,reason,priority,quote:alertQuote(t)});
+    if (reason && t.held !== reason) alerts.push({t,days,reason,priority,exit,quote:alertQuote(t)});
   }
   return alerts.sort((a,b)=>a.priority-b.priority || a.days-b.days);
 }
@@ -297,8 +309,18 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
     const alerts = attention(account.trades);
     queue.replaceChildren(node('h2','Needs Attention · '+alerts.length));
     queue.classList.toggle('attention',alerts.length>0);
-    for (const {t,days,reason,quote} of alerts) {
+    for (const {t,days,reason,quote,exit} of alerts) {
       const card = node('article',undefined,'paper-alert');
+      if (exit) {
+        card.classList.add('exit-alert');
+        const buttons = node('div',undefined,'paper-actions');
+        buttons.append(action('Preview Close (BTC)',()=>manage(t,'Close',quote)),action('Preview Roll',()=>manage(t,'Compare rolls',quote)),
+          action('Snooze Today',()=>{ t.exitSnooze = marketDay(Date.now()); refresh(); }),action('Stats',()=>inspect(t)));
+        card.append(node('strong',(t.kind==='PUT'?'CSP · ':'CC · ')+label(t)+' · '+days+' DTE'),node('span',exitTitle(exit),'exit-badge'),
+          node('p',reason),node('p',exit.reason,'exit-reason'),buttons);
+        queue.append(card);
+        continue;
+      }
       const buttons = actions(t,quote);
       buttons.prepend(action('Hold',()=>{
         t.held = reason;
