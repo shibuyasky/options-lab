@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-21 · Claude · Codex takeover + Early Exit Advisor
+- `6bd7b88` finishes Codex's mobile shell and strategy-clarity UI. `865b0be` adds the Early Profit Velocity & Price-Shock Exit Advisor (`public/lib/earlyExit.js`): one deduped Needs Attention card, a ⚡ row badge and a Stats card for Paper shorts; Live shows remaining 30d yield only (no broker open date).
+- Fixed Codex-era QA regressions: phone chain/strike tables now auto layout (qa:full had 567 cramped-cell errors at 390), inline scanner chip (tall rows), balance summary, portfolio chips, Show button. 495 tests, both audits, qa:full 0 errors at six widths + 475 account checks, paper agent at 1440/390/360.
+- Open: signals use the fresh ask (invariant) not the sweet spot; no prior-day mark is stored, so the one-day-drop rule never fires in Paper; Snooze Today and settings (50%/7d) are in-memory defaults; Live Overview badges skipped. Preview `options-esn13cy7t`.
 ## 2026-12-21 · Claude · Preview: Auth0 alone opens Live; alias renamed
 - On Preview (`VERCEL_ENV=preview`) the Auth0 sign-in opens Live, alerts and the full quote feed without an owner app account; the page hides app-account buttons there (`data-auth0`). Production unchanged; leaderboard jobs stay owner/admin.
 - Preview alias renamed to `https://optionslab-preview.vercel.app` (Preview `APP_ORIGIN` and Auth0 callback, logout and web-origin lists updated; phase2 alias removed). 481 tests, both audits passed; Kevin signed in with Auth0 on Preview.
