@@ -1,0 +1,393 @@
+// Gemini brief: clicks through every screen at 1440×900 and 390×844, audits each step, stitches
+// three labeled contact sheets with Playwright itself, and writes dist/gemini-brief/GEMINI-BRIEF.md.
+//   node scripts/agents/gemini-brief-agent.mjs --local                 serve public/ plus the real API handler, signed out, no keys
+//   node scripts/agents/gemini-brief-agent.mjs --url <site> [--headed] [--slowmo 350]
+// Optional env: VERCEL_AUTOMATION_BYPASS_SECRET (gets a headless browser past Vercel's login on Preview),
+// GEMINI_BRIEF_USER / GEMINI_BRIEF_PASS (adds signed-in tiles; never printed). Read-only: it never confirms a trade.
+import assert from 'node:assert/strict';
+import {execSync} from 'node:child_process';
+import {createServer} from 'node:http';
+import {existsSync, statSync} from 'node:fs';
+import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {chromium} from 'playwright';
+
+const args = process.argv.slice(2);
+const local = args.includes('--local');
+const url = args.includes('--url') ? args[args.indexOf('--url') + 1] : undefined;
+const slowMo = args.includes('--slowmo') ? Number(args[args.indexOf('--slowmo') + 1]) : 0;
+assert.ok(local || /^https:\/\//.test(url ?? ''), 'Pass --local or --url https://…');
+const out = path.resolve('dist/gemini-brief'), raw = path.join(out, 'raw');
+const desktop = {width: 1440, height: 900}, mobile = {width: 390, height: 844};
+const steps = []; // {sheet, n, name, vp, status, loadMs, overflow, consoleErrors, pageErrors, failedRequests, clipped, overlaps, corrupt, tiny, notes, problems, shot}
+
+async function serve() {
+  // Same signed-out, keyless setup as ux-scout-agent.mjs.
+  for (const key of Object.keys(process.env)) if (/DATABASE_URL|REDIS|SNAPTRADE|AUTH0|ALPACA|TRADIER|ROBINHOOD|SECRET|TOKEN|KEY$/i.test(key)) delete process.env[key];
+  Object.assign(process.env, {APP_ORIGIN: 'http://127.0.0.1', VERCEL: ''});
+  const {default: handler} = await import('../../api/[...route].ts');
+  const types = {'.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.webmanifest': 'application/manifest+json', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2'};
+  const server = createServer(async (req, res) => {
+    const {pathname} = new URL(req.url, 'http://local');
+    if (pathname.startsWith('/api/')) return handler(req, res);
+    const file = path.join('public', pathname === '/' ? 'index.html' : decodeURIComponent(pathname));
+    if (!path.resolve(file).startsWith(path.resolve('public')) || !existsSync(file)) { res.statusCode = 404; return res.end(); }
+    res.setHeader('Content-Type', types[path.extname(file)] ?? 'application/octet-stream');
+    res.end(await readFile(file));
+  }).listen(0, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  process.env.APP_ORIGIN = 'http://127.0.0.1:' + server.address().port;
+  return {base: process.env.APP_ORIGIN, close: () => server.close()};
+}
+
+// Runs in the page: layout and text measurements for the current screen (open dialogs included).
+function measure(isMobile) {
+  const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && e.checkVisibility(); };
+  const name = e => e.id ? '#' + e.id : e.tagName.toLowerCase() + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\s+/).slice(0, 2).join('.') : '');
+  const where = e => { const p = []; for (let n = e; n && n !== document.body && p.length < 3; n = n.parentElement) { p.unshift(name(n)); if (n.id) break; } return p.join(' > '); };
+  const label = e => (e.textContent || e.getAttribute('aria-label') || '').trim().replace(/\s+/g, ' ').slice(0, 30);
+  const m = {overflow: Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth), clipped: [], overlaps: [], corrupt: [], tiny: [], smallTaps: []};
+  const bad = /\bNaN\b|\bundefined\b|\[object Object\]|-\$0\.00\b/;
+  const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let t = walker.nextNode(); t; t = walker.nextNode()) {
+    const host = t.parentElement, text = t.textContent.trim();
+    if (!host || !text || /^(SCRIPT|STYLE|TEXTAREA|CODE)$/.test(host.tagName) || host.closest('[aria-hidden=true],.sr-only') || !visible(host)) continue;
+    const hit = text.match(bad);
+    if (hit) m.corrupt.push(where(host) + ' shows "' + hit[0] + '"');
+    const size = parseFloat(getComputedStyle(host).fontSize);
+    if (size < 11 && !host.closest('svg')) m.tiny.push(where(host) + ' ' + size + 'px "' + text.slice(0, 24) + '"');
+  }
+  const scrolls = e => { for (let n = e.parentElement; n; n = n.parentElement) { const s = getComputedStyle(n); if (/(auto|scroll|hidden)/.test(s.overflowX) && n.scrollWidth > n.clientWidth) return true; } return false; };
+  const controls = [...document.querySelectorAll('button, a[href], [role=tab], select, input:not([type=hidden])')].filter(visible);
+  for (const c of controls) {
+    const r = c.getBoundingClientRect();
+    if ((r.left < -1 || r.right > innerWidth + 1) && !scrolls(c)) m.clipped.push(where(c) + ' "' + label(c) + '" at x=' + Math.round(r.left) + '…' + Math.round(r.right));
+    if (isMobile && c.matches('nav *, [role=tab], .button-primary, #stack-tabs *, .strike-count button, dialog[open] button') && (r.width < 40 || r.height < 40))
+      m.smallTaps.push(where(c) + ' "' + label(c) + '" ' + Math.round(r.width) + '×' + Math.round(r.height));
+  }
+  // Overlapping text labels: sibling text-bearing elements (and SVG <text>) whose boxes cross.
+  const texts = [...document.querySelectorAll('svg text, label, th, button, .badge, [class*=label]')].filter(e => visible(e) && e.textContent.trim());
+  const groups = new Map();
+  for (const e of texts) { const p = e.parentElement; if (!groups.has(p)) groups.set(p, []); groups.get(p).push(e); }
+  for (const list of groups.values()) for (let i = 0; i < list.length && m.overlaps.length < 20; i++) for (let j = i + 1; j < list.length; j++) {
+    const a = list[i].getBoundingClientRect(), b = list[j].getBoundingClientRect();
+    const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    if (x > 2 && y > 2 && !list[i].contains(list[j]) && !list[j].contains(list[i])) m.overlaps.push(where(list[i]) + ' "' + label(list[i]) + '" overlaps "' + label(list[j]) + '" by ' + Math.round(x) + '×' + Math.round(y) + 'px');
+  }
+  return m;
+}
+
+const visibleIn = (page, sel) => page.locator(sel).first().isVisible().catch(() => false);
+const go = async (page, hash) => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForTimeout(150); };
+const settle = page => page.waitForLoadState('networkidle', {timeout: 8000}).catch(() => {});
+const closeDialogs = async page => { for (let i = 0; i < 3 && await page.locator('dialog[open]').count(); i++) { await page.keyboard.press('Escape'); await page.waitForTimeout(200); } };
+
+/** Each step opens one screen, then returns {ready, notes: [], fail: [], warn: []} from its own checks. */
+const tour = {
+  'desktop-views': [
+    ['Paper Workspace · Positions & Risk', '#paper', async p => { await p.locator('[data-paper=positions]').first().click().catch(() => {}); return {ready: '#paper-workspace'}; }],
+    ['Paper Workspace · Trade Journal', '#paper', async p => {
+      await p.locator('[data-paper=journal]').first().click().catch(() => {});
+      const dupes = await p.locator('#stack-tabs >> text=/^\\s*Trade Journal\\s*$/').count();
+      return {ready: '#paper-workspace', [dupes ? 'warn' : 'notes']: [dupes ? 'Top nav still has a Trade Journal tab' : 'No duplicate Trade Journal top tab']};
+    }],
+    ['Options Scanner', '#scanner', async () => ({ready: '#stack-scanner'})],
+    ['Strategy Builder · Strike Ladder (SPY)', '#finder', async p => {
+      await p.locator('#wheel-tab-ladder').click().catch(() => {});
+      const pills = await p.locator('#option-lab .strike-count button:visible').allTextContents().catch(() => []);
+      const ten = p.locator('#option-lab .strike-count button', {hasText: /^10$/}).first();
+      if (await ten.isVisible().catch(() => false)) await ten.click();
+      await p.waitForTimeout(400);
+      const far = await p.locator('#wheel-strikes').innerText().then(t => /\$850\b/.test(t)).catch(() => false);
+      const res = {ready: '#wheel-strikes', notes: ['Strike pills: ' + (pills.join(' | ') || 'none')], warn: []};
+      if (!pills.length) res.warn.push('Strike-count selector (10|20|30|40|All) not found');
+      if (far) res.warn.push('Far-OTM $850 strike visible at 10 strikes');
+      return res;
+    }],
+    ['Strategy Builder · Payoff & Compare', '#finder', async p => {
+      await p.locator('#wheel-tab-payoff').click().catch(() => {});
+      await p.waitForTimeout(500);
+      const sizes = await p.locator('#wheel-compare svg text, #option-lab svg text').evaluateAll(t => t.filter(e => e.getBoundingClientRect().width).map(e => parseFloat(getComputedStyle(e).fontSize)));
+      const off = sizes.filter(s => s < 10 || s > 14);
+      return {ready: '#option-lab', notes: ['SVG text ' + (sizes.length ? Math.min(...sizes) + '–' + Math.max(...sizes) + 'px over ' + sizes.length + ' labels' : 'none found')],
+        warn: off.length ? [off.length + ' SVG labels outside 10–14px'] : []};
+    }],
+    ['Leaderboard · weeks burst', '#leaderboard', async p => {
+      await settle(p);
+      const flashes = await p.evaluate(async () => {
+        const seen = [];
+        const obs = new MutationObserver(rs => { for (const r of rs) for (const n of r.addedNodes) if (/Snapshot unavailable/i.test(n.textContent ?? '')) seen.push(n.textContent.trim().slice(0, 60)); });
+        obs.observe(document.body, {subtree: true, childList: true, characterData: true});
+        for (const sel of ['#stack-leaderboard [data-week]', '#stack-leaderboard [data-strategy]', '#stack-leaderboard [data-sort]', '#stack-leaderboard [data-week]'])
+          for (const e of [...document.querySelectorAll(sel)].slice(0, 4)) { e.click(); await new Promise(r => setTimeout(r, 40)); }
+        await new Promise(r => setTimeout(r, 1200));
+        obs.disconnect();
+        return seen;
+      });
+      return {ready: '#stack-leaderboard', fail: flashes.length ? ['"Snapshot unavailable." flashed ' + flashes.length + '× during 40ms bursts'] : [], notes: ['40ms burst across weeks, strategies, sorts']};
+    }],
+  ],
+  'desktop-modals': [
+    ['Review Ticket drawer', '#finder', p => reviewTicket(p, false)],
+    ['Option Chain (SPY)', '#chain', p => chain(p, false)],
+    ['Market chart overlay', '#paper', async p => {
+      const watch = p.locator('.watch-item').first();
+      if (!await watch.isVisible().catch(() => false)) return {ready: '#paper-workspace', warn: ['No watchlist item to open the chart']};
+      await watch.click();
+      await p.locator('#market-card').waitFor({timeout: 5000}).catch(() => {});
+      const lines = await p.locator('#market-card').innerText().then(t => ['strike', 'break', 'high', 'low'].filter(w => new RegExp(w, 'i').test(t))).catch(() => []);
+      return {ready: '#market-card', notes: ['Chart mentions: ' + (lines.join(', ') || 'none of strike/breakeven/high/low')], after: async () => {
+        await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+        return await visibleIn(p, '#market-card') ? {fail: ['Esc did not close the chart']} : {};
+      }};
+    }],
+    ['Command Palette (Ctrl+K)', '#paper', async p => {
+      await p.evaluate(() => document.activeElement?.blur());
+      await p.keyboard.press('Control+k');
+      const open = await p.locator('#command-palette[open]').waitFor({timeout: 2000}).then(() => true).catch(() => false);
+      if (!open) return {ready: 'body', fail: ['Ctrl+K did not open the command palette']};
+      await p.keyboard.press('ArrowDown');
+      return {ready: '#command-palette', after: async () => {
+        await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+        return await visibleIn(p, '#command-palette[open]') ? {fail: ['Esc did not close the palette']} : {};
+      }};
+    }],
+    ['Auth modal (Sign In / Create Account)', '#paper', async p => {
+      const btn = p.locator('#account-signin, #account-create').first();
+      if (!await btn.isVisible().catch(() => false)) return {ready: 'body', notes: ['No app-account buttons on this site (Auth0-only Preview or signed in)']};
+      await btn.click();
+      await p.locator('dialog[open]').first().waitFor({timeout: 3000}).catch(() => {});
+      return {ready: 'dialog[open]', after: async () => {
+        await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+        return await p.locator('dialog[open]').count() ? {fail: ['Esc did not close the sign-in dialog']} : {};
+      }};
+    }],
+  ],
+  'mobile-tour': [
+    ['Mobile Paper Workspace', '#paper', async () => ({ready: '#paper-workspace'})],
+    ['Mobile Options Scanner', '#scanner', async () => ({ready: '#stack-scanner'})],
+    ['Mobile Strike Ladder', '#finder', async p => {
+      await p.locator('#wheel-tab-ladder').click().catch(() => {});
+      await p.waitForTimeout(400);
+      const active = await p.locator('#option-lab .strike-count [aria-pressed=true], #option-lab .strike-count .active').first().textContent().catch(() => null);
+      return {ready: '#wheel-strikes', [active?.trim() === '10' ? 'notes' : 'warn']: ['Mobile strike default: ' + (active?.trim() ?? 'not shown') + (active?.trim() === '10' ? '' : ' (expected 10)')]};
+    }],
+    ['Mobile Payoff & Compare', '#finder', async p => { await p.locator('#wheel-tab-payoff').click().catch(() => {}); await p.waitForTimeout(500); return {ready: '#option-lab'}; }],
+    ['Mobile Leaderboard', '#leaderboard', async () => ({ready: '#stack-leaderboard'})],
+    ['Mobile Review Ticket sheet', '#finder', p => reviewTicket(p, true)],
+    ['Mobile Option Chain sheet', '#chain', p => chain(p, true)],
+  ],
+};
+
+async function reviewTicket(p, isMobile) {
+  await p.locator('#wheel-tab-picks').click().catch(() => {});
+  const review = p.locator('#wheel-best-card .review-wheel').first();
+  if (!await review.waitFor({timeout: 10000}).then(() => true).catch(() => false)) return {ready: 'body', warn: ['No Top Pick to review (no chain data?)']};
+  await review.click();
+  const dlg = p.locator('dialog[open]').first();
+  await dlg.waitFor({timeout: 4000}).catch(() => {});
+  const res = {ready: 'dialog[open]', notes: [], warn: [], fail: []};
+  const text = await dlg.innerText().catch(() => '');
+  const action = text.match(/SELL TO OPEN[^\n]{0,40}(CASH-SECURED PUT|COVERED CALL|UNCOVERED[^\n]{0,20})/i);
+  (action ? res.notes : res.warn).push(action ? 'Action: ' + action[0].replace(/\s+/g, ' ') : 'No explicit "SELL TO OPEN · <strategy>" label');
+  const sliders = dlg.locator('input[type=range]');
+  const count = await sliders.count();
+  if (isMobile && count > 1) res.warn.push(count + ' range sliders in the sheet (expected 1)');
+  if (count) {
+    const before = await dlg.innerText();
+    await sliders.first().focus(); await p.keyboard.press('End'); await p.waitForTimeout(250);
+    (before !== await dlg.innerText() ? res.notes : res.warn).push(before !== await dlg.innerText() ? 'Slider updates credit/return live' : 'Moving the slider changed nothing');
+  } else res.warn.push('No negotiator slider');
+  const copy = dlg.locator('.negotiator-copy').first();
+  if (await copy.isVisible().catch(() => false)) {
+    await copy.click();
+    const ok = await dlg.locator('.negotiator-copy', {hasText: 'Copied'}).waitFor({timeout: 2000}).then(() => true).catch(() => false);
+    (ok ? res.notes : res.fail).push(ok ? 'Copy limit order works' : 'Copy limit order did not confirm');
+  }
+  if (isMobile) {
+    const geo = await p.evaluate(() => {
+      const d = document.querySelector('dialog[open]');
+      const close = [...d.querySelectorAll('button')].find(b => /^(×|✕|close)$/i.test((b.textContent || b.getAttribute('aria-label') || '').trim()));
+      const cta = [...d.querySelectorAll('.button-primary, button[type=submit]')].filter(b => b.getBoundingClientRect().height).pop();
+      const c = close?.getBoundingClientRect(), r = cta?.getBoundingClientRect();
+      return {closeTopRight: c ? c.right > innerWidth - 80 && c.top < 120 : null, ctaBottom: r ? Math.round(r.bottom) : null, vh: innerHeight};
+    });
+    if (geo.closeTopRight === false || geo.closeTopRight === null) res.warn.push('No × in the top-right of the sheet');
+    if (geo.ctaBottom != null && geo.ctaBottom > geo.vh) res.fail.push('Bottom CTA clipped: rect.bottom ' + geo.ctaBottom + ' > innerHeight ' + geo.vh);
+  }
+  res.after = async () => { await p.keyboard.press('Escape'); await p.waitForTimeout(300); return await p.locator('dialog[open]').count() ? {fail: ['Esc did not close the review ticket']} : {}; };
+  return res;
+}
+
+async function chain(p, isMobile) {
+  await p.locator('#lab-ladder').waitFor({state: 'attached', timeout: 8000}).catch(() => {});
+  const pills = await p.locator('#lab-strike-window [data-strikes]').evaluateAll(b => b.map(e => e.dataset.strikes));
+  const ten = p.locator('#lab-strike-window [data-strikes="10"]');
+  if (await ten.isVisible().catch(() => false)) { await ten.click(); await p.waitForTimeout(400); }
+  // Spot and ±1 SD marker rows are dividers, not strikes.
+  const rows = await p.locator('#lab-ladder tbody tr:not(.lab-spot-row):not(.lab-boundary)').count();
+  const atm = await p.locator('#lab-ladder .lab-spot-row').count();
+  const res = {ready: '#lab-ladder', notes: ['Switcher: ' + (pills.join(' | ') || 'none') + ' · ' + rows + ' rows at 10'], warn: []};
+  if (!atm) res.warn.push('No ATM divider found in the chain');
+  if (isMobile && !await visibleIn(p, '#lab-side')) res.warn.push('Calls | Puts toggle not visible');
+  if (isMobile && rows > 12) res.warn.push(rows + ' rows shown, expected about 10 around ATM');
+  return res;
+}
+
+async function run(browser, base, sheet, vp, secret) {
+  const ctx = await browser.newContext({viewport: vp, locale: 'en-US', timezoneId: 'America/New_York', serviceWorkers: 'block',
+    permissions: ['clipboard-read', 'clipboard-write'], isMobile: vp === mobile, hasTouch: vp === mobile,
+    extraHTTPHeaders: secret ? {'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true'} : {}});
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(8000);
+  let cur = null;
+  page.on('console', m => { if (cur && m.type() === 'error' && !/Failed to load resource/.test(m.text())) cur.consoleErrors.push(m.text().slice(0, 140)); });
+  page.on('pageerror', e => cur?.pageErrors.push(e.message.slice(0, 140)));
+  page.on('response', r => { if (cur && r.status() >= 400 && ![401, 403].includes(r.status())) cur.failedRequests.push(r.request().method() + ' ' + new URL(r.url()).pathname + ' → ' + r.status()); });
+  await page.goto(base + '/#paper', {waitUntil: 'domcontentloaded'});
+  await page.locator('#paper-workspace').waitFor().catch(() => {});
+  await settle(page);
+  for (const [name, hash, open] of tour[sheet]) {
+    const n = steps.filter(s => s.sheet === sheet).length + 1;
+    cur = {sheet, n, name, vp: vp.width + '×' + vp.height, hash, consoleErrors: [], pageErrors: [], failedRequests: [], notes: [], warnings: [], fails: []};
+    steps.push(cur);
+    await closeDialogs(page);
+    const t0 = Date.now();
+    await go(page, hash);
+    const r = await open(page).catch(e => ({ready: 'body', fail: ['Step threw: ' + e.message.split('\n')[0].slice(0, 100)]}));
+    if (!await page.locator(r.ready).first().waitFor({state: 'attached', timeout: 8000}).then(() => true).catch(() => false)) cur.fails.push(r.ready + ' never appeared');
+    await settle(page);
+    cur.loadMs = Date.now() - t0;
+    await page.waitForTimeout(300);
+    Object.assign(cur, await page.evaluate(measure, vp === mobile));
+    cur.notes.push(...r.notes ?? []); cur.warnings.push(...r.warn ?? []); cur.fails.push(...r.fail ?? []);
+    cur.shot = path.join(raw, sheet + '-' + String(n).padStart(2, '0') + '.png');
+    await page.screenshot({path: cur.shot});
+    if (r.after) { const a = await r.after(); cur.fails.push(...a.fail ?? []); }
+  }
+  cur = null;
+  await ctx.close();
+}
+
+async function signedIn(browser, base, secret) {
+  // Optional: app-account views. The password goes only into the form field, never into logs or the brief.
+  const ctx = await browser.newContext({viewport: desktop, extraHTTPHeaders: secret ? {'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true'} : {}});
+  const page = await ctx.newPage();
+  await page.goto(base + '/#paper', {waitUntil: 'domcontentloaded'});
+  const btn = page.locator('#account-signin');
+  if (!await btn.waitFor({timeout: 8000}).then(() => true).catch(() => false)) { await ctx.close(); return; }
+  await btn.click();
+  await page.locator('dialog[open] input[name=identifier]').fill(process.env.GEMINI_BRIEF_USER);
+  await page.locator('dialog[open] input[name=password]').fill(process.env.GEMINI_BRIEF_PASS);
+  await page.locator('dialog[open] form:visible button[type=submit]').click();
+  await page.locator('#account-signout').waitFor({timeout: 10000}).catch(() => {});
+  for (const [name, hash] of [['Signed-in Paper', '#paper'], ['Signed-in Live', '#portfolio']]) {
+    await go(page, hash); await settle(page);
+    const s = {sheet: 'desktop-modals', n: steps.filter(x => x.sheet === 'desktop-modals').length + 1, name, vp: '1440×900', hash, consoleErrors: [], pageErrors: [], failedRequests: [], notes: [], warnings: [], fails: [], loadMs: 0};
+    Object.assign(s, await page.evaluate(measure, false));
+    s.shot = path.join(raw, 'desktop-modals-' + String(s.n).padStart(2, '0') + '.png');
+    await page.screenshot({path: s.shot});
+    steps.push(s);
+  }
+  await ctx.close();
+}
+
+function grade(s) {
+  if (s.fails.length || s.pageErrors.length || s.consoleErrors.length || s.failedRequests.length || s.corrupt.length || s.overflow > 1) return 'FAIL';
+  if (s.warnings.length || s.clipped.length || s.overlaps.length || s.tiny.length || s.smallTaps.length) return 'WARN';
+  return 'PASS';
+}
+
+async function sheet(browser, file, title, list, width, cols) {
+  const esc = t => String(t).replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[c]);
+  const tiles = list.map(s => `<figure><figcaption><b>S${Object.keys(tour).indexOf(s.sheet) + 1}.${s.n}</b> · ${esc(s.name)} · ${s.vp} · <span class="${s.status}">${s.status}</span> · overflow ${s.overflow}px · ${s.consoleErrors.length + s.pageErrors.length} errs</figcaption><img src="${pathToFileURL(s.shot).href}"></figure>`).join('');
+  const html = `<!doctype html><meta charset="utf-8"><style>
+body{margin:0;padding:24px;background:#0b0f14;color:#e6edf3;font-family:Inter,"Segoe UI",system-ui,sans-serif}
+h1{font-size:28px;margin:0 0 20px}main{display:grid;grid-template-columns:repeat(${cols},1fr);gap:20px}
+figure{margin:0;background:#121821;border:1px solid #263241;border-radius:10px;overflow:hidden}
+figcaption{padding:10px 14px;font-size:17px;border-bottom:1px solid #263241}img{display:block;width:100%}
+.PASS{color:#3fd68b;font-weight:700}.WARN{color:#f5b942;font-weight:700}.FAIL{color:#ff5d5d;font-weight:700}</style>
+<h1>${esc(title)}</h1><main>${tiles}</main>`;
+  const htmlFile = file.replace(/\.png$/, '.html');
+  await writeFile(htmlFile, html);
+  const ctx = await browser.newContext({viewport: {width, height: 900}, deviceScaleFactor: 1});
+  const page = await ctx.newPage();
+  await page.goto(pathToFileURL(htmlFile).href);
+  await page.waitForLoadState('load');
+  await page.screenshot({path: file, fullPage: true});
+  await ctx.close();
+}
+
+function brief(target, health, sheets) {
+  const git = c => { try { return execSync(c, {stdio: ['ignore', 'pipe', 'ignore']}).toString().trim(); } catch { return '?'; } };
+  const cell = t => String(t).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+  const issues = [];
+  for (const s of steps) {
+    const at = `${s.name} (${s.vp}, open \`${s.hash}\`)`;
+    for (const t of [...s.pageErrors, ...s.consoleErrors]) issues.push([0, at, 'JS error: ' + t]);
+    for (const t of s.failedRequests) issues.push([0, at, 'API ' + t]);
+    for (const t of s.corrupt) issues.push([0, at, 'Corrupt value: ' + t]);
+    for (const t of s.fails) issues.push([0, at, t]);
+    if (s.overflow > 1) issues.push([1, at, 'Page scrolls sideways by ' + s.overflow + 'px']);
+    for (const t of s.clipped.slice(0, 3)) issues.push([1, at, 'Clipped control: ' + t]);
+    for (const t of s.overlaps.slice(0, 3)) issues.push([1, at, 'Overlapping labels: ' + t]);
+    for (const t of s.warnings) issues.push([1, at, t]);
+    for (const t of s.smallTaps.slice(0, 3)) issues.push([1, at, 'Tap target < 40px: ' + t]);
+    if (s.tiny.length) issues.push([2, at, s.tiny.length + ' text nodes under 11px, e.g. ' + s.tiny[0]]);
+  }
+  issues.sort((a, b) => a[0] - b[0]);
+  const shown = issues.slice(0, 60);
+  const lines = [
+    '# Options Lab · Gemini visual review brief', '',
+    '## Run metadata',
+    `- Target: ${target}`,
+    `- Time (ET): ${new Date().toLocaleString('en-US', {timeZone: 'America/New_York'})}`,
+    `- Git: \`${git('git rev-parse --abbrev-ref HEAD')}\` @ \`${git('git rev-parse --short HEAD')}\`${git('git status --porcelain') ? ' (working tree has uncommitted changes)' : ''}`,
+    `- /api/health: ${health}`,
+    `- Viewports: desktop 1440×900, mobile 390×844 · ${steps.length} steps · ${steps.filter(s => s.status === 'FAIL').length} FAIL, ${steps.filter(s => s.status === 'WARN').length} WARN`, '',
+    '## Screen-by-screen scorecard',
+    '| # | View | Viewport | Status | Load ms | Overflow | Console errs | API errs | Layout/Text issues | Notes |', '|---|---|---|---|---|---|---|---|---|---|',
+    ...steps.map(s => `| S${Object.keys(tour).indexOf(s.sheet) + 1}.${s.n} | ${cell(s.name)} | ${s.vp} | ${s.status} | ${s.loadMs} | ${s.overflow}px | ${s.consoleErrors.length + s.pageErrors.length} | ${s.failedRequests.length} | clipped ${s.clipped.length}, overlaps ${s.overlaps.length}, corrupt ${s.corrupt.length}, tiny ${s.tiny.length}${s.smallTaps?.length ? ', small taps ' + s.smallTaps.length : ''} | ${cell([...s.notes, ...s.warnings].join('; ').slice(0, 160) || '—')} |`), '',
+    '## Top problems (ranked)',
+    ...(shown.length ? shown.map(([l, at, t]) => `- **P${l}** · ${at}: ${cell(t)}`) : ['- None found.']),
+    ...(issues.length > shown.length ? [`- …and ${issues.length - shown.length} more (lower priority).`] : []), '',
+    '## Files to drag into Gemini',
+    ...sheets.map(f => `- \`${f}\``), `- \`${path.join(out, 'GEMINI-BRIEF.md')}\``, '',
+    'Ask Gemini: "Review these three contact sheets and the scorecard. For each P0/P1, confirm it in the screenshot, explain the likely cause, and propose the smallest CSS/JS fix."',
+  ];
+  return lines.slice(0, 200).join('\n') + '\n';
+}
+
+const server = local ? await serve() : null;
+const base = server?.base ?? url.replace(/\/$/, '');
+const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
+await rm(out, {recursive: true, force: true});
+await mkdir(raw, {recursive: true});
+const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && existsSync(p));
+const browser = await chromium.launch({headless: !args.includes('--headed'), slowMo, executablePath});
+const sheets = [path.join(out, '01-desktop-views.png'), path.join(out, '02-desktop-modals.png'), path.join(out, '03-mobile-tour.png')];
+let health = 'unreachable';
+try {
+  const h = await fetch(base + '/api/health', {headers: secret ? {'x-vercel-protection-bypass': secret} : {}}).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch(e => ({error: e.message}));
+  health = h.error ? 'unreachable (' + h.error + ')' : JSON.stringify({status: h.status ?? h.ok, leaderboardSettlement: h.leaderboardSettlement ?? 'not reported'}).slice(0, 300);
+  await run(browser, base, 'desktop-views', desktop, secret);
+  await run(browser, base, 'desktop-modals', desktop, secret);
+  await run(browser, base, 'mobile-tour', mobile, secret);
+  if (process.env.GEMINI_BRIEF_USER && process.env.GEMINI_BRIEF_PASS) await signedIn(browser, base, secret);
+  for (const s of steps) s.status = grade(s);
+  await sheet(browser, sheets[0], 'Sheet 1 · Desktop main views (1440×900)', steps.filter(s => s.sheet === 'desktop-views'), 1800, 2);
+  await sheet(browser, sheets[1], 'Sheet 2 · Desktop modals, drawers & states (1440×900)', steps.filter(s => s.sheet === 'desktop-modals'), 1800, 2);
+  await sheet(browser, sheets[2], 'Sheet 3 · Mobile tour (390×844)', steps.filter(s => s.sheet === 'mobile-tour'), 1260, 3);
+} finally {
+  await browser.close();
+  server?.close();
+}
+const report = path.join(out, 'GEMINI-BRIEF.md');
+await writeFile(report, brief(local ? 'local (public/ + API handler, signed out, no keys)' : base, health, sheets));
+for (const f of [...sheets, report]) assert.ok(statSync(f).size > 0, f + ' is empty');
+console.log('Gemini brief ready. Drag these into Gemini:');
+for (const f of [...sheets, report]) console.log('  ' + f);
+console.log(`${steps.length} steps · ${steps.filter(s => s.status === 'FAIL').length} FAIL · ${steps.filter(s => s.status === 'WARN').length} WARN`);
