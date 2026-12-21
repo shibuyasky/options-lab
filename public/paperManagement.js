@@ -1,3 +1,4 @@
+import {strategyLine} from './components/strategyHeader.js';
 import {createTradeStats, rollMetrics} from './components/tradeStatsDrawer.js';
 import {rollCredit} from './components/spreadNegotiator.js';
 import {decisionPanel} from './contractReview.js';
@@ -101,12 +102,14 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
     dialog.close();
   }
   dialog.oncancel = cancel;
-  function open(title,t) {
+  function open(title,t,net) {
     const header = node('header');
     const exit = action('×',cancel);
     exit.className = 'review-close';
     exit.setAttribute('aria-label','Dismiss ticket');
-    header.append(exit,node('span',t.source === 'simulated' ? 'Practice model' : 'Reported · Paper only','review-source'),
+    const roll = /roll/i.test(title);
+    header.append(exit,title==='Check dividend' ? node('strong','Covered Call · Dividend review') :
+      strategyLine(t,paper.snapshot(),roll?'roll':'buy_to_close',net),node('span',t.source === 'simulated' ? 'Practice model' : 'Reported · Paper only','review-source'),
       node('h2',title),node('p',label(t)));
     dialog.setAttribute('aria-label',title);
     dialog.replaceChildren(header);
@@ -116,9 +119,9 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
   const has = t => active() && paper.snapshot().trades.includes(t);
   function ticket(t,current,next,alert) {
     if (!has(t)) return;
-    open(next ? 'Review paper roll' : 'Close paper position',t);
     const qty = t.contracts*100;
     const debit = Math.round(current.ask*qty);
+    open(next ? 'Review paper roll' : 'Close paper position',t,(next ? Math.round(next.bid*qty) : 0)-debit);
     const message = node('p');
     message.setAttribute('role','status');
     dialog.append(node('h3','Buy to close'),node('p',label(current)+' · Est. debit '+money(debit)));
@@ -302,7 +305,7 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
         document.getElementById('paper-outcome').textContent = t.id+' held. Rules remain active for new alerts.';
         refresh();
       }));
-      card.append(node('strong',label(t)+' · '+days+' DTE'),node('p',(t.held ? 'Resurfaced after Hold · ' : '')+reason),buttons);
+      card.append(node('strong',(t.kind==='PUT'?'CSP · ':'CC · ')+label(t)+' · '+days+' DTE'),node('p',(t.held ? 'Resurfaced after Hold · ' : '')+reason),buttons);
       queue.append(card);
     }
     const released = account.journal.reduce((sum,t)=>sum+(t.kind === 'PUT' && ['Closed','Rolled','Expired'].includes(t.settlement?.type) ? t.strike*100*t.contracts : 0),0);

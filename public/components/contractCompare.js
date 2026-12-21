@@ -1,3 +1,4 @@
+import {strategyChip} from './strategyHeader.js';
 import {money, node} from '../ui.js';
 import {limitMetrics} from './spreadNegotiator.js';
 
@@ -93,7 +94,7 @@ export function contractCompare(rows, basis, selection) {
         pair.append(node('dt',term),node('dd',text));
         list.append(pair);
       }
-      series[i].card.replaceChildren(head,list);
+      series[i].card.replaceChildren(strategyChip(picked[i].kind),head,list);
     });
 
     width = plot.clientWidth || width || 720;

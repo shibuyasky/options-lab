@@ -1,3 +1,4 @@
+import {strategyChip,ticketHeader} from './strategyHeader.js';
 import {latestRequest,readJson,pause} from '../lib/safeFetch.js';
 import {money,node} from '../ui.js';
 import {decisionPanel} from '../contractReview.js';
@@ -49,18 +50,22 @@ function select(title,items,change){
 }
 
 function openDetail(r,account,chartOnly,stage){
+  const paper=!!account?.trades;
   const controller=new AbortController();
   const put=r.strategy==='csp';
   const dialog=node('dialog',undefined,'contract-review lb-detail'+(chartOnly?' lb-chart':''));
   const title=(chartOnly?'Chart':'Review Ticket')+' · '+r.ticker+' '+money(r.strike)+(put?' Put':' Call');
   dialog.setAttribute('aria-label',title);
-  dialog.dataset.owner=account?'paper':'live';
-  dialog.append(box('lb-line',node('h2',title),button('Close',()=>dialog.close())),
-    node('p',r.source+' · '+r.expiration_date+' · '+(r.outcome_status && r.exit_mark!=null?'Finished week · ':r.dte+' DTE at snapshot · ')+(stage?'Paper draft':account?'Archive review only':'Live review only')));
+  dialog.dataset.owner=paper?'paper':'live';
+  const close=button('×',()=>dialog.close(),'review-close');
+  close.setAttribute('aria-label','Close chart');
+  if(chartOnly) dialog.append(box('lb-line',node('h2',title),close),
+    node('p',r.source+' · '+r.expiration_date+' · '+(r.outcome_status && r.exit_mark!=null?'Finished week · ':r.dte+' DTE at snapshot · ')+(stage?'Paper draft':paper?'Archive review only':'Live review only')));
   let chart;
   const cover=put?null:account?.coverLots?.(r.ticker,r.strike,1);
   const basis=cover?cover.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/10000:undefined;
   if(chartOnly){
+    dialog.firstChild.prepend(strategyChip(put?'PUT':'CALL'));
     const breakeven=(put?r.strike:basis??r.stock_price)-r.mark_price;
     dialog.append(node('p','Strike '+money(r.strike)+' · Breakeven '+money(breakeven)+' at mark'+
       (put?'':basis!=null?' using Paper basis':' assuming purchase at snapshot spot')));
@@ -72,15 +77,26 @@ function openDetail(r,account,chartOnly,stage){
   } else {
     const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,score:r.wheel_score,
       openInterest:r.open_interest,deltaSource:r.delta_source,reviewOnly:true};
-    dialog.append(node('p',r.reason_summary+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)),
-      node('p','Snapshot prices are for comparison only. Verify current quotes and coverage in Strategy Builder.'));
-    if(!put) dialog.append(node('p',basis!=null?'Eligible Paper basis '+money(basis):'Coverage unverified. Requires 100 eligible shares at or below strike.'));
-    const impact=decisionPanel(trade,put||cover?account:null);
-    impact.querySelector('details').append(node('p',put?'One put reserves '+money(r.strike*100)+' before credit.':
-      'One covered call commits 100 shares worth '+money(r.stock_price*100)+' at snapshot spot.'));
+    const ticket=ticketHeader(trade,account,()=>dialog.close(),{snapshot:true});
+    dialog.setAttribute('aria-label','Review Ticket · '+ticket.label);
+    const impact=node('div');
+    function update(limit) {
+      ticket.update(limit);
+      const panel=decisionPanel(trade,!put && paper && !cover?null:account,r.dte,{limit,basis});
+      const details=panel.querySelector('details');
+      details.open=impact.querySelector('details')?.open ?? false;
+      details.append(node('p',put?'One put reserves '+money(r.strike*100)+' before credit.':
+        'One covered call commits 100 shares worth '+money(r.stock_price*100)+' at snapshot spot.'));
+      impact.replaceChildren(panel);
+    }
+    const negotiator=priceNegotiator({...trade,avgCostBasis:basis},{price:r.bid,onPrice:update});
+    update(negotiator.price);
+    const footer=node('footer',undefined,'ticket-footer');
+    const message=node('p',stage?'Snapshot quote · Verify current Paper quote before staging':paper?'Snapshot quote · Archive review only':'Snapshot quote · Live review only','ticket-info');
+    message.setAttribute('role','status');
+    dialog.append(ticket.header,ticket.obligation,message,node('small',r.source+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)));
+    if(!put && basis!=null) dialog.append(node('small','Eligible Paper basis '+money(basis)));
     if(stage){
-      const message=node('p','To stage a simulated order, check the exact contract against the current Paper source. Snapshot limits do not carry over.');
-      message.setAttribute('role','status');
       const submit=button('Check quote & stage Paper order',async()=>{
         submit.disabled=true;
         message.textContent='Checking current quote, Wheel limits and coverage…';
@@ -93,9 +109,14 @@ function openDetail(r,account,chartOnly,stage){
           message.textContent='Current quote unavailable. No order staged.';
         } finally {submit.disabled=false;}
       },'button-primary');
-      dialog.append(message,submit);
+      footer.append(submit);
+    } else {
+      const review=button(paper?'Archive review only':'Review Only (Live)',null,'button-primary');
+      review.disabled=true;
+      footer.append(review);
     }
-    dialog.append(priceNegotiator(trade,{price:r.bid}).root,impact);
+    if(negotiator.copy) footer.append(negotiator.copy);
+    dialog.append(negotiator.root,node('p',r.reason_summary),impact,footer);
   }
   document.body.append(dialog);
   dialog.onclose=()=>{controller.abort();chart?.destroy();dialog.remove();};
@@ -133,7 +154,7 @@ function row(r,account,stage){
       td.append(el);
       if(key==='ticker'){
         el.title=r.company_name+' · '+r.source;
-        td.append(node('small',r.company_name));
+        td.append(strategyChip(r.strategy==='csp'?'PUT':'CALL'),node('small',r.company_name));
       }
     }
     tr.append(td);
@@ -170,7 +191,7 @@ function outcomeRow(r,account,scan){
   cell(part('rank_index',r.rank_index));
   const prices=part('stock_price',money(entry)+' → '+money(close),'','Stock at entry → real close at expiry or week end',close);
   if(close!=null) prices.append(' ',node('span','('+signed((close/entry-1)*100)+')',tone(close-entry)));
-  cell(part('ticker',r.ticker,'',r.company_name),prices);
+  cell(part('ticker',r.ticker,'',r.company_name),strategyChip(r.strategy==='csp'?'PUT':'CALL'),prices);
   cell(part('strike',money(r.strike)+(r.strategy==='csp'?' Put':' Call')),part('expiration_date',shortDate(r.expiration_date)));
   // One line per pair: entry and exit stay separately sortable.
   cell(part('entry_mark',money(r.entry_mark),'',r.reason_summary),part('exit_mark','→ '+money(r.exit_mark),'',r.reason_summary));
@@ -194,7 +215,7 @@ function outcomeRow(r,account,scan){
 }
 
 /** scan(ticker, kind) opens the Options Scanner on current contracts. */
-export function setupLeaderboard(root,account,stage,scan){
+export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const hash='#leaderboard';
   const requests=latestRequest(), cache=new Map();
   let params,visible=false,settled=false,displayed;
@@ -263,6 +284,14 @@ export function setupLeaderboard(root,account,stage,scan){
   const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
     box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
     box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries(Object.keys(inputs).map(k=>[k,'']))))));
+  const filters=button('Filters ▾',()=>{
+    const expanded=filters.getAttribute('aria-expanded')!=='true';
+    filters.setAttribute('aria-expanded',String(expanded));
+    filters.textContent=expanded?'Filters ▴':'Filters ▾';
+  },'phone-only lb-filters');
+  criteria.id=root.id+'-filters';
+  filters.setAttribute('aria-controls',criteria.id);
+  filters.setAttribute('aria-expanded','false');
   const sort=select('Sort by',[],sortBy);
   const arrow=button('',()=>update({sortDir:direction()}));
   arrow.setAttribute('aria-label','Reverse sort direction');
@@ -299,7 +328,7 @@ export function setupLeaderboard(root,account,stage,scan){
   const status=node('p');
   status.setAttribute('role','status');
   const footer=box('lb-line lb-footer');
-  root.append(tabs,box('lb-top',info,criteria),scorecard,toolbar,status,box('lb-table',table),footer);
+  root.append(tabs,box('lb-top',info,filters,criteria),scorecard,toolbar,status,box('lb-table',table),footer);
 
   function sync(){
     for(const [k,input] of Object.entries(inputs)){
@@ -327,6 +356,8 @@ export function setupLeaderboard(root,account,stage,scan){
     // Newest four as buttons. Older weeks stay in the Week list, and the open one is always shown.
     tabs.replaceChildren(...archive.filter((w,i)=>i<4 || w.week_start===s?.week_start).map(w=>{
       const b=button(weekName(w),()=>openWeek(w.week_start),w.current?'lb-live':'');
+      b.setAttribute('aria-label',weekName(w));
+      b.replaceChildren(node('span',weekName(w),'wide-label'),node('span',w.current?'This Week':span(w),'phone-only'));
       b.dataset.week=w.week_start;
       b.setAttribute('aria-pressed',String(w.week_start===s?.week_start));
       return b;
@@ -361,7 +392,7 @@ export function setupLeaderboard(root,account,stage,scan){
     caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+(settled && value('winnersOnly')!=='false'?' winners':' contracts');
     const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
     const prepare=current && s.status!=='sample' ? stage : null;
-    body.replaceChildren(...rows.map(r=>settled?outcomeRow(r,account,scan):row(r,account,prepare)));
+    body.replaceChildren(...rows.map(r=>settled?outcomeRow(r,account,scan):row(r,account ?? liveAccount,prepare)));
     status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
     if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
     const {page,pageSize,totalPages,totalItems}=p;
@@ -369,14 +400,17 @@ export function setupLeaderboard(root,account,stage,scan){
     function link(label,n){
       const b=button(label,()=>update({page:n}));
       b.disabled=n<1||n>totalPages;
+      if(/^\d+$/.test(label)) b.className='wide-label';
       if(n===page) b.setAttribute('aria-current','page');
       controls.append(b);
     }
     link('Previous',page-1);
+    controls.lastChild.replaceChildren(node('span','Previous','wide-label'),node('span','Prev','phone-only'));
+    controls.append(node('span',page+' / '+Math.max(1,totalPages),'phone-only'));
     let last=0;
     for(let i=1;i<=totalPages;i++){
       if(i!==1 && i!==totalPages && Math.abs(page-i)>2 && !(page<4&&i<=5)) continue;
-      if(last && last<i-1) controls.append('…');
+      if(last && last<i-1) controls.append(node('span','…','wide-label'));
       link(String(i),i);last=i;
     }
     link('Next',page+1);

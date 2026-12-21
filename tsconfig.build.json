@@ -7,5 +7,5 @@
     "noEmit": false,
     "noEmitOnError": true
   },
-  "include": ["src/**/*.ts", "api/**/*.ts", "public/components/sessionHours.js", "public/components/ccSignals.js"]
+  "include": ["src/**/*.ts", "api/**/*.ts", "public/components/sessionHours.js", "public/components/ccSignals.js", "public/lib/strategyLabel.js"]
 }

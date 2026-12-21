@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Options Lab</title>
   <meta name="theme-color" content="#070b14">
   <link rel="stylesheet" href="/styles.css">
@@ -13,6 +13,7 @@
   <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/components/notificationCenter.css">
   <link rel="stylesheet" href="/components/leaderboard.css">
   <link rel="stylesheet" href="/components/account.css">
+  <link rel="stylesheet" href="/mobile.css">
 </head>
 <body>
   <dialog id="live-drawer" data-account-only class="live-drawer" aria-labelledby="live-drawer-heading">
@@ -26,12 +27,17 @@
     </div>
   </dialog>
   <a class="skip-link" href="#main-content">Skip to content</a>
+  <dialog id="mobile-menu" aria-labelledby="menu-title">
+    <header><button class="review-close" aria-label="Close menu">×</button><h2 id="menu-title">Account &amp; tools</h2></header>
+    <div id="menu-account"></div>
+    <nav aria-label="More tools"></nav>
+  </dialog>
   <header class="terminal-header">
     <div class="masthead">
       <a class="brand" href="#terminal-home" aria-label="Options Lab home">
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span><span>Options<span class="brand-lab">Lab</span></span>
       </a>
-      <button type="button" id="command-trigger" class="command-trigger" aria-haspopup="dialog">
+      <button type="button" id="command-trigger" aria-label="Search or run a command" class="command-trigger" aria-haspopup="dialog">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg>
         <span>Search or run a command</span><kbd id="command-shortcut">Ctrl K</kbd>
       </button>
@@ -53,11 +59,15 @@
           <button type="button" id="logout" class="button-quiet">Sign out</button>
         </div>
       </div>
+      <button type="button" class="phone-only" id="menu-trigger" aria-label="Account and menu" aria-haspopup="dialog">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+      </button>
       <div id="account-controls" class="account-controls" role="group" aria-label="Account" hidden></div>
     </div>
     <div class="account-ribbon">
       <div class="account-mode"><span class="eyebrow" id="account-mode">Demo / Practice Balance</span><span id="account-age">Simulated · USD</span><button type="button" id="strip-connect" class="button-primary" data-connect-broker hidden>Connect Broker</button></div>
-      <dl class="account-summary" aria-label="USD account summary" tabindex="0">
+      <button type="button" id="balance-toggle" class="phone-only" aria-label="Balance details" aria-expanded="false" aria-controls="balance-summary">⌄</button>
+      <dl id="balance-summary" class="account-summary" aria-label="USD account summary" tabindex="0">
         <div><dt id="net-label">Net liquidity</dt><dd id="account-net">—</dd></div>
         <div data-account-live data-account-only hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
         <div><dt id="power-label">Buying power</dt><dd><span id="account-debit" hidden></span><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
@@ -287,15 +297,22 @@
         </div>
         <p id="lab-status" class="feedback" role="status"></p>
         <div class="lab-grid">
+          <dialog id="lab-sheet" aria-label="Option chain"></dialog>
           <section class="lab-panel lab-chain" aria-labelledby="lab-chain-heading">
             <div class="lab-panel-header">
               <div><h2 id="lab-chain-heading">Pick legs from the chain</h2><p id="lab-chain-date">Choose an expiration</p></div>
               <div id="lab-strike-window" class="lab-strike-window"></div>
+              <button type="button" class="phone-only" id="lab-expand" aria-haspopup="dialog">Expand</button>
+              <button type="button" class="review-close" id="lab-collapse" aria-label="Close chain" hidden>×</button>
               <button id="lab-center" type="button">Jump to ATM</button>
+            </div>
+            <div id="lab-side" class="phone-only" role="group" aria-label="Option chain side">
+              <button type="button" data-kind="CALL" aria-pressed="true">Calls</button>
+              <button type="button" data-kind="PUT" aria-pressed="false">Puts</button>
             </div>
             <div class="lab-ladder-key"><span>Bid <strong>Sell</strong></span><span>Ask <strong>Buy</strong></span><span class="lab-itm-key">In the money</span></div>
             <div id="lab-ladder-empty" class="lab-empty">Quotes appear here when the chain loads.</div>
-            <div id="lab-ladder" tabindex="0" role="region" aria-label="Scrollable call, strike and put ladder" hidden></div>
+            <div id="lab-ladder" data-kind="CALL" tabindex="0" role="region" aria-label="Scrollable call, strike and put ladder" hidden></div>
           </section>
           <section class="lab-panel lab-builder" aria-labelledby="lab-builder-heading">
             <div class="lab-panel-header">

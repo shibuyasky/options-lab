@@ -17,7 +17,7 @@
     "agent:gemini-brief": "node scripts/agents/gemini-brief-agent.mjs --url https://optionslab-preview.vercel.app",
     "agent:gemini-brief:local": "node --experimental-strip-types --no-warnings scripts/agents/gemini-brief-agent.mjs --local",
     "agent:gemini-brief:watch": "node scripts/agents/gemini-brief-agent.mjs --url https://optionslab-preview.vercel.app --headed --slowmo 350",
-    "audit:mobile": "node scripts/audit-site.mjs --mobile",
+    "audit:mobile": "node scripts/audit-mobile.mjs",
     "agent:watch-figr": "node scripts/agents/watch-figr-cc-agent.mjs --headed --slowmo 550",
     "agent:watch-figr:headless": "node scripts/agents/watch-figr-cc-agent.mjs --headless",
     "agent:watch-live-trade": "node scripts/agents/watch-live-trade-agent.mjs --headed --slowmo 550 --symbol FIGR --expiry 2026-12-24 --strike 29 --type call --credit 0.45",

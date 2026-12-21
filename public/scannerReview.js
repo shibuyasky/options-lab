@@ -1,3 +1,4 @@
+import {ticketHeader} from './components/strategyHeader.js';
 import {decisionPanel} from './contractReview.js';
 import {eventGuard} from './eventGuard.js';
 // Contract Details drawer for the Options Scanner: four plain-English cards. It never places or fills anything.
@@ -77,29 +78,33 @@ export function createContractDetails({actions, context}) {
     ...(history ? [node('p', 'Your past ' + r.ticker + ' puts: ' + history.closed + ' closed, ' + history.wins + ' gains, ' + history.losses + ' losses, ' + money(history.net) + ' net.')] : []),
     ...(snapshot ? [node('small', snapshot)] : []));
     if (account && r.bid>0 && r.ask>=r.bid) holdings.append(decisionPanel({...r,contracts:p.count},account,r.dte,{basis:p.basis,limit:r.limit ?? r.bid}));
-    const footer = node('footer');
+    const footer = node('footer', undefined, 'ticket-footer');
     footer.append(...actions(r, () => dialog.close()));
+    const chart = footer.querySelector('button:not(.button-primary)');
+    if (chart) holdings.append(chart);
     return [profit, holdings, footer];
   }
   function render(r) {
-    const {position: p, snapshot} = context(r), call = r.kind === 'CALL';
-    const close = node('button', '×', 'review-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Close contract details');
-    close.onclick = () => dialog.close();
+    const {position:p,account} = context(r);
+    const ticket = ticketHeader({...r,contracts:p.count},account,()=>dialog.close());
+    dialog.setAttribute('aria-label',ticket.label);
     const [status, tone] = statusPill(r), pill = node('span', status, 'badge');
     pill.dataset.tone = tone;
-    const header = node('header');
-    header.append(close, pill, node('h2', contractTitle(r)), node('p', (call ? 'Covered call' : 'Cash-secured put') + ' · ' + dateLabel(r.expiration) + ' · ' + r.dte + (r.dte === 1 ? ' day' : ' days') + ' left'));
 
     // The profit, upside and ticket follow the limit. The takeaway, filters and ranking keep the bid.
     const negotiator = priceNegotiator({...r,contracts:p.count, kind: r.kind ?? 'PUT', avgCostBasis: p.basis}, {price: r.limit ?? r.bid, onPrice(price) { picked = true; current = pricedAt(r, price); draw(); }});
     let shown = priced(current);
+    function updateTicket() {
+      ticket.update(negotiator.price);
+      if (negotiator.copy) shown[2].append(negotiator.copy);
+    }
+    updateTicket();
     function draw() {
       const next = priced(current), details = next[1].querySelector('.impact-stress');
       if (details) details.open = shown[1].querySelector('.impact-stress')?.open ?? false;
       shown.forEach((element, i) => element.replaceWith(next[i]));
       shown = next;
+      updateTicket();
     }
     const {text, warnings} = takeaway(r, p.basis);
     const simple = card('Simple Takeaway', [], node('p', text, 'scan-takeaway'), ...warnings.map(warning => node('p', warning, 'scan-warning')));
@@ -113,7 +118,7 @@ export function createContractDetails({actions, context}) {
       eventGuard(r), source);
 
     const [profit, holdings, footer] = shown;
-    dialog.replaceChildren(header, negotiator.root, profit, holdings, simple, market, footer);
+    dialog.replaceChildren(ticket.header, ticket.obligation, pill, negotiator.root, profit, holdings, simple, market, footer);
   }
   const same = (a, b) => a && ['ticker', 'kind', 'expiration', 'strike'].every(key => a[key] === b[key]);
   return {

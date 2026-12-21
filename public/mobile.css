@@ -1,0 +1,248 @@
+/* Shared ticket surfaces. A strategy category on a candidate never implies account coverage. */
+.phone-only, #stack-tabs svg { display:none }
+.strategy-chip, .ticket-mode {
+  display:inline-flex; width:fit-content; align-items:center; padding:3px 7px; border-radius:6px;
+  color:#8bd9ff; background:#122f47; font-size:12px; font-weight:600; line-height:1.35; white-space:nowrap;
+}
+.strategy-line {
+  display:grid; justify-items:start; gap:5px; font-size:13px; line-height:1.35;
+  --tone:#63edbe; --tint:#0f3633; color:var(--tone);
+}
+.strategy-line[data-tone=negative] { --tone:#ffa1ab; --tint:#421e2b }
+.strategy-line[data-tone=warning] { --tone:#ffd188; --tint:#40301c }
+.strategy-line strong {
+  padding:5px 9px; border-radius:10px; background:var(--tint); color:inherit; text-transform:uppercase;
+  font-weight:600; letter-spacing:.015em;
+}
+.strategy-line span { font-weight:500 }
+.ticket-heading {
+  display:grid; grid-template-columns:minmax(0,1fr) auto 44px; align-items:start; gap:7px;
+  padding:12px 0 10px; background:var(--surface); border-bottom:1px solid var(--line);
+}
+.ticket-heading .review-close { grid-column:3; grid-row:1 }
+.ticket-heading .strategy-line { grid-column:1; grid-row:1 }
+.ticket-heading .ticket-mode { grid-column:2; grid-row:1; margin-top:3px }
+dialog .ticket-heading h2 { grid-column:1/-1; margin:0; font-size:16px; line-height:1.4 }
+dialog button.review-close, #paper-payoff button.review-close {
+  width:44px; height:44px; padding:0; margin:0; border-radius:50%; background:#1b2b40;
+  border:1px solid #34485e; color:var(--ink); line-height:1; font-size:24px;
+}
+dialog p.ticket-duty { margin:10px 0; border-left:3px solid #4785b5; background:#132437; color:#d8e6f5;
+  border-radius:4px 10px 10px 4px; padding:9px 11px; font-size:13px; line-height:1.5 }
+.ticket-meta { display:flex; flex-wrap:wrap; align-items:center; gap:6px; font-size:12px }
+.wheel-runner .strategy-chip { color:#8bd9ff; padding-block:1px }
+.ticket-info, .contract-facts { font-size:12px; color:var(--muted) }
+.contract-review { padding-top:0; scroll-padding-block:150px 92px }
+.contract-review > header, .contract-review > .lb-line:first-child, #paper-payoff > div:first-child {
+  position:sticky; top:0; z-index:5; background:var(--surface);
+}
+.contract-review > header:not(.ticket-heading), .lb-chart > .lb-line:first-child { padding-block:12px }
+.lb-chart > .lb-line:first-child h2 { flex:1; margin:0; font-size:16px }
+.contract-review footer, #paper-payoff footer {
+  z-index:6; position:sticky; bottom:0; background:var(--surface); border-top:1px solid #304257;
+  padding:10px 0 calc(10px + env(safe-area-inset-bottom));
+}
+dialog.contract-review footer.ticket-footer, #paper-payoff footer {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(88px,30%); align-items:stretch; gap:8px;
+}
+dialog footer.ticket-footer button, #paper-payoff footer button {
+  width:100%; min-width:0; min-height:48px; white-space:normal; margin:0; line-height:1.3; padding:7px; font-size:13px;
+}
+.ticket-footer .button-primary:enabled, #paper-payoff footer button:first-child:enabled {
+  background:#58e5b1; border-color:#58e5b1; color:#082720;
+}
+.ticket-footer button:only-child { grid-column:1/-1 }
+.contract-review .ticket-footer button:not(.button-primary,.negotiator-copy) { grid-column:1/-1; grid-row:1 }
+.negotiator .negotiator-bar { margin:32px 12px 12px; height:8px; background:linear-gradient(90deg,#e8ab47,#39dca8,#ed708c) }
+.negotiator .negotiator-bar i { top:-6px; width:20px; height:20px; margin-left:-10px; border:3px solid #103534; pointer-events:none }
+.negotiator-bar input[type=range] {
+  position:absolute; top:50%; transform:translateY(-50%); left:-10px; height:44px; width:calc(100% + 20px);
+  padding:0; border:0; margin:0; opacity:0; cursor:ew-resize; touch-action:pan-y;
+}
+.negotiator-bar:focus-within { outline:2px solid var(--focus); outline-offset:7px }
+.negotiator-bar strong { bottom:20px }
+.negotiator .negotiator-stepper { width:100%; grid-template-columns:48px minmax(90px,132px) 48px; justify-content:center }
+.negotiator .negotiator-stepper input { text-align:center; font-size:16px; height:44px; appearance:textfield }
+.negotiator-stepper input::-webkit-inner-spin-button { appearance:none }
+.negotiator :is(.negotiator-stepper,.negotiator-chips) button { min-height:44px; white-space:normal; font-size:13px; line-height:1.3 }
+.negotiator .review-metrics { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1px;
+  background:#26394c; border:1px solid #26394c; border-radius:12px; overflow:hidden }
+.negotiator .review-metrics > div { min-width:0; background:#111e2d; padding:10px; overflow-wrap:anywhere }
+.negotiator .review-metrics > div:nth-child(5) { grid-column:1/-1 }
+.negotiator [data-stat=credit] { color:var(--mint) }
+.negotiator .badge { white-space:normal; line-height:1.3 }
+.negotiator-playbook { font-size:12px }
+
+@media (max-width:767px) {
+  :root { --dock:calc(76px + env(safe-area-inset-bottom)); scroll-padding:10px 0 var(--dock) }
+  #main-content { padding-bottom:var(--dock); min-width:0 }
+  body .phone-only { display:inline-flex }
+  body .wide-label { display:none }
+  body button, body summary, body :is(select,textarea,input:not([type=checkbox],[type=radio],[type=hidden])) {
+    min-height:44px !important; touch-action:manipulation;
+  }
+  body :is(input,select,textarea) { font-size:16px !important; min-width:0; max-width:100% }
+  .lab-symbol-form input { flex:1 1 0; width:auto } /* 16px phone inputs made the fixed 10rem field push "Find contracts" past the edge */
+  .strike-count button { min-width:40px } :is(.negotiator-stepper,.desk-actions) button { min-width:44px } /* 40px+ tap targets */
+  body button { min-width:0; max-width:100% }
+  body summary { padding-block:10px; cursor:pointer }
+  .terminal-header { position:static; max-width:100% }
+  .terminal-header .masthead { flex-wrap:nowrap; padding:4px 10px; gap:4px; min-height:52px }
+  .masthead .brand { width:40px; height:44px }
+  .masthead .brand > span:last-child, .masthead #account-controls,
+  .masthead .terminal-controls > :not(.mode-toggle), .masthead .command-trigger :is(span,kbd) { display:none }
+  .masthead .terminal-controls { order:1; width:auto; flex:1; justify-content:center }
+  .terminal-controls .mode-toggle { padding:0; gap:0; border-color:#294756 }
+  .terminal-controls .mode-toggle button { min-width:51px; padding:4px 9px; font-size:13px }
+  .masthead :is(#command-trigger,#menu-trigger,#cc-bell) {
+    flex:0 0 44px; width:44px; height:44px; align-items:center; justify-content:center;
+    margin:0; padding:9px; border-radius:50%; background:transparent; border:0; color:#d2dfef;
+  }
+  .masthead #command-trigger { order:2 }
+  .masthead #cc-bell { order:3; position:relative; min-width:44px }
+  #cc-bell .cc-count { position:absolute; right:0; top:0 }
+  .masthead #menu-trigger { order:4 }
+  .cc-toast { bottom:var(--dock) }
+  .negotiator-bar input[type=range] { max-width:none }
+  dialog footer.ticket-footer button, #paper-payoff footer button { min-height:48px !important }
+  #menu-trigger svg { width:22px; height:22px; stroke:currentColor; stroke-width:1.7; fill:none }
+  #mobile-menu nav,#menu-account { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-block:12px }
+  #mobile-menu nav > * { flex:1 1 44%; min-height:44px; display:grid; place-content:center; font-size:14px }
+  #mobile-menu #account-controls { flex-wrap:wrap; flex-basis:100% }
+  #mobile-menu .user-pill { max-width:100% }
+  .terminal-header .account-ribbon { display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:2px 4px; padding:5px 12px }
+  .account-mode { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:4px; align-items:center; padding:0 }
+  #account-mode { font-size:12px; letter-spacing:0 }
+  #account-age { white-space:normal; font-size:12px; padding:0 6px }
+  #balance-toggle { grid-area:2/2; align-items:center; justify-content:center; padding:0; font-size:21px; background:transparent }
+  #balance-toggle[aria-expanded=true] { transform:rotate(180deg) }
+  .account-summary { grid-area:2/1; grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; gap:6px }
+  .account-summary > div { padding:2px 7px; white-space:normal; min-width:0 }
+  .account-summary > div:first-child { padding-left:0 }
+  #account-net, .account-summary dd { font-size:15px }
+  #balance-toggle[aria-expanded=false] + dl > div:not(:has(#account-net,#account-power)) { display:none }
+  #balance-toggle[aria-expanded=false] + dl :is(#account-free,#power-label) { display:none }
+  #balance-toggle[aria-expanded=false] + dl > div:has(#account-power)::before { content:'Buying power'; display:block; color:var(--muted); font-size:12px }
+  #account-debit { display:block; font-size:12px }
+  #account-debit[hidden] { display:none }
+  .terminal-header .watch-ribbon { gap:6px; padding:6px 10px; min-width:0; max-width:100% }
+  .watch-ribbon .watch-heading { display:none }
+  #manage-watch { width:44px; padding:0; flex:none; border-radius:12px }
+  #manage-watch span { display:none }
+  #watchlist,.lb .lb-weeks,#paper-workspace .pd-tabs,#paper-workspace #paper-summary > .payoff-metrics {
+    display:flex; min-width:0; max-width:100%; gap:6px; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
+  }
+  #watchlist .watch-item { flex:none; padding:4px 10px; border:1px solid #25374a; border-radius:14px; gap:0 6px }
+  #watchlist .watch-item[aria-pressed=true] { border-color:#3a8d80; background:#123133 }
+  /* Keep native tab focus, hash routing and selected states in both modes. */
+  #main-content:not([data-mode=live]) #stack-tabs, #workspace .workspace-tabs {
+    position:fixed; inset:auto 0 0; z-index:40; display:grid; grid-template-columns:repeat(5,minmax(0,1fr));
+    width:100%; padding:6px 5px calc(6px + env(safe-area-inset-bottom)); gap:3px; margin:0;
+    background:#0d1827; border-top:1px solid #2c4055; box-shadow:0 -8px 24px #03091050;
+  }
+  #workspace .workspace-sidebar { padding:0; border:0; position:static }
+  .workspace-sidebar .research-link, #stack-tab-admin, #workspace .workspace-tabs [role=tab]:not(.front-tab) { display:none }
+  :is(#stack-tabs,#workspace .workspace-tabs) :is(.front-tab,.mobile-more) {
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; min-height:54px !important;
+    padding:4px 1px; text-align:center; font-size:12px; line-height:1.15; font-weight:600; border-radius:12px;
+    background:transparent; color:#a1b4ca; border:1px solid transparent;
+  }
+  :is(#stack-tabs,#workspace .workspace-tabs) svg { display:block; width:21px; height:21px; color:inherit }
+  :is(#stack-tabs,#workspace .workspace-tabs) .front-tab[aria-selected=true],
+  :is(#stack-tabs,#workspace .workspace-tabs):has([aria-selected=true]:not(.front-tab)) .mobile-more {
+    background:#10332f; color:#6cf1c1; border-color:#215045; box-shadow:none;
+  }
+  #tab-leaderboard { order:3 }
+  .workspace-tabs .mobile-more { order:4 }
+  /* Sheets use the dialog itself as the scroll container, keeping native focus and Escape behavior. */
+  html:has(dialog[open]), body:has(dialog[open]) { overflow:hidden; overscroll-behavior:none }
+  body dialog[open], #paper-workspace #paper-payoff[open], body #command-palette[open], body #live-drawer[open] {
+    position:fixed; inset:auto 0 0; margin:0; width:100%; max-width:100%; height:auto;
+    max-height:94dvh; border-radius:20px 20px 0 0; padding:0 14px max(12px,env(safe-area-inset-bottom));
+    overflow-y:auto; overscroll-behavior:contain; overflow-wrap:anywhere; background:var(--surface); color:var(--ink);
+  }
+  body dialog[open]::before { content:''; display:block; width:38px; height:4px; margin:8px auto 4px; border-radius:4px; background:#50627b }
+  body dialog.contract-review[open], #paper-workspace #paper-payoff[open] { padding-bottom:0 }
+  dialog.contract-review .ticket-heading { padding:7px 0 9px }
+  dialog .strategy-line { font-size:12px }
+  dialog .ticket-mode { font-size:12px; padding:3px 5px }
+  dialog .ticket-heading h2 { font-size:15px }
+  .contract-review .negotiator { gap:9px; padding:11px }
+  .negotiator h3 { flex-basis:100% }
+  .negotiator .negotiator-chips button { padding:5px; font-size:12px }
+  .negotiator .review-metrics dd { font-size:14px }
+  .negotiator header .badge { font-size:12px; padding:4px 6px }
+  #paper-workspace { gap:10px }
+  #paper-workspace #paper-summary { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px }
+  #paper-summary .paper-summary-more[open] { grid-column:1/-1 }
+  #paper-workspace #paper-summary .payoff-metrics { min-width:0 }
+  #paper-workspace .pd-strip #paper-attention { overflow-wrap:anywhere }
+  #paper-workspace #paper-attention > span { white-space:normal }
+  #paper-workspace .pd-strip { padding:8px 10px; gap:8px }
+  #paper-workspace #paper-summary > .payoff-metrics { width:100%; gap:16px }
+  #paper-workspace #paper-summary > .payoff-metrics > div { flex:none; flex-direction:column; gap:2px }
+  #paper-workspace .pd-tabs button { flex:none; padding-inline:12px; font-size:13px; border-radius:9px }
+  #paper-journal .journal-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+  #paper-journal .journal-toolbar > * { width:100%; min-width:0 }
+  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) :is(table,tbody,.table-scroll) {
+    display:block; width:100%; max-width:100%; min-width:0;
+  }
+  :is(#paper-results,#paper-journal,#paper-management) thead { display:none }
+  #paper-contracts thead { display:block; overflow-x:auto }
+  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody tr {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px;
+    background:#101d2d; border:1px solid #26394d; border-radius:14px; margin-block:8px;
+  }
+  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody td {
+    display:block; white-space:normal; overflow-wrap:anywhere; text-align:left; padding:0; border:0; min-width:0;
+  }
+  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody td::before {
+    content:attr(data-label); display:block; color:var(--muted); font-size:12px; margin-bottom:3px;
+  }
+  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) td:has(button) { grid-column:1/-1 }
+  #paper-contracts td button { width:100% }
+  .scan-cards,.compare-cards,.compare-pickers,.wheel-beside { grid-template-columns:minmax(0,1fr) }
+  .scan-card .scan-actions { flex-direction:column; align-items:stretch }
+  .scan-card .scan-actions button, .wheel-verdict .review-wheel, .wheel-runner button { width:100% }
+  .wheel-verdict .wheel-actions .review-wheel { flex:1 0 100% }
+  .wheel-runner { grid-template-columns:minmax(0,1fr); gap:7px; padding:12px 0 }
+  .wheel-runner button { grid-area:auto }
+  .wheel-tab-row .wheel-tabs { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px }
+  .wheel-tab-row .wheel-tabs button { padding:5px; white-space:normal; line-height:1.3; font-size:12px }
+  .strike-table { min-width:0; table-layout:fixed }
+  .strike-table :is(th,td) { white-space:normal; padding-inline:1px }
+  .strike-table .strike-action button { width:100%; padding:2px }
+  .strike-table .strike-status .wheel-score-pill { white-space:normal; padding-inline:2px }
+  .strike-table .strike-status .strategy-chip { display:block; margin-bottom:3px }
+  .lb .lb-weeks button { flex:none; border-radius:20px; padding-inline:14px }
+  .lb .lb-filters { justify-content:space-between; align-items:center; margin:0 12px 10px; padding-inline:14px }
+  .lb-filters[aria-expanded=false] + .lb-criteria { display:none }
+  .lb .lb-inputs { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .lb table tbody tr td:last-child .lb-line { justify-content:stretch }
+  .lb-review { flex:1 }
+  .lb .lb-footer .lb-line { gap:16px; justify-content:center }
+  .lb .lb-footer button { min-width:78px }
+  .lab-panel.lab-chain { overflow:clip }
+  #lab-sheet[open] { padding-inline:6px }
+  #lab-sheet .lab-chain { border:0; box-shadow:none }
+  #lab-sheet #lab-ladder { max-height:60dvh }
+  #lab-collapse { order:1 }
+  #lab-expand { align-items:center }
+  .lab-chain .lab-panel-header > button { padding-inline:6px }
+  .lab-chain .lab-panel-header { position:sticky; top:0; z-index:4; background:#101d2d; padding:8px; gap:6px }
+  #lab-chain-heading, #lab-strike-window :is(.lab-strike-count,.strike-count > span) { display:none }
+  #lab-chain-date { margin:0; font-size:13px }
+  #lab-strike-window { order:2; flex:1 1 100% }
+  #lab-strike-window .strike-count { width:100%; display:flex }
+  #lab-strike-window button { flex:1 }
+  .lab-panel.lab-chain .lab-panel-header > div:first-child { min-width:0; flex:1 }
+  #lab-side { width:100%; gap:4px; padding:4px 8px }
+  #lab-side button { flex:1 }
+  #lab-side [aria-pressed=true] { color:var(--mint); background:#10332f; border-color:#295452 }
+  #lab-ladder { max-height:56dvh }
+  #lab-ladder .lab-chain-table { min-width:0; table-layout:fixed; width:100% }
+  #lab-ladder .lab-chain-table thead tr:first-child,
+  #lab-ladder[data-kind=CALL] tr > :not([colspan],:nth-child(4),:nth-child(6),:nth-child(7),:nth-child(8)),
+  #lab-ladder[data-kind=PUT] tr > :not([colspan],:nth-child(8),:nth-child(9),:nth-child(10),:nth-child(12)) { display:none }
+  #lab-ladder :is(td,th,button) { font-size:12px; padding-inline:1px }
+}

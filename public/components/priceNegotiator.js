@@ -59,7 +59,7 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
   let current = snapPrice(price ?? plan.target, bid, ask);
   const at = value => ask > bid ? 100 * (value - bid) / (ask - bid) : 50;
   const bar = node('div', undefined, 'negotiator-bar'), marker = node('i'), tag = node('strong');
-  bar.setAttribute('aria-hidden', 'true');
+  marker.setAttribute('aria-hidden', 'true');
   for (const rung of plan.rungs) {
     const tick = node('span');
     tick.style.left = at(rung.price) + '%';
@@ -89,13 +89,14 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
   };
   const less = step('−', 'Lower the limit one tick', -1), more = step('+', 'Raise the limit one tick', 1);
   const stepper = node('div', undefined, 'negotiator-stepper');
-  stepper.append(less, field, more, slider);
+  bar.append(slider);
+  stepper.append(less, field, more);
 
   const chips = node('div', undefined, 'negotiator-chips');
   chips.setAttribute('role', 'group');
   chips.setAttribute('aria-label', 'Suggested prices');
   for (const [key, label, value] of [['fast', 'Fast', plan.natural], ['target', 'Sweet Spot', plan.target], ['stretch', sell ? 'Stretch' : 'Patient', plan.start]]) {
-    const chip = node('button', label + ' (' + money(value) + ')');
+    const chip = node('button', label + ' ' + money(value));
     chip.type = 'button';
     chip.dataset.price = key;
     chip.dataset.value = value;
@@ -119,14 +120,14 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
     copy.dataset.copied = text;
     setTimeout(() => { copy.textContent = 'Copy limit order'; }, 2000);
   };
-  root.append(bar, ends, chips, stepper, readout, copy, node('p', plan.playbook, 'negotiator-playbook'), details);
+  details.append(node('p', plan.playbook, 'negotiator-playbook'));
+  root.append(bar, ends, chips, stepper, readout, copy, details);
 
   function draw() {
     const m = limitMetrics(current, trade), likely = fillOdds(current, bid, ask, plan.side);
     marker.style.left = at(current) + '%';
-    tag.style.left = Math.max(14, Math.min(86, at(current))) + '%';
-    // The label keeps the suggestion's name only while the price is the suggestion.
-    tag.textContent = (current === plan.target ? 'Target ' : 'Your limit ') + money(current);
+    tag.style.left = '50%';
+    tag.textContent = 'Your limit ' + money(current);
     slider.value = current;
     slider.setAttribute('aria-valuetext', money(current) + ', fill odds ' + likely.label);
     field.value = current.toFixed(2);
@@ -136,7 +137,8 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
     odds.textContent = 'Est. fill odds: ' + likely.label;
     odds.dataset.tone = oddsTone[likely.key];
     const gain = m.extraDollarsVsNatural ? signedMoney(m.extraDollarsVsNatural) + (m.pctBoostVsNatural === null ? '' : ' (' + (sell ? '+' : '−') + m.pctBoostVsNatural.toFixed(0) + '% vs ' + (sell ? 'Bid' : 'Ask') + ')') : '';
-    const lines = sell ? [['Upfront credit', money(m.total), 'credit', gain], ['Term return', pct(m.termReturnPct), 'term'], ['30-day pace', pct(m.monthlyPct), 'pace'],
+    const lines = sell ? [['Upfront credit', money(m.total), 'credit', gain], [trade.kind === 'CALL' ? 'Coverage needed' : 'Collateral', trade.kind === 'CALL' ? contracts*100 + ' shares' : money(trade.strike*contracts*100), 'coverage'],
+      ['Term return / 30d pace', pct(m.termReturnPct), 'term'],
       ['Effective breakeven', money(m.breakeven), 'breakeven'],
       ...(trade.kind === 'PUT' ? [] : [['Max total profit if called away', money(m.maxProfit), 'max-profit']])] :
       [['Cost to close', money(m.total), 'cost', gain && 'Saves ' + gain.slice(1)], ...extra(current)];
@@ -144,6 +146,11 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
       const pair = node('div'), dd = node('dd', value);
       dd.dataset.stat = key;
       pair.append(node('dt', label + (contracts > 1 && (key === 'credit' || key === 'cost') ? ' · ' + contracts + ' contracts' : '')), dd);
+      if (key === 'term') {
+        const pace = node('span', pct(m.monthlyPct));
+        pace.dataset.stat = 'pace';
+        dd.append(' / ', pace);
+      }
       if (boost) {
         const badge = node('span', boost, 'badge');
         badge.dataset.tone = 'positive';
@@ -162,5 +169,5 @@ export function priceNegotiator(trade, {price, onPrice = () => {}, extra = () =>
     if (changed) onPrice(current);
   }
   draw();
-  return {root, get price() { return current; }, ok: true};
+  return {root, copy, get price() { return current; }, ok: true};
 }

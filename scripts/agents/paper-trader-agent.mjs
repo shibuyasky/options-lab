@@ -195,11 +195,11 @@ async function batch(page,result,canTrade) {
     // Ticket rows use the short date; management, journal and the report keep the ISO expiration.
     const contract=ticketLabel(r), isoContract=[r.ticker,kind,r.expiration,usd(r.strike)].join(' · ');
     const reserve=call?'100 shares':usd(r.strike*100);
-    if (result.width===390) {
+    if (result.width<=767) {
       const overflow=await page.locator('#wheel-radar-results, #wheel-radar-results .table-scroll').evaluateAll(
         nodes=>Math.max(...nodes.map(n=>n.scrollWidth-n.clientWidth)));
       assert.equal(overflow,0,'Radar horizontal overflow');
-      console.log('390x844 Radar overflow',overflow,'px');
+      console.log(result.width+'px Radar overflow',overflow,'px');
       assert.ok(cells[0].includes(contract) && cells[1].includes(usd(r.ask-r.bid)));
       assert.equal(cells[2],usd(r.bid*100));
       assert.equal(cells[3],reserve);
@@ -541,7 +541,7 @@ async function inspectJournal(page,result) {
 async function audit(browser,width) {
   const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
   runs.push(result);
-  const ctx=await browser.newContext({viewport:{width,height:width===390?844:900},locale:'en-US',
+  const ctx=await browser.newContext({viewport:{width,height:width===390?844:width===360?800:900},locale:'en-US',
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:local});
 
   await ctx.routeWebSocket('**/*',ws=>ws.close());
@@ -648,7 +648,7 @@ async function audit(browser,width) {
       const drawer=page.locator('.contract-review[open]');
       const review=await drawer.innerText();
       const [,strike,date]=best.match(/(\$[\d,.]+) call · ([\d-]+)/);
-      assert.ok(review.includes('NVDA · Covered Call '+strike) && review.includes(date) && review.includes('2 contracts'));
+      assert.ok(review.includes('NVDA '+strike+' Call') && /covered call/i.test(review) && review.includes(date) && review.includes('2 contracts'));
       await drawer.locator('.review-close').click();
       const rescan=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/market/tape' && new URL(r.url()).searchParams.get('symbols')==='NVDA');
       await page.clock.fastForward(110000);
@@ -690,18 +690,22 @@ async function audit(browser,width) {
 
     });
     await step('Wheel Radar',async()=>{
-      await page.locator('#open-option-lab').click();
+      if(await page.locator('#menu-trigger').isVisible()){
+        await page.locator('#stack-tabs .mobile-more').click();
+        await page.locator('[data-target="open-option-lab"]').click();
+      } else await page.locator('#open-option-lab').click();
       assert.equal(await page.locator('#stack-tab-chain').getAttribute('aria-selected'),'true','Option Chain opens Strategy Builder');
       assert.match(page.url(),/#chain$/);
       // The tab bar stays pinned under the header (or at the top on phones, where the header scrolls away) with no gap.
       await page.evaluate(()=>window.scrollTo({top:document.documentElement.scrollHeight,behavior:'instant'}));
       const pinned=()=>{const t=document.querySelector('#stack-tabs').getBoundingClientRect(),h=document.querySelector('.terminal-header');
+        if(innerWidth<=767)return scrollY>0 && Math.abs(t.bottom-innerHeight)<=1;
         const top=getComputedStyle(h).position==='sticky'?h.getBoundingClientRect().bottom:0;return scrollY>0 && t.height>0 && Math.abs(t.top-top)<=1;};
       await page.waitForFunction(pinned,null,{timeout:5000}).catch(()=>bug('Tabs','Tab bar is not pinned below the header while scrolling.','Keep #stack-tabs sticky at the header height.'));
       await page.locator('#stack-tab-paper').click();
       await page.waitForFunction(()=>scrollY<2,null,{timeout:5000}).catch(()=>bug('Tabs','Switching tabs did not return to the top.','Scroll to the top on tab change.'));
       // QA-11: arrow keys move selection and focus along the tab bar and wrap at the ends.
-      const order=await page.locator('#stack-tabs [role=tab]').evaluateAll(list=>list.map(t=>t.id));
+      const order=await page.locator('#stack-tabs [role=tab]:visible').evaluateAll(list=>list.map(t=>t.id));
       await page.locator('#stack-tab-paper').focus();
       let at=order.indexOf('stack-tab-paper');
       for(const key of ['ArrowRight','ArrowRight','ArrowLeft','ArrowLeft','ArrowLeft','ArrowRight']){
@@ -827,7 +831,7 @@ async function save(){
 let browser;
 try {
   browser=await chromium.launch({executablePath,env,headless:true});
-  for(const width of [1440,390])await audit(browser,width);
+  for(const width of [1440,390,360])await audit(browser,width);
 }catch(e){
   fatal=true;
   bug(phase,'Browser run stopped.','Check local Chromium availability, Preview access and the paper-mode boundary.',0);

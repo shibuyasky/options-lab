@@ -1,3 +1,4 @@
+import {ticketHeader} from './components/strategyHeader.js';
 import {node, money, metricGrid, dataTable} from './ui.js';
 import {tickerForm} from './tickerSuggest.js';
 import {loadChain} from './components/chainData.js';
@@ -258,8 +259,21 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       done(c.symbol,(closing?'Closed ':'Filled ')+contracts+' × '+c.symbol+' '+strategy.value+' '+money(r.strike));
       go('positions');
     });
+    const head=node('div'), footer=node('footer',undefined,'ticket-footer');
+    footer.append(submit,button('Cancel',()=>dialog.close()));
+    const multi = spread ? (closing?'CLOSE SPREAD':'OPEN SPREAD') : closing?'SELL TO CLOSE':'BUY TO OPEN';
     function update(){
       const q=+count.value,a=paper.snapshot(),call=kind==='CALL',premium=short?r.bid:spread?spread.cost/100:r.ask;
+      if(short && Number.isSafeInteger(q) && q>0) {
+        const ticket=ticketHeader({...row,kind,contracts:q,dte:calendarDays(c.expiration,Date.now())},a,()=>dialog.close());
+        head.replaceChildren(ticket.header,ticket.obligation);
+      } else {
+        const close=button('×',()=>dialog.close());
+        close.className='review-close';
+        close.setAttribute('aria-label','Close ticket');
+        head.replaceChildren(close,node('h2',short?'Enter contract quantity':multi+' · '+strategy.value+' · Paper'),
+          node('p',c.symbol+' · '+c.expiration+' · '+money(r.strike)+(other?' / '+money(other.strike):'')));
+      }
       const basis=(short&&call&&Number.isSafeInteger(q)&&q>0?reviewValues({...row,contracts:q},a).basis:null)??a.holdings.find(h=>h.ticker===c.symbol)?.basis??c.spot;
       const be=short&&call?basis-premium:r.strike+(call?1:-1)*premium;
       const profit=spread?(other.strike-r.strike)*100-cost:short?100*(premium+(call?r.strike-basis:0)):call?Infinity:100*(r.strike-premium);
@@ -270,8 +284,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       status.textContent=submit.disabled?'Check Wheel gates · 1–45 DTE, monthly yield (puts 5–10%, calls up to 10%), |Δ| ≤ 0.30, liquidity, cash and free shares.':spread?'Realized profits only. Both legs execute together.':'Simulated fill · no broker order';
     }
     count.oninput=update;
-    dialog.replaceChildren(node('h2','Order & Payoff Ticket'),node('p',c.symbol+' · '+strategy.value+' · '+c.expiration+' · '+money(r.strike)+(other?' / '+money(other.strike):'')+' · '+c.dataSource),
-      node('span','Contracts '),count,preview,status,submit,button('Cancel',()=>dialog.close()));
+    dialog.replaceChildren(head,node('small',c.dataSource+' · Paper simulation'),node('span','Contracts '),count,preview,status,footer);
     update();dialog.showModal();
   }
   function closePosition(p){

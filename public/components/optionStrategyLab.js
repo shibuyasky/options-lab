@@ -23,6 +23,30 @@ const maxLegs = 20;
 export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}, availableCash = () => null, holding = () => null, openChart}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
+  const sheet=read('sheet'), chainPanel=ladder.closest('.lab-chain');
+  const expand=read('expand'), collapse=read('collapse');
+  // Move the existing ladder so the sheet keeps selection, expiry, quote updates and keyboard bindings.
+  expand.onclick = () => {
+    sheet.append(chainPanel);
+    expand.hidden=true;
+    collapse.hidden=false;
+    sheet.showModal();
+    table?.center();
+  };
+  collapse.onclick = () => sheet.close();
+  sheet.onclose = () => {
+    sheet.after(chainPanel);
+    expand.hidden=false;
+    collapse.hidden=true;
+    expand.focus({preventScroll:true});
+  };
+  matchMedia('(max-width: 767px)').addEventListener('change',()=>sheet.close());
+  window.addEventListener('hashchange',()=>sheet.close());
+  function selectChainSide(kind) {
+    ladder.dataset.kind = kind;
+    for (const button of read('side').children) button.setAttribute('aria-pressed', String(button.dataset.kind === kind));
+  }
+  for (const button of read('side').children) button.onclick = () => selectChainSide(button.dataset.kind);
   const stage = read('stage'), status = read('status'), strategyStatus = read('strategy-status');
   const date = read('target-date'), iv = read('iv-shift'), stockToggle = read('stock-toggle');
   const drawChart = setupPayoffChart(read('chart'), read('tooltip'), read('chart-placeholder'));
@@ -206,7 +230,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const move = expectedMove(chain?.spot, atmIv, chain?.days);
     read('iv').textContent = atmIv > 0 ? (atmIv * 100).toFixed(1) + '%' : '—';
     read('move').textContent = move === null ? '—' : '±' + usd(move);
-    read('chain-date').textContent = active ? dateLabel(active.date) + ' · ' + Math.max(0, calendarDays(active.date, Date.now())) + ' DTE' : 'Choose an expiration';
+    read('chain-date').textContent = active ? symbol + ' · ' + dateLabel(active.date) + ' · ' + Math.max(0, calendarDays(active.date, Date.now())) + ' DTE' : 'Choose an expiration';
     read('source').textContent = chain ? chainSource(chain) : 'Option quotes';
     read('source').dataset.source = chain?.dataSource ?? '';
     renderExpirations();
@@ -637,6 +661,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       renderMarket();
     }
     const inspection = context;
+    selectChainSide(side);
     onInspect();
     if (mode === 'live') renderWheel.show('payoff');
     const selection = await pickExpiration(row.expiration);

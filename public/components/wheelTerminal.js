@@ -1,3 +1,4 @@
+import {strategyChip} from './strategyHeader.js';
 import {readPrefs, savePrefs} from '../builderPrefs.js';
 import {contractCompare} from './contractCompare.js';
 import {eventGuard} from '../eventGuard.js';
@@ -47,6 +48,7 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   }
   const estimated = row.deltaSource === 'estimated_bs', quote = quoteBadge(row);
   const badges = node('span', undefined, 'wheel-badges');
+  badges.append(strategyChip(side));
   if (row.lastClose) badges.append(badge({label: 'Market Closed · Last Close · ' + closeTime(row.closeAt), tone: 'warn'}));
   else if (row.practice) badges.append(badge({label: 'Practice · Simulated Quote', tone: 'warn'}));
   else {
@@ -82,7 +84,7 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   const price = node('details');
   price.dataset.panel = 'price';
   price.append(summary, priceNegotiator({...quoted, avgCostBasis: side === 'CALL' ? costBasis : null}, {price: limit, onPrice(value) { drawStats(value); onLimit(value); }}).root);
-  panel.append(grid);
+  panel.append(node('small',chain.symbol+' · '+percent(100*(side==='CALL'?1:-1)*(row.strike/quoted.spot-1))+' OTM','contract-facts'),grid);
   if (!row.practice) panel.append(eventGuard(row));
   if (row.practice && row.earningsFlag) {
     const p = node('p', undefined, 'wheel-note wheel-earnings');
@@ -113,6 +115,7 @@ function runnerUps(rows, side, review, priced) {
     const line = node('div', undefined, 'wheel-runner');
     line.append(node('strong', (row.repair ? 'Repair call · ' : '') + (row.researchOnly ? 'Research · ' : '') + usd(row.strike) + ' · ' + shortDay(row.expiration)),
       node('span', usd(priced(row).premium) + ' · ' + percent(priced(row).monthly) + ' / 30d · ' + (row.deltaSource === 'estimated_bs' ? 'Est. Δ ' : 'Δ ') + fixed(row.delta, 2)));
+    line.firstChild.prepend(strategyChip(side),' ');
     line.title = priceNote(row);
     if (review) {
       const button = node('button', 'Review');
@@ -129,7 +132,7 @@ function runnerUps(rows, side, review, priced) {
 
 function trapPanel(row, side) {
   const panel = node('section', undefined, 'wheel-verdict wheel-verdict-worst');
-  panel.append(node('h3', '#1 Trap to avoid'), node('p', row ? explainWorst(row, side, true) : 'No priced contract stands out as a trap.'));
+  panel.append(node('h3', '#1 Trap to avoid'), ...(row ? [strategyChip(side)] : []), node('p', row ? explainWorst(row, side, true) : 'No priced contract stands out as a trap.'));
   return panel;
 }
 
@@ -558,7 +561,7 @@ function rankedTable(rows, sort, onSort) {
         cell.dataset.optionTime = row.quoteAt ?? '';
       }
     }
-    tr.insertCell().textContent = notesText(row);
+    tr.insertCell().append(strategyChip(row.kind),' ',notesText(row));
     alignStrike(tr,row);
   }
   return table;

@@ -1,3 +1,4 @@
+import {strategyChip} from './components/strategyHeader.js';
 import {vertical} from './paperLedger.js';
 import {setupPanels} from './paperPanels.js';
 import {stress} from './paperSizer.js';
@@ -209,7 +210,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     }
     review.open(row,active() ? paper.snapshot() : liveAccount() ?? {holdings:row.liveShares ? [{ticker:row.ticker,shares:row.liveShares}] : []},origin);
     selectedButton.hidden = !active();
-    selectedButton.textContent = 'Review · '+label(row);
+    selectedButton.textContent = 'Review · Sell to open · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
   }
   async function prepareLeaderboard({ticker,kind,strike,expiration},signal) {
@@ -279,7 +280,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     for (const t of trades) {
       const box = node('details');
       box.dataset.trade = t.id;
-      box.append(node('summary','Manage ' + t.id + ' · ' + label(t) + ' · Configured · ' + rules(t)));
+      box.append(node('summary','Manage ' + t.id + (t.kind === 'PUT' ? ' · CSP · ' : ' · CC · ') + label(t) + ' · Configured · ' + rules(t)));
       const checks = ['Review at 21 DTE','Take profit at 50%'].map((text,i) => {
         const input = node('input'), field = node('label');
         input.type = 'checkbox';
@@ -430,6 +431,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       tr.className = 'ticket-row';
       tr.cells[0].title = r.expiration;
       alignStrike(tr,r);
+      tr.cells[0].append(strategyChip(r.kind));
       // Decision metrics get their own full-width row instead of stretching the Action cell.
       const strip = document.createElement('tr');
       strip.className = 'ticket-metrics';

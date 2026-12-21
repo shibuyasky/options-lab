@@ -1,6 +1,6 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-20
+updated: 2026-12-21
 owner: shared
 tags: [options-lab, changelog]
 ---
@@ -106,14 +106,6 @@ tags: [options-lab, changelog]
 - Inter 400/500/600 (Fontsource 5.3.2, latin subset, OFL in `public/fonts/Inter-OFL.txt`) is self-hosted from `public/fonts/`. Google Fonts and JetBrains Mono are gone, and the CSP drops `fonts.googleapis.com`/`fonts.gstatic.com`. Numbers use `--num` (Inter, `tnum`/`lnum`, `zero` off); `--code` monospace is only for `kbd`. Weights max out at 600 with `font-synthesis-weight: none`. Muted text is #94a3b8, ink #f1f5f9.
 - The root font is 14px, so the 12px floor is `.86rem` (not `.75rem`). 99 smaller sizes were raised, and `small` has a floor. The journal sort tap target is now a real 36px.
 - `renderCheck` now fails any screen where Inter isn't loaded, text ≤14px has weight ≥700, text is under 12px, or monospace appears outside `kbd`/`code`. Both audits ran 48 checks with 0 errors; 350 tests passed; the paper agent passed. Not done: retuning uppercase letter-spacing (still .08–.11em).
-## 2026-12-16 · Claude · TradingView price charts
-- `GET market/chart` (9 intervals, clamped ranges, BRK.B→BRK-B, 15 s/60 s/5 min cache, ascending unique epoch seconds, malformed OHLC rows dropped, close-only never gets wicks). Lightweight Charts v5.4.0 vendored. Market Snapshot (1180 px, 420/300 px canvas) and the backtester (`Equity Curve | Underlying Chart`) share `tradingChart.js`. It provides Candles, Heikin Ashi, OHLC Bars, Line and Area, S&R price lines, Paper trade markers and strike/BE lines, EMA 20/50, session VWAP, a volume pane, Magnet, Measure (or Shift+click), a Reset button and range buttons that pick a fitting interval. Double-clicks inside the chart never close the card.
-- `audit:site`/`audit:mobile` now serve the production CSP locally and fail on CSP log entries. A real pointer moves the crosshair HUD, and the audit cycles intervals, types and overlays, checks that the price pane stays on top, and confirms a Paper fill becomes a marker (48 checks per viewport). Fixed during QA: removing the main series first made v5 promote the volume pane, which left a blank chart. 350 tests passed, 2 skipped. The paper agent passed with 2 fills per width.
-- Open: Live-mode journal markers are not wired (Paper only). Payoff-chart S&R markers were skipped. Rolls, assignments and closes are marked at midday of their date because the ledger stores only dates. No physical-phone check of pinch zoom.
-## 2026-12-16 · Claude · Paper tickets layout
-- Paper workspace widened to 100rem (matches Finder). Each ticket is one nowrap numeric row (`Term / 30d`, Delta with a `modeled` tag, `Source` pill plus one ET time) and a full-width chip strip (IV Rank / practice gate, capital committed, spread, liquidity, concentration warning, Portfolio Impact), with no repeated DTE, 30d or score. `feedTimes` (`wheelTerminal.js`) shows one time, or `stock → option` when they differ. It is shared by the Wheel ranked `Source` column and the review drawer. Exact ISO times stay in `title` and `data-as-of`/`data-option-time`.
-- `audit:site`/`audit:mobile` add a Paper tickets step: zero page, card, scroll and strip overflow, no raw ISO in ticket rows, desktop cells ≤ 90 px, Review trade and Portfolio Impact inside the card and hit-testable (46 checks per viewport). Typecheck, `npm test`, build and `agent:paper-trade -- --local` (2 fills per width) passed.
-- Open: ticket rows show `Dec 18` without the year (Paper is ≤ 45 DTE). Management and journal keep the ISO date. No physical-phone check.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].

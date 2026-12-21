@@ -1,6 +1,6 @@
 ---
 title: Paper review and management history
-updated: 2026-12-17
+updated: 2026-12-21
 tags: [options-lab, archive]
 ---
 [[../04-Known-Issues-and-Changelog]]
@@ -47,3 +47,12 @@ tags: [options-lab, archive]
 - `cfc6295` persists daily IV30 in one Redis batch per overview, skips healthy SnapTrade authorization lookups and resumes Radar after throttling.
 - Typecheck and build passed. Tests passed 308 with one Postgres skip. Both browser audits passed 43 checks and Paper reconciled at both sizes. Preview market probe returned 3,541 symbols.
 - History-based IV Rank needs 20 prior observed trading days per ticker and a non-flat range. SnapTrade portal sign-in remains interactive. The health probe logged a pg SSL mode warning.
+
+## 2026-12-16 · Claude · TradingView price charts
+- `GET market/chart` (9 intervals, clamped ranges, BRK.B→BRK-B, 15 s/60 s/5 min cache, ascending unique epoch seconds, malformed OHLC rows dropped, close-only never gets wicks). Lightweight Charts v5.4.0 vendored. Market Snapshot (1180 px, 420/300 px canvas) and the backtester (`Equity Curve | Underlying Chart`) share `tradingChart.js`. It provides Candles, Heikin Ashi, OHLC Bars, Line and Area, S&R price lines, Paper trade markers and strike/BE lines, EMA 20/50, session VWAP, a volume pane, Magnet, Measure (or Shift+click), a Reset button and range buttons that pick a fitting interval. Double-clicks inside the chart never close the card.
+- `audit:site`/`audit:mobile` now serve the production CSP locally and fail on CSP log entries. A real pointer moves the crosshair HUD, and the audit cycles intervals, types and overlays, checks that the price pane stays on top, and confirms a Paper fill becomes a marker (48 checks per viewport). Fixed during QA: removing the main series first made v5 promote the volume pane, which left a blank chart. 350 tests passed, 2 skipped. The paper agent passed with 2 fills per width.
+- Open: Live-mode journal markers are not wired (Paper only). Payoff-chart S&R markers were skipped. Rolls, assignments and closes are marked at midday of their date because the ledger stores only dates. No physical-phone check of pinch zoom.
+## 2026-12-16 · Claude · Paper tickets layout
+- Paper workspace widened to 100rem (matches Finder). Each ticket is one nowrap numeric row (`Term / 30d`, Delta with a `modeled` tag, `Source` pill plus one ET time) and a full-width chip strip (IV Rank / practice gate, capital committed, spread, liquidity, concentration warning, Portfolio Impact), with no repeated DTE, 30d or score. `feedTimes` (`wheelTerminal.js`) shows one time, or `stock → option` when they differ. It is shared by the Wheel ranked `Source` column and the review drawer. Exact ISO times stay in `title` and `data-as-of`/`data-option-time`.
+- `audit:site`/`audit:mobile` add a Paper tickets step: zero page, card, scroll and strip overflow, no raw ISO in ticket rows, desktop cells ≤ 90 px, Review trade and Portfolio Impact inside the card and hit-testable (46 checks per viewport). Typecheck, `npm test`, build and `agent:paper-trade -- --local` (2 fills per width) passed.
+- Open: ticket rows show `Dec 18` without the year (Paper is ≤ 45 DTE). Management and journal keep the ISO date. No physical-phone check.

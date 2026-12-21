@@ -35,9 +35,11 @@ export const wholeMoney = value => money(value).replace(/\.00$/, '');
  * What one contract means for the synced accounts, in a few words.
  * count is how many contracts `credit` and `maxProfit` cover: every free lot for a covered call, otherwise one.
  */
-export function position(row, accounts) {
-  const call = row.kind === 'CALL', lot = liveLots(accounts).find(item => item.ticker === row.ticker);
-  const {contracts} = maxContracts(row, accounts), shares = lot?.shares ?? 0, basis = lot?.basis ?? null;
+export function position(row, accounts, paper = null) {
+  const call = row.kind === 'CALL', lot = (paper?.holdings ?? liveLots(accounts)).find(item => item.ticker === row.ticker);
+  const contracts = paper ? (call ? lot?.available ?? 0 : row.collateral > 0 ? Math.floor(paper.power / row.collateral) : null)
+    : maxContracts(row, accounts).contracts;
+  const shares = lot?.shares ?? 0, basis = lot?.basis ?? null;
   const count = call ? Math.max(1, contracts ?? 1) : 1, credit = row.premium === null ? null : row.premium * count;
   const base = {shares, basis, contracts, count, credit, owned: call && contracts > 0 && basis > 0};
   const held = number(shares) + ' sh';

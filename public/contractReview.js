@@ -1,3 +1,4 @@
+import {ticketHeader} from './components/strategyHeader.js';
 import {eventGuard} from './eventGuard.js';
 import {committed, decisionMetrics, impactAtLimit} from './portfolioImpact.js';
 import {node, money} from './ui.js';
@@ -156,7 +157,6 @@ import {sizeContracts} from './paperSizer.js';
 
 export function createReview({selectTicker, inspect, openChart, eligible, fill}) {
   const dialog = node('dialog', undefined, 'contract-review');
-  dialog.setAttribute('aria-labelledby','review-title');
   document.body.append(dialog);
   const selection = contractSelection();
   let expiry;
@@ -182,18 +182,16 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
     const {basis} = reviewValues(r,account);
     const negotiator = priceNegotiator({...r,dte,contracts,avgCostBasis:basis ?? r.heldBasis},{price:limit,onPrice(price){limit=price;draw();}});
     limit = negotiator.price ?? r.bid;
-    const title = node('h2',r.ticker+' · '+(put ? 'Sell Put' : 'Covered Call')+' '+money(r.strike));
+    const ticket = ticketHeader({...r,dte,contracts},account,dismiss);
+    const {title,header,obligation} = ticket;
     title.id = 'review-title';
-    const close = node('button','×','review-close');
-    close.setAttribute('aria-label','Close review');
-    close.onclick = dismiss;
+    dialog.setAttribute('aria-label',ticket.label);
     const source = r.source === 'simulated' ? 'Practice model' : r.lastClose ? 'Last close' : r.source === 'delayed' ? 'Delayed · '+r.provider : 'Quote unavailable';
-    const header = node('header');
+    const meta = node('div',undefined,'ticket-meta');
     const badge = node('span',source,'review-source');
     const company = symbolName(r.ticker);
-    header.append(close,badge,title,node('p',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+dte+' DTE · '+r.provider));
-    header.append(eventGuard(r));
-    if (r.reviewOnly) header.append(node('strong', (r.repair ? 'Repair call · ' : '') +
+    meta.append(badge, node('small',(company ? r.ticker+' · '+company+' · ' : '')+r.expiration+' · '+r.provider), eventGuard(r));
+    if (r.reviewOnly) meta.append(node('strong', (r.repair ? 'Repair call · ' : '') +
       (r.watch ? 'Watchlist · needs 100 sh' : r.needsCoverage ? 'Requires 100 free shares' : contracts + (contracts === 1 ? ' contract' : ' contracts')) + ' · Review only'));
     const terms = node('div'), preview = node('section',undefined,'review-payoff');
     const slider = node('input');
@@ -207,6 +205,7 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
     // Every dollar figure follows the chosen limit. Eligibility and the panel below keep the bid.
     let decision;
     function draw() {
+    ticket.update(limit);
     const next = decisionPanel(r,account,dte,{limit,basis});
     next.querySelector('details').open = decision?.querySelector('details').open ?? false;
     decision?.replaceWith(next);
@@ -253,18 +252,21 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
       }
       dismiss();
     };
-    const actions = node('footer');
+    const actions = node('div',undefined,'desk-actions');
     actions.append(full);
     if (openChart) {
       const chart = node('button','Open Chart');
       chart.onclick = () => { dismiss(); openChart(r.ticker,{...r,limit},basis); };
       actions.append(chart);
     }
-    actions.append(confirm);
+    const footer = node('footer',undefined,'ticket-footer');
+    if (!account.trades) confirm.textContent = 'Review Only (Live)';
+    footer.append(confirm);
+    if (negotiator.copy) footer.append(negotiator.copy);
     const times = node('small','Stock / option · '+feedTimes(r.asOf,r.quoteAt));
     times.title = 'Stock '+(r.asOf ?? '—')+' · Option '+(r.quoteAt ?? '—');
     if (account.trades) negotiator.root.append(node('small','Paper fills at the limit you choose. The bid is the only price someone is offering now; a real order at a higher limit may wait or never fill.'));
-    dialog.replaceChildren(header,negotiator.root,terms,decision,preview,times,message,actions);
+    dialog.replaceChildren(header,obligation,meta,negotiator.root,actions,terms,decision,preview,times,message,footer);
     if (account.trades) {
       const {count,reason}=sizeContracts(r,account);
       const controls=node('div',undefined,'desk-actions');
@@ -276,7 +278,7 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
       };
       controls.append(step('−',contracts-1),node('strong',contracts+' contracts'),step('+',contracts+1),
         step('Suggested '+count,count),node('small',reason));
-      header.after(controls);
+      meta.after(controls);
     }
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;

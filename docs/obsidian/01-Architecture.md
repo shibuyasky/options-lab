@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-20
+updated: 2026-12-21
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -16,7 +16,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 ## Frontend (`public/`)
 | Area | Files |
 |---|---|
-| Shell, live sync, header | `index.html`, `app.js`, `liveMode.js`, `terminal.js` |
+| Shell, live sync, header | `index.html`, `app.js`, `mobileShell.js`, `mobile.css`, `liveMode.js`, `terminal.js` |
 | Portfolio | `accountState.js` selects USD balances, debit, coverage and short exposure for the header, Overview, Scanner, Builder and Ledger. `accountAttention.js` checks fresh buybacks, strike risk and expiry. See `portfolioOverview.js`, `portfolioMarks.js`, `portfolioInsights.js`. |
 | Chain + Wheel | `components/optionStrategyLab.js` coordinates quotes, holdings and reviews. `wheelTerminal.js` switches Top Picks, `strikeLadder.js` and Payoff & Compare (`contractCompare.js`). `wheelSearch.js` keeps review-only research separate from strict Wheel decisions. See also `optionChainTable.js`, `wheelScore.js` and `optionMath.js`. |
 | Options Scanner | `csp.js` (ranking, diagnosis, quote badge), `cspWorkspace.js` (UI, shared with Research), `scannerReview.js` (Contract Details drawer, status pill, plain-English takeaway), `scannerPortfolio.js` (account labels, CC/CSP sizing, position text), `tickerChips.js` (multi-ticker field) |
@@ -25,6 +25,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 | Wheel cycles | `wheelTracker.js`, `components/wheelLadder.js` and Import / Sync in Wheel Ledger. |
 | Tickets (paper) | `tradeTicket.js`, `ticketPreview.js`, `components/stagedGuardrail.js` |
 | Builder and analysis | `strategyBuilder.js`, `autopilot.js` in AI Portfolio Insights, `backtestChart.js`. Ctrl+K in `app.js` routes tickers and workspace actions. |
+| Strategy and coverage | `src/services/strategyClassifier.ts` exports the shared `public/lib/strategyLabel.js` classifier. `components/strategyHeader.js` uses unlocked lots and unreserved cash for the current quantity. Labels never authorize a fill. |
 | Quote review | `components/priceNegotiator.js` uses `spreadNegotiator.js` in sync with the TS service. `contractReview.js`, `portfolioImpact.js` and `eventGuard.js` calculate stress and event warnings. `components/tradeStatsDrawer.js` previews rolls. Only `paperManagement.js` can confirm simulated rolls. |
 | Shell, portfolio and ladder styles | `styles.css`, `autopilot.css`, `components/optionStrategyLab.css` |
 

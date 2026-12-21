@@ -1,3 +1,4 @@
+import {strategyChip} from './strategyHeader.js';
 import {preferredStrikeLimit, strikePills, strikeWindow, windowLabel} from './strikeWindow.js';
 import {node} from '../ui.js';
 import {usd} from './optionChainTable.js';
@@ -103,7 +104,7 @@ export function renderStrikeLadder(pane, options) {
     for (const [field, text] of [['bid', price(row.bid)], ['ask', price(row.ask)], ['mid', price(mid)], ['delta', price(row.delta) + (!estimated && row.deltaSource === 'estimated_bs' ? ' est.' : '')], ['iv', row.iv > 0 ? (row.iv * 100).toFixed(1) + '%' : '—'],
       ['yield', Number.isFinite(row.monthly) ? row.monthly.toFixed(2) + '%' : '—'], ['depth', count(row.openInterest) + ' / ' + count(row.volume)]]) tr.append(node('td', text, 'strike-' + field));
     const status = node('td', undefined, 'strike-status'), action = node('td', undefined, 'strike-action');
-    status.append(node('span', label, 'wheel-score-pill wheel-score-' + tone));
+    status.append(strategyChip(side), node('span', label, 'wheel-score-pill wheel-score-' + tone));
     const review = node('button', 'Review');
     review.type = 'button';
     review.dataset.row = row.expiration + '/' + row.strike;

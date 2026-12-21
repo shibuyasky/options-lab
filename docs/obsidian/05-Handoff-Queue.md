@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-20
+updated: 2026-12-21
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none · released by Claude 2026-12-20 after [[research/claude-swarm/00-MASTER-ACTION-PLAN]] waves 1–3 (`ff10d09`, pushed). Remaining plan items are under Ready below.
+**Code owner:** Claude · took over Codex's unfinished mobile workspaces and strategy-clarity UI changes on 2026-12-21, then the Early Exit Advisor · Preview only
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 

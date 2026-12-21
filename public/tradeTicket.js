@@ -1,3 +1,5 @@
+import {strategyLine} from './components/strategyHeader.js';
+import {selectAccount} from './accountState.js';
 import {accountLabel} from './formatters.js';
 import {accountOption} from './scannerPortfolio.js';
 import {badge, busy, confirmAction, dataTable, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
@@ -44,6 +46,8 @@ export function setupTradeTicket(api) {
       bid: bid.valueAsNumber, ask: ask.valueAsNumber, quoteAt: quoteAt.value || null, earningsDate: earningsDate.value || null};
   }
 
+  const coverage = (ticket, account) => strategyLine({...ticket, kind:ticket.strategy === 'covered-call' ? 'CALL' : 'PUT'},
+    selectAccount(account ? [account] : []));
   function renderPricing() {
     const {limitPrice, bid, ask} = form.elements;
     const quote = readTicket();
@@ -67,7 +71,11 @@ export function setupTradeTicket(api) {
     }
     priceHint.textContent = quoted ? `Bid ${money(quote.bid)} · Mid ${money(midpoint)} · Ask ${money(quote.ask)}` :
       'Enter both bid and ask to enable quote presets and the slider.';
-    draftPreview.replaceChildren(...preview(readTicket()));
+    const ticket = readTicket();
+    draftPreview.replaceChildren(...preview(ticket));
+    if (ticket.strike > 0 && Number.isInteger(ticket.contracts) && ticket.contracts > 0) {
+      draftPreview.prepend(coverage(ticket,accounts.find(item => item.account_id === accountPicker.value)));
+    }
   }
 
   form.addEventListener('input', event => {
@@ -129,7 +137,7 @@ export function setupTradeTicket(api) {
     const account = accounts.find(item => item.account_id === proposal.account_id);
     const header = node('div', undefined, 'entry-heading');
     header.append(node('h3', ticket.ticker + ' · ' + strategyLabel(ticket.strategy)), statusBadge(proposal), modeBadge(proposal));
-    review.append(header, node('p', account ? accountLabel(account.account) : 'Synced account unavailable', 'builder-note'),
+    review.append(coverage(ticket,account), header, node('p', account ? accountLabel(account.account) : 'Synced account unavailable', 'builder-note'),
       node('p', legSummary(ticket), 'ticket-leg'),
       metricGrid([['Limit credit / share', money(ticket.limitPrice)], ['Estimated credit', money(credit(ticket))],
         ['Est. buying power impact', collateralLabel(ticket)]]));

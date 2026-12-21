@@ -1,3 +1,4 @@
+import {strategyLine} from './strategyHeader.js';
 import {eventGuard} from '../eventGuard.js';
 import {decisionPanel} from '../contractReview.js';
 // Stats for one open short option: P&L, fill quality, safety and the next step. Review only: it never places, closes or rolls anything.
@@ -162,7 +163,7 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     const list = node('ul', undefined, 'roll-list');
     for (const {row: next, spot, dte, credit} of choices) {
       const item = node('li'), net = credit.target * 100 * trade.contracts, natural = credit.natural * 100 * trade.contracts;
-      item.append(node('strong', money(next.strike) + (trade.kind === 'CALL' ? ' call · ' : ' put · ') + dateLabel(next.expiration) + ' · ' + dte + ' DTE'),
+      item.append(strategyLine(trade,null,'roll',net),node('strong', money(next.strike) + (trade.kind === 'CALL' ? ' call · ' : ' put · ') + dateLabel(next.expiration) + ' · ' + dte + ' DTE'),
         node('span', (net >= 0 ? 'Net credit ' : 'Net debit ') + money(Math.abs(net)) + ' at target prices · ' + signedMoney(natural) + ' at bid and ask'));
       const {added,improvement,annualized} = rollMetrics(trade,next,spot,credit.target);
       const closePrice = negotiate({...row,side:'buy_to_close'}).target;
@@ -195,12 +196,24 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     const header = frame(trade.ticker + ' ' + money(trade.strike) + (call ? ' Call' : ' Put'), dateLabel(trade.expiration) + ' · ' + trade.contracts + (trade.contracts === 1 ? ' contract' : ' contracts') +
       (trade.account ? ' · ' + trade.account : ''), source, quoteChip);
 
+    const closure = price => strategyLine(trade,null,'buy_to_close',finite(price) ? -price*100*trade.contracts : null);
+    let side = closure(row?.ask);
+    header.querySelector('.review-close').after(side);
     const sign = value => value === null ? '' : value < 0 ? 'negative' : 'positive';
     const pnl = card(paper ? 'Paper P&L & Profit Capture' : 'Live P&L & Profit Capture', [['Entry credit', money(s.entryCredit), 'entry'], ['Current mark (mid)', s.mark === null ? '—' : money(s.mark) + ' / sh', 'mark'],
       ['Open P&L', s.openPnl === null ? '—' : signedMoney(s.openPnl), 'pnl', sign(s.openPnl), 'At the midpoint. Before fees.'], ['If closed at the ask', s.pnlAtAsk === null ? '—' : signedMoney(s.pnlAtAsk), 'pnl-ask', sign(s.pnlAtAsk)],
       ['Profit captured', s.pctCaptured === null ? '—' : s.pctCaptured.toFixed(1) + '%', 'captured']], captureBar(s.pctCaptured));
-    if (row) pnl.append(priceNegotiator({...row, spot: chain.spot, strike: trade.strike, kind: trade.kind, side: 'buy_to_close', contracts: trade.contracts}, {
-      extra: price => [['P&L at this price', s.entryCredit === null ? '—' : signedMoney(s.pnlAt(price)), 'pnl-limit'], ['Profit kept', s.entryCredit === null ? '—' : (100 * s.pnlAt(price) / s.entryCredit).toFixed(0) + '%', 'kept']]}).root);
+    const footer = node('footer',undefined,'ticket-footer');
+    if (row) {
+      const buyback = priceNegotiator({...row, ticker:trade.ticker, expiration:trade.expiration, spot: chain.spot, strike: trade.strike, kind: trade.kind, side: 'buy_to_close', contracts: trade.contracts}, {
+      onPrice(price) { const next = closure(price); side.replaceWith(next); side = next; },
+      extra: price => [['P&L at this price', s.entryCredit === null ? '—' : signedMoney(s.pnlAt(price)), 'pnl-limit'], ['Profit kept', s.entryCredit === null ? '—' : (100 * s.pnlAt(price) / s.entryCredit).toFixed(0) + '%', 'kept']]});
+      const initial = closure(buyback.price);
+      side.replaceWith(initial);
+      side = initial;
+      pnl.append(buyback.root);
+      if (buyback.copy) footer.append(buyback.copy);
+    }
     if (failure) pnl.append(node('p', failure, 'scan-warning'));
 
     const e = s.edge, edge = card('Negotiation & Execution Edge', e ? [['Your fill', money(trade.entry) + ' / sh', 'fill'], [e.atFill ? 'Quote at your fill' : 'Quote now', money(e.bid) + ' – ' + money(e.ask), 'fill-quote'],
@@ -226,8 +239,9 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     }));
     if (paper) {
       const manage = mode => { dialog.close(); paper.manage(trade.position,mode); };
-      actions.append(button('Preview Roll',()=>manage('Compare rolls')),button('Close position',()=>manage('Close')));
-      dialog.replaceChildren(header,pnl,edge,safety,next,actions,node('p','Practice only · Both legs of a roll require Paper confirmation.'));
+      actions.append(button('Preview Roll',()=>manage('Compare rolls')));
+      footer.prepend(button('Close position',()=>manage('Close'),'button-primary'));
+      dialog.replaceChildren(header,pnl,edge,safety,next,actions,node('p','Practice only · Both legs of a roll require Paper confirmation.'),footer);
       dialog.dataset.state='ready';
       return;
     }
@@ -241,9 +255,12 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
       if (dialog.open) void open(trade);
     });
     actions.append(roll, refresh, button('Inspect Any Trade', () => form(trade)));
-    const footer = node('p', 'Review only. Options Lab never sends an order to your broker.', 'trade-stats-note');
+    const review = button('Review Only (Live)',null,'button-primary');
+    review.disabled = true;
+    footer.prepend(review);
+    const note = node('p', 'Review only. Options Lab never sends an order to your broker.', 'trade-stats-note');
     const top = dialog.scrollTop;
-    dialog.replaceChildren(header, pnl, edge, safety, next, actions, footer);
+    dialog.replaceChildren(header, pnl, edge, safety, next, actions, note, footer);
     dialog.scrollTop = top;
     dialog.dataset.state = 'ready';
     if (trade.previewRoll) { roll.click(); next.scrollIntoView({block:'start'}); }

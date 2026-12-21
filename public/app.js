@@ -1,3 +1,4 @@
+import {setupMobileShell} from './mobileShell.js';
 import {latestRequest} from './lib/safeFetch.js';
 import {normalizeAccounts, selectAccount} from './accountState.js';
 import {setupAttention} from './accountAttention.js';
@@ -1064,6 +1065,7 @@ async function scannerApi(path, method, signal) {
 const csp = setupCsp(document.getElementById('csp-workspace'), scannerApi, {
   imports: document.getElementById('wheel-imports'),
   guest: () => workspace.hidden,
+  paperAccount: () => paper.snapshot(),
   onImport: () => document.getElementById('tab-scanner').click(),
   watchlist: () => terminal.watchlist(),
   onChart: contractChart,
@@ -1223,16 +1225,18 @@ function openStack(name) {
 }
 for (const button of labStacks) button.onclick = () => showStack(button.dataset.stack);
 function bindStackTab(tab) {
-  tab.addEventListener('click', () => openStack(tab.dataset.stack));
+  tab.addEventListener('click', () => openStack(tab.dataset.stack === 'chain' && matchMedia('(max-width: 767px)').matches ? 'finder' : tab.dataset.stack));
   tab.addEventListener('keydown', event => {
     const step = {ArrowRight: 1, ArrowLeft: -1}[event.key];
     if (!step) return;
-    const next = stackTabs[(stackTabs.indexOf(tab) + step + stackTabs.length) % stackTabs.length];
+    const visible = stackTabs.filter(item => item.offsetWidth);
+    const next = visible[(visible.indexOf(tab) + step + visible.length) % visible.length];
     next.click();
     next.focus();
   });
 }
 stackTabs.forEach(bindStackTab);
+setupMobileShell(tabIcons,addTabIcon);
 function openLeaderboard() {
   if (!workspace.hidden) {
     document.getElementById('tab-leaderboard').click();
@@ -1316,7 +1320,7 @@ const scanCurrent = (ticker, kind) => {
   else document.getElementById('tab-scanner').click();
   void csp.run(ticker, null, kind);
 };
-setupLeaderboard(document.getElementById('panel-leaderboard'), undefined, undefined, scanCurrent);
+setupLeaderboard(document.getElementById('panel-leaderboard'), undefined, undefined, scanCurrent, () => accountState);
 setupLeaderboard(stackBoard,()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal), scanCurrent);
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);

@@ -704,7 +704,7 @@ export function setupWorkspaceTabs(api, table, {onStats} = {}) {
   const panels = tabs.map(tab => byId(tab.getAttribute('aria-controls')));
   const tools = new Map([['tab-alerts', setupAlerts(api, table)], ['tab-journal', setupJournal(api, onStats)],
     ['tab-backtest', setupBacktest(api, table)]]);
-  const mobile = matchMedia('(max-width: 760px)');
+  const mobile = matchMedia('(max-width: 767px)');
   const updateOrientation = () => tablist.setAttribute('aria-orientation', mobile.matches ? 'horizontal' : 'vertical');
   mobile.addEventListener('change', updateOrientation);
   updateOrientation();
@@ -729,11 +729,13 @@ export function setupWorkspaceTabs(api, table, {onStats} = {}) {
   function bind(tab) {
     tab.addEventListener('click', () => select(tabs.indexOf(tab)));
     tab.addEventListener('keydown', event => {
-      const index = tabs.indexOf(tab);
       const prev = mobile.matches ? 'ArrowLeft' : 'ArrowUp';
       const next = mobile.matches ? 'ArrowRight' : 'ArrowDown';
-      const destination = {[prev]: (index - 1 + tabs.length) % tabs.length, [next]: (index + 1) % tabs.length,
-        Home: 0, End: tabs.length - 1}[event.key];
+      const visible = tabs.filter(item => item.offsetWidth);
+      const i = visible.indexOf(tab);
+      const target = {[prev]: visible[(i - 1 + visible.length) % visible.length], [next]: visible[(i + 1) % visible.length],
+        Home: visible[0], End: visible.at(-1)}[event.key];
+      const destination = target && tabs.indexOf(target);
       if (destination === undefined) return;
       event.preventDefault();
       setTabStop(destination);

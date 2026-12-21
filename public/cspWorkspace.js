@@ -1,3 +1,4 @@
+import {strategyChip} from './components/strategyHeader.js';
 import {latestRequest,pause} from './lib/safeFetch.js';
 import {earningsRisk,eventGuard} from './eventGuard.js';
 import {researchSnapshot} from './components/wheelSearch.js';
@@ -68,7 +69,7 @@ const TABLE=[
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
 /** guest() is true outside Live, where there is no synced account to size against. onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
-export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=()=>[],guest=()=>false}={}) {
+export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImport,watchlist=()=>[],guest=()=>false}={}) {
   const button=(label,handler,className)=>{const b=node('button',label,className);b.type='button';b.onclick=handler;return b;};
   const group=(label,className='scan-pills')=>{const g=node('div',undefined,className);g.setAttribute('role','group');g.setAttribute('aria-label',label);return g;};
   const field=(parent,label,input)=>{const wrap=node('label',label+' ');wrap.append(input);parent.append(wrap);return input;};
@@ -145,8 +146,17 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   (imports ?? root).append(manual);
 
   const chosen=()=>chosenAccounts(accounts,account.value).filter(a=>!synced?.incompleteAccounts?.some(item=>item.id===a.account_id));
+  const practiceAccount=()=>guest()?paperAccount?.():null;
+  function reviewContext(r) {
+    const paper=practiceAccount(), list=chosen(), {best}=maxContracts(r,list);
+    // A review and its draft must refer to the same account, even when scanning all accounts.
+    const selected=list.filter(a=>a.account_id===best?.accountId);
+    return {account:paper ?? accountSummary(selected),position:position(r,selected,paper),
+      snapshot:paper?'Paper balance · simulation':selected.length?capacitySource(selected):'',
+      history:paper || r.kind==='CALL'?null:history.get(r.ticker)};
+  }
   const details=createContractDetails({
-    context:r=>({account:accountSummary(chosen(),totals()),position:position(r,chosen()),snapshot:chosen().length?capacitySource(chosen()):'',history:r.kind==='CALL'?null:history.get(r.ticker)}),
+    context:reviewContext,
     actions:(r,close)=>[...actions(r,opening(r)).children].map(b=>{const go=b.onclick;b.onclick=()=>{close();go();};return b;})});
   function setStrategy(value){strategy=value;manual.hidden=!imports && value==='CALL';for(const b of strategies.children)b.setAttribute('aria-pressed',String(b.dataset.value===value));}
   function markPresets(){for(const [b,values] of presets)b.setAttribute('aria-pressed',String(Object.entries(values).every(([key,value])=>inputs[key].valueAsNumber===value)));}
@@ -241,10 +251,15 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   /** [text, tone]: how the strike sits against the user's cost, or a put's breakeven. */
   function basisText(r){
     if(r.kind!=='CALL')return r.spot>0&&r.bid!=null?[dollars(breakeven(r))+' · '+(100*(1-breakeven(r)/r.spot)).toFixed(1)+'% below','']:['Unknown',''];
-    if(!(r.basis>0))return [position(r,chosen()).text,''];
+    if(!(r.basis>0))return [position(r,chosen(),practiceAccount()).text,''];
     return r.strike>=r.basis?['+'+money(r.strike-r.basis)+' above avg cost','positive']:['Below avg cost','warning'];
   }
   function opening(r){
+    const paper=practiceAccount();
+    if(paper){
+      const {contracts}=position(r,[],paper);
+      return {contracts,label:String(contracts ?? '—')};
+    }
     const {contracts,best}=maxContracts(r,chosen());
     const needs=r.kind==='CALL'?'needs 100 free shares':'needs '+dollars(r.collateral)+' cash';
     return {contracts,best,label:!accounts.length?(guest()?'—':'Sync an account'):contracts===null?'Cash unknown':contracts?String(contracts):'0 · '+needs};
@@ -252,12 +267,12 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
   function actions(r,open){
     const box=node('div',undefined,'scan-actions');
     if(onReview){
-      const practice=guest(),review=button(practice?'Practice in Builder':'Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:Math.max(1,open.best?.contracts ?? 1)}),'button-primary');
+      const practice=guest(),review=button(practice?'Practice in Builder':'Review Ticket',()=>onReview(r,{accountId:open.best?.accountId ?? '',contracts:reviewContext(r).position.count}),'button-primary');
       review.disabled=!practice&&(r.lastClose||r.source==='manual'||r.reasons.length>0);
       if(review.disabled)review.title=r.lastClose?'Last-close quote. Review a ticket when the market is open.':r.source==='manual'?'Manual snapshots cannot open a ticket.':'This contract is filtered out. See the takeaway above.';
       box.append(review);
     }
-    if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker,r,position(r,chosen()).basis)));
+    if(onChart)box.append(button('Open Chart',()=>onChart(r.ticker,r,reviewContext(r).position.basis)));
     return box;
   }
   function renderCards(matches){
@@ -267,7 +282,8 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     cards.replaceChildren(...top.map(({r,open},i)=>{
       const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
       rank.title=r.kind==='CALL'?'Covered call':'Cash-secured put';
-      head.append(node('h3',r.ticker+' · '+contractName(r)),rank,toned(r.pick?statusPill(r):['Next best','']));
+      const title=node('h3',r.ticker+' · '+contractName(r)+' ');title.append(strategyChip(r.kind));
+      head.append(title,rank,toned(r.pick?statusPill(r):['Next best','']));
       const spread=node('dd'),meter=node('meter'),[text,tone]=basisText(r),basis=node('dd',text);
       basis.dataset.tone=tone;
       Object.assign(meter,{min:0,max:20,low:5,high:WIDE_SPREAD,optimum:0,value:Math.min(20,r.spread)});
@@ -281,8 +297,12 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(estimatedDelta(r)?'. Delta is modeled from the feed’s implied volatility.':'')),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');
-      tags.append(badgeOf(r),node('small','Bid '+dollars(r.bid)+' · Target '+dollars(targetPrice(r))+' est.'),eventGuard(r));
-      card.append(head,list,tags,actions(r,open));
+      tags.append(badgeOf(r),node('small','Bid '+dollars(r.bid)+' · Target '+dollars(targetPrice(r))+' est. · '+pct(100*(r.kind==='CALL'?1:-1)*(r.strike/r.spot-1))+' OTM · '+(estimatedDelta(r)?'Est. Δ ':'Δ ')+(r.delta?.toFixed(2) ?? '—'),'contract-facts'),eventGuard(r));
+      const review=button('Review Ticket',()=>{opened=keyOf(r);details.open(r);},'button-primary');
+      const controls=actions(r,open);
+      controls.querySelector('.button-primary')?.remove();
+      controls.prepend(review);
+      card.append(head,list,tags,controls);
       return card;
     }));
   }
@@ -316,7 +336,8 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
     renderNotes();
     renderCards(matches);
     const accountsNow=chosen(),column=sort&&TABLE.find(([title])=>title===sort.key);
-    const placed=pool.map(shownAt).map(r=>({...r,at:position(r,accountsNow)}));
+    const paper=practiceAccount();
+    const placed=pool.map(shownAt).map(r=>({...r,at:position(r,accountsNow,paper)}));
     const data=column?sortRows(placed,column[1],sort.dir):placed, shown=showAll?data:data.slice(0,PAGE_ROWS);
     const table=node('table'),head=table.createTHead().insertRow();
     table.setAttribute('aria-label','Ranked contracts');
@@ -345,7 +366,7 @@ export function setupCsp(root,api,{onReview,onChart,imports,onImport,watchlist=(
         cell.dataset.label=title;if(align)cell.dataset.align=align;if(i===1||i===2)cell.title=priceNote(r);
         stack.append(node('strong',main),...(note?[node('small',note)]:[]));
         if(i===0 && risk?.inside){const warning=node('small',risk.text,'event-warning');warning.title=risk.detail;stack.append(warning);}
-        if(i===0){const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
+        if(i===0){stack.append(strategyChip(r.kind));const quote=quotes.get(r),line=node('div',undefined,'scan-contract');if(quote.feed!==mainFeed)stack.append(toned([quote.feed,quote.tone],quote.title));line.append(box,stack);cell.append(line);}
         else cell.append(stack);
       });
       const status=tr.insertCell();status.dataset.label='Status';status.append(toned(statusPill(r)));

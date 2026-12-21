@@ -59,6 +59,9 @@ function measure(isMobile) {
     if (size < 11 && !host.closest('svg')) m.tiny.push(where(host) + ' ' + size + 'px "' + text.slice(0, 24) + '"');
   }
   const scrolls = e => { for (let n = e.parentElement; n; n = n.parentElement) { const s = getComputedStyle(n); if (/(auto|scroll|hidden)/.test(s.overflowX) && n.scrollWidth > n.clientWidth) return true; } return false; };
+  // Name the innermost elements past the right edge, so an overflow comes with a selector.
+  m.overflowers = m.overflow > 1 ? [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > document.documentElement.clientWidth + .5 && e.checkVisibility()
+    && !scrolls(e) && ![...e.children].some(c => c.getBoundingClientRect().right > document.documentElement.clientWidth + .5)).slice(0, 3).map(e => where(e) + ' right=' + Math.round(e.getBoundingClientRect().right)) : [];
   const controls = [...document.querySelectorAll('button, a[href], [role=tab], select, input:not([type=hidden])')].filter(visible);
   for (const c of controls) {
     const r = c.getBoundingClientRect();
@@ -191,9 +194,9 @@ async function reviewTicket(p, isMobile) {
   const text = await dlg.innerText().catch(() => '');
   const action = text.match(/SELL TO OPEN[^\n]{0,40}(CASH-SECURED PUT|COVERED CALL|UNCOVERED[^\n]{0,20})/i);
   (action ? res.notes : res.warn).push(action ? 'Action: ' + action[0].replace(/\s+/g, ' ') : 'No explicit "SELL TO OPEN · <strategy>" label');
-  const sliders = dlg.locator('input[type=range]');
+  const sliders = dlg.locator('.negotiator input[type=range]'); // Price sliders only; the payoff scenario slider is a different control.
   const count = await sliders.count();
-  if (isMobile && count > 1) res.warn.push(count + ' range sliders in the sheet (expected 1)');
+  if (isMobile && count > 1) res.warn.push(count + ' price sliders in the sheet (expected 1)');
   if (count) {
     const before = await dlg.innerText();
     await sliders.first().focus(); await p.keyboard.press('End'); await p.waitForTimeout(250);
@@ -329,7 +332,7 @@ function brief(target, health, sheets) {
     for (const t of s.failedRequests) issues.push([0, at, 'API ' + t]);
     for (const t of s.corrupt) issues.push([0, at, 'Corrupt value: ' + t]);
     for (const t of s.fails) issues.push([0, at, t]);
-    if (s.overflow > 1) issues.push([1, at, 'Page scrolls sideways by ' + s.overflow + 'px']);
+    if (s.overflow > 1) issues.push([1, at, 'Page scrolls sideways by ' + s.overflow + 'px' + (s.overflowers?.length ? ' · past the edge: ' + s.overflowers.join(', ') : '')]);
     for (const t of s.clipped.slice(0, 3)) issues.push([1, at, 'Clipped control: ' + t]);
     for (const t of s.overlaps.slice(0, 3)) issues.push([1, at, 'Overlapping labels: ' + t]);
     for (const t of s.warnings) issues.push([1, at, t]);

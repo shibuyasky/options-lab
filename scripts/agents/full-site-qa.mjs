@@ -109,16 +109,17 @@ export function inspect(){
 }
 
 if(import.meta.url===pathToFileURL(process.argv[1]).href){
-  const results=await Promise.all([1920,1440,1280,1024,390].map(async width=>{
-    const file='dist/audit/qa-'+width+(width===390?'-mobile':'')+'.json';
+  const results=await Promise.all([1920,1440,1280,1024,390,360].map(async width=>{
+    const file='dist/audit/qa-'+width+(width<=767?'-mobile':'')+'.json';
     await rm(file,{force:true});
     const env={...process.env,QA_WIDTH:String(width),AUDIT_PREVIEW_URL:'',WHEEL_QUOTE_FILE:''};
-    const child=spawn(process.execPath,['scripts/audit-site.mjs',...(width===390?['--mobile']:[])],{env,stdio:['ignore','ignore','inherit']});
+    const child=spawn(process.execPath,['scripts/audit-site.mjs',...(width<=767?['--mobile']:[])],{env,stdio:['ignore','ignore','inherit']});
     const code=await new Promise(resolve=>child.on('close',resolve));
     const result=JSON.parse(await readFile(file,'utf8'));
     console.log(width,result.checks.length,'checks',result.errors.length,'errors',file);
     const ran=name=>result.checks.some(check=>check.startsWith(name));
-    return code!==0 || !['Leaderboard','Options Scanner','Strategy Builder','Journal'].every(view=>ran('Rapid clicks · '+view)) || !['signed-out Paper','signed-in Paper','Live sidebar'].every(mode=>ran('Leaderboard · '+mode)) || !ran('Leaderboard finished week Nov 30–Dec 4') || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
+    const tickets=['Leaderboard','Options Scanner','Strategy Builder'].every(source=>ran('Review Ticket · '+source));
+    return !tickets || (width<=767 && !ran('Mobile bottom navigation')) || code!==0 || !['Leaderboard','Options Scanner','Strategy Builder','Journal'].every(view=>ran('Rapid clicks · '+view)) || !['signed-out Paper','signed-in Paper','Live sidebar'].every(mode=>ran('Leaderboard · '+mode)) || !ran('Leaderboard finished week Nov 30–Dec 4') || !ran('Covered Call Opportunities') || !ran('Options Scanner:') || !ran('Options Scanner table:') || !ran('Live Strategy Builder: FIGR') || !ran('Live Strategy Builder: delta cap') || result.errors.length;
   }));
   const accounts=spawn(process.execPath,['scripts/agents/auth-owner-qa.mjs'],{stdio:'inherit'});
   if(await new Promise(resolve=>accounts.on('close',resolve)) || results.some(Boolean)) process.exitCode=1;

@@ -99,6 +99,7 @@ export function dataTable(title, headers, rows, {level = 'h2', numeric = []} = {
     const row = body.insertRow();
     values.forEach((value, index) => {
       const cell = row.insertCell();
+      if (typeof headers[index] === 'string') cell.dataset.label = headers[index];
       if (numeric.includes(index)) cell.dataset.align = 'number';
       if (value instanceof Node) cell.append(value);
       else cell.textContent = value ?? '—';
