@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-21 · Claude · Hybrid live stock router + Live Est. repricing
+- `bdb5acb`/`13631cf`: `marketDataRouter.ts`, `liveOptionEstimator.ts`, `POST /api/leaderboard/live-quotes` (read-only, ≤ 25 rows). Leaderboard This Week polls every 15 s while open and visible, ticks numbers in place (rows keep snapshot order), badges Live / Live Est. · Delayed Chain / Market Closed, and the Review Ticket names the quote source.
+- 503 tests (estimator, router fallbacks, read-only repricing), both audits, qa:full 0 errors at six widths + 475 account checks (one flaky sign-in-again run, passed on rerun), paper agent, Gemini brief 18/18 local. Preview `options-k5j7gkpo8`: live_estimated via Yahoo, 20 rows.
+- Open: no automatic chain re-anchor when `isStale` (only reported); no Live OPRA option quotes fetched yet; Scanner badge not added; free keys unset on Preview, so spots come from Yahoo.
 ## 2026-12-21 · Claude · Codex takeover + Early Exit Advisor
 - `6bd7b88` finishes Codex's mobile shell and strategy-clarity UI. `865b0be` adds the Early Profit Velocity & Price-Shock Exit Advisor (`public/lib/earlyExit.js`): one deduped Needs Attention card, a ⚡ row badge and a Stats card for Paper shorts; Live shows remaining 30d yield only (no broker open date).
 - Fixed Codex-era QA regressions: phone chain/strike tables now auto layout (qa:full had 567 cramped-cell errors at 390), inline scanner chip (tall rows), balance summary, portfolio chips, Show button. 495 tests, both audits, qa:full 0 errors at six widths + 475 account checks, paper agent at 1440/390/360.

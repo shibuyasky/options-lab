@@ -4,78 +4,79 @@ updated: 2026-12-21
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# Codex takeover + Early Profit Velocity & Price-Shock Exit Advisor · 2026-12-21
+# Hybrid live stock router + Live Est. option repricing · 2026-12-21
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · branch `feat/astra-6-3-revamp`
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[01-Architecture]] · branch `feat/astra-6-3-revamp`
 
-**Status:** Preview only. `options-esn13cy7t` is on https://optionslab-preview.vercel.app, and `/api/health` reports `ok`. Production is unchanged.
+**Status:** Preview only. `options-k5j7gkpo8` (`13631cf`) is on https://optionslab-preview.vercel.app. Production is unchanged.
 
-**Commit #1 · `6bd7b88` · Codex's unfinished UI, completed**
-- **Kept as written:**
-  - Mobile shell: bottom tab bar, menu and balance toggle.
-  - Shared strategy classifier, with SELL TO OPEN / BUY TO CLOSE / ROLL headers on every ticket.
-  - Single-slider price negotiator and sticky ticket footers.
-  - Phone Leaderboard labels and filters.
-  - Calls/Puts option-chain sheet.
-- **Fixed:**
-  - Scanner card layout kept the table header below the 900 px fold.
-  - A 3 px sideways scroll on phones in Strategy Builder.
-  - Strike pills and steppers smaller than 40 px.
-  - Two audit selectors broken by the new chip.
-  - A chart check that failed at 360 px.
+**Live check on Preview, 2026-12-21 3:50 PM ET:**
+- `POST /api/leaderboard/live-quotes?strategy=csp` returned `pricingMode: live_estimated` with stock prices from Yahoo and the chain from Yahoo Delayed.
+- It returned 20 row updates. For example, MU $700 put: stock $791.17, mark $16.00 (bid $15.90 / ask $16.10), day change -1.89%, Wheel Score 100.
+- `isStale: true`: the chain anchor is the Dec 20 snapshot.
 
-**Commit #2 · `865b0be` · Early Exit Advisor, plus QA regressions from the takeover**
-- **Advisor:** `public/lib/earlyExit.js` (shared with `src/services/earlyExitAdvisor.ts`) computes profit captured, velocity pace, entry 30-day pace and remaining 30-day pace.
-- **Signals:** `PRICE_SHOCK_EXIT` and `EARLY_VELOCITY_EXIT`, only at ≥ 4 DTE. The recommendation is "Close", or "Roll or Close" when rolling can restore yield.
-- **Regressions `qa:full` found after the takeover, all fixed:**
-  - 567 cramped-cell errors at 390 px. Fixed-layout tables kept the hidden Calls/Puts columns' width.
-  - Desktop scanner rows taller than 95 px. The chip now sits inline.
-  - The balance summary overlapped its toggle by 4 px.
-  - Portfolio chips clipped.
-  - The password "Show" button wrapped.
-  - A timing race in the payoff-label check.
+The previous report (Codex takeover + Early Exit Advisor) is in git history at `36ce322`.
 
 ## 1. What Moved & Where to Find It
 
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Fast-profit alert | Paper → Needs Attention: "50% profit target reached" | Same queue, one richer card | Title "Price Shock · Close or Roll" or "Fast Profit · 2d". Shows remaining vs entry 30-day pace and the one-line reason. Buttons: **Preview Close (BTC)**, **Preview Roll**, **Snooze Today**, **Stats**. Replaces the plain 50% line for that contract and is never shown twice. |
-| Position badge | — | Paper → Positions & Risk → open a position | A "⚡ 58% in 2d · Close/Roll" button appears when a signal fires. It opens Stats. |
-| Early Exit & Profit Velocity card | — | Stats drawer (Paper and Live), under P&L | Velocity pace, Remaining 30d yield and Entry 30d pace on every open short. On a signal it adds the reason plus **Close Position (BTC)** and **Preview Roll**. Live shows "Review Only · Copy Order". |
-| Strategy chip (scanner table) | Its own line under the contract | Inline after the contract name | Desktop rows are short again. |
-| Phone option chain / strike ladder | Fixed table layout | Automatic layout | The visible Calls or Puts columns use the full width instead of 24 px slivers. |
+| Live stock prices | Yahoo or Tradier inside each feature | `src/services/marketDataRouter.ts` | Tries the connected broker, then Alpaca (free IEX or SIP), Finnhub, Tradier and Yahoo. Each is used only when configured. Shared 8 s cache, one upstream call per ticker, 30 s rest after a 429, never throws. |
+| Option mark between chain refreshes | Fixed at snapshot time | `src/services/liveOptionEstimator.ts` | Real-time chain: passed through untouched. Move ≤ 2.5% with delta and gamma: delta-gamma estimate. Otherwise: Black-Scholes at the snapshot's implied volatility. Clamped to intrinsic value and the maximum, rounded to the option tick, bid ≤ mark ≤ ask. |
+| Live ticks endpoint | — | `POST /api/leaderboard/live-quotes` (same query as the page) | Up to 25 visible This Week rows, with ROC, yield, OTM, delta, Wheel Score and day change recomputed. **Read-only:** never writes a snapshot, so Monday entry marks and settlement can't receive an estimate. |
+| Leaderboard This Week | Static snapshot | Same table, ticking | Polls every 15 s while the market is open and the tab is visible (every 5 min when closed). Changed numbers flash green or red in place. Rows keep the snapshot ranking order, so nothing jumps or scrolls. |
+| Price-source badge | "Last refreshed … ET" only | Next to the refresh time | **● Live OPRA / ● Live Broker** (real-time chain), **● Live Est. · Delayed Chain** (the tooltip names the stock-price source and the chain's capture time), or **Market Closed · Last Close**. |
+| Review Ticket (from Leaderboard) | "Snapshot quote · …" | Same line | Says "Live Est. · stock live, option estimated from the snapshot chain", "Live quote" or "Snapshot quote". Paper staging still re-checks the current quote first (**Check quote & stage Paper order**). |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. Open https://optionslab-preview.vercel.app/#paper and sign in to Vercel if asked.
-2. In Paper → **Market Scanner**, click **Scan**. Pick a put and click **Confirm paper trade**.
-3. Go to **Positions & Risk** and expand the new position. Click **Stats**.
-   - You should see an **Early Exit & Profit Velocity** card with a Velocity pace of about 0.0×, a Remaining 30d yield and an Entry 30d pace.
-   - A brand-new fill has no signal and no buttons in that card.
-4. A signal needs real time to pass: ≥ 35% captured within 2 days, or ≥ 50% within 7 days, on a contract that had ≥ 14 DTE at entry.
-   - Rescan on a later day after the stock has moved away from the strike.
-   - When it fires, the card appears at the top of **Needs Attention**.
-   - **Preview Close (BTC)** opens the BUY TO CLOSE review. **Preview Roll** opens the roll list.
-5. On a phone (390 px), repeat steps 2–3. There should be no sideways scroll, and Calls/Puts in Strategy Builder → Option Chain should show readable columns.
+1. During market hours, open https://optionslab-preview.vercel.app/#paper and sign in to Vercel if asked.
+2. Click **Leaderboard**. On **This Week · Live Picks**, within about 1 second a cyan **● Live Est. · Delayed Chain** badge appears next to "Last refreshed".
+3. Hover the badge. It says "Live stock price via Yahoo + Delta/Gamma mark estimate anchored to … ET chain".
+4. Watch the Stock Price and Mark columns. Every 15 s, changed numbers flash briefly green or red. Rows stay in place.
+5. Click a ticker. The Review Ticket's info line starts with **Live Est.** **Check quote & stage Paper order** still checks a fresh Paper quote before staging anything.
+6. Open a finished week. No badge, no ticks, settled numbers only.
+7. After 4 PM ET, the badge reads **Market Closed · Last Close** and the numbers stop changing.
 
 ## 3. AI Agent Trading Verification
-- PASS `npm run typecheck`
-- PASS `npm test`: 495 passed, 0 failed.
-  - `tests/early-exit-advisor.test.ts` covers: a 30-DTE CSP with 55% in 2 days (8.25× pace, Roll or Close); a covered call with a 37% one-day drop; the velocity rule; slow decay with no alert; 2 DTE deferring to the expiration alert; and invalid or zero quotes with no NaN.
-  - `tests/paper-management.test.ts` checks that one card replaces the 50% alert and that Snooze hides it.
-- PASS `npm run build`
-- PASS `npm run audit:site` and `npm run audit:mobile` (390 and 360). The new step "Paper Stats drawer shows the Early Exit & Profit Velocity card without overflow" runs at all three widths.
+- PASS `npm run typecheck` and `npm run build`.
+- PASS `npm test`: 503 passed, 0 failed. New tests:
+  - `tests/live-option-estimator.test.ts`:
+    - puts and calls at +1% and -1.5% track Black-Scholes within 2¢;
+    - a -8% CSP shock switches to the Black-Scholes path and stays at or above intrinsic;
+    - real-time pass-through is exact;
+    - bid ≤ mark ≤ ask on valid ticks with no NaN, and bad anchors return null;
+    - the endpoint's repricing never returns `entry_mark`, `exit_mark`, `settlement_source` or `entry_at` and never changes the input rows;
+    - a closed market returns no estimates;
+    - at most 25 rows.
+  - `tests/market-data-router.test.ts`:
+    - Yahoo works with no keys;
+    - Alpaca 429 → Finnhub → Tradier → Yahoo fallback with no throws;
+    - the broker goes first;
+    - concurrent callers share one request.
+- PASS `npm run audit:site` and `npm run audit:mobile`. The Leaderboard step checks that the badge is visible with an allowed label, the row count is unchanged and there is no sideways scroll. The fixture runs the real repricer.
 - PASS `npm run qa:full`: 0 errors at 1920, 1440, 1280, 1024, 390 and 360, plus 475 account checks.
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: stock, CC, CSP, winning close, spread, journal and CSV reconciled to the cent. Each fill also opens Stats and checks the Early Exit card. 0 Critical or High findings.
-- **Not covered in a browser:** a fired signal. The audits use fresh practice fills, which capture 0%. The firing path is covered by the unit tests above.
-- **Fixtures:** practice (simulated) chains only.
+  - One earlier run failed once at "1440px trades and watchlist return after signing in again".
+  - That path doesn't touch anything changed here, and the rerun passed.
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360, 0 Critical or High findings.
+- PASS `npm run agent:gemini-brief:local`: 18 steps, 0 FAIL, 0 WARN. It ran locally because Preview sits behind Vercel's login and needs a bypass secret.
+- **Not covered:**
+  - a browser test of an actual green/red flash;
+  - a real Alpaca, Finnhub or Tradier key on Preview (all unset; Yahoo answered);
+  - a real-time (Live OPRA) chain.
 
 ## 4. Data Source / Sign-In Requirements
-- **Signed out:** Paper works fully, with simulated practice fills. Nothing reaches a broker.
-- **Live (Auth0 on Preview):** the Stats card shows Remaining 30d yield from a current-market ask only. Velocity and signals show "—", because brokers don't send the date a position was opened. Live never submits orders; it only copies a limit order to paste.
+- **Signed out:** the Leaderboard and its live ticks are public, using the same rate limit as the Leaderboard.
+- **Stock prices:** Yahoo by default. Optional free keys to add in Vercel → Project → Settings → Environment Variables (Preview), then redeploy:
+  - **Finnhub (free, 60 calls a minute):** `FINNHUB_API_KEY`
+  - **Alpaca (free Basic, IEX feed):** `ALPACA_API_KEY` + `ALPACA_API_SECRET` (`ALPACA_STOCK_FEED=sip` only on a paid plan)
+  - Tradier also works through the existing `TRADIER_API_TOKEN` or `OPTION_CHAIN_API_KEY`.
+- **Option prices:**
+  - Estimated from the stored snapshot chain unless that chain is from a real-time feed (Tradier or Alpaca) captured within 2 minutes.
+  - "Live Est." is an estimate, never a quote or a fill.
+  - Paper orders still use a fresh quote check.
+  - Live mode never sends broker orders.
 - **Known limits:**
-  - Signals use the fresh **ask**, as the Wheel invariant requires, not the negotiated sweet spot.
-  - No prior-day mark is stored, so the one-day-drop rule can't fire in Paper yet.
-  - Snooze Today is in-memory, like Hold.
-  - The 50% / 7-day thresholds are fixed defaults, with no settings UI yet.
-  - Live Overview and Wheel Ledger rows get no badge.
-- `/api/health` reports `leaderboardSettlement.status = missing_monday_freeze` for the week of 2026-12-21. This is unrelated to this change; the Monday freeze hasn't run yet.
+  - When the snapshot is over 20 minutes old during market hours, it's only flagged (`isStale`) and not re-anchored automatically.
+  - Live OPRA option quotes aren't fetched yet.
+  - The Options Scanner has no Live Est. badge.
+  - Health reports the leaderboard Monday freeze as missing for 2026-12-21; that's unrelated to this change.

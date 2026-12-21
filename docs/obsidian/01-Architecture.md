@@ -62,6 +62,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - **Services:**
   - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
   - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `ivHistory.ts` (one Upstash batch per overview with IV30, local fallback), `optionChainProvider.ts`, `robinhoodChain.ts`.
+  - Live ticks: `marketDataRouter.ts` (spot by role: broker → Alpaca IEX/SIP → Finnhub → Tradier → Yahoo, 8 s shared cache, 429 backoff), `liveOptionEstimator.ts` (pass-through, delta-gamma or IV-anchored Black-Scholes), `leaderboardLive.ts` behind `POST /api/leaderboard/live-quotes` (≤ 25 This Week rows, read-only).
   - Chain order: Alpaca alone when configured, otherwise Tradier (`OPTION_CHAIN_API_KEY`, `TRADIER_ACCESS_TOKEN` or `TRADIER_API_TOKEN`) → Yahoo (`yahooSession.ts`: cookie and crumb in memory for 1 hour, refreshed once on 401) → Cboe. With no real feed, `unavailable.code` separates an outage from a ticker without options. The browser uses the local Robinhood connector first when connected.
   - Wheel and trades: `wheelLedger.ts`, `journal.ts`, `alerts.ts`, `tradeProposals.ts`, `tradeGuardrails.ts`.
   - Covered Call watch: `ccOpportunityEngine.ts` (cron gate, session gate, `ALERT_CC_TICKERS`) and `alertDelivery.ts` (Resend, ntfy, Discord/Slack, daily dedupe). The job has no session, so RLS keeps it from synced holdings.

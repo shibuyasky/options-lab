@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none · released by Claude 2026-12-21 after `6bd7b88` (Codex takeover) and `865b0be` (Early Exit Advisor). Next queued: Hybrid market data router + Live Est. repricing (Claude).
+**Code owner:** none · released by Claude 2026-12-21 after `13631cf` (hybrid live stock router + Live Est. repricing).
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-hm8fkyec1` (`28da9a2`, includes Codex `8900a96`). Undo target `options-5t12yrm46`. Kevin requested these deployments on 2026-12-20.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-esn13cy7t` (`865b0be`), health ok 2026-12-21.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-k5j7gkpo8` (`13631cf`), health ok and live-quotes `live_estimated` 2026-12-21.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
