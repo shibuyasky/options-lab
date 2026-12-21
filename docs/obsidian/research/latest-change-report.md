@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · branch `feat/astra-6-3-revamp`. Builds on the strike selector (`6662704`) and the UX scout release (`f7a735b`), which are not deployed yet either.
 
-**Status:** checked locally; not deployed. Every deploy of this branch needs migration 013 on Neon first (handoff item Migrate-013), because the branch also carries the Wheel Ledger break-even fix. Preview is still `options-pmv7nf99p` (`28da9a2`) and Production `options-hm8fkyec1`.
+**Status:** on Preview. Migration 013 was applied to Neon (owner approved). `d25fea8` is deployed as `options-d01jr16l3` with the fixed alias. Authenticated checks of the live Preview passed: `/api/health` reports `ok` with database ok, `/api/market/chain?symbol=SPY&strikes=20` returns 20 of 41 strikes around ATM $605, and the served page has the strike selector, session pill and summary strip, with no front journal tab. The Preview browser walkthrough did not run, because the stored Vercel OIDC token expired. Production is unchanged (`options-hm8fkyec1`) and waits on a go-ahead.
 
 **Why Strategy Builder still showed $850 strikes:** the strike selector was never deployed. Neither live page contains it: `#lab-strike-window` is absent from both deployed HTML files. The code is correct locally. Strategy Builder draws an ATM-centered window in both the chain table and the Strike Ladder, while it still fetches the full chain, because Top Picks, leg pricing and the roll comparator score every strike. `?strikes=` on `/api/market/chain` trims the payload for display-only callers.
 
@@ -27,8 +27,6 @@ tags: [options-lab, handoff]
 | Chart card (watchlist ticker) | Closed on pointer-down outside it | Closes on click outside it | Clicking a button below the open card no longer misses because the page jumped first. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-
-After Migrate-013 and the Preview deploy:
 
 1. Open https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper. The front tabs read Paper Workspace · Options Scanner · Strategy Builder · Leaderboard, with no Trade Journal.
 2. Under the Paper heading, one strip shows Available cash $100,000.00, Realized Wheel P&L, **Details**, Needs Attention · 0, Portfolio risk 0.0% and Reset $100k. Click **Details** to see the other six numbers.
@@ -59,7 +57,7 @@ Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`, `npm run agent
   - The paper agent may GET `/api/leaderboard`, because the tab-key wrap check now lands on Leaderboard.
   - `qa:full` measures SVG text at drawn size.
   - The owner QA opens the journal by `#journal`.
-- Fixtures and skips: audits use fixture chains; SPY uses a 141-strike fixture. Nothing ran against the deployed site, a broker or market hours. No deploy, so nothing was checked live.
+- Fixtures and skips: audits use fixture chains; SPY uses a 141-strike fixture. Nothing ran against a broker or in market hours. The live Preview was checked over authenticated HTTP only.
 
 ## 4. Data Source / Sign-In Requirements
 
