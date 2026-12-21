@@ -23,7 +23,7 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] Prod-strikes · Migration 013 applied to Neon 2026-12-20 (owner approved) and `d25fea8` is on Preview (`options-d01jr16l3`, alias set). Production deploy of the Paper layout and strike selector waits on Kevin's go-ahead: the compare-chart request was Preview-only and ships in the same build. Browser checks on Preview need a fresh `VERCEL_OIDC_TOKEN` (the one in `.env.local` expired 2026-12-11).
+- [x] Prod-strikes · 2026-12-20: `966ce46` on Production `options-t7vh1ma1s` (owner said DEPLOY; undo `options-hm8fkyec1`) and Preview `options-d01jr16l3`. Production checked in a browser at 1440 and 390. Preview browser checks need a fresh `VERCEL_OIDC_TOKEN` (`.env.local` one expired 2026-12-11).
 - [ ] WAF-rate · Add the one Hobby WAF rate-limit rule on `/api/*` keyed by IP (about 300 per 60 s) in the Vercel Firewall. Covers SEC-04/05/06 at the edge · [[research/claude-swarm/01-security-hobby-audit]] · **Acceptance:** rule visible in the Firewall log.
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear

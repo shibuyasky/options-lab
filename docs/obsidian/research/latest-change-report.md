@@ -8,7 +8,14 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · branch `feat/astra-6-3-revamp`. Builds on the strike selector (`6662704`) and the UX scout release (`f7a735b`), which are not deployed yet either.
 
-**Status:** on Preview. Migration 013 was applied to Neon (owner approved). `d25fea8` is deployed as `options-d01jr16l3` with the fixed alias. Authenticated checks of the live Preview passed: `/api/health` reports `ok` with database ok, `/api/market/chain?symbol=SPY&strikes=20` returns 20 of 41 strikes around ATM $605, and the served page has the strike selector, session pill and summary strip, with no front journal tab. The Preview browser walkthrough did not run, because the stored Vercel OIDC token expired. Production is unchanged (`options-hm8fkyec1`) and waits on a go-ahead.
+**Status:** live on Production `options-t7vh1ma1s` at https://options-lab-one.vercel.app (owner approved; undo target `options-hm8fkyec1`) and on Preview `options-d01jr16l3` with the fixed alias. Migration 013 was applied to Neon first. Production was checked in a real browser at 1440×900 and 390×844:
+- Four front tabs, a one-row journal toolbar on desktop and "All strategies".
+- No trapped scroll and 0 px sideways overflow.
+- Strategy Builder on SPY: 20 of 49 strikes on desktop and 10 on a phone, with no $850.
+- Compare chart: 11 labels at 12 px with no overlaps, and live A/B cards.
+- 0 console errors.
+
+`/api/health` reports `ok` and `strikes=20` returns 20 of 41 strikes. Preview was checked over authenticated HTTP only, because the stored Vercel OIDC token expired.
 
 **Why Strategy Builder still showed $850 strikes:** the strike selector was never deployed. Neither live page contains it: `#lab-strike-window` is absent from both deployed HTML files. The code is correct locally. Strategy Builder draws an ATM-centered window in both the chain table and the Strike Ladder, while it still fetches the full chain, because Top Picks, leg pricing and the roll comparator score every strike. `?strikes=` on `/api/market/chain` trims the payload for display-only callers.
 
@@ -57,7 +64,7 @@ Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`, `npm run agent
   - The paper agent may GET `/api/leaderboard`, because the tab-key wrap check now lands on Leaderboard.
   - `qa:full` measures SVG text at drawn size.
   - The owner QA opens the journal by `#journal`.
-- Fixtures and skips: audits use fixture chains; SPY uses a 141-strike fixture. Nothing ran against a broker or in market hours. The live Preview was checked over authenticated HTTP only.
+- Fixtures and skips: audits use fixture chains; SPY uses a 141-strike fixture. Nothing ran against a broker or in market hours. Production was walked in a browser, and Preview was checked over HTTP only.
 
 ## 4. Data Source / Sign-In Requirements
 
