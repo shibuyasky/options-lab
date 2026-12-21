@@ -58,7 +58,7 @@ const api=(route,q)=>{
     case 'leaderboard/live-quotes':{
       // The real repricer on the visible rows, with each stock 0.5% higher from a fixture feed.
       const page=pageFrom(leaderboard,q),rows=page.rows.slice(0,25);
-      const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price*1.005,asOf:new Date().toISOString(),provider:'Finnhub',isRealtime:true}]));
+      const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price*1.005,asOf:new Date().toISOString(),provider:'Finnhub',isRealtime:true,previousClose:r.stock_price}]));
       return repriceRows(page.snapshot,page.marketContext,rows,spots,Date.now());
     }
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};

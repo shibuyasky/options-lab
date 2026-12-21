@@ -69,7 +69,7 @@ const pick = {rank_index: 1, ticker: 'SPY', company_name: 'SPDR', strategy: 'csp
   mark_price: 1.5, bid: 1.48, ask: 1.52, spread_pct: 2.7, stock_price: 100, day_change_pct: .5, roc_pct: 1.58, annualized_yield_pct: 24,
   days_to_er: null, otm_pct: 5, iv_pct: 25, delta: -.25, delta_source: 'estimated_bs', open_interest: 900, volume: 300, wheel_score: 80,
   earnings_safe: true, reason_summary: '', source: 'Yahoo Delayed', entry_mark: 1.6, entry_at: '2026-12-21T15:00:00Z'} as unknown as Row;
-const spot = (price: number) => new Map([['SPY', {symbol: 'SPY', price, asOf: new Date(open).toISOString(), provider: 'Finnhub' as const, isRealtime: true}]]);
+const spot = (price: number) => new Map([['SPY', {symbol: 'SPY', price, asOf: new Date(open).toISOString(), provider: 'Finnhub' as const, isRealtime: true, previousClose: 100}]]);
 
 test('live repricing estimates This Week rows without touching frozen entry or settlement fields', () => {
   const rows = Object.freeze([Object.freeze({...pick})]);
@@ -82,6 +82,7 @@ test('live repricing estimates This Week rows without touching frozen entry or s
   assert.ok((u.mark_price as number) < 1.5, 'put loses value as the stock rises');
   assert.ok((u.bid as number) <= (u.mark_price as number) && (u.mark_price as number) <= (u.ask as number));
   assert.ok(Number.isFinite(u.wheel_score as number) && Number.isFinite(u.roc_pct as number));
+  assert.ok(Math.abs((u.day_change_pct as number) - 2) < 1e-9, 'day change from the feed previous close');
   for (const key of ['entry_mark', 'exit_mark', 'settlement_source', 'entry_at']) assert.equal(key in u, false);
   assert.equal(rows[0].entry_mark, 1.6);
   // Closed market: last close stands, nothing is estimated.

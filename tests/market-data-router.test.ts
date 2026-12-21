@@ -17,7 +17,7 @@ function fake(handlers: Record<string, (url: string) => Response>) {
 }
 const yahoo = (url: string) => {
   const symbol = decodeURIComponent(url.split('/chart/')[1].split('?')[0]);
-  return ok({chart: {result: [{meta: {symbol, regularMarketPrice: 50, regularMarketTime: sec - 30}}]}});
+  return ok({chart: {result: [{meta: {symbol, regularMarketPrice: 50, regularMarketTime: sec - 30, chartPreviousClose: 49}}]}});
 };
 
 test('with no keys Yahoo answers, flagged realtime only when fresh', async () => {
@@ -25,7 +25,7 @@ test('with no keys Yahoo answers, flagged realtime only when fresh', async () =>
   const router = createMarketDataRouter({env: {}, fetcher, now: () => now});
   const quotes = await router.getLiveSpotQuotes(['spy', 'BRK.B']);
   assert.deepEqual([...quotes.keys()], ['SPY', 'BRK.B']);
-  assert.deepEqual(quotes.get('SPY'), {symbol: 'SPY', price: 50, asOf: new Date(now - 30_000).toISOString(), provider: 'Yahoo', isRealtime: true});
+  assert.deepEqual(quotes.get('SPY'), {symbol: 'SPY', price: 50, asOf: new Date(now - 30_000).toISOString(), provider: 'Yahoo', isRealtime: true, previousClose: 49});
   assert.deepEqual(router.providers(), ['Yahoo']);
   assert.ok(calls.every(h => h.includes('yahoo')));
 });

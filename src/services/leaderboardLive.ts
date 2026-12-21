@@ -37,7 +37,8 @@ export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketCont
     providers.add(spot.provider);
     chains.add(r.source);
     estimated ||= est.isEstimated;
-    const previousClose = finite(r.day_change_pct) ? r.stock_price / (1 + r.day_change_pct / 100) : null;
+    // Today's change needs today's previous close from the feed; the snapshot's may be days old.
+    const previousClose = finite(spot.previousClose) ? spot.previousClose : null;
     const er = r.days_to_er == null ? null : marketDate(Date.parse(marketDate(anchorAt)) + r.days_to_er * DAY_MS);
     const contract = {symbol: '', kind, strike: r.strike, expiration: r.expiration_date, bid: est.bid, ask: est.ask, multiplier: 100, quoteAt: null,
       last: null, iv, delta: est.delta, gamma: null, theta: null, vega: null, rho: null, volume: r.volume, openInterest: r.open_interest} as FeedContract;
@@ -45,7 +46,7 @@ export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketCont
     updates[contractKey(r)] = {
       stock_price: spot.price, mark_price: est.mark, bid: est.bid, ask: est.ask, delta: est.delta,
       ...(next ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
-        day_change_pct: next.day_change_pct, wheel_score: next.wheel_score, dte: next.dte} : {otm_pct: (kind === 'PUT' ? spot.price - r.strike : r.strike - spot.price) / spot.price * 100}),
+        day_change_pct: previousClose === null ? null : next.day_change_pct, wheel_score: next.wheel_score, dte: next.dte} : {otm_pct: (kind === 'PUT' ? spot.price - r.strike : r.strike - spot.price) / spot.price * 100}),
       pricingSource: est.pricingSource, isEstimated: est.isEstimated, spotProvider: spot.provider, spotAsOf: spot.asOf};
   }
   return {...base, pricingMode: estimated ? 'live_estimated' as const : Object.keys(updates).length ? 'live' as const : 'delayed' as const,
