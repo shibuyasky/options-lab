@@ -40,6 +40,7 @@ const {pageFrom}=await import('../src/services/leaderboardStore.ts');
 const {sampleSnapshots}=await import('../src/services/leaderboardRefresh.ts');
 const {universe}=await import('../src/config/leaderboardUniverse.ts');
 const {activeWeek}=await import('../src/services/leaderboardEngine.ts');
+const {repriceRows}=await import('../src/services/leaderboardLive.ts');
 const {DECEMBER,backfillWeek}=await import('../src/services/leaderboardSettlement.ts');
 const archived=existsSync('data/leaderboard-snapshots.json') ? JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : [];
 // Synthetic weekday bars stand in when this machine has not run the December backfill.
@@ -54,6 +55,12 @@ const api=(route,q)=>{
   switch(route){
     case 'leaderboard': return pageFrom(leaderboard,q);
     case 'leaderboard/weeks': return pageFrom(leaderboard,q).availableWeeks;
+    case 'leaderboard/live-quotes':{
+      // The real repricer on the visible rows, with each stock 0.5% higher from a fixture feed.
+      const page=pageFrom(leaderboard,q),rows=page.rows.slice(0,25);
+      const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price*1.005,asOf:new Date().toISOString(),provider:'Finnhub',isRealtime:true}]));
+      return repriceRows(page.snapshot,page.marketContext,rows,spots,Date.now());
+    }
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
     case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
@@ -347,6 +354,12 @@ try{
     const pulse=await evaluate(root+".querySelector('.lb-pulse').textContent");
     for(const name of ['S&P 500','Nasdaq','VIX']) assert.ok(pulse.includes(name));
     assert.ok(!pulse.includes('—'),'Market Pulse needs all index values');
+    // This Week polls live ticks and labels the price source honestly; the table keeps its rows in place.
+    const rowsBefore=await evaluate(root+".querySelectorAll('tbody tr').length");
+    await until(root+".querySelector('.lb-live-badge:not([hidden])')!==null");
+    assert.match(await evaluate(root+".querySelector('.lb-live-badge').textContent"),/^(● Live (OPRA|Broker)|● Live Est\. · Delayed Chain|Market Closed · Last Close|Delayed)$/);
+    assert.equal(await evaluate(root+".querySelectorAll('tbody tr').length"),rowsBefore);
+    assert.equal(await evaluate("Math.max(0,document.documentElement.scrollWidth-document.documentElement.clientWidth)"),0,'no sideways scroll with the live badge');
     await renderCheck(step);
     assert.ok(await evaluate(root+".querySelector('.lb-table').scrollWidth<="+root+".querySelector('.lb-table').clientWidth"));
     assert.ok(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));

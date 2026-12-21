@@ -26,6 +26,9 @@ import {DatabaseUnavailable,databaseConnectionString,tenant} from '../src/db.ts'
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
 import {settleFinishedWeeks} from '../src/services/leaderboardSettlement.ts';
+import {LIVE_ROW_LIMIT,repriceRows} from '../src/services/leaderboardLive.ts';
+import {marketDataRouter} from '../src/services/marketDataRouter.ts';
+import {marketState} from '../src/services/marketCalendar.ts';
 import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
 import {accountNameLimiter,quoteLimit,quotePaths,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {hash,ValidationError} from '../src/security.ts';
@@ -166,6 +169,17 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
      ? 'public, max-age=0, s-maxage=300, stale-while-revalidate=600'
      : 'public, max-age=0, s-maxage=30, stale-while-revalidate=120');
    return send(200,route==='leaderboard'?page:page.availableWeeks);
+  }
+  if (route==='leaderboard/live-quotes') {
+   // Same query as the visible page, so the ticks match its rows. Read-only: nothing here writes a snapshot.
+   rateLimitStore=await publicTapeLimit(req.headers,boardReadLimit);
+   const page=await leaderboardPage(url.searchParams), s=page.snapshot, now=Date.now();
+   const current=!!s && s.snapshot_mode!=='settled' && page.availableWeeks.some((w:{current?:boolean;week_start:string})=>w.current && w.week_start===s.week_start);
+   if(!current) return send(404,{error:'Live ticks cover only This Week'});
+   const rows=page.rows.slice(0,LIVE_ROW_LIMIT);
+   const spots=marketState(now)==='open' ? await marketDataRouter.getLiveSpotQuotes(rows.map((r:{ticker:string})=>r.ticker)) : new Map();
+   res.setHeader('Cache-Control','no-store');
+   return send(200,repriceRows(s,page.marketContext,rows,spots,now));
   }
   const boardJob = route==='leaderboard/refresh' || route==='leaderboard/settle';
   if (boardJob) {

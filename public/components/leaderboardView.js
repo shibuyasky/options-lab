@@ -92,7 +92,8 @@ function openDetail(r,account,chartOnly,stage){
     const negotiator=priceNegotiator({...trade,avgCostBasis:basis},{price:r.bid,onPrice:update});
     update(negotiator.price);
     const footer=node('footer',undefined,'ticket-footer');
-    const message=node('p',stage?'Snapshot quote · Verify current Paper quote before staging':paper?'Snapshot quote · Archive review only':'Snapshot quote · Live review only','ticket-info');
+    const quoteName=r.isEstimated?'Live Est. · stock live, option estimated from the snapshot chain':r.pricingSource==='live'?'Live quote':'Snapshot quote';
+    const message=node('p',quoteName+(stage?' · Verify current Paper quote before staging':paper?' · Archive review only':' · Live review only'),'ticket-info');
     message.setAttribute('role','status');
     dialog.append(ticket.header,ticket.obligation,message,node('small',r.source+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)));
     if(!put && basis!=null) dialog.append(node('small','Eligible Paper basis '+money(basis)));
@@ -124,25 +125,51 @@ function openDetail(r,account,chartOnly,stage){
   void chart?.load(r.ticker);
 }
 
+function cell(key,r){
+  const value=r[key];
+  let text=value, cls='';
+  if(value==null){text='—';cls='muted';}
+  else if(['stock_price','strike','mark_price'].includes(key)) text=money(value);
+  else if(key==='day_change_pct'){text=signed(value);cls=tone(value);}
+  else if(key.endsWith('_pct')) text=pct(value);
+  else if(key==='expiration_date') text=shortDate(value);
+  else if(key==='dte'||key==='days_to_er') text=Math.round(value)+'d';
+  else if(key==='delta') text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
+  else if(key==='open_interest') text=value.toLocaleString('en-US');
+  if(key==='wheel_score') cls='score '+(value>=80?'up':value>=65?'cool':'muted');
+  if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
+  return [text,cls];
+}
+export const contractKey=r=>[r.ticker,r.strategy,r.strike,r.expiration_date].join('|');
+// Live ticks rewrite numbers in place, so the table never re-renders, scrolls or loses focus.
+function applyTick(tr,r,update){
+  const before={...r};
+  Object.assign(r,update);
+  for(const el of tr.querySelectorAll('[data-field]')){
+    const key=el.dataset.field;
+    if(!(key in update) || key==='ticker') continue;
+    const [text,cls]=cell(key,r);
+    if(el.textContent===text) continue;
+    el.textContent=text;
+    el.className=cls;
+    // data-value stays the snapshot sort key: rows keep their ranked order (no jumps); data-live is the ticked value.
+    el.dataset.live=r[key]??'';
+    const dir=Math.sign((r[key]??0)-(before[key]??0));
+    if(dir){el.classList.add(dir>0?'tick-up':'tick-down');setTimeout(()=>el.classList.remove('tick-up','tick-down'),900);}
+  }
+  const mark=tr.querySelector('[data-field=mark_price]');
+  if(mark) mark.title=(r.isEstimated?'Live Est. · ':'')+'Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
+}
 function row(r,account,stage){
   const tr=node('tr');
   tr.dataset.rank=r.rank_index;
+  tr.dataset.key=contractKey(r);
   const review=()=>openDetail(r,account?.(),false,stage);
   for(const group of columns){
     const td=node('td');
     for(const key of group){
       const value=r[key];
-      let text=value, cls='';
-      if(value==null){text='—';cls='muted';}
-      else if(['stock_price','strike','mark_price'].includes(key)) text=money(value);
-      else if(key==='day_change_pct'){text=signed(value);cls=tone(value);}
-      else if(key.endsWith('_pct')) text=pct(value);
-      else if(key==='expiration_date') text=shortDate(value);
-      else if(key==='dte'||key==='days_to_er') text=value+'d';
-      else if(key==='delta') text=(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+value.toFixed(2);
-      else if(key==='open_interest') text=value.toLocaleString('en-US');
-      if(key==='wheel_score') cls='score '+(value>=80?'up':value>=65?'cool':'muted');
-      if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
+      const [text,cls]=cell(key,r);
       const el=key==='ticker'?button(text,review,'symbol'):node('span',text,cls);
       el.dataset.field=key;
       el.dataset.value=value??'';
@@ -254,7 +281,9 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   tabs.setAttribute('role','group');
   tabs.setAttribute('aria-label','Leaderboard week');
   const note=node('small'),scorecard=box('lb-scorecard');
-  const pulse=box('lb-pulse'),stamp=box('lb-line muted');
+  const pulse=box('lb-pulse'),stamp=box('lb-line muted'),liveBadge=node('span','','lb-tag lb-live-badge');
+  liveBadge.hidden=true;
+  let tickTimer=0,tickController=null,tickRows=new Map();
   const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),node('span','Weekly Archive','lb-tag')),
     strategy,weeks,pulse,stamp,note);
   const inputs={};
@@ -392,7 +421,13 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     caption.textContent=(s?.universe_count??0)+' symbols · '+p.totalItems+(settled && value('winnersOnly')!=='false'?' winners':' contracts');
     const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
     const prepare=current && s.status!=='sample' ? stage : null;
-    body.replaceChildren(...rows.map(r=>settled?outcomeRow(r,account,scan):row(r,account ?? liveAccount,prepare)));
+    // Copies: live ticks change these rows, never the cached snapshot page.
+    const shown=rows.map(r=>({...r}));
+    body.replaceChildren(...shown.map(r=>settled?outcomeRow(r,account,scan):row(r,account ?? liveAccount,prepare)));
+    tickRows=current && !settled ? new Map(shown.map((r,i)=>[contractKey(r),[body.rows[i],r]])) : new Map();
+    stopTicks();
+    if(tickRows.size) tickTimer=setTimeout(tick,1000);
+    else liveBadge.hidden=true;
     status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
     if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
     const {page,pageSize,totalPages,totalItems}=p;
@@ -423,7 +458,50 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     root.dataset.strategy=s?.strategy??'';
     displayed=new URLSearchParams(params);
   }
+  function stopTicks(){clearTimeout(tickTimer);tickController?.abort();tickController=null;}
+  function badge(data){
+    const time=new Date(data.chainCapturedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
+    const [text,cls,title]=data.marketSession!=='open'?['Market Closed · Last Close','',' Live ticks resume at the next open.']:
+      data.pricingMode==='live'?['● Live '+(data.chainProvider==='Alpaca'?'OPRA':'Broker'),'up','Real-time option quotes.']:
+      data.pricingMode==='live_estimated'?['● Live Est. · Delayed Chain','cool','Live stock price via '+data.spotProvider+' + Delta/Gamma mark estimate anchored to '+time+' ET chain. Snaps automatically to real quotes on chain sync or live feed.']:
+      ['Delayed','','No live stock price available right now.'];
+    liveBadge.textContent=text;
+    liveBadge.className='lb-tag lb-live-badge '+cls;
+    liveBadge.title=title;
+    liveBadge.hidden=false;
+    if(!liveBadge.isConnected) stamp.append(liveBadge);
+  }
+  // Every 15 s while This Week is on screen, the tab is visible and the market is open. Failures keep the last numbers.
+  async function tick(){
+    stopTicks();
+    if(!visible || document.hidden || !tickRows.size) return;
+    const controller=tickController=new AbortController();
+    let next=15_000;
+    try {
+      const query=new URLSearchParams(params);
+      if(!query.has('page')) query.set('page','1');
+      if(!query.has('pageSize')) query.set('pageSize','20');
+      const response=await fetch('/api/leaderboard/live-quotes?'+query,{method:'POST',signal:controller.signal,headers:{Accept:'application/json'}});
+      if(controller!==tickController) return;
+      if(response.status===429) next=60_000;
+      else if(response.ok){
+        const data=await response.json();
+        if(controller!==tickController) return;
+        badge(data);
+        for(const [key,update] of Object.entries(data.updatesByContractKey??{})){
+          const hit=tickRows.get(key);
+          if(hit) applyTick(hit[0],hit[1],update);
+        }
+        if(data.marketSession!=='open') next=300_000; // closed: a slow check so ticks resume at the open
+      } else return;
+    } catch(error) {
+      if(error?.name==='AbortError') return;
+    }
+    if(controller===tickController) tickTimer=setTimeout(tick,next);
+  }
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) stopTicks(); else if(tickRows.size && visible) void tick(); });
   async function load(debounce=false){
+    stopTicks();
     const request=requests.start();
     const query=new URLSearchParams(params);
     // Keep the interactive table paged by 20. The public archive API defaults to 50.
@@ -481,6 +559,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     if(root.hidden || container?.hidden){
       if(params) root.ownerDocument.querySelector('.lb-detail[open][data-owner="'+(account?'paper':'live')+'"]')?.close();
       visible=false;
+      stopTicks();
       requests.cancel();
       root.setAttribute('aria-busy','false');
       if(params && !account && !container?.hidden && location.hash.split('?')[0]===hash) history.replaceState(null,'',location.pathname+location.search);

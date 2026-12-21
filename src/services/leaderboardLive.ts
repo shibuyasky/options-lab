@@ -1,0 +1,53 @@
+import {DAY_MS, marketDate} from '../market-date.ts';
+import {chainDte, marketState} from './marketCalendar.ts';
+import {evaluateContract} from './leaderboardEngine.ts';
+import type {Row} from './leaderboardEngine.ts';
+import type {Snapshot} from './leaderboardStore.ts';
+import {estimateMark} from './liveOptionEstimator.ts';
+import type {SpotQuote} from './marketDataRouter.ts';
+import type {FeedContract} from './marketDataFeeds.ts';
+
+// Live ticks for This Week's picks. Read-only: it returns display updates and never writes a snapshot,
+// so estimated marks can never reach entry_mark, exit_mark or settlement.
+
+export const LIVE_ROW_LIMIT = 25;
+export const contractKey = (r: Pick<Row, 'ticker' | 'strategy' | 'strike' | 'expiration_date'>) => [r.ticker, r.strategy, r.strike, r.expiration_date].join('|');
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketContext: unknown, rows: readonly Row[], spots: Map<string, SpotQuote>, now: number) {
+  const session = marketState(now), anchorAt = Date.parse(snapshot.refreshed_at);
+  const ageMinutes = Math.round((now - anchorAt) / 60_000);
+  const base = {syncedAt: new Date(now).toISOString(), marketSession: session, marketContext,
+    chainCapturedAt: snapshot.refreshed_at, isStale: session === 'open' && ageMinutes > 20};
+  // Off-hours the last close stands; polling pauses on the page.
+  if (session !== 'open') return {...base, pricingMode: 'delayed' as const, spotProvider: null, chainProvider: null, updatesByContractKey: {}};
+  const updates: Record<string, Record<string, unknown>> = {};
+  const providers = new Set<string>(), chains = new Set<string>();
+  let estimated = false;
+  for (const r of rows.slice(0, LIVE_ROW_LIMIT)) {
+    const spot = spots.get(r.ticker), kind = r.strategy === 'csp' ? 'PUT' as const : 'CALL' as const;
+    const yearsNow = chainDte(r.expiration_date, now) / 365, yearsAtAnchor = chainDte(r.expiration_date, anchorAt) / 365;
+    if (!spot || !finite(r.bid) || !finite(r.ask) || !(yearsNow > 0) || !(yearsAtAnchor > 0)) continue;
+    // Only a chain captured in the last two minutes from a real-time feed counts as live.
+    const isRealtime = (r.source === 'Tradier' || r.source === 'Alpaca') && now - anchorAt <= 120_000;
+    const iv = finite(r.iv_pct) && r.iv_pct > 0 ? r.iv_pct / 100 : null;
+    const est = estimateMark({kind, strike: r.strike, bid: r.bid, ask: r.ask, iv, delta: r.delta_source === 'broker' ? r.delta : null},
+      {isRealtime, anchorSpotPrice: r.stock_price, yearsAtAnchor, yearsNow}, spot.price);
+    if (!est) continue;
+    providers.add(spot.provider);
+    chains.add(r.source);
+    estimated ||= est.isEstimated;
+    const previousClose = finite(r.day_change_pct) ? r.stock_price / (1 + r.day_change_pct / 100) : null;
+    const er = r.days_to_er == null ? null : marketDate(Date.parse(marketDate(anchorAt)) + r.days_to_er * DAY_MS);
+    const contract = {symbol: '', kind, strike: r.strike, expiration: r.expiration_date, bid: est.bid, ask: est.ask, multiplier: 100, quoteAt: null,
+      last: null, iv, delta: est.delta, gamma: null, theta: null, vega: null, rho: null, volume: r.volume, openInterest: r.open_interest} as FeedContract;
+    const next = evaluateContract(r.ticker, {price: spot.price, previousClose, pctChange: null}, contract, er, now, r.source);
+    updates[contractKey(r)] = {
+      stock_price: spot.price, mark_price: est.mark, bid: est.bid, ask: est.ask, delta: est.delta,
+      ...(next ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
+        day_change_pct: next.day_change_pct, wheel_score: next.wheel_score, dte: next.dte} : {otm_pct: (kind === 'PUT' ? spot.price - r.strike : r.strike - spot.price) / spot.price * 100}),
+      pricingSource: est.pricingSource, isEstimated: est.isEstimated, spotProvider: spot.provider, spotAsOf: spot.asOf};
+  }
+  return {...base, pricingMode: estimated ? 'live_estimated' as const : Object.keys(updates).length ? 'live' as const : 'delayed' as const,
+    spotProvider: [...providers].join(' + ') || null, chainProvider: [...chains].join(' + ') || null, updatesByContractKey: updates};
+}
