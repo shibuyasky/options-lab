@@ -9,7 +9,7 @@ tags: [options-lab, changelog]
 ## 2026-12-21 · Claude · Preview: Auth0 alone opens Live; alias renamed
 - On Preview (`VERCEL_ENV=preview`) the Auth0 sign-in opens Live, alerts and the full quote feed without an owner app account; the page hides app-account buttons there (`data-auth0`). Production unchanged; leaderboard jobs stay owner/admin.
 - Preview alias renamed to `https://optionslab-preview.vercel.app` (Preview `APP_ORIGIN` and Auth0 callback, logout and web-origin lists updated; phase2 alias removed). 481 tests, both audits passed; Kevin signed in with Auth0 on Preview.
-- Open: Paper save across devices and the admin user list still need an app account; the old phase2 entries remain in Auth0.
+- Open: Paper save across devices and the admin user list still need an app account. Auth0 Preview Web now allows only the optionslab-preview origin (phase2 entries removed 2026-12-21).
 ## 2026-12-20 · Claude · Paper layout, nav and Payoff & Compare chart
 - Removed the front Trade Journal tab (`#journal`, `#paper/journal` still open it in Paper). Paper: one-row summary strip with Details, exposure cards moved to Positions & Risk, no inner scroll box (`fit()` gone), one-row journal toolbar, "All strategies". Compare chart: SVG at 1:1 px with HTML labels, 18% headroom, `yTicks` 18 px collision rule, Max tag, crosshair pill, A/B cards; `#lab-chart` text counter-scaled to 12 px and its colliding x-axis title dropped. The chart card now closes on a person's click, not pointerdown (clicks below it missed).
 - 481 tests passed, 5 skipped; both audits, `qa:full` 75 checks at five widths, 337 account checks, paper agent and UX scout passed.
