@@ -8,6 +8,7 @@
   "scripts": {
     "quotes:local": "node --experimental-strip-types scripts/robinhood-local.mjs",
     "test": "node scripts/test.mjs && npm test -w options-wheel-engine",
+    "test:db": "node scripts/test-db.mjs",
     "qa:full": "node scripts/agents/full-site-qa.mjs",
     "audit:site": "node scripts/audit-site.mjs",
     "audit:agent": "node scripts/audit-site.mjs --agent",

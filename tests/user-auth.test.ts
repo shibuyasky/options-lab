@@ -15,9 +15,9 @@ test('passwords use salted scrypt', () => {
   assert.ok(!verifyPassword('correct horse 8', first));
 });
 
-// Memory store by default. AUDIT_AUTH_DATABASE_URL runs the same flow on a disposable migrated PostgreSQL.
+// Memory store by default. AUDIT_USER_AUTH_DATABASE_URL runs the same flow on an empty migrated PostgreSQL (npm run test:db).
 test('accounts: sign-up, owner gate, member isolation and disabling', async t => {
-  const audit = URL.parse(process.env.AUDIT_AUTH_DATABASE_URL ?? '');
+  const audit = URL.parse(process.env.AUDIT_USER_AUTH_DATABASE_URL ?? '');
   if (audit) assert.ok(['127.0.0.1', 'localhost'].includes(audit.hostname) && audit.username === 'options_lab_auth', 'disposable local database only');
   const origin = 'https://options.example', code = 'owner-setup-code-for-tests';
   const env = {APP_ORIGIN: origin, OWNER_USERNAMES: ' Kevin.QA ', OWNER_EMAILS: 'boss@example.com', OWNER_SIGNUP_CODE: code, VERCEL: '',

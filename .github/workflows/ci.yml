@@ -8,6 +8,14 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: test-only
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -19,4 +27,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # The same tests with none skipped, on databases that exist only for this run.
+      - run: npm run test:db
+        env:
+          TEST_SERVER_URL: postgresql://postgres:test-only@localhost:5432/postgres
       - run: npm run build
+
