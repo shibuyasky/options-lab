@@ -1824,7 +1824,15 @@ try{
     assert.match(first.strategy,/^SELL TO OPEN · /i);
     assert.equal(first.badge,'Live quote');
     assert.match(first.liquidity,/^Liquidity: (High|Moderate|Low)$/);
+    // Leaving the ticket and opening the chain by its tab must show the same expiry and strike, not the chain's default.
+    const onTicket="document.querySelector('#lab-expirations [aria-pressed=true]')?.dataset.expiration==="+JSON.stringify(chosen.expiration)+
+      " && Number(document.querySelector('#lab-ladder .lab-ticket-row .lab-strike')?.textContent.replaceAll(',',''))==="+chosen.strike;
+    await ui.keyboard.press('Escape');
+    await evaluate("location.hash='#chain'");
+    await until(onTicket);
+    await ui.locator('#selected-contract').click({timeout:3000});
     await review.getByRole('button',{name:'Full chain',exact:true}).click({timeout:3000});
+    await until(onTicket);
     await until("document.querySelector('#lab-stack-chain').getAttribute('aria-pressed')==='true' && document.querySelectorAll('#lab-legs .lab-leg').length===1");
     const leg=await evaluate("Object.fromEntries([...document.querySelectorAll('#lab-legs [data-field]')].map(i=>[i.dataset.field,i.value]))");
     assert.deepEqual([await evaluate("document.querySelector('#lab-symbol-label').textContent"),leg.side,leg.kind,leg.expiration,Number(leg.strike),Number(leg.limit)],

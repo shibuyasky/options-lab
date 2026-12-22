@@ -49,6 +49,7 @@ a { color: var(--focus); }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, summary { cursor: pointer; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+:is(h1, h2)[tabindex="-1"]:focus { outline: none; } /* Focused by script for screen readers; not a control. */
 .skip-link { position: fixed; z-index: 30; inset: .65rem auto auto .8rem; padding: .55rem 1rem; background: var(--surface); transform: translateY(-200%); }
 .skip-link:focus { transform: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none. Claude finished Phase 4 on 2026-12-22 (`2798ee6`). Claim this line before editing.
+**Code owner:** Claude Opus 5.6 since 2026-12-22, Gemini sign-off fixes (P1 1 to 4, P2 5 to 7).
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 

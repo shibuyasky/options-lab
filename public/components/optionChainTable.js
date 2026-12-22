@@ -78,12 +78,14 @@ function metricCell(contract, name, depthMax) {
   return cell;
 }
 
-export function renderChainTable(target, chain, move, onQuote, limit = 'all') {
+/** ticket: the contract under review. Its row is marked, and kept even when it falls outside the strike window. */
+export function renderChainTable(target, chain, move, onQuote, limit = 'all', ticket = null) {
   const calls = new Map(chain.calls.map(contract => [contract.strike, contract]));
   const puts = new Map(chain.puts.map(contract => [contract.strike, contract]));
   // Only the ATM-centered window is drawn; the full chain stays loaded for legs, scoring and rolls.
   const span = strikeWindow([...calls.keys(), ...puts.keys()], chain.spot, limit);
-  const strikes = span.strikes;
+  const marked = ticket && (ticket.kind === 'CALL' ? calls : puts).has(ticket.strike) ? ticket.strike : null;
+  const strikes = marked === null || span.strikes.includes(marked) ? span.strikes : [...span.strikes, marked].sort((a, b) => a - b);
   const buttons = [];
   const depthMax = {volume: 1, openInterest: 1};
   for (const contract of [...chain.calls, ...chain.puts]) {
@@ -109,7 +111,7 @@ export function renderChainTable(target, chain, move, onQuote, limit = 'all') {
     columns.append(th);
   }
   const body = table.createTBody();
-  let spotRow;
+  let spotRow, ticketRow;
   const markers = [
     ...(move === null ? [] : [[Math.max(0, chain.spot - move), '−1 SD'], [chain.spot + move, '+1 SD']]),
     [chain.spot, 'Spot'],
@@ -135,6 +137,11 @@ export function renderChainTable(target, chain, move, onQuote, limit = 'all') {
     const strikeCell = node('th', decimal(strike), 'lab-strike');
     strikeCell.scope = 'row';
     row.append(...callCells, strikeCell, ...putCells);
+    if (strike === marked) {
+      ticketRow = row;
+      row.className = 'lab-ticket-row';
+      strikeCell.title = 'Contract under review';
+    }
   }
   for (const [price, label] of markers) marker(price, label);
   if (!strikes.length) {
@@ -149,10 +156,12 @@ export function renderChainTable(target, chain, move, onQuote, limit = 'all') {
       const selected = new Map(legs.map(leg => [contractKey(leg), leg.side]));
       for (const {control, side, key} of buttons) control.setAttribute('aria-pressed', String(selected.get(key) === side));
     },
-    center() {
-      if (!spotRow || !target.clientHeight) return;
+    /** Jump to ATM. reveal() prefers the contract under review. */
+    reveal() { this.center(ticketRow); },
+    center(row = spotRow) {
+      if (!row || !target.clientHeight) return;
       const viewport = target.getBoundingClientRect();
-      const center = spotRow.getBoundingClientRect();
+      const center = row.getBoundingClientRect();
       target.scrollTop += center.top - viewport.top - (viewport.height - center.height) / 2;
       const strike = table.querySelector('.lab-strike').getBoundingClientRect();
       target.scrollLeft += strike.left - viewport.left - (viewport.width - strike.width) / 2;

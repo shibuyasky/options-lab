@@ -56,7 +56,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   read('symbol').value = symbol;
   read('symbol-label').textContent = symbol;
   const selections = latestRequest();
-  let chain, table, analytics, context, nextId = 0, refreshError = false, requestedPreset, requestedExpiry;
+  let chain, table, analytics, context, nextId = 0, refreshError = false, requestedPreset, requestedExpiry, followed;
   const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart});
   // Live is review only: the drawer can never confirm a fill from here.
   function openReview(row) {
@@ -195,6 +195,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   }
   root.addEventListener('viewchange', () => table?.center());
   main?.addEventListener('stackchange', renderExpirations);
+  main?.addEventListener('stackchange', () => { if (opened) followTicket(); });
   horizonField.addEventListener('change', () => {
     horizon = finderHorizon(Number(horizonField.value));
     savePrefs({dtePreset: Number(horizonField.value)});
@@ -238,7 +239,9 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     ladder.hidden = !chain;
     read('center').disabled = !chain;
     const limit = preferredStrikeLimit();
-    table = chain ? renderChainTable(ladder, chain, move, toggleQuote, limit) : null;
+    const ticket = paperDesk.review.selectedContract;
+    table = chain ? renderChainTable(ladder, chain, move, toggleQuote, limit,
+      ticket?.ticker === symbol && ticket.expiration === chain.expiration ? ticket : null) : null;
     read('strike-window').replaceChildren(...(table ? [strikePills(limit, () => renderMarket()),
       node('span', windowLabel(table.span), 'lab-strike-count')] : []));
     if (!chain) ladder.replaceChildren();
@@ -248,7 +251,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       if (Math.abs(window.scrollY - keep.y) > 1) window.scrollTo({top: keep.y, behavior: 'instant'});
       if (keep.focus?.key) [...ladder.querySelectorAll('.lab-quote')].find(button =>
         button.dataset.key === keep.focus.key && button.dataset.side === keep.focus.side)?.focus({preventScroll: true});
-    } else table?.center();
+    } else table?.reveal();
     renderTray();
   }
 
@@ -293,6 +296,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       return call;
     }
     requestedExpiry = expiration;
+    const wasStarter = draft.preset !== null && draft.starter === draft.preset;
     root.dataset.loading = 'true';
     // A background refresh keeps everything on screen and only marks the source pill as updating.
     // Quotes already past the freshness limit get the normal loading state, never a quiet "Updating…".
@@ -376,10 +380,14 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       // A background refresh only clears its own earlier failure, never an unrelated message.
       if (!silent || refreshError) feedback(status);
       refreshError = false;
+      const starter = !requestedPreset || wasStarter;
       const selected = requestedPreset ?? (sampleAvailable && !draft.legs.length ? 'iron-condor' : null);
       requestedPreset = null;
       sampleAvailable = false;
-      if (selected) applyPreset(selected);
+      if (selected) {
+        applyPreset(selected);
+        if (starter) draft.starter = draft.preset;
+      }
       return call;
     } catch (error) {
       if (call.ignore(error)) {
@@ -638,15 +646,32 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       opened = true;
       drafts.set(symbol, draft);
       context ??= {controller: new AbortController(), inFlight: new Map(), spot: referenceSpot(symbol)};
-      void pickExpiration(draft.expiration, true);
+      if (!followTicket()) void pickExpiration(draft.expiration, true);
     }
-    table?.center();
+    table?.reveal();
   }
 
-  async function inspectWheel(row, side, basis) {
+  // An untouched example or auto-loaded ticket is not the user's work, so a reviewed contract may replace it. Any edit clears the preset.
+  const hasOwnStrategy = () => Boolean(draft.legs.length || draft.stock.shares) && !(draft.preset && draft.starter === draft.preset);
+
+  /** Opening the Paper chain shows the contract under review, once per ticket, so later expiry picks stay put. */
+  function followTicket() {
+    const {selectedContract: row, basis} = paperDesk.review;
+    if (mode === 'live' || main?.dataset.stack !== 'chain' || !row || row === followed || row.ticker !== symbol ||
+      !(expiryDays(row.expiration, Date.now()) > 0)) return false;
+    followed = row;
+    if (hasOwnStrategy()) {
+      selectChainSide(row.kind);
+      void pickExpiration(row.expiration).then(() => renderMarket());
+    } else void inspectWheel(row, row.kind, basis, {follow: true});
+    return true;
+  }
+
+  async function inspectWheel(row, side, basis, {follow = false} = {}) {
     if (row.ticker !== symbol) return;
+    followed = row;
     const session = context;
-    if ((draft.legs.length || draft.stock.shares) && !await confirmAction({
+    if (hasOwnStrategy() && !await confirmAction({
       title: 'Replace the current strategy?',
       description: 'Inspecting this contract loads its quoted bid into the payoff builder.',
       label: 'Load contract',
@@ -679,9 +704,12 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     draft.legs = [makeLeg(contract, 'sell', chain, ++nextId)];
     draft.stock = {shares: side === 'CALL' ? 100 : 0, basis: basis ?? chain.spot};
     draft.preset = side === 'CALL' ? 'covered-call' : 'cash-secured-put';
+    draft.starter = follow ? draft.preset : null;
     date.value = 100;
     iv.value = 0;
-    renderTray();
+    renderMarket();
+    if (mode !== 'live' && matchMedia('(max-width: 767px)').matches) return chainPanel.scrollIntoView({block:'start', behavior:'instant'});
+    if (follow) return;
     read('chart').scrollIntoView({block:'center'});
     read('chart').focus({preventScroll:true});
   }
@@ -698,6 +726,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       return;
     }
     draft.pending.clear();
+    draft.starter = null;
     draft.legs = selection.legs.map(({contract, side}) => makeLeg(contract, side, chain, ++nextId));
     draft.stock = selection.stock;
     draft.preset = key;

@@ -157,11 +157,23 @@ const tour = {
       }};
     }],
     ['Auth modal (Sign In / Create Account)', '#paper', async p => {
-      const btn = p.locator('#account-signin, #account-create').first();
-      if (!await btn.isVisible().catch(() => false)) return {ready: 'body', notes: ['No app-account buttons on this site (Auth0-only Preview or signed in)']};
+      // Sites with app accounts show Sign In; Preview signs in through Auth0 from "Return to live workspace or sign-in".
+      let btn = p.locator('#account-signin');
+      if (!await btn.isVisible().catch(() => false)) btn = p.locator('#leave-paper');
+      if (!await btn.isVisible().catch(() => false)) return {ready: 'body', fail: ['No visible sign-in button']};
+      const name = (await btn.textContent()).trim();
       await btn.click();
-      await p.locator('dialog[open]').first().waitFor({timeout: 3000}).catch(() => {});
-      return {ready: 'dialog[open]', after: async () => {
+      const opened = await p.locator('dialog[open]').first().waitFor({timeout: 8000}).then(() => true).catch(() => false);
+      if (!opened) return {ready: 'body', fail: ['"' + name + '" opened no sign-in dialog']};
+      return {ready: 'dialog[open]', notes: ['"' + name + '" opens: ' + (await p.locator('dialog[open] h2').first().textContent().catch(() => 'the sign-in form')).trim()], after: async () => {
+        const auth0 = p.locator('#live-drawer[open] #live-connect');
+        if (await auth0.isVisible().catch(() => false)) {
+          // Stop at the door: prove the button asks Auth0 for its login page without leaving the app.
+          await p.route(u => u.hostname.endsWith('.auth0.com'), r => r.abort());
+          const asked = p.waitForRequest(r => /\.auth0\.com\/authorize\?/.test(r.url()), {timeout: 8000}).then(() => true).catch(() => false);
+          await auth0.click();
+          if (!await asked) return {fail: ['The dialog\'s sign-in button did not reach the Auth0 login page']};
+        }
         await p.keyboard.press('Escape'); await p.waitForTimeout(300);
         return await p.locator('dialog[open]').count() ? {fail: ['Esc did not close the sign-in dialog']} : {};
       }};
@@ -177,11 +189,22 @@ const tour = {
       return {ready: '#wheel-strikes', [active?.trim() === '10' ? 'notes' : 'warn']: ['Mobile strike default: ' + (active?.trim() ?? 'not shown') + (active?.trim() === '10' ? '' : ' (expected 10)')]};
     }],
     ['Mobile Payoff & Compare', '#finder', async p => { await p.locator('#wheel-tab-payoff').click().catch(() => {}); await p.waitForTimeout(500); return {ready: '#option-lab'}; }],
-    ['Mobile Leaderboard', '#leaderboard', async () => ({ready: '#stack-leaderboard'})],
+    ['Mobile Leaderboard', '#leaderboard', async p => {
+      await p.locator('#stack-leaderboard tbody tr').first().waitFor({timeout: 8000}).catch(() => {});
+      await p.waitForTimeout(600);
+      const shown = await aboveDock(p, '#stack-leaderboard tbody tr', 60);
+      return {ready: '#stack-leaderboard', [shown ? 'notes' : 'fail']: [shown ? 'First contract card shows without scrolling' : 'No contract card above the tab bar']};
+    }],
     ['Mobile Review Ticket sheet', '#finder', p => reviewTicket(p, true)],
     ['Mobile Option Chain sheet', '#chain', p => chain(p, true)],
   ],
 };
+
+/** How many matching elements show at least `px` of height between the top of the screen and the fixed tab bar. */
+const aboveDock = (p, sel, px) => p.evaluate(([sel, px]) => {
+  const dock = document.querySelector('#stack-tabs').getBoundingClientRect().top;
+  return [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); return r.height && Math.min(r.bottom, dock) - Math.max(r.top, 0) >= Math.min(px, r.height); }).length;
+}, [sel, px]);
 
 async function reviewTicket(p, isMobile) {
   await p.locator('#wheel-tab-picks').click().catch(() => {});
@@ -224,6 +247,17 @@ async function reviewTicket(p, isMobile) {
 }
 
 async function chain(p, isMobile) {
+  // The ticket reviewed in an earlier step must lead to its own expiry and strike.
+  const banner = p.locator('#selected-contract'), ticket = [];
+  if (await banner.isVisible().catch(() => false)) {
+    const [, date, strike] = (await banner.textContent()).match(/(\d{4}-\d\d-\d\d) · \$([\d.,]+)/) ?? [];
+    await banner.click();
+    await p.locator('dialog[open]').getByRole('button', {name: 'Full chain', exact: true}).click();
+    const same = await p.waitForFunction(([date, strike]) => document.querySelector('#lab-expirations [aria-pressed=true]')?.dataset.expiration === date &&
+      document.querySelector('#lab-ladder .lab-ticket-row .lab-strike')?.textContent === strike, [date, strike], {timeout: 10000}).then(() => true).catch(() => false);
+    ticket.push(same, 'Full chain ' + (same ? 'opens' : 'did not open') + ' the ticket\'s ' + date + ' expiry with $' + strike + ' marked');
+    await p.waitForTimeout(400);
+  }
   await p.locator('#lab-ladder').waitFor({state: 'attached', timeout: 8000}).catch(() => {});
   const pills = await p.locator('#lab-strike-window [data-strikes]').evaluateAll(b => b.map(e => e.dataset.strikes));
   const ten = p.locator('#lab-strike-window [data-strikes="10"]');
@@ -231,10 +265,16 @@ async function chain(p, isMobile) {
   // Spot and ±1 SD marker rows are dividers, not strikes.
   const rows = await p.locator('#lab-ladder tbody tr:not(.lab-spot-row):not(.lab-boundary)').count();
   const atm = await p.locator('#lab-ladder .lab-spot-row').count();
-  const res = {ready: '#lab-ladder', notes: ['Switcher: ' + (pills.join(' | ') || 'none') + ' · ' + rows + ' rows at 10'], warn: []};
+  const res = {ready: '#lab-ladder', notes: ['Switcher: ' + (pills.join(' | ') || 'none') + ' · ' + rows + ' rows at 10'], warn: [], fail: []};
+  if (ticket.length) (ticket[0] ? res.notes : res.fail).push(ticket[1]);
+  else res.warn.push('No reviewed ticket, so Full chain was not checked');
+  if (isMobile) {
+    const seen = await aboveDock(p, '#lab-ladder tbody tr:not(.lab-spot-row):not(.lab-boundary)', 20);
+    (seen >= 3 ? res.notes : res.fail).push(seen + ' strike rows show above the tab bar');
+  }
   if (!atm) res.warn.push('No ATM divider found in the chain');
   if (isMobile && !await visibleIn(p, '#lab-side')) res.warn.push('Calls | Puts toggle not visible');
-  if (isMobile && rows > 12) res.warn.push(rows + ' rows shown, expected about 10 around ATM');
+  if (isMobile && rows > 13) res.warn.push(rows + ' rows shown, expected about 10 around ATM');
   return res;
 }
 

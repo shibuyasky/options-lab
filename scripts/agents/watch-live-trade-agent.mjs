@@ -333,7 +333,7 @@ try {
     const wrong = [[v.credit, price * 100, .05], [v.term, expectedTerm, .1], ...(dte > 0 ? [[v.pace, expectedTerm * 30 / dte, .1]] : []), [v.breakeven, base - price, .05], ...(call ? [[v['max-profit'], (reviewStrike - base + price) * 100, .05]] : [])].filter(([shown, expected, tolerance]) => !near(number(shown), expected, tolerance));
     check(label + ': credit, term return, 30-day pace, breakeven and max profit', !wrong.length, pageText(wrong.length ? wrong.map(([s, e]) => s + ' ≠ ' + e.toFixed(2)).join('; ') : '$' + now.price + ' · ' + v.credit + ' · ' + v.term + ' · ' + v.pace));
     check(label + ': gain versus the bid', gain < .5 ? v.boost === null : near(number(v.boost), gain, .05) && near(number(v.boost.split('(')[1]), 100 * gain / (bid * 100), 1), pageText(v.boost ?? 'no gain at the bid'));
-    check(label + ': marker, ticket credit and price agree', near(now.at, ask > bid ? 100 * (price - bid) / (ask - bid) : 50, 2) && near(number(await term('Credit at $' + price.toFixed(2))), price * 100, .05) && now.label.endsWith('$' + price.toFixed(2)), pageText(now.label + ' at ' + now.at.toFixed(0) + '%'));
+    check(label + ': marker and price agree', near(now.at, ask > bid ? 100 * (price - bid) / (ask - bid) : 50, 2) && now.label.endsWith('$' + price.toFixed(2)), pageText(now.label + ' at ' + now.at.toFixed(0) + '%'));
     return {price, odds: now.odds};
   };
   const seen = [];

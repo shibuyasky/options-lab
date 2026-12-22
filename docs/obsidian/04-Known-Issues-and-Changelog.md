@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 · Claude · Gemini sign-off fixes
+- Fixed: the chain opened on its default expiry instead of the reviewed ticket's; phones fold balance and watchlist into one line outside Paper; the Gemini brief passed the sign-in step without opening anything. Polish: duplicate ticket figures, heading ring, sub-tab fade, narrower empty builder rail.
+- Evidence: 534 tests pass, 6 PostgreSQL skips (no database code changed); both audits, paper agent and `qa:full` 0 errors. `qa:full` first caught wrapped builder labels from a narrower rail; the rail now narrows only when nothing is staged.
+- Open: the 2026-12-21 Monday freeze needs an in-session run (from 09:45 ET); nothing was back-filled, because after-close quotes are not entry prices.
 ## 2026-12-22 · Claude (finishing Astra) · Phase 4 accuracy fixes
 - Fixed: assignment value, overlapping puts counted as rolls, scanner capacity, broker corrections, calendar DTE, partial closes, repair-call roll floor, multi-lot call floor, quote freshness, estimator limits, stale Leaderboard metrics, earnings date, saved-state scope. Claude added the unmigrated-database fallbacks, gated migration 016, and fixed the later migration that would have revoked its grants.
 - Evidence: 538 tests pass, 0 fail, 2 skipped (both pass on their own local PostgreSQL); both audits 0 errors; `qa:full` 0 errors at six widths + 475 account checks; paper agent at 1440/390/360 after its Live badge fixture was corrected (it used a ranking from another day).

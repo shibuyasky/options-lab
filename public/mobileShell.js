@@ -7,6 +7,9 @@ export function setupMobileShell(icons, addIcon) {
   const balance = byId('balance-toggle');
   balance.onclick = () => balance.setAttribute('aria-expanded', String(balance.getAttribute('aria-expanded') !== 'true'));
 
+  // Other views start with the balance and watchlist folded into one line.
+  byId('main-content').addEventListener('stackchange', () => balance.setAttribute('aria-expanded','false'));
+
   // Reuse the actual account buttons. Auth and owner checks stay with their original handlers.
   const home = new Map();
   const move = id => {

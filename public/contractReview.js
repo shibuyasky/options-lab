@@ -159,7 +159,7 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
   const dialog = node('dialog', undefined, 'contract-review');
   document.body.append(dialog);
   const selection = contractSelection();
-  let expiry;
+  let expiry, shownBasis;
   function dismiss() {
     clearTimeout(expiry);
     selection.close();
@@ -180,6 +180,7 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
     // Paper starts at the bid, which fills at once. Live starts at the suggested target, because nothing is ordered here.
     let limit = r.limit ?? (account.trades ? r.bid : targetPrice(r));
     const {basis} = reviewValues(r,account);
+    shownBasis = basis;
     const negotiator = priceNegotiator({...r,dte,contracts,avgCostBasis:basis ?? r.heldBasis},{price:limit,onPrice(price){limit=price;draw();}});
     limit = negotiator.price ?? r.bid;
     const ticket = ticketHeader({...r,dte,contracts},account,dismiss);
@@ -219,8 +220,9 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
       slider.setAttribute('aria-valuetext',output.textContent);
     };
     slider.oninput();
-    terms.replaceChildren(metrics([['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit at '+money(limit),money(credit)],
-      ['Collateral',put ? money(reserve) : shares],['Volume',r.volume ?? '—'],
+    // The price panel above already shows these three; without it (no usable quote) they appear here.
+    terms.replaceChildren(metrics([...(negotiator.ok ? [] : [['Bid / Ask',money(r.bid)+' / '+money(r.ask)],['Credit at '+money(limit),money(credit)],
+      ['Collateral',put ? money(reserve) : shares]]),['Volume',r.volume ?? '—'],
       [put ? 'Basis if assigned' : 'Sale price incl. credit',money(r.strike+(put ? -1 : 1)*limit)],
       ...greeks(r)]));
     preview.replaceChildren(node('strong','Expiration P/L'+(put ? '' : basis ? ' · including shares' : ' · shares at spot')),output,plot.svg,slider,
@@ -283,5 +285,5 @@ export function createReview({selectTicker, inspect, openChart, eligible, fill})
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
   }
-  return {open,clear,get selectedContract(){return selection.selectedContract;}};
+  return {open,clear,get selectedContract(){return selection.selectedContract;},get basis(){return shownBasis;}};
 }
