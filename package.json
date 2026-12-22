@@ -31,19 +31,34 @@
   "dependencies": {
     "jose": "6.0.11",
     "lightweight-charts": "^5.4.0",
-    "pg": "8.16.3",
-    "snaptrade-typescript-sdk": "^13.4.22",
+    "pg": "8.23.1",
+    "snaptrade-typescript-sdk": "^13.5.6",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "22.15.30",
-    "@types/pg": "8.15.4",
-    "playwright": "1.62.1",
+    "@types/pg": "8.23.1",
+    "playwright": "1.66.1",
     "typescript": "5.8.3",
-    "vercel": "69.1.0"
+    "vercel": "69.8.0"
   },
   "workspaces": [
     "packages/wheel-engine"
   ],
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "axios": "^1.21.0",
+    "vercel": {
+      "tar": "^8.1.12",
+      "undici": "^6.29.2",
+      "path-to-regexp@4 - 6": "^6.3.0",
+      "path-to-regexp@8": "^8.4.0",
+      "ajv": "^8.18.0",
+      "semver": "^7.8.6",
+      "js-yaml": "^4.3.3",
+      "minimatch": "^11.0.22",
+      "smol-toml": "^1.9.1",
+      "@fastify/busboy": "^3.2.7"
+    }
+  }
 }
