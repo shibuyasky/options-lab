@@ -49,6 +49,7 @@ main[data-mode=live] #stack-admin {display:none}
 .admin-tools {display:flex;flex-wrap:wrap;gap:8px}
 .admin-tools input {flex:1 1 12rem;min-width:0}
 .admin-tools select {width:auto}
+@media(max-width:767px){.admin-tools input {flex-basis:100%} .admin-tools select {flex:1}}
 .owner-admin table {width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
 .owner-admin :is(th,td) {padding:8px;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .owner-admin th {color:var(--muted);font-weight:500;white-space:nowrap}
@@ -56,7 +57,16 @@ main[data-mode=live] #stack-admin {display:none}
 .admin-name small {color:var(--muted);font-size:12px}
 .admin-actions {display:flex;flex-wrap:wrap;gap:6px}
 .admin-actions button {min-height:32px;padding:4px 9px;font-size:12px;white-space:nowrap}
-.owner-admin pre {margin:0;white-space:pre-wrap;font-size:12px}
+.user-drawer {width:min(100%,46rem);padding:0}
+.user-drawer-body {display:grid;grid-template-columns:minmax(0,1fr);gap:16px;padding:16px}
+.user-drawer h2,.user-drawer h3,.user-drawer p {margin:0}
+.user-drawer h2 {font-size:18px;overflow-wrap:anywhere}
+.user-drawer h3 {display:flex;align-items:center;gap:8px;font-size:16px}
+.user-drawer section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.owner-admin .user-drawer .payoff-metrics {grid-template-columns:repeat(3,minmax(0,1fr))}
+.owner-admin .user-drawer .payoff-metrics dd {margin:0;font-size:16px}
+body dialog.user-drawer[open] {padding:0}
+@media(max-width:767px){.owner-admin .user-drawer .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 @media (max-width: 1380px) {
   .user-handle {display:none}
@@ -79,8 +89,16 @@ main[data-mode=live] #stack-admin {display:none}
   .owner-admin :is(table,tbody) {display:block}
   .owner-admin tr {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;padding:12px;margin-bottom:8px;border:1px solid var(--line);border-radius:10px}
   .owner-admin td {display:grid;gap:3px;justify-items:start;padding:0;border:0}
-  .owner-admin td:is([data-label=Name],[data-label=Email],[data-label=Actions]) {grid-column:1/-1}
+  .owner-admin td:is([data-label=Contract],[data-label=Status]) {grid-column:1/-1}
   .owner-admin td[data-label]::before {content:attr(data-label);color:var(--muted);font-size:12px}
+  /* Account cards: name, role and status share the first line. */
+  .owner-admin .admin-users tr {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px}
+  .owner-admin .admin-users td {display:flex;align-items:baseline;gap:5px}
+  .owner-admin .admin-users td[data-label=Name] {flex:1}
+  .owner-admin .admin-users td:is([data-label=Name],[data-label=Role],[data-label=Status])::before {content:none}
+  .owner-admin .admin-users td[data-label=Email] {flex-basis:100%}
+  .owner-admin .admin-users td[data-label=Actions] {flex-basis:100%}
+  .owner-admin .admin-users td[data-label=Actions]::before {content:none}
 }
 @media (max-width: 515px) {
   .account-controls button {min-height:2.2rem;padding-inline:.45rem}
@@ -89,7 +107,4 @@ main[data-mode=live] #stack-admin {display:none}
   .stack-tabs {gap:.15rem;padding-inline:.3rem}
   .stack-tabs [role=tab] {padding-inline:.1rem}
   .stack-tabs:has(#stack-tab-admin) {display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
-  .welcome:not([hidden]) {flex-wrap:wrap;margin-inline:.6rem}
-  .welcome p {flex:1 0 100%}
-  .welcome #welcome-create {flex:1}
 }

@@ -150,6 +150,8 @@
   .lb .lb-footer button {padding:5px 7px}
 }
 #stack-leaderboard {padding-block:12px 24px}
+.lb [hidden] {display:none!important}
+.lb-sync button[aria-pressed=true] {color:var(--mint);border-color:var(--accent)}
 .lb .lb-tag.cool {background:#0f3340;color:#7ee0f5}
 .lb td span[data-field] {font-variant-numeric:tabular-nums}
 .lb .tick-up {color:var(--mint);transition:color .9s}

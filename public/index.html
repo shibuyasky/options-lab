@@ -66,7 +66,7 @@
     </div>
     <div class="account-ribbon">
       <div class="account-mode"><span class="eyebrow" id="account-mode">Demo / Practice Balance</span><span id="account-age">Simulated · USD</span><button type="button" id="strip-connect" class="button-primary" data-connect-broker hidden>Connect Broker</button></div>
-      <button type="button" id="balance-toggle" class="phone-only" aria-label="Balance details" aria-expanded="false" aria-controls="balance-summary">⌄</button>
+      <button type="button" id="balance-toggle" class="phone-only" aria-label="Balance details" aria-expanded="false" aria-controls="balance-summary"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
       <dl id="balance-summary" class="account-summary" aria-label="USD account summary" tabindex="0">
         <div><dt id="net-label">Net liquidity</dt><dd id="account-net">—</dd></div>
         <div data-account-live data-account-only hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
@@ -100,7 +100,7 @@
       <button type="button" role="tab" id="stack-tab-leaderboard" data-stack="leaderboard" aria-controls="stack-leaderboard" aria-selected="false" tabindex="-1">Leaderboard</button>
     </div>
     <aside id="welcome" class="welcome" aria-label="Welcome" hidden>
-      <p><strong>Welcome to Options Lab.</strong> Explore delayed market scans and the Weekly Leaderboard, or create a free account to save your paper trades &amp; watchlist.</p>
+      <p><strong>Welcome to Options Lab.</strong> <span class="wide-label">Explore delayed market scans and the Weekly Leaderboard, or create a free account to save your paper trades &amp; watchlist.</span><span class="phone-only">Save paper trades free.</span></p>
       <button type="button" id="welcome-create" class="button-primary">Create Account</button>
       <button type="button" id="welcome-close" aria-label="Dismiss welcome message">✕</button>
     </aside>
@@ -141,7 +141,7 @@
       <div class="pd-head pd-strip">
         <section id="paper-attention" tabindex="-1" aria-label="Paper management"></section>
         <div id="paper-summary"></div>
-        <progress id="paper-reserve" aria-label="Reserved collateral" max="1" value="0"></progress>
+        <progress id="paper-reserve" class="sr-only" aria-label="Reserved collateral" max="1" value="0"></progress>
         <button id="paper-reset">Reset $100k</button>
       </div>
       <nav class="pd-tabs" aria-label="Paper desk">

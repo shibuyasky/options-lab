@@ -283,9 +283,19 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const note=node('small'),scorecard=box('lb-scorecard');
   const pulse=box('lb-pulse'),stamp=box('lb-line muted'),liveBadge=node('span','','lb-tag lb-live-badge');
   liveBadge.hidden=true;
-  let tickTimer=0,tickController=null,tickRows=new Map();
-  const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),node('span','Weekly Archive','lb-tag')),
-    strategy,weeks,pulse,stamp,note);
+  let tickTimer=0,tickController=null,tickRows=new Map(),autoSync=true;
+  const archiveTag=node('span','Weekly Archive','lb-tag'),syncTime=node('small','Last sync —');
+  const auto=button('Auto-Sync',()=>{
+    autoSync=!autoSync;
+    auto.setAttribute('aria-pressed',String(autoSync));
+    if(autoSync) void tick(); else stopTicks();
+  });
+  auto.setAttribute('aria-pressed','true');
+  const syncNow=button('Sync Now',()=>void tick());
+  const syncBar=box('lb-line lb-sync muted',auto,syncNow,syncTime);
+  archiveTag.hidden=syncBar.hidden=weeks.hidden=true; // nothing to show until the first page arrives
+  const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),archiveTag),
+    strategy,weeks,pulse,stamp,syncBar,note);
   const inputs={};
   function field(key,label,type){
     const input=node('input');
@@ -357,7 +367,9 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const status=node('p');
   status.setAttribute('role','status');
   const footer=box('lb-line lb-footer');
-  root.append(tabs,box('lb-top',info,filters,criteria),scorecard,toolbar,status,box('lb-table',table),footer);
+  const tableBox=box('lb-table',table);
+  tableBox.hidden=true;
+  root.append(tabs,box('lb-top',info,filters,criteria),scorecard,toolbar,status,tableBox,footer);
 
   function sync(){
     for(const [k,input] of Object.entries(inputs)){
@@ -425,8 +437,11 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     const shown=rows.map(r=>({...r}));
     body.replaceChildren(...shown.map(r=>settled?outcomeRow(r,account,scan):row(r,account ?? liveAccount,prepare)));
     tickRows=current && !settled ? new Map(shown.map((r,i)=>[contractKey(r),[body.rows[i],r]])) : new Map();
+    syncBar.hidden=!current || settled;
+    archiveTag.hidden=current && !settled;
+    weeks.hidden=tableBox.hidden=false;
     stopTicks();
-    if(tickRows.size) tickTimer=setTimeout(tick,1000);
+    if(tickRows.size && autoSync) tickTimer=setTimeout(tick,1000);
     else liveBadge.hidden=true;
     status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
     if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
@@ -458,7 +473,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     root.dataset.strategy=s?.strategy??'';
     displayed=new URLSearchParams(params);
   }
-  function stopTicks(){clearTimeout(tickTimer);tickController?.abort();tickController=null;}
+  function stopTicks(){clearTimeout(tickTimer);tickController?.abort();tickController=null;syncNow.disabled=false;}
   function badge(data){
     const time=new Date(data.chainCapturedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
     const [text,cls,title]=data.marketSession!=='open'?['Market Closed · Last Close','',' Live ticks resume at the next open.']:
@@ -476,6 +491,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     stopTicks();
     if(!visible || document.hidden || !tickRows.size) return;
     const controller=tickController=new AbortController();
+    syncNow.disabled=true;
     let next=15_000;
     try {
       const query=new URLSearchParams(params);
@@ -488,6 +504,8 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
         const data=await response.json();
         if(controller!==tickController) return;
         badge(data);
+        const at=new Date(data.syncedAt??'');
+        syncTime.textContent='Last sync '+(Number.isFinite(+at)?at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/New_York'})+' ET':'—');
         for(const [key,update] of Object.entries(data.updatesByContractKey??{})){
           const hit=tickRows.get(key);
           if(hit) applyTick(hit[0],hit[1],update);
@@ -496,10 +514,12 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       } else return;
     } catch(error) {
       if(error?.name==='AbortError') return;
+    } finally {
+      if(controller===tickController) syncNow.disabled=false;
     }
-    if(controller===tickController) tickTimer=setTimeout(tick,next);
+    if(controller===tickController && autoSync) tickTimer=setTimeout(tick,next);
   }
-  document.addEventListener('visibilitychange',()=>{ if(document.hidden) stopTicks(); else if(tickRows.size && visible) void tick(); });
+  document.addEventListener('visibilitychange',()=>{ if(document.hidden) stopTicks(); else if(tickRows.size && visible && autoSync) void tick(); });
   async function load(debounce=false){
     stopTicks();
     const request=requests.start();

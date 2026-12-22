@@ -26,7 +26,6 @@ h1,h2,h3,h4,strong,b,button {font-weight:600}
 #paper-summary dt {color:var(--muted);font-size:12px}
 #paper-summary dd {margin:4px 0 0; white-space:nowrap; font-size:14px; font-weight:500}
 #paper-summary div:nth-child(-n+4) dd {font-size:clamp(18px,2vw,30px);font-weight:600}
-#paper-reserve {display:block;width:22%;margin-left:26%;height:6px;accent-color:#5eead4}
 #paper-attention,.desk-actions {display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-block:8px}
 #paper-attention h2 {font-size:14px;color:#5eead4}
 #paper-attention.attention h2 {color:#fbbf24}
@@ -36,8 +35,6 @@ h1,h2,h3,h4,strong,b,button {font-weight:600}
   #paper-workspace,#stack-leaderboard,#terminal-home,.stack-tabs,.watch-strip {padding-inline:12px}
   #paper-summary .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))}
   #paper-summary .payoff-metrics > div {padding:10px}
-  #paper-summary .payoff-metrics > div:nth-child(3),#paper-summary .payoff-metrics > div:nth-child(4) {grid-row:3}
-  #paper-reserve {width:42%;margin-left:54%}
 }
 body small, body .wheel-sort-glyph, body .ticker-suggest .ticker-suggest-tag {font-size:12px}
 #paper-workspace dialog {background:#101c2c;color:var(--ink);border:1px solid var(--line);border-radius:14px;width:min(460px,94vw);padding:24px}

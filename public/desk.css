@@ -1,10 +1,10 @@
 #paper-workspace {gap:6px;padding-block:6px}
 #paper-workspace #paper-outcome:empty {display:none}
-#paper-workspace header p {margin:.15rem 0 0;color:var(--muted);font-size:12px}
+#paper-workspace header p {margin:5px 0 0;color:var(--muted);font-size:12px}
 #paper-saved[data-state=error] {color:var(--negative,#ff8b9a);font-weight:600}
-#paper-workspace header h1 {font-size:18px;margin:0}
+#paper-workspace header h1 {width:fit-content;font-size:18px;margin:0;outline-offset:1px}
 #paper-workspace [hidden] {display:none!important}
-#paper-workspace :is(.desk-actions,.pd-tabs,.pd-head,#paper-outcome,#paper-presets) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0}
+#paper-workspace :where(.desk-actions,.pd-tabs,.pd-head,#paper-outcome,#paper-presets) {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:4px 0}
 .pd-head {justify-content:space-between}
 #paper-attention {padding:0;flex:1;min-width:0}
 #paper-attention h2 {margin:0;padding:5px 10px;border-radius:30px;background:#133232}
@@ -40,9 +40,6 @@
  .pd-grid {grid-template-columns:minmax(0,1fr)}
  #paper-workspace .pd-tabs button {font-size:12px;padding:4px}
  #paper-workspace .pd-tabs {gap:2px}
- #paper-workspace #paper-summary .payoff-metrics>div{padding:4px 8px}
- #paper-workspace #paper-summary dd {font-size:13px}
- #paper-workspace #paper-summary div:nth-child(-n+4) dd {font-size:18px}
  #paper-attention meter,#paper-attention progress {max-width:86px}
  #paper-workspace header {gap:2px}
  #paper-workspace header button {font-size:12px}
@@ -65,22 +62,35 @@
 .pd-strip #paper-attention {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:0}
 .pd-strip #paper-attention .paper-alert {flex-basis:100%}
 .pd-strip #paper-attention meter {max-width:86px}
-.pd-strip #paper-reserve {width:80px}
 #paper-risk:empty {display:none}
 #paper-risk .payoff-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
-#paper-journal .journal-toolbar {display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-#paper-journal .journal-toolbar > * {width:auto;margin:0}
+#paper-journal .journal-toolbar {display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto}
+#paper-journal .journal-toolbar > * {flex:none;width:auto;margin:0}
+#paper-workspace #paper-journal .payoff-metrics {grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+#paper-workspace label:has(>input[type=checkbox]) {display:flex;align-items:center;gap:6px}
+#paper-workspace input[type=checkbox] {width:auto}
+#paper-stock-dialog {align-items:start}
 @media(max-width:840px){ #paper-risk .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))} }
 .pd-strip #paper-attention {flex:1 1 auto}
 /* Open alerts take their own row above the account summary. */
 .pd-strip #paper-attention.attention {flex-basis:100%}
 .pd-strip #paper-attention > :is(h2,span) {white-space:nowrap}
-@media(max-width:640px){
- #paper-workspace .pd-strip {gap:4px 10px;padding:6px 8px}
+/* One row in reading order: queue, cash, P&L, risk, Details, Reset. Open alerts keep their own row. */
+#paper-workspace .pd-strip > #paper-attention:not(.attention), #paper-workspace .pd-strip > #paper-attention:not(.attention) ~ #paper-summary {display:contents}
+#paper-workspace .pd-strip {justify-content:flex-start}
+#paper-workspace #paper-summary > .payoff-metrics {order:1}
+.pd-strip #paper-attention:not(.attention) > :is(span,meter) {order:2}
+.pd-strip #paper-attention meter {margin-left:-8px}
+.pd-strip .paper-summary-more {order:3}
+.pd-strip #paper-reset {order:4;margin-left:auto}
+.paper-summary-more[open] {order:5}
+@media(max-width:767px){
+ #paper-workspace .pd-strip {gap:4px 8px;padding:6px 10px}
  .pd-strip #paper-summary,.pd-strip #paper-attention {flex-basis:100%}
  .pd-strip #paper-attention h2 {font-size:12px;padding:3px 8px}
- .pd-strip #paper-reserve {display:none}
- .pd-strip #paper-reset {margin-left:auto}
- .paper-summary-more > summary {min-height:32px;padding:0 4px}
+ #paper-workspace #paper-summary > .payoff-metrics {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;gap:8px}
+ #paper-workspace #paper-summary > .payoff-metrics > div {flex-direction:column;gap:0}
+ .pd-strip #paper-attention:not(.attention) > :is(span,meter) {order:0}
+ .pd-strip .paper-summary-more {flex:1;min-width:64px}
+ .pd-strip #paper-attention meter {flex:1 1 24px;min-width:24px;max-width:56px;margin-left:0}
 }
-.paper-summary-more .payoff-metrics > div {grid-row:auto!important}

@@ -1,5 +1,5 @@
 import {strategyChip} from './strategyHeader.js';
-import {money, node} from '../ui.js';
+import {dateLabel, money, node} from '../ui.js';
 import {limitMetrics} from './spreadNegotiator.js';
 
 export function payoffAt(row, price, basis) {
@@ -53,7 +53,8 @@ export function contractCompare(rows, basis, selection) {
   const inputs = node('div',undefined,'compare-pickers'), cards = node('div',undefined,'compare-cards');
   const series = rows.slice(0,2).map((_,index)=>{
     const label = node('label',index ? 'B' : 'A'), select = node('select');
-    for (const row of rows) select.add(new Option(row.expiration+' · '+money(row.strike)+' '+row.kind,row.expiration+'/'+row.strike));
+    // Short enough to read in a half-width picker on a 360 px phone.
+    for (const row of rows) select.add(new Option(dateLabel(row.expiration).replace(/, \d{4}$/,'')+' · '+money(row.strike).replace(/\.00$/,'')+' '+(row.kind==='PUT'?'Put':'Call'),row.expiration+'/'+row.strike));
     select.value = selection[index] ?? '';
     if (select.selectedIndex < 0) select.selectedIndex = index;
     label.append(select);

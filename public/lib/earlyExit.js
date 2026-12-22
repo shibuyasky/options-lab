@@ -43,7 +43,7 @@ export function earlyExit(trade, {profitTakeTargetPct = 50, shockWindowDays = 7}
     out.rules.push('60%+ at ' + out.velocityRatio.toFixed(1) + '× pace');
   }
   if (!out.signal) return out;
-  const roll = p >= 35 && p < 70 && remainingDte >= 10 && remainingPace30d < out.entryPace30d * .5;
+  const roll = p >= 35 && p < 70 && remainingDte >= 10 && tidy(remainingPace30d) < tidy(out.entryPace30d * .5);
   const close = p >= 70 || buyback <= .15 || buyback / riskBasis < .0025;
   out.recommendation = close || !roll ? 'CLOSE' : 'ROLL_OR_CLOSE';
   const when = held < 1 ? 'under a day' : held === 1 ? '1 day' : held + ' days';

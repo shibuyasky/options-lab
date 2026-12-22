@@ -210,11 +210,11 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     void pickExpiration(null, false, {resize:true});
   });
 
-  // "OSCR · Oscar Health Inc." once the symbol directory (or a search answer) knows the name.
+  // The company name appears once the symbol directory (or a search answer) knows it. CSS spaces it: a "·" would lead a wrapped line.
   function showCompany() {
     const shown = symbol, name = symbolName(shown);
-    read('company').textContent = name ? '· ' + name : '';
-    if (!name) void loadDirectory().then(() => { if (symbol === shown && symbolName(shown)) read('company').textContent = '· ' + symbolName(shown); });
+    read('company').textContent = name;
+    if (!name) void loadDirectory().then(() => { if (symbol === shown && symbolName(shown)) read('company').textContent = symbolName(shown); });
   }
 
   // silent: a background refresh. Keep the ladder where the user scrolled it and never re-center.

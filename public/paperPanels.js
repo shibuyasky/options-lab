@@ -35,6 +35,12 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     el('impact').replaceChildren();
     el('chart').disabled=el('buy').disabled=true;
   }
+  // Phones scroll the desk tabs sideways. The observer covers a bar that was still hidden when the page was chosen.
+  function showTab(){
+    const bar=document.querySelector('.pd-tabs'),on=bar?.querySelector('[aria-pressed=true]');
+    if(on?.offsetWidth) bar.scrollLeft+=on.getBoundingClientRect().left-bar.getBoundingClientRect().left-(bar.clientWidth-on.offsetWidth)/2;
+  }
+  if(globalThis.ResizeObserver) new ResizeObserver(showTab).observe(document.querySelector('.pd-tabs'));
   function go(key,write=true){
     key=key.split('?')[0];
     if(!tabs.some(t=>t.dataset.paper===key)) key='positions';
@@ -42,6 +48,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     page=key;
     for(const t of tabs) t.setAttribute('aria-pressed',String(t.dataset.paper===key));
     for(const section of pages) section.hidden=section.dataset.desk!==key;
+    showTab();
     if(write && location.hash.split('?')[0]!=='#paper/'+key) history.replaceState(null,'','#paper/'+key);
     sessionStorage.setItem('paper-page',key);
     // The page scrolls as a whole now; bring the desk tabs back into view if a switch happens below them.
