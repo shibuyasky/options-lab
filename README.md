@@ -1,22 +1,66 @@
 # Options Lab
 
-Options Lab is an options research and paper trade review workspace. It combines
-read-only SnapTrade portfolios with strategy screening, payoff modeling, a Wheel
-ledger, alerts, a trade journal, and historical backtests. The standalone manual
-research interface is at `/research/`.
+[Try the Paper preview](https://optionslab-preview.vercel.app/#paper) · [Public app](https://options-lab-one.vercel.app) · [Wheel engine](packages/wheel-engine) · [Contributing](CONTRIBUTING.md)
 
-## Setup and verification
+[![CI](https://github.com/shibuyasky/options-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/shibuyasky/options-lab/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/shibuyasky/options-lab/badge)](https://scorecard.dev/viewer/?uri=github.com/shibuyasky/options-lab)
 
-Use Node.js 22 and install the locked dependencies with `npm ci`. Provision the
-two Neon login roles described in the deployment guide, then export the direct
-database owner URL as `DATABASE_URL` in your shell and run the migration.
+Options Lab connects an options screen to the question that follows a trade. If a cash-secured put assigns, how much capital is tied up, which shares can cover a call and where does the whole cycle break even? Use the journal, payoff charts and replayable ledger to follow that history through rolls and assignment.
+
+Paper simulates fills. Broker connections provide read-only data and **live order execution is disabled**. Signed-out practice starts with simulated cash and no holdings. Reloading clears that session. Manual research lives at `/research/`. The badges above depend on successful GitHub workflow runs on the default branch.
+
+## Five-minute local quickstart
+
+Use a current Node.js 22.x release and npm. From a new checkout, copy the [example configuration](.env.example) only if you have no local file. Leave provider credentials blank.
 
 ```sh
-npm run db:migrate
+git clone https://github.com/shibuyasky/options-lab.git
+cd options-lab
+node -e "const fs=require('node:fs');if(!fs.existsSync('.env.local'))fs.copyFileSync('.env.example','.env.local',fs.constants.COPYFILE_EXCL)"
+npm ci
+npm test -w options-wheel-engine
+```
+
+The standalone suite builds the package and replays synthetic contracts without accounts or keys. For a local browser walkthrough with Chromium installed, run `npm run agent:paper-trade -- --local`. Install the browser once with `npx playwright install chromium` if needed. The [hosted preview](https://optionslab-preview.vercel.app/#paper) is also available without local infrastructure.
+
+## How it fits together
+
+| Layer | Responsibility |
+| --- | --- |
+| `public/` | Browser ES modules for research, the Paper desk, local lot reservations and simulated settlement |
+| `api/[...route].ts` and `src/services/` | Route validation, authentication, rate limits, market data, broker normalization and persistence |
+| [Wheel engine](packages/wheel-engine/README.md) | Pure replay of normalized fills, market dates, payoff and modeled marks |
+| `database/` | Postgres schema, tenant isolation and role checks |
+
+## Accounting guarantees
+
+- Supply one account per replay. Ticker and currency separate cycles. A corrected fill replaces the previous record under the same ID. Only an explicit void cancels a fill.
+- Each open put reserves strike × multiplier × contracts. Only explicitly linked, matched same-session roll legs share that reserve. Unmatched quantities keep their exposure.
+- Assigned shares enter at strike. The imported ledger uses weighted average cost for partial call-aways. The Paper desk reserves eligible lots FIFO and requires full coverage.
+- Premium is a signed total after fees. Whole-cycle break-even per remaining share is `(remaining stock cost − net premium − realized stock gain) / remaining shares`. Released principal is separate from profit.
+- Rank on integer New York dates. Never annualize 0 DTE. Use the actual close for pricing. Modeled marks never stand in for executed trades.
+
+## Verification
+
+```sh
 npm run typecheck
 npm test
 npm run build
 ```
+
+These commands include the workspace. Database integration tests can skip without disposable test databases. See [contributor checks](CONTRIBUTING.md) for browser QA.
+
+## Roadmap
+
+6.3 focuses on transparent paper accounting, review and weekly research history. The 6.4 plan adds ranked Paper competition and a public performance leaderboard. The existing research rankings track strategies separately.
+
+## Contributing
+
+Browse [good first issues](https://github.com/shibuyasky/options-lab/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22) or the [starter drafts](docs/GOOD-FIRST-ISSUES.md). Follow the [contribution guide](CONTRIBUTING.md) and [code of conduct](CODE_OF_CONDUCT.md). Report vulnerabilities [privately](SECURITY.md). Distributed under the [MIT license](LICENSE).
+
+## Optional backend setup
+
+For authenticated workflows, provision disposable Neon login roles as described in the deployment guide, set the direct owner URL as `DATABASE_URL` in your shell and run `npm run db:migrate` against the development database only.
 
 `db:migrate` applies [the consolidated schema](database/migrate_all.sql) to a
 fresh database or an existing Options Lab schema. It can be rerun and includes
@@ -32,7 +76,7 @@ and broker flows.
 
 Run `database/verify.sql` against a disposable database to exercise role and cross-tenant boundaries.
 
-`GET /api/auth/session` returns a 200 bootstrap with the session identity, workspace mode, and available capabilities. Launch the paper workspace from the home page to explore five sample holdings, inspect Wheel history, and simulate covered calls in the browser. Each launch resets the sample portfolio.
+`GET /api/auth/session` returns a 200 bootstrap with the session identity, workspace mode, and available capabilities. Open Paper to practice a cash-secured put. A covered call requires eligible shares.
 
 `GET /api/health` returns 200 with `core.demo`, `core.live`, and individual database, RLS, encryption, market feed, and SnapTrade states. The market feed reports its configuration or theoretical fallback. `HEAD /api/health` returns the same status and headers. Results are reused for 10 seconds per function instance. API responses include an `X-Request-Id` for matching requests to JSON logs.
 
@@ -76,9 +120,9 @@ With an empty key, the scanner displays **Theoretical / Estimated Chain (No Live
 
 ## Wheel Cycle Tracker
 
-Sync your brokerage positions and select **Refresh Wheel ledger** to import transaction history. The ledger follows short puts through assignment and uses the resulting shares for covered calls in the same account and currency. It matches same-day buybacks and replacement sales as rolls. Use **Exclude** for cycles that belong to another strategy, such as spreads.
+Sync your brokerage positions and select **Refresh Wheel ledger** to import transaction history. The ledger follows short puts through assignment and uses the resulting shares for covered calls in the same account and currency. It matches explicitly linked same-session buybacks and replacement sales as rolls. Use **Exclude** for cycles that belong to another strategy, such as spreads.
 
-Raw cost per share is the weighted assignment strike of the shares still held. Adjusted break-even subtracts cumulative net option premium from their cost before dividing by the remaining shares. Annualized yield is net option premium divided by peak tracked capital, scaled to 365 calendar days from opening through today or the close date. Premium totals are reported by currency. The tracker flags active cycles when synced positions lack the recorded shares or contracts. Missing broker history can leave a cycle incomplete.
+Raw cost per share is the weighted assignment strike of the shares still held. Adjusted break-even subtracts cumulative net option premium and realized stock P&L from their cost before dividing by the remaining shares. Annualized yield is net option premium divided by peak tracked capital, scaled to 365 calendar days from opening through today or the close date. Premium totals are reported by currency. The tracker flags active cycles when synced positions lack the recorded shares or contracts. Missing broker history can leave a cycle incomplete.
 
 | Method | Path | Body |
 |---|---|---|

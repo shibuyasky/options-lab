@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 ? Codex ? OSS readiness (uncommitted, base c235c62)
+- Added contributor files, CI, Scorecard, ten ticket drafts and the shared wheel engine.
+- Typecheck and build passed. 547 tests passed with six database skips. Packed ESM and types verified.
+- Browser checks blocked by Playwright spawn EPERM. GitHub workflows and npm publication pending.
 ## 2026-12-22 · Claude · Phone ladder and payoff above the fold
 - On phones, picking Strike Ladder or Payoff & Compare scrolls the results to the top, and the ladder fills the screen. The Gemini brief fails if fewer than 3 strike rows or only part of the chart shows.
 - Evidence: 534 tests pass, 6 PostgreSQL skips; both audits, paper agent and `qa:full` 0 errors; Gemini brief 18/18 on Preview.

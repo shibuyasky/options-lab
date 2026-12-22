@@ -8,9 +8,11 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none. Released 2026-12-22 after the Gemini sign-off fixes.
+**Code owner:** none. Codex finished local changes on feat/oss-readiness, 2026-12-22.
 
-Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+The latest local OSS work is in [[research/latest-change-report]]. The 6.3 deployment notes below refer to the prior release.
+
+Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See the [previous sign-off](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md) for the release gate. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
@@ -65,6 +67,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-22 ? Codex ? OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-20 · Claude · LB-cc-rate resolved (Kevin): covered calls scored by the position's realized ROC. Backfill rerun (backup of 662 rows kept locally); production `options-hm8fkyec1`.
 - [x] 2026-12-20 · Codex · Rapid clicks `8900a96` · 465 tests, both audits, five widths, 337 account checks and four paper fills passed. Production browser burst had zero errors. [[research/latest-change-report]]
