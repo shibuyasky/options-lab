@@ -38,7 +38,7 @@
   "devDependencies": {
     "@types/node": "22.15.30",
     "@types/pg": "8.23.1",
-    "playwright": "1.62.1",
+    "playwright": "1.66.1",
     "typescript": "5.8.3",
     "vercel": "69.1.0"
   },
