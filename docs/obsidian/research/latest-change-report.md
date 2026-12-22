@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · branch `feat/astra-6-3-revamp`
 
-**Status:** Preview only. `options-eodinohr2` (`bb29411`) is on https://optionslab-preview.vercel.app. Production is unchanged. **Still open:** the Monday freeze for 2026-12-21 (0 rows) needs a run in market hours. The previous report is in git history at `985e76c`.
+**Status:** Preview only. `options-imxqaksyj` (`dcb5474`) is on https://optionslab-preview.vercel.app. Production is unchanged. **Still open:** the Monday freeze for 2026-12-21 (0 rows) needs a run in market hours. The previous report is in git history at `985e76c`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
@@ -16,6 +16,7 @@ tags: [options-lab, handoff]
 | Full chain from a ticket | Strategy Builder, Chain & Payoff | Same | Opens the ticket's own expiry and outlines its strike. Opening the tab by hand does the same. |
 | Balance and watchlist (phone) | Two bars on every screen | One line on Scanner, Builder and Leaderboard | Tap **Watchlist** to open both. Paper keeps the full bars. |
 | Pricing and quote sign-in (phone) | Above the option chain | Wheel Picks only | The chain starts higher. Full chain scrolls straight to the strikes. |
+| Strike Ladder and Payoff & Compare (phone) | Below the finder controls | Same tabs | Picking a tab scrolls its results to the top. The ladder fills the screen. |
 | Leaderboard method note (phone) | Always shown | Under **Filters** | The first contract shows without scrolling. |
 | Bid / Ask, Credit, Collateral | Twice in the Review Ticket | Once, in the price panel | The repeated lower figures are gone. |
 | Strategy builder rail (desktop) | Fixed width | Same | Narrower while nothing is staged. |
@@ -27,6 +28,7 @@ tags: [options-lab, handoff]
 3. Click **Paper Workspace**, then **Return to live workspace or sign-in**. A **Switch to Live Account** drawer opens; **Sign in** goes to the Auth0 login page.
 4. On a phone open **Leaders**. The first contract shows without scrolling. Tap **Watchlist** at the top to open the balance and tickers.
 5. On a phone repeat step 1. You land on the strike rows.
+6. On a phone open **Builder**, then **Strike Ladder**, then **Payoff & Compare**. The rows and the whole chart show at once.
 
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
@@ -36,7 +38,7 @@ Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - PASS `npm run agent:paper-trade -- --local`: shares, covered call, cash-secured put, winning close, spread, journal, CSV
 - PASS on rerun `npm run qa:full`: 0 errors at six widths, 475 account checks. The first run found wrapped labels in a builder rail made too narrow; fixed.
 - PASS Preview: health answers, Leaderboard sort, SPY chain with 20 strikes, owner route 401, Gemini brief 18 of 18
-- FAIL (open) `/api/health` still reports `missing_monday_freeze`
+- FAIL (open) `/api/health` still reports `missing_monday_freeze`. Preview shares its data with Production, and no Monday in-session option quotes exist to backfill from.
 - NOT TESTED: a completed Auth0 login, a real broker account, market-hours quotes, a real phone
 
 ## 4. Data Source / Sign-In Requirements

@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 · Claude · Phone ladder and payoff above the fold
+- On phones, picking Strike Ladder or Payoff & Compare scrolls the results to the top, and the ladder fills the screen. The Gemini brief fails if fewer than 3 strike rows or only part of the chart shows.
+- Evidence: 534 tests pass, 6 PostgreSQL skips; both audits, paper agent and `qa:full` 0 errors; Gemini brief 18/18 on Preview.
+- Open: `missing_monday_freeze`. Preview and Production returned the same stored ranking (same id and refresh time), so they share data and a backfill would write to Production. No Monday in-session option quotes were saved to backfill from.
 ## 2026-12-22 · Claude · Gemini sign-off fixes
 - Fixed: the chain opened on its default expiry instead of the reviewed ticket's; phones fold balance and watchlist into one line outside Paper; the Gemini brief passed the sign-in step without opening anything. Polish: duplicate ticket figures, heading ring, sub-tab fade, narrower empty builder rail.
 - Evidence: 534 tests pass, 6 PostgreSQL skips (no database code changed); both audits, paper agent and `qa:full` 0 errors. `qa:full` first caught wrapped builder labels from a narrower rail; the rail now narrows only when nothing is staged.
