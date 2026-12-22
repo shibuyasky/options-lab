@@ -170,3 +170,19 @@ test('ETF close follows the early close, excludes Curb and expires at reopen',()
   assert.equal(checkPaper({...r,ticker:'AAPL'},a,at),null);
   assert.equal(checkPaper(r,a,Date.parse('2026-11-30T14:30Z')),null);
 });
+
+test('paper journal dates sort by time in both directions, across New Year and older rows', async () => {
+  // @ts-ignore Browser module
+  const {sortPaperJournal} = await import('../public/paperDesk.js');
+  // Newest first, as the ledger stores them. Stock rows carry a display string, which would put 1/2/2027 before 12/31/2026.
+  const entries = [
+    {id: 'stock-jan', opened: '1/2/2027, 10:00:00 AM', confirmedAt: '2027-01-02T15:00:00.000Z'},
+    {id: 'option-jan', opened: '2027-01-02', confirmedAt: '2027-01-02T15:00:00.000Z'},
+    {id: 'stock-dec', opened: '12/31/2026, 3:00:00 PM', confirmedAt: '2026-12-31T20:00:00.000Z'},
+    {id: 'legacy-dec', opened: '2026-12-30'},
+    {id: 'unreadable', opened: 'unknown'}];
+  const before = structuredClone(entries), ids = (sort: string) => sortPaperJournal(entries, sort).map((t: {id: string}) => t.id);
+  assert.deepEqual(ids('date_desc'), ['stock-jan', 'option-jan', 'stock-dec', 'legacy-dec', 'unreadable']);
+  assert.deepEqual(ids('date_asc'), ['legacy-dec', 'stock-dec', 'option-jan', 'stock-jan', 'unreadable'], 'tied times keep fill order; no date sorts last');
+  assert.deepEqual(entries, before, 'the ledger order is untouched');
+});

@@ -131,13 +131,15 @@ export function ruleStatus(trade, ask, now = Date.now()) {
 }
 
 const PAPER_STRATEGY = {PUT:'Cash-secured put', CALL:'Covered call'};
+// Older fills have no confirmation time and use their trade date. Display strings are never compared.
+const openedAt = t => { const time = Date.parse(t.confirmedAt ?? t.opened); return Number.isFinite(time) ? time : null; };
 /**
  * The Live journal's six sorts for paper fills (newest first in `entries`): the key with NULLS LAST, then creation order.
  * Open trades and assignments have no realized P&L, so they sort last by profit.
  */
 export function sortPaperJournal(entries, sort = 'date_desc') {
   const pnl = t => Number.isFinite(t.settlement?.pnl) ? t.settlement.pnl : null;
-  const [key, dir] = {date_desc:[t => t.confirmedAt ?? t.opened,-1], date_asc:[t => t.opened,1], pnl_desc:[pnl,-1], pnl_asc:[pnl,1],
+  const [key, dir] = {date_desc:[openedAt,-1], date_asc:[openedAt,1], pnl_desc:[pnl,-1], pnl_asc:[pnl,1],
     ticker_asc:[t => t.ticker?.toUpperCase() ?? null,1], strategy_asc:[t => (t.strategy??PAPER_STRATEGY[t.kind])?.toLowerCase() ?? null,1]}[sort];
   const newerFirst = sort === 'date_asc' ? -1 : 1; // Index 0 is the newest fill.
   return entries.map((t,i) => ({t,i,k:key(t) ?? null})).sort((a,b) =>
@@ -351,7 +353,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     const list=sortPaperJournal(deskEntries.filter(t=>(!tickerFilter.value||t.ticker===tickerFilter.value)&&(!strategyFilter.value||t.strategy===strategyFilter.value)),journalSort.value);
     const headers=['Trade','Opened','Contract','Cash flow','Reserved','Alerts','Source','Settlement'];
     csv.onclick=()=>{
-      const lines=[headers,...list.map(t=>t.cells)].map(row=>row.map(value=>'"'+String(value instanceof Node ? value.textContent : value).replaceAll('"','""')+'"').join(','));
+      const lines=[[...headers,'Ticker','Strategy'],...list.map(t=>[...t.cells,t.ticker,t.strategy])].map(row=>row.map(value=>'"'+String(value instanceof Node ? value.textContent : value).replaceAll('"','""')+'"').join(','));
       const a=node('a');a.href=URL.createObjectURL(new Blob([lines.join('\r\n')],{type:'text/csv'}));a.download='paper-journal.csv';a.click();
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     };

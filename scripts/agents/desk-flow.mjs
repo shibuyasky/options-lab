@@ -121,15 +121,29 @@ export async function exerciseDesk(page,spots){
     await page.selectOption('#paper-journal select.journal-sort','date_desc');
     assert.match(await rows.first().innerText(),/Bull CALL spread/);
     await check('journal');
-    const download=page.waitForEvent('download');
-    await page.getByText('Export CSV',{exact:true}).click();
-    const file=await download;
-    assert.equal(file.suggestedFilename(),'paper-journal.csv');
-    assert.equal(await file.failure(),null);
-    let csv='';
-    for await(const chunk of await file.createReadStream())csv+=chunk.toString();
-    assert.equal(csv.trim().split(/\r?\n/).length,6);
-    assert.match(csv,/Bull CALL spread/);
+    // Every cell is quoted, so a date such as "12/22/2026, 3:00 PM" stays one field.
+    const exportRows=async()=>{
+      const download=page.waitForEvent('download');
+      await page.getByText('Export CSV',{exact:true}).click();
+      const file=await download;
+      assert.equal(file.suggestedFilename(),'paper-journal.csv');
+      assert.equal(await file.failure(),null);
+      let csv='';
+      for await(const chunk of await file.createReadStream())csv+=chunk.toString();
+      return csv.split('\r\n').map(line=>[...line.matchAll(/"((?:[^"]|"")*)"/g)].map(cell=>cell[1].replaceAll('""','"')));
+    };
+    const all=await exportRows();
+    assert.equal(all.length,6);
+    assert.deepEqual(all[0],['Trade','Opened','Contract','Cash flow','Reserved','Alerts','Source','Settlement','Ticker','Strategy']);
+    assert.ok(all.every(row=>row.length===10),'one field per column');
+    assert.equal(all[1].at(-1),'Bull CALL spread');
+    assert.ok(all.slice(1).every(row=>row[8]==='NVDA'),'every fill names its ticker');
+    const strategy=page.locator('#paper-journal select[aria-label="Journal strategy"]');
+    await strategy.selectOption('Sell stock');
+    const sold=await exportRows();
+    assert.deepEqual([sold.length,sold[1].at(-1)],[2,'Sell stock'],'a filtered journal exports only what it shows');
+    await strategy.selectOption('');
+    assert.deepEqual(await exportRows(),all);
     console.log('PASS desk',page.viewportSize().width,'stock, CC, CSP, both sources, winning close, spread, journal, CSV · reconciled cents');
   }finally{spots.NVDA=158.75}
 }
