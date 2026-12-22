@@ -7,7 +7,7 @@
   },
   "scripts": {
     "quotes:local": "node --experimental-strip-types scripts/robinhood-local.mjs",
-    "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test": "node scripts/test.mjs && npm test -w options-wheel-engine",
     "qa:full": "node scripts/agents/full-site-qa.mjs",
     "audit:site": "node scripts/audit-site.mjs",
     "audit:agent": "node scripts/audit-site.mjs --agent",
@@ -22,8 +22,8 @@
     "agent:watch-figr:headless": "node scripts/agents/watch-figr-cc-agent.mjs --headless",
     "agent:watch-live-trade": "node scripts/agents/watch-live-trade-agent.mjs --headed --slowmo 550 --symbol FIGR --expiry 2026-12-24 --strike 29 --type call --credit 0.45",
     "agent:watch-live-trade:headless": "node scripts/agents/watch-live-trade-agent.mjs --headless --symbol FIGR --expiry 2026-12-24 --strike 29 --type call --credit 0.45",
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs",
+    "typecheck": "tsc --noEmit && npm run typecheck -w options-wheel-engine",
+    "build": "tsc --project tsconfig.build.json && node scripts/check-public.mjs && npm run build -w options-wheel-engine",
     "dev:vercel": "vercel dev",
     "db:migrate": "node scripts/migrate.mjs",
     "migrate": "npm run db:migrate"
@@ -41,5 +41,9 @@
     "playwright": "1.62.1",
     "typescript": "5.8.3",
     "vercel": "69.1.0"
-  }
+  },
+  "workspaces": [
+    "packages/wheel-engine"
+  ],
+  "license": "MIT"
 }

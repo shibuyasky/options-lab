@@ -51,7 +51,7 @@ Paper previews and fills must cover the full quantity in FIFO order. Recheck cha
 Options Scanner and Research use `cspWorkspace.js` and keep the 5–10% "Best target match" as a research ranking (not a Wheel pick). Preserve stock, retrieval and option times in `chainContract` from `csp.js`. Rerank on expiry, including when idle. Show broker snapshot time next to account capacity.
 
 ## Ledger and capacity rules (2026-12-22)
-- **Rolls:** only legs the broker links (`combo_id`, `roll_id`, or a combo order) count as a roll and share collateral. Unlinked fills keep their session order; date-only fills count the sale before the buyback. `wheelLedger.ts` `orderDay`.
+- **Rolls:** only legs the broker links (`combo_id`, `roll_id`, or a combo order) count as a roll and share collateral. Unlinked fills keep their session order; date-only fills count the sale before the buyback. `packages/wheel-engine/src/ledger.ts` `orderDay`. Equivalent midnight UTC timestamps share the date-only rule. The public replay API rejects blank combo IDs.
 - **Corrections:** a changed fill under the same broker id, or an explicit void, rebuilds its own automatic journal rows and keeps notes. A fill missing from an import is never a void.
 - **Capacity:** scanner and ticket share `verifiedCapacity` (`tradeGuardrails.ts`). Missing cash, buying power, holdings, multiplier or a snapshot over 30 minutes old means unavailable, never zero or unlimited.
 - **DTE:** rank on whole New York calendar days (`calendarDte`), price on time to the real close (`chainDte`: early closes, 16:15 ETFs).
