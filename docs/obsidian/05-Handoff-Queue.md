@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude Opus 5.6 — 6.3 Full Revamp, started 2026-12-21. Plan: [[6.3-Revamp-Master-Plan]].
+**Code owner:** none. Claude released the 6.3 revamp lock on 2026-12-22. Another agent had uncommitted `src/`, `public/` and `database/` edits in the tree at that time: claim this line before continuing.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,13 +16,15 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-m4ft93thv` (`e83b069`), health ok 2026-12-21.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-1ztbpntry` (`9571a50`), built from a clean copy of the commit, health ok 2026-12-22. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
+- [ ] Mig-014 · Run `npm run db:migrate` with the direct owner connection. Adds last-seen times and owner Live totals; it only adds · `database/014_user_insights.sql` · **Acceptance:** Users (Owner) shows Live totals.
 - [x] Prod-strikes · 2026-12-20: `966ce46` on Production `options-t7vh1ma1s` (owner said DEPLOY; undo `options-hm8fkyec1`) and Preview `options-d01jr16l3`. Production checked in a browser at 1440 and 390. Preview browser checks need a fresh `VERCEL_OIDC_TOKEN` (`.env.local` one expired 2026-12-11).
 - [ ] WAF-rate · Add the one Hobby WAF rate-limit rule on `/api/*` keyed by IP (about 300 per 60 s) in the Vercel Firewall. Covers SEC-04/05/06 at the edge · [[research/claude-swarm/01-security-hobby-audit]] · **Acceptance:** rule visible in the Firewall log.
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal

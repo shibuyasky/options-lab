@@ -1,49 +1,68 @@
 ---
 title: latest-change-report
-updated: 2026-12-21
+updated: 2026-12-22
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# Live Market QA & Release Checklist · 2026-12-21
+# Options Lab 6.3 revamp · 2026-12-22
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · branch `feat/astra-6-3-revamp`
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[6.3-Revamp-Master-Plan]] · branch `feat/astra-6-3-revamp`
 
-**Status:** Preview only. `options-m4ft93thv` (`e83b069`) is on https://optionslab-preview.vercel.app. Production is unchanged (`options-t7vh1ma1s`).
+**Status:** Preview only. `options-1ztbpntry` (`9571a50`) is on https://optionslab-preview.vercel.app. Production is unchanged (`options-t7vh1ma1s`) and waits for Kevin's visual sign-off.
 
-**Why Production stopped:** `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` are not set in Vercel Production, so the owner's Live workspace can't open there. The Production SnapTrade variables have not been replaced since SnapTrade refused the client ID on 2026-12-20. That refusal was not retested.
-
-The previous report (hybrid live stock router) is in git history at `2805423`.
+The previous report (release checklist) is in git history at `9571a50`.
 
 ## 1. What Moved & Where to Find It
 
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Needs Attention alerts | Paper Workspace, after Available cash and Realized P&L | Paper Workspace, before them | Open alerts take a full-width row above the account figures. With no alerts it is still one line. |
-| Paper agent checks | `npm run agent:paper-trade -- --local` | Same command | Adds alert position, market-open polling, last-close fills, the roll drawer on a held Paper call and four ways to close Market Snapshot. `--width=390` runs one screen size. |
-| Radar → chain → Paper check | `npm run audit:site`, `npm run audit:mobile` | Same commands | Also locks the side, quote badge and liquidity rating. |
+| Paper account figures | Stacked blocks above every Paper page | One strip at the top of Paper Workspace | Alerts, cash, realized P&L and one risk bar in a row. **Details** holds the rest. |
+| Paper sub-tabs on phones | Wrapped over several rows | One row that scrolls sideways | Content starts higher on the screen. |
+| Leaderboard sync | Automatic only, no controls | Leaderboard, This Week | **Auto-Sync**, **Sync Now** and the last sync time. It says when nothing was priced, when a sync failed and when it is paused. |
+| Member results | Not available | Users (Owner), **Trades** button | A drawer with Paper results and trades. Live totals sit in their own section. |
+| Payoff pickers | Long names, cut off | Strategy Builder, Payoff & Compare | Short names such as "Dec 24 · $725 Put". |
+| Trade Desk ticker buttons | Old chain stayed while the new one loaded | Paper, Trade Desk, Options & Spreads | The old chain clears at once, so a picked expiry is no longer lost. |
+| Company name on phones | Cut off with "…" | Strategy Builder header | Wraps to a second line. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. Open https://optionslab-preview.vercel.app/#paper. **Needs Attention · 0** is on the left, before Available cash.
-2. Click **Market Scanner**, scan, open a put and click **Confirm paper trade**. Wait a little over 2 minutes. A **Stale quote** alert appears above Available cash.
-3. Click **Compare rolls**, then **Review paper roll**, then **Confirm paper roll**. If asked, click **Review updated quote** first. In **Trade Journal**, the old trade shows `→ P-2` and the new one shows `P-2 ← P-1`.
-4. With an open Paper covered call, open **Strategy Builder**, enter that ticker, choose covered calls and open the payoff tab. The roll section is already open on your call.
-5. Click a watchlist ticker to open Market Snapshot. Close it with **×**, the same ticker, a double-click on its heading, and **Esc**.
-6. **At market open:** sign in, open Live and click **Sync now**. Compare net value, cash and position times with your broker statement.
+1. Open https://optionslab-preview.vercel.app/#paper. One strip shows **Needs Attention · 0**, cash, realized P&L and the risk bar.
+2. Click **Trade Desk**, **Options & Spreads**, then **NVDA**. The table empties, then fills. Pick another expiry straight away: it stays selected.
+3. Click **Leaderboard**. Click **Sync Now**. With the market closed it says "No new prices · checked …". In market hours it says "Last sync …".
+4. In market hours, turn **Auto-Sync** off. The badge changes to "Paused · Prices not updating".
+5. Sort the table. The sync time returns to "Last sync —" because the rows are snapshot prices again.
+6. Click **Strategy Builder**, **Payoff & Compare**. Both pickers show short contract names.
+7. On a phone, swipe the Paper sub-tabs sideways and open a **Review** ticket. It slides up from the bottom.
+8. Signed in as the owner, open **Users (Owner)** and click **Trades** on an account. Press Esc to close. Live totals read "unavailable" until migration 014 runs.
 
 ## 3. AI Agent Trading Verification
-- PASS `npm run typecheck`, `npm run build`.
-- PASS `npm test`: 503 passed, 0 failed, 5 skipped (they need a PostgreSQL test database).
-- PASS `npm run audit:site`, `npm run audit:mobile`: 0 errors at 1440, 390 and 360.
-- PASS `npm run qa:full`: 0 errors at 1920, 1440, 1280, 1024, 390 and 360, plus 475 account checks.
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360. At each width:
-  - a put was sold and assigned, then a call was sold and called away;
-  - one put and one call were each rolled as a linked two-leg trade, then bought to close;
-  - cash, collateral, realized P&L and journal links matched to the cent.
-- The alert-position check was also run on the old layout, where it fails as it should.
-- **Not covered:** a signed-in broker account, real option quotes in market hours, and a physical phone. Browser checks use fixture prices. Every fill is simulated.
+All on the code in `9571a50`, local browser with fixture data. Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
+
+- PASS `npm run typecheck`, `npm run build`
+- PASS `npm test`: 519 pass, 0 fail, 1 skipped, with a local PostgreSQL
+- PASS `npm run audit:site`; phone audit at 390 and 360 (the two halves of `npm run audit:mobile`)
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: share buys, covered call and cash-secured put fills, atomic 2-leg roll with linked Journal rows, BTC close, roll drawer, four ways to close Market Snapshot
+- PASS `npm run agent:ux-scout`: 0 P0, 0 P1, 0 P2
+- PASS on rerun `npm run qa:full`: 0 errors at six widths and 475 account checks. The first run on this code timed out once on Sign Out at 1440, while the UX scout ran beside it. 41 targeted sign-out rounds then passed. The cause is not confirmed.
+- PASS Preview: health, Leaderboard sorted ascending, SPY chain with 20 strikes, private routes refuse signed-out visitors
+- PASS `npm run agent:gemini-brief`: 18 of 18 screens on Preview
+- NOT TESTED: a real signed-in broker account, live quotes in market hours, migration 014 on the app database, a real phone
 
 ## 4. Data Source / Sign-In Requirements
-- **Signed out:** Paper, Strategy Builder practice chains, Market Snapshot and Leaderboard. Paper trades reset on reload.
-- **Signed in:** reported option chains, last-close fills and saved Paper trades. Sign in only on `optionslab-preview.vercel.app`.
-- **Live brokerage:** needs a SnapTrade link and is read-only. The broker sync runs every 10 minutes at all hours. Live quote polling on the Leaderboard follows New York market hours: every 15 seconds when open, every 5 minutes when closed.
-- No simulated fill is a broker order.
+- **Signed out:** Paper, Scanner, Builder and Leaderboard work. Prices are delayed (Yahoo) and practice chains are simulated.
+- **Signed in:** Paper trades and the watchlist are saved. Users (Owner) needs the owner account.
+- **Live brokerage:** needs a SnapTrade connection and is read-only. A Paper fill is simulated and is never a broker order.
+
+## Live Market QA Scorecard
+
+| # | Item | Result |
+|---|---|---|
+| 1 | Vault refresh and timestamps | NEEDS MARKET-HOURS CHECK: compare the balance with the broker. Scheduler and data shape PASS with fixtures. |
+| 2 | Radar to chain to Paper | PASS |
+| 3 | Needs Attention and 2-leg roll | FIXED & PASS |
+| 4 | Portfolio Impact | PASS |
+| 5 | Roll drawer opens on a held call | PASS |
+| 6 | Phone sheet and Radar cards | PASS |
+| 7 | Market Snapshot, four ways to close | PASS |
+| 8 | Audit findings | FIXED & PASS. Lower-priority items are deferred in [[05-Handoff-Queue]]. |
+| 9 | Paper agent automation | PASS |
+| 10 | Full chain and release gate | PASS on Preview. Production waits for Kevin's sign-off. |

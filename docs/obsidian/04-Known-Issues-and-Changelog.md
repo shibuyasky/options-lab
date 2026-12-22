@@ -1,11 +1,15 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-21
+updated: 2026-12-22
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 · Claude · 6.3 revamp, Phases 2 to 5 `3169a15` `63f2f98` `9571a50`
+- Added: one Paper strip, Leaderboard Auto-Sync and Sync Now, owner Trades drawer, migration 014, five weekday Leaderboard runs. Fixed: a ticker button could drop a picked expiry; one 5xx stopped Auto-Sync; owner stats missed rolled-then-assigned losses and share sales; short or pre-open scans could freeze or block a week.
+- Evidence: 519 tests, both audits, paper agent, `qa:full` 0 errors + 475 account checks, UX scout, Gemini brief 18/18 on Preview `options-1ztbpntry`. `qa:full` timed out once on Sign Out at 1440 beside another suite; it passed alone and the cause is not confirmed.
+- Open: migration 014 on the app database, broker balance match in market hours. Deferred: a quote with no trade since Friday can freeze (Yahoo sends no quote time); a sliver of the Review label shows under the tab bar at 1440; SEC-05 with the other P2 items.
 ## 2026-12-21 · Claude · Live Market QA & release checklist `e83b069`
 - Fixed: Paper alerts rendered below the account summary; they now take their own row above it. Added checks: market-open and close polling, last-close Paper fill (QA-12), held Paper call roll drawer, four snapshot dismissals with real clicks, phone Practice badge, and side, badge and liquidity through Radar → chain → Paper.
 - Evidence: 503 tests, 0 failed, 5 PostgreSQL skips; both audits, `qa:full` 0 errors at six widths + 475 account checks, paper agent at 1440/390/360. The new order check fails on the old layout. Preview `options-m4ft93thv`; Production not deployed.

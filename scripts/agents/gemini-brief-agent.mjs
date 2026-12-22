@@ -2,15 +2,15 @@
 // three labeled contact sheets with Playwright itself, and writes dist/gemini-brief/GEMINI-BRIEF.md.
 //   node scripts/agents/gemini-brief-agent.mjs --local                 serve public/ plus the real API handler, signed out, no keys
 //   node scripts/agents/gemini-brief-agent.mjs --url <site> [--headed] [--slowmo 350]
-// Optional env: VERCEL_AUTOMATION_BYPASS_SECRET (gets a headless browser past Vercel's login on Preview),
+// Preview's login is passed with a short-lived token from the linked Vercel project, or VERCEL_AUTOMATION_BYPASS_SECRET. Optional env:
 // GEMINI_BRIEF_USER / GEMINI_BRIEF_PASS (adds signed-in tiles; never printed). Read-only: it never confirms a trade.
 import assert from 'node:assert/strict';
-import {execSync} from 'node:child_process';
+import {execSync, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {existsSync, statSync} from 'node:fs';
 import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {pathToFileURL} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
 
 const args = process.argv.slice(2);
@@ -238,10 +238,13 @@ async function chain(p, isMobile) {
   return res;
 }
 
+// Preview access goes to the reviewed site only, never to fonts or other hosts.
+const unlock = (ctx, base, access) => Object.keys(access).length && ctx.route(u => u.origin === base, r => r.continue({headers: {...r.request().headers(), ...access}}));
+
 async function run(browser, base, sheet, vp, secret) {
   const ctx = await browser.newContext({viewport: vp, locale: 'en-US', timezoneId: 'America/New_York', serviceWorkers: 'block',
-    permissions: ['clipboard-read', 'clipboard-write'], isMobile: vp === mobile, hasTouch: vp === mobile,
-    extraHTTPHeaders: secret ? {'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true'} : {}});
+    permissions: ['clipboard-read', 'clipboard-write'], isMobile: vp === mobile, hasTouch: vp === mobile});
+  await unlock(ctx, base, secret);
   const page = await ctx.newPage();
   page.setDefaultTimeout(8000);
   let cur = null;
@@ -275,7 +278,8 @@ async function run(browser, base, sheet, vp, secret) {
 
 async function signedIn(browser, base, secret) {
   // Optional: app-account views. The password goes only into the form field, never into logs or the brief.
-  const ctx = await browser.newContext({viewport: desktop, extraHTTPHeaders: secret ? {'x-vercel-protection-bypass': secret, 'x-vercel-set-bypass-cookie': 'true'} : {}});
+  const ctx = await browser.newContext({viewport: desktop});
+  await unlock(ctx, base, secret);
   const page = await ctx.newPage();
   await page.goto(base + '/#paper', {waitUntil: 'domcontentloaded'});
   const btn = page.locator('#account-signin');
@@ -364,7 +368,12 @@ function brief(target, health, sheets) {
 
 const server = local ? await serve() : null;
 const base = server?.base ?? url.replace(/\/$/, '');
-const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim();
+const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim(), token = process.env.VERCEL_OIDC_TOKEN;
+// Same access as the paper agent: a short-lived token from the linked Vercel project.
+if (!local && !bypass && !token && !args.includes('--protected') && existsSync('.vercel/project.json')) {
+  process.exit(spawnSync(process.execPath, ['node_modules/vercel/dist/vc.js', 'env', 'run', '--', process.execPath, fileURLToPath(import.meta.url), ...args, '--protected'], {stdio: 'inherit'}).status ?? 1);
+}
+const secret = local ? {} : bypass ? {'x-vercel-protection-bypass': bypass, 'x-vercel-set-bypass-cookie': 'true'} : token && base.endsWith('.vercel.app') ? {'x-vercel-trusted-oidc-idp-token': token} : {};
 await rm(out, {recursive: true, force: true});
 await mkdir(raw, {recursive: true});
 const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe',
@@ -374,8 +383,9 @@ const browser = await chromium.launch({headless: !args.includes('--headed'), slo
 const sheets = [path.join(out, '01-desktop-views.png'), path.join(out, '02-desktop-modals.png'), path.join(out, '03-mobile-tour.png')];
 let health = 'unreachable';
 try {
-  const h = await fetch(base + '/api/health', {headers: secret ? {'x-vercel-protection-bypass': secret} : {}}).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch(e => ({error: e.message}));
+  const h = await fetch(base + '/api/health', {headers: secret}).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).catch(e => ({error: e.message}));
   health = h.error ? 'unreachable (' + h.error + ')' : JSON.stringify({status: h.status ?? h.ok, leaderboardSettlement: h.leaderboardSettlement ?? 'not reported'}).slice(0, 300);
+  if (h.error) throw new Error('The app did not answer at ' + base + '. Check Preview access.'); // never photograph a login page
   await run(browser, base, 'desktop-views', desktop, secret);
   await run(browser, base, 'desktop-modals', desktop, secret);
   await run(browser, base, 'mobile-tour', mobile, secret);
