@@ -31,6 +31,13 @@ test('CSP best and closest matches are deterministic and exclude unverified quot
   assert.equal(rank({spot:45})[0].intrinsic,5);
   assert.equal(cspSymbol('Find the best CSP on AAPL for my 5–10% monthly target'),'AAPL');
 });
+test('inside the target the Wheel Score orders contracts, but never beats the target or a rejection',()=>{
+  const rows=(...changes:Record<string,unknown>[])=>rankPuts(changes.map(change=>({...quote,asOf:quote.quoteAt,retrievedAt:quote.quoteAt,...change})),{...defaults,maxDelta:.30},now,undefined,
+    (list:any[])=>list.forEach(row=>{row.v2={wheelScore:row.points};}));
+  const ranked=rows({symbol:'TIGHT',points:66,ask:2.51},{symbol:'BEST',points:82},{symbol:'MISS',points:99,bid:2.4,ask:2.45},{symbol:'ITM',points:100,spot:45});
+  assert.deepEqual(ranked.map((r:{symbol:string})=>r.symbol),['BEST','TIGHT','MISS','ITM']);
+  assert.deepEqual(ranked.map((r:{pick?:string})=>Boolean(r.pick)),[true,false,false,false]);
+});
 test('CSP capacity uses selected USD balances after short puts and respects buying power',()=>{
   const account={balances:[{currency:'USD',cash:'10000',buyingPower:'9000'}],positions:[{kind:'option',currency:'USD',quantity:'-1',strike:60,multiplier:100,putCall:'PUT'}]};
   assert.equal(capacity(account,5000),0);assert.equal(capacity({...account,positions:[]},5000),1);assert.equal(capacity(null,5000),null);

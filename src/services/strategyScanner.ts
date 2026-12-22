@@ -1,7 +1,9 @@
-import {calendarDte} from '../market-date.ts';
+import {calendarDte,marketDate} from '../market-date.ts';
+import {funds} from '../config/leaderboardUniverse.ts';
 import {validPositionRows, verifiedCapacity} from './tradeGuardrails.ts';
 import {SCANNER_MAX_DTE} from './optionChainProvider.ts';
-import type {OptionChain, UnderlyingQuote} from './optionChainProvider.ts';
+import type {OptionChain, OptionContract, UnderlyingQuote} from './optionChainProvider.ts';
+import {scoreContract} from './wheelScoreV2.ts';
 
 export interface Position {
  kind:string; ticker:string;quantity:string|null;averageCost?:string|null;
@@ -10,7 +12,7 @@ export interface Position {
 }
 export interface ScannerAccount {
  account_id:string;account:{name?:string;number?:string;dataFreshness?:{positionsAsOf:string|null;balancesAsOf:string|null}};positions:Position[];
- balances?:{currency:string|null;cash:string|null;buyingPower?:string|null}[];synced_at?:string|Date;
+ balances?:{currency:string|null;cash:string|null;buyingPower?:string|null;netValue?:string|null}[];synced_at?:string|Date;
 }
 export interface Candidate {
  symbol:string;kind:'CALL'|'PUT';strike:number;expiration:string;bid:number|null;ask:number|null;
@@ -111,22 +113,57 @@ function callCostBasis(positions:Position[]) {
  return Number.isFinite(basis)?basis:null;
 }
 
+const usdCurrency=(value:string|null|undefined)=>value?.toUpperCase()==='USD';
+const shortPutCollateral=(position:Position)=>reportedShort(position,'PUT')&&usdCurrency(position.currency)
+ ?-Number(position.quantity)*Number(position.strike)*multiplierOf(position):0;
+
+/** Account facts for the score, in dollars. Unknown stays null. Call only after verifiedCapacity accepted the account. */
+function portfolioContext(account:ScannerAccount,symbol:string,cash:number|null,strikeFloor:number|null) {
+ let tickerExposure:number|null=0;
+ for(const position of account.positions){
+  if(tickerOf(position)!==symbol||numeric(position.quantity)===0)continue;
+  const value=reportedShort(position,'PUT')?shortPutCollateral(position):numeric(position.marketValue);
+  tickerExposure=value===null||!usdCurrency(position.currency)||tickerExposure===null?null:tickerExposure+Math.abs(value);
+ }
+ return {equity:numeric(account.balances?.find(b=>usdCurrency(b.currency))?.netValue),tickerExposure,freeCash:cash,
+  openPutCollateral:account.positions.reduce((sum,p)=>sum+shortPutCollateral(p),0),
+  // Brokers sync one average cost, not purchase lots, so this floor is the average cost and not the true FIFO floor.
+  strikeFloor,coverable:true}; // Contracts without free shares never reach the score.
+}
+
+/** Implied volatility at the money and the median, for one expiration. */
+function volatilityContext(contracts:OptionContract[],spot:number) {
+ const quoted=contracts.flatMap(c=>c.impliedVolatility!==null&&c.impliedVolatility>0?[{iv:c.impliedVolatility,gap:Math.abs(c.strike-spot)}]:[]);
+ if(!quoted.length)return {median:null,atm:null};
+ const sorted=quoted.map(c=>c.iv).sort((a,b)=>a-b),middle=sorted.length>>1;
+ return {median:sorted.length%2?sorted[middle]:(sorted[middle-1]+sorted[middle])/2,
+  atm:quoted.reduce((a,b)=>b.gap<a.gap?b:a).iv};
+}
+
 export function scanPortfolio(chain:OptionChain,accounts:ScannerAccount[],template:ScannerTemplate,kind:ScannerKind,now:number) {
  const spot=chain.underlying?.price;
  const analysis=analyzePortfolio(accounts,spot===undefined?{}:{[chain.symbol]:spot},now,chain.symbol);
  const contracts=chain.contracts.filter(contract=>contract.contractSize===100&&(kind==='all'||contract.kind===kind));
+ const volatility=new Map([...new Set(contracts.map(c=>c.expiration))].map(date=>
+  [date,volatilityContext(chain.contracts.filter(c=>c.expiration===date),spot??NaN)]));
  const candidates=chain.available&&spot!==undefined?accounts.flatMap(account=>{
   const {shares,cash}=verifiedCapacity(account,chain.symbol,now);
   if(shares===null&&cash===null)return [];
   const availableCalls=Math.floor((shares??0)/100);
   const positions=account.positions.filter(position=>isUsdEquity(position)&&tickerOf(position)===chain.symbol);
   const basis=callCostBasis(positions);
+  const portfolio=portfolioContext(account,chain.symbol,cash,basis);
   return rankCandidates(contracts,spot,template,now,basis,chain.source).flatMap(contract=>{
    const maxContracts=contract.kind==='CALL'?availableCalls:Math.floor((cash??0)/Math.round(contract.strike*100));
    if(!Number.isFinite(maxContracts)||maxContracts<1)return [];
-   return [{...contract,accountId:account.account_id,account:account.account,maxContracts}];
+   const {median,atm}=volatility.get(contract.expiration)!,iv=contract.impliedVolatility;
+   const wheel=scoreContract({kind:contract.kind,strike:contract.strike,spot,dte:contract.dte,bid:contract.bid,ask:contract.ask,
+    delta:contract.greeks?.delta??null,gamma:contract.greeks?.gamma,theta:contract.greeks?.theta,iv,
+    openInterest:contract.openInterest,volume:contract.volume,chainMedianIv:median,putSkew:iv!==null&&atm!==null?iv-atm:null,
+    today:marketDate(now),earningsExempt:funds.has(chain.symbol),portfolio});
+   return [{...contract,accountId:account.account_id,account:account.account,maxContracts,wheel}];
   });
- }).sort((a,b)=>b.score-a.score||a.symbol.localeCompare(b.symbol)||a.accountId.localeCompare(b.accountId)):[];
+ }).sort((a,b)=>(template==='wheel'?b.wheel.wheelScore-a.wheel.wheelScore:0)||b.score-a.score||a.symbol.localeCompare(b.symbol)||a.accountId.localeCompare(b.accountId)):[];
  return {analysis,candidates};
 }
 

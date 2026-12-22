@@ -3,10 +3,11 @@ import {readPrefs, savePrefs} from '../builderPrefs.js';
 import {contractCompare} from './contractCompare.js';
 import {eventGuard} from '../eventGuard.js';
 import {node} from '../ui.js';
-import {builderComparison, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
+import {builderComparison, byWheelScore, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
+import {rowScoreButton} from './scoreBreakdown.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
-import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTier, scoreTone} from './wheelScore.js';
+import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTone} from './wheelScore.js';
 import {estimatedDelta, quoteBadge} from '../csp.js';
 import {pricedAt, priceNegotiator, priceNote, pricingToggle, targetPrice} from './priceNegotiator.js';
 import {qualified, renderStrikeLadder, shortDay} from './strikeLadder.js';
@@ -16,10 +17,6 @@ import {CEILING_DTE, ceilingPlan, dividendGuardrail, NEAR_ITM_PCT, rollCandidate
 
 const percent = value => Number.isFinite(value) ? value.toFixed(2) + '%' : '—';
 const fixed = (value, digits) => Number.isFinite(value) ? value.toFixed(digits) : '—';
-
-function scorePill(score) {
-  return node('span', score + '% ' + scoreTier(score), 'wheel-score-pill wheel-score-' + scoreTone(score));
-}
 
 function stat(label, value) {
   const box = node('div', undefined, 'wheel-stat-box');
@@ -63,11 +60,9 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
     label.title = row.provider + ' sends no Greeks. This delta is Black-Scholes from its implied volatility, not a broker Greek.';
     badges.append(label);
   }
-  const ring = node('span', undefined, 'quality-ring wheel-score-' + scoreTone(row.score));
-  ring.style.setProperty('--quality', row.score + '%');
-  ring.append(node('strong', row.score + '%'));
-  ring.setAttribute('aria-label', 'Wheel quality ' + row.score + '% · ' + scoreTier(row.score));
-  ring.title = ring.getAttribute('aria-label');
+  const score = row.v2.wheelScore, ring = rowScoreButton(row, {side, css: 'score-open quality-ring wheel-score-' + scoreTone(score), text: ''});
+  ring.style.setProperty('--quality', score + '%');
+  ring.append(node('strong', String(score)));
   header.append(badges, ring);
   const grid = node('div', undefined, 'wheel-best-grid');
   const quoted = {...row, kind: side, spot: row.spot ?? chain.spot}, summary = node('summary');
@@ -95,7 +90,7 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   more.dataset.panel = 'contract';
   more.append(node('summary', 'Contract details'), node('p', row.practice
     ? 'Practice model · Simulated volume, open interest and spread cannot verify market liquidity.'
-    : row.lastClose ? 'At the last close this bid scored ' + row.score + '% with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
+    : row.lastClose ? 'At the last close this bid had a strict score of ' + row.score + ' with a ' + percent(row.spread) + ' spread. Check new quotes at the open before trading.'
     : explainBest(row, side), 'wheel-rationale'));
   if (row.lowVolume) more.append(node('p', 'Low recent volume: ' + (row.volume ?? 'no') + ' contracts reported today. Check the bid before selling.', 'wheel-note'));
   more.append(node('p', row.provider + ' · ' + row.source + ' · quoted ' + (row.quoteAt ? closeTime(row.quoteAt) : 'with the chain at ' + closeTime(row.asOf)) +
@@ -490,7 +485,7 @@ const guideColumns = [
 const feedCol = col('quoteAt', 'Source',
   r => (r.feed ?? '—') + ' · ' + feedTimes(r.stockAt, r.quoteAt),
   r => Number.isFinite(Date.parse(r.quoteAt ?? '')) ? Date.parse(r.quoteAt) : null, false);
-const scoreCol = col('score', 'Score', r => scorePill(r.score), r => finiteOrNull(r.score));
+const scoreCol = col('score', 'Score', r => rowScoreButton(r, {tier: true}), r => finiteOrNull(r.v2?.wheelScore));
 // Number.isFinite first: null >= 0 is true in JS, and an unknown distance is never "inside".
 export const insideMove = r => Number.isFinite(r.sigma) && r.sigma >= 0 && r.sigma < 1;
 const moveCol = col('sigma', 'Move (1σ)', r => !Number.isFinite(r.sigma) ? '—' : r.sigma < 0 ? 'ITM' :
@@ -568,7 +563,7 @@ function rankedTable(rows, sort, onSort) {
 }
 
 const VIEW_KEY = 'options-lab.strategy-view';
-export function setupWheelTerminal(root, inspect, shortCalls = () => [], review, {onWeek, openChart} = {}) {
+export function setupWheelTerminal(root, inspect, shortCalls = () => [], review, {onWeek, openChart, account} = {}) {
   const find = id => root.querySelector('#wheel-' + id);
   const view = find('view'), compare = find('compare'), strikesPane = find('strikes'), strikeCount = find('strike-count');
   const selections = new Map();
@@ -714,6 +709,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     const panelKey = focused?.closest('details')?.dataset.panel;
     const selector = focused?.id ? '#' + CSS.escape(focused.id)
       : focused?.dataset.sort ? '[data-sort="' + CSS.escape(focused.dataset.sort) + '"]'
+      : focused?.dataset.score ? '[data-score="' + CSS.escape(focused.dataset.score) + '"]'
       : focused?.dataset.row ? '[data-row="' + CSS.escape(focused.dataset.row) + '"]'
       : panelKey && focused.matches('summary') ? '[data-panel="' + CSS.escape(panelKey) + '"] > summary'
       : ['.wheel-roll-compare > summary','.copy-plan','.review-wheel','.chart-wheel','.inspect-wheel','.wheel-scenarios input','.negotiator input[type=range]','.negotiator input[type=number]']
@@ -753,7 +749,8 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     const builder = manual || chain.dataSource === 'simulated' ? null : {maxDelta, relaxed};
     find('delta-caps').hidden = !builder;
     find('delta-rule').hidden = Boolean(builder);
-    const gate = {ivRank: search?.volatility?.ivRank ?? null, premium, horizon};
+    const gate = {ivRank: search?.volatility?.ivRank ?? null, premium, horizon,
+      scoring: {volatility: search?.volatility, ...(manual ? {} : {earnings: search?.earnings, exDividend: search?.exDividend ?? chain.exDividend}), account: account?.()}};
     if (!manual && Number.isFinite(gate.ivRank)) card.dataset.ivRank = String(gate.ivRank);
     const rated = builderComparison(chains,side,now,costBasis,gate,builder);
     // Expire a recommendation even when a background request stalls or fails.
@@ -764,7 +761,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
       }
       if (Number.isFinite(nextExpiry)) expiryTimer = setTimeout(()=>render(snapshot),Math.max(1,nextExpiry-now));
     }
-    const rows = rated.rows.sort((a,b)=>b.score-a.score || a.gap-b.gap);
+    const rows = rated.rows.sort(byWheelScore);
     const chainFor = new Map(chains.map(c => [c.expiration, c]));
     const annotated = builder ? [...rows, ...rated.strictRows] : rows;
     for (const row of annotated) {
@@ -803,7 +800,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     }
     const preview = best ?? rated.closest;
     if (!preview) card.append(whyNone(rows, label, builder));
-    const title = !preview ? 'No eligible contract' : !best ? rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Best available · scores below ' + GOOD_SCORE + '%'
+    const title = !preview ? 'No eligible contract' : !best ? rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Best available · strict gate below ' + GOOD_SCORE
       : relaxed && best.researchOnly ? 'Best available · relaxed filters' : best.researchOnly ? 'Best research match' : 'Best qualifying contract' + (closed ? ' · Last Close' : '');
     const priced = row => pricedAt({...row, kind: side, spot: row.spot ?? chain.spot}, pricing === 'bid' ? row.bid : targetPrice(row));
     // A price the user picked survives a refresh while it still sits inside the new quote.
@@ -859,7 +856,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     else if (!manual && search?.earnings && !earnings && search.earnings.status !== 'not-applicable') context.append(node('p', 'Earnings date unavailable for ' + chain.symbol + '. Check the next report date before selling.', 'wheel-note'));
     if (side === 'CALL') context.append(node('p', 'Covered-call yields use the stock price at the quote time. Verify 100 uncommitted shares per contract. ' +
       (costBasis ? 'Strikes below your '+usd(costBasis)+' basis are excluded' + (premium ? ', except repair calls at or above the '+usd(costBasis-premium)+' adjusted break-even while shares are below basis.' : '. Add net premium collected under More inputs to allow a repair call when shares are below basis.') : 'Enter your cost basis to exclude lower strikes.'), 'wheel-note'));
-    context.append(node('p', 'Delta contributes 35 points, 30-day premium yield 45, and liquidity 20. Failed quote checks cap the score at 44. Delta is a rough guide to assignment risk.' +
+    context.append(node('p', 'The strict gate decides what qualifies: delta 35 points, 30-day premium yield 45, liquidity 20. The Wheel Score on each badge only orders the contracts that pass. Failed quote checks cap the gate at 44. Delta is a rough guide to assignment risk.' +
       (rows.some(row => row.deltaSource === 'estimated_bs') ? ' Est. Δ is Black-Scholes from the feed’s implied volatility, because ' + chain.provider + ' sends no Greeks.' : ''), 'wheel-note'));
     card.append(context);
 
@@ -873,14 +870,14 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     if (preview) compare.append(scenarioStrip(preview, side, {...chain,spot:preview.spot}, !best, costBasis));
     const visible = goodOnly ? rows.filter(qualified) : rows;
     compare.append(node('p', goodOnly ? 'Showing ' + visible.length + ' Good contracts (≥' + GOOD_SCORE + '%) of ' + rows.length + '.'
-      : 'Showing all ' + rows.length + ' contracts, each % rated.', 'wheel-note'));
+      : 'Showing all ' + rows.length + ' contracts, each % rated. Select a score to see its five factors.', 'wheel-note'));
     if (visible.length && goodOnly) {
       const more=node('details');more.dataset.panel='ranked';more.append(node('summary','Compare ranked alternatives ('+visible.length+')'));
       more.addEventListener('toggle',()=>{if(more.open)openPanels.add('ranked');else openPanels.delete('ranked');if(more.open && !more.querySelector('table'))more.append(rankedTable(visible,sort,onSort));});
       if(openPanels.has('ranked')){more.open=true;more.append(rankedTable(visible,sort,onSort));}
       compare.append(more);
     } else if (visible.length) compare.append(rankedTable(visible, sort, onSort));
-    else compare.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the ' + GOOD_SCORE + '% bar.', 'wheel-note'));
+    else compare.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the strict gate of ' + GOOD_SCORE + '.', 'wheel-note'));
     if (side === 'CALL') {
       const playbookRows = rated.gateNote ? [] : rated.strictRows.filter(row => chain.dataSource !== 'live' || row.freshUntil >= now);
       if (rollState.symbol !== chain.symbol) {

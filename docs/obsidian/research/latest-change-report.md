@@ -4,44 +4,44 @@ updated: 2026-12-22
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# 6.3 Gemini sign-off fixes · 2026-12-22
+# 6.4 Quant engine, terminal UI and Ranked Paper · 2026-12-22
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · branch `feat/astra-6-3-revamp`
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only. `options-imxqaksyj` (`dcb5474`) is on https://optionslab-preview.vercel.app. Production is unchanged. **Still open:** the Monday freeze for 2026-12-21 (0 rows) needs a run in market hours. The previous report is in git history at `985e76c`.
+**Status:** Preview only: `pending deploy` on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migration `017_user_leaderboard.sql` has not run on Neon**, so Ranked Paper and Top 10 Traders say they are not available there. The previous report is in git history at `c235c62`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Full chain from a ticket | Strategy Builder, Chain & Payoff | Same | Opens the ticket's own expiry and outlines its strike. Opening the tab by hand does the same. |
-| Balance and watchlist (phone) | Two bars on every screen | One line on Scanner, Builder and Leaderboard | Tap **Watchlist** to open both. Paper keeps the full bars. |
-| Pricing and quote sign-in (phone) | Above the option chain | Wheel Picks only | The chain starts higher. Full chain scrolls straight to the strikes. |
-| Strike Ladder and Payoff & Compare (phone) | Below the finder controls | Same tabs | Picking a tab scrolls its results to the top. The ladder fills the screen. |
-| Leaderboard method note (phone) | Always shown | Under **Filters** | The first contract shows without scrolling. |
-| Bid / Ask, Credit, Collateral | Twice in the Review Ticket | Once, in the price panel | The repeated lower figures are gone. |
-| Strategy builder rail (desktop) | Fixed width | Same | Narrower while nothing is staged. |
-| Paper heading and sub-tabs | Paper Workspace | Same | No focus box on the heading. Phone sub-tabs fade at the right edge. |
+| Practice balance and watchlist | Two stacked bands under the header | One row under the header | Net Liq, Free BP, Daily P&L and ticker pills. The arrow opens the full balance and the watchlist editor. 94 px less header at 1440. |
+| Wheel Score | A plain badge | Same places, now a button | Opens the five factors: yield, IV edge, safety, liquidity, portfolio fit, plus earnings and disqualifying faults. |
+| Options Scanner order | Spread and other tie-breakers after the target | Same | Inside your monthly target, the higher Wheel Score comes first. |
+| Wheel Lifecycle | Not there | Paper → Positions & Risk; Live → Wheel | CSP Open → Assigned → CC Active → Closed, with premium, original cost, net breakeven and unrealized P&L. |
+| Top 3 rolls | Only the long list | Compare rolls, above that list | Defend, more time, repair. **Open roll ticket** fills in the two-leg paper roll. Live has no order button. |
+| Market drop and expirations | Stress simulator only (kept) | Paper → Positions & Risk; Live → Portfolio | −5, −10, −15 and −20%: account change, assignment cash, surplus or deficit, and what expires when. |
+| Top 10 Traders and Ranked Paper | Not there | Leaderboard → **Top 10 Traders** | Public ranking, own progress, join or leave, and a permanent $100,000 account separate from Practice. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. Open https://optionslab-preview.vercel.app/#paper, then **Strategy Builder**. On the top pick click **Review**, then **Full chain**. The highlighted date matches the ticket and its strike is outlined in green.
-2. Click **Clear strategy**. The right-hand builder gets narrower and the chain wider.
-3. Click **Paper Workspace**, then **Return to live workspace or sign-in**. A **Switch to Live Account** drawer opens; **Sign in** goes to the Auth0 login page.
-4. On a phone open **Leaders**. The first contract shows without scrolling. Tap **Watchlist** at the top to open the balance and tickers.
-5. On a phone repeat step 1. You land on the strike rows.
-6. On a phone open **Builder**, then **Strike Ladder**, then **Payoff & Compare**. The rows and the whole chart show at once.
+1. Open https://optionslab-preview.vercel.app/#paper. The balance and tickers sit in one row. Click the arrow at its right end, then **Done**.
+2. Open **Options Scanner**, type `SPY`, click **Scan contracts**. Click a green score number: the five factors open.
+3. Open **Strategy Builder**, review a cash-secured put and confirm the paper trade.
+4. Go back to **Paper Workspace → Positions & Risk**. The ticker shows **CSP Open**. Scroll to **Value at expiration after the drop** and the expirations beside it.
+5. On that position click **Compare rolls**. Three cards show at the top. **Open roll ticket** opens the filled ticket. A card with no valid roll says why.
+6. Open **Leaderboard → Top 10 Traders**. Until migration 017 runs it says the ranking is not available, and **Weekly Contract Picks** still works.
+7. Repeat steps 1, 4 and 6 on a phone. Nothing scrolls sideways.
 
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - PASS `npm run typecheck`, `npm run build`
-- PASS `npm test`: 534 pass, 0 fail, 6 skipped (they need PostgreSQL; no database code changed)
-- PASS `npm run audit:site`, `npm run audit:mobile`: 0 errors, including the new ticket expiry and strike check
-- PASS `npm run agent:paper-trade -- --local`: shares, covered call, cash-secured put, winning close, spread, journal, CSV
-- PASS on rerun `npm run qa:full`: 0 errors at six widths, 475 account checks. The first run found wrapped labels in a builder rail made too narrow; fixed.
-- PASS Preview: health answers, Leaderboard sort, SPY chain with 20 strikes, owner route 401, Gemini brief 18 of 18
-- FAIL (open) `/api/health` still reports `missing_monday_freeze`. Preview shares its data with Production, and no Monday in-session option quotes exist to backfill from.
-- NOT TESTED: a completed Auth0 login, a real broker account, market-hours quotes, a real phone
+- PASS `npm test` with a local PostgreSQL: 600 pass, 0 fail, 6 skipped. Those 6 pass on their own local databases.
+- PASS `npm run audit:site` 101 checks; `npm run audit:mobile` 103 at 390 and 103 at 360; 0 errors
+- PASS `npm run qa:full`: 0 errors at six widths, plus 475 account checks. The first run found a Live balance figure broken over two lines; fixed.
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, roll, winning close, spread, journal, CSV
+- PASS Ranked Paper in a browser on the real server code and a local database: join, leave, 7-day wait, refused order, filled order. The fill used a test quote.
 
-## 4. Data Source / Sign-In Requirements
-- **Signed out:** Paper, Scanner, Builder and Leaderboard work. Prices are delayed; practice chains are simulated.
-- **Signed in:** On Preview, sign-in is Auth0 only. The Sign In / Create Account form exists only on the public site. Users (Owner) needs the owner account.
-- **Live brokerage:** needs SnapTrade and is read-only. A Paper fill is simulated and is never a broker order.
+## 4. Data Source & Sign-In Requirements
+- **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe.
+- **Options Lab account:** joining the ranking and Ranked Paper. **Broker sign-in:** Live lifecycle and stress (read-only, no orders).
+- **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
+- **Migration:** `npm run db:migrate` would also apply 014 and 015 if they are still pending. All three only add. Preview and Production share data.
+- **Known limits:** score cut-offs are judgement, not backtested. Brokers send average cost, not lots, so Live call rolls are unavailable. Dividends are not credited in Ranked Paper, and a split pauses the account. Live ranking is a closed switch with no data behind it. Practice cannot close part of a multi-contract position.

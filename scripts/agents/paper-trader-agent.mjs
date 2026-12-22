@@ -9,6 +9,7 @@ import {amount, assertPaper, holdings, paperCash, permitted, preview, screenRows
 import {ivrInBand} from '../../public/components/wheelScore.js';
 import {calendarDays,marketDay} from '../../public/components/optionMath.js';
 import {checkPaper, PRACTICE_WATCHLIST, ticketLabel} from '../../public/paperDesk.js';
+import {createPaperLedger} from '../../public/paperLedger.js';
 import assert from 'node:assert/strict';
 
 const root = fileURLToPath(new URL('../../',import.meta.url));
@@ -553,6 +554,11 @@ async function manageQueue(page,result) {
     assert.deepEqual([cents(closed.cash),cents(closed.reserved),cents(closed.realized)],
       [cents(after.cash)-close,cents(after.reserved)-(put ? cents(next.strike)*100 : 0),cents(after.realized)+next.credit-close]);
     if (!put) assert.equal(await lot(),1);
+    else {
+      // A partial exit: the put is gone and its reserve with it, while the covered call and its shares stay as they were.
+      assert.equal(await box(call.id).count(),1);
+      assert.equal(await lot(),0);
+    }
     result.rolls.push({from:leg.id,to:rolled,kind:leg.r.kind,choices:total,debit,credit:next.credit,close});
   }
   await queue.locator('h2').filter({hasText:/Needs Attention · 0$/}).waitFor();
@@ -569,6 +575,62 @@ async function manageQueue(page,result) {
     assert.equal(to[3],usd(r.credit/100));
     assert.match(to[7],new RegExp('^Closed · .* · Debit '+usd(r.close/100).replace('$','\\$')));
   }
+}
+
+// Local only. A saved account whose $100 put expired on Friday 2026-12-18 is settled in the browser the next Monday.
+//   Sell one 100 put at 2.00:   cash 100,000 + 200 = 100,200
+//   Assigned at 100:            cash 100,200 - 10,000 = 90,200, plus 100 shares
+//   Expiry close $70:           90,200 + 7,000 = 97,200
+//   Monday's quote of $74:      90,200 + 7,400 = 97,600
+// The strike reserve is released once: subtracting it again would show 87,200.
+async function expiredAssignment(ctx,result) {
+  const at='2026-12-01T15:00:00.000Z', book=createPaperLedger(start);
+  assert.ok(book.record({id:'P-1',ticker:'ABC',kind:'PUT',strike:100,bid:2,ask:2,mark:2,spot:105,contracts:1,expiration:'2026-12-18',
+    asOf:at,retrievedAt:at,quoteAt:at,source:'simulated',provider:'Preview model',multiplier:100,opened:'2026-12-01'}));
+  const page=await ctx.newPage(), user={id:'saver',username:'saver',displayName:'Saver',role:'member'};
+  page.setDefaultTimeout(5000);
+  await page.clock.install({time:new Date('2026-12-21T15:00:00Z')});
+  let quoted=false, stored=JSON.parse(JSON.stringify(book.save())), revision=1;
+  await page.route(preview+'/api/**',route=>{
+    const req=route.request(), url=new URL(req.url());
+    if(url.pathname==='/api/account/state'){
+      if(req.method()==='PUT'){stored=req.postDataJSON().paper;revision++;return route.fulfill({json:{revision}});}
+      return route.fulfill({json:{paper:stored,watchlist:[],revision}});
+    }
+    return route.fulfill({json:url.pathname==='/api/auth/me'?{authenticated:true,user}:
+      url.pathname==='/api/auth/session'?{authenticated:false,mode:'demo',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}:
+      url.pathname==='/api/market/tape'?{dataSource:'delayed',quotes:quoted?url.searchParams.get('symbols').split(',')
+        .map(symbol=>({symbol,price:symbol==='ABC'?74:localSpots[symbol]??100,dataSource:'delayed',asOf:'2026-12-21T15:00:00Z'})):[]}:{data:[],quotes:[]}});
+  });
+  const metric=async name=>amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').textContent());
+  const account=async()=>[await paperCash(page),await metric('Reserved cash'),await metric('Equity holdings'),await metric('Net liquidity')];
+  try{
+    await page.goto(preview+'/#paper');
+    await page.locator('#paper-workspace').waitFor();
+    await page.click('[data-paper=positions]');
+    const box=page.locator('#paper-management [data-trade="P-1"]');
+    await box.locator(':scope > summary').click();
+    assert.deepEqual(await account(),[100200,10000,0,100000],'open put: premium in cash, strike reserved, marked at 2.00');
+    await box.getByLabel('ABC close on 2026-12-18 $').fill('70');
+    await box.getByRole('button',{name:'Settle Expiration',exact:true}).click();
+    await page.locator('#paper-outcome').filter({hasText:/ABC · Assigned/}).waitFor();
+    assert.deepEqual(await account(),[90200,0,7000,97200]);
+    assert.equal(await box.count(),0);
+    quoted=true;
+    await page.click('[data-paper=scanner]');
+    await page.locator('#paper-source').selectOption('paper');
+    await page.click('#paper-scan');
+    await page.waitForFunction(()=>/97,600/.test(document.querySelector('#paper-summary').textContent));
+    assert.deepEqual(await account(),[90200,0,7400,97600],'a newer quote replaces the expiry close');
+    // The account survives a reload: what was saved is what comes back.
+    await page.clock.fastForward(1000);
+    while(stored.journal[0].settlement?.type!=='Assigned')await page.waitForTimeout(50);
+    await page.reload();
+    await page.locator('#paper-workspace').waitFor();
+    await page.click('[data-paper=positions]');
+    assert.deepEqual((await account()).slice(0,2),[90200,0]);
+    result.expired=true;
+  }finally{await page.close();}
 }
 
 async function inspectJournal(page,result) {
@@ -848,6 +910,7 @@ async function audit(browser,width) {
     });
     if(local)await step('Paper quote parity, $66 drift, rollback and expiry',()=>faultChecks(page));
     if(local)await step('Needs Attention order',()=>attentionOrder(page));
+    if(local)await step('Expired put equity $97,200 then $97,600',()=>expiredAssignment(ctx,result));
     if(!result.fills.length)idea('Paper lifecycle','No eligible fills to reconcile with Journal or management rules.',
       'Keep a paper trade ID across screening, fill, alerts and the Trade Journal.',1);
     console.log(width+'px',usd(result.net),'net',result.screens.length,'screens',result.eligible,'practice eligible',result.fills.length,'fills');
@@ -890,6 +953,7 @@ async function save(){
     for(const x of r.rolls)lines.push('- '+r.width+' px · Needs Attention showed both stale legs and Hold cleared only the held one · '+x.kind+' roll '+x.from+' → '+x.to+' ('+x.choices+' choices, top 10 shown) · debit '+usd(x.debit/100)+' · credit '+usd(x.credit/100)+' · closed for '+usd(x.close/100)+' · cash, reserve, realized and journal reconciled.');
     if(r.heldRoll)lines.push('- '+r.width+' px · Roll drawer opened by itself on the held Paper call: '+r.heldRoll+'.');
     if(r.dismissed.length)lines.push('- '+r.width+' px · Market Snapshot closed by '+r.dismissed.join(', ')+' with no scroll lock left.');
+    if(r.expired)lines.push('- '+r.width+' px · Expired $100 put assigned at a $70 close → net $97,200.00, then $97,600.00 on a $74 quote. Reserve released once and the saved account reloaded.');
     if(r.dividend)lines.push('- '+r.width+' px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.');
     if(r.assignment)lines.push('- '+r.width+' px · Put assigned → 100 shares at '+usd(r.assignment.basis)+' effective basis · cash '+usd(r.assignment.cash)+' · equity '+usd(r.assignment.equity)+' · net '+usd(r.assignment.net)+'.');
     if(r.closing)lines.push('- '+r.width+' px · Called away → stock '+usd(r.closing.stock)+' + combined premiums '+usd(r.closing.premium)+' = realized '+usd(r.closing.pnl)+'.');
@@ -915,7 +979,7 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||r.rolls.length!==2||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||!r.expired||r.rolls.length!==2||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
   // A recorded bug fails the run (QA-09). Level 3 stays a warning: it is timing only.
   if([...findings.values()].some(f=>f.section===0 && f.level<=2))process.exitCode=1;
 }

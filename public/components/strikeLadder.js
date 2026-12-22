@@ -2,6 +2,7 @@ import {strategyChip} from './strategyHeader.js';
 import {preferredStrikeLimit, strikePills, strikeWindow, windowLabel} from './strikeWindow.js';
 import {node} from '../ui.js';
 import {usd} from './optionChainTable.js';
+import {rowScoreButton} from './scoreBreakdown.js';
 import {GOOD_SCORE} from './wheelScore.js';
 
 // shortcut: draws the 400 rows nearest spot, virtualize the table if users need far strikes across every expiration at once.
@@ -23,7 +24,7 @@ export function strikeStatus(row) {
   if (row.repair) return ['Repair call', 'warn'];
   if (row.spread > 20 || !(row.openInterest >= 10)) return ['Thin market', 'warn'];
   if (row.researchOnly) return ['Research', 'warn'];
-  return row.score >= GOOD_SCORE ? ['Qualified', 'good'] : ['Score ' + row.score, 'warn'];
+  return row.score >= GOOD_SCORE ? ['Qualified', 'good'] : ['Gate ' + row.score, 'warn'];
 }
 export const qualified = row => !row.gateNote && !row.reasons.length && row.score >= GOOD_SCORE;
 
@@ -104,7 +105,7 @@ export function renderStrikeLadder(pane, options) {
     for (const [field, text] of [['bid', price(row.bid)], ['ask', price(row.ask)], ['mid', price(mid)], ['delta', price(row.delta) + (!estimated && row.deltaSource === 'estimated_bs' ? ' est.' : '')], ['iv', row.iv > 0 ? (row.iv * 100).toFixed(1) + '%' : '—'],
       ['yield', Number.isFinite(row.monthly) ? row.monthly.toFixed(2) + '%' : '—'], ['depth', count(row.openInterest) + ' / ' + count(row.volume)]]) tr.append(node('td', text, 'strike-' + field));
     const status = node('td', undefined, 'strike-status'), action = node('td', undefined, 'strike-action');
-    status.append(strategyChip(side), node('span', label, 'wheel-score-pill wheel-score-' + tone));
+    status.append(strategyChip(side), node('span', label, 'wheel-score-pill wheel-score-' + tone), rowScoreButton(row, {side}));
     const review = node('button', 'Review');
     review.type = 'button';
     review.dataset.row = row.expiration + '/' + row.strike;

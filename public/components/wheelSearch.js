@@ -3,6 +3,7 @@ import {rateContracts, GOOD_SCORE, TARGET_30D, IVR_BAND, ivrInBand} from './whee
 import {chainIv, expectedMove} from './chainData.js';
 import {calendarDays, closeReviewUntil, optionValue} from './optionMath.js';
 import {builderLimits} from '../csp.js';
+import {scoreRows} from './scoreBreakdown.js';
 
 export const finderHorizon = value => [45,90,180,365].includes(value) ? value : 45;
 export const toggleWeek = (current, date) => !date || current === date ? null : date;
@@ -94,8 +95,9 @@ function withEstimates(chain, side, now) {
  * an unknown one only warns. 30-day yield feeds the score but does not gate. Simulated (Paper) rows skip the
  * reported-quote checks and keep |Δ| <= 0.30, tagged practice. Calls below the cost basis are excluded, except a
  * repair call: shares under water (spot < basis) and strike at or above basis - net premium per share.
+ * `scoring` ({volatility, earnings, exDividend, account}) only feeds the displayed v2 score, never the gate.
  */
-export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null, horizon = 45, builder = null} = {}) {
+export function wheelDecision(chains, side, now = Date.now(), costBasis = null, {ivRank = null, premium = null, horizon = 45, builder = null, scoring = null} = {}) {
   horizon = finderHorizon(horizon);
   const rows = chains.flatMap(chain => {
     const atmIv = chainIv(chain);
@@ -122,12 +124,17 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
   const ivWarning = Number.isFinite(ivRank) ? null : IV_RANK_UNAVAILABLE;
   const gateNote = !Number.isFinite(ivRank) || ivrInBand(ivRank) ? null :
     'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
+  scoreRows(rows, {side, now, volatility: {ivRank}, ...scoring});
   return selectMatch(rows, gateNote, ivWarning, horizon);
 }
 
+const passes = r => !r.reasons.length && r.score >= GOOD_SCORE;
+/** Contracts that clear the strict gate come first, best v2 score first. The rest keep the strict order. */
+export const byWheelScore = (a, b) => passes(b) - passes(a) || (passes(a) ? b.v2.wheelScore - a.v2.wheelScore : 0) || b.score - a.score || a.gap - b.gap;
+
 function selectMatch(rows, gateNote, ivWarning, horizon) {
   const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= horizon);
-  eligible.sort((a,b) => b.score-a.score || a.gap-b.gap || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
+  eligible.sort((a,b) => byWheelScore(a,b) || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
   const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
   const closest = match ? null : eligible[0];
   return {rows, match, closest, gateNote, ivWarning};

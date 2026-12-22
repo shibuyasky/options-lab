@@ -14,6 +14,7 @@ import {setupOptionStrategyLab} from './components/optionStrategyLab.js';
 import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
 import {setupLeaderboard} from './components/leaderboardView.js';
+import {setupTraders} from './components/tradersBoard.js';
 import {setupAccount, switchAccount} from './components/authModal.js';
 import {keepAccount} from './accountSync.js';
 import {createOwnerAdmin} from './components/ownerAdminView.js';
@@ -42,7 +43,7 @@ function publishAccount() {
   document.getElementById('ledger-state').textContent = active == null && realized == null ? '' :
     'USD · '+(active ?? '—')+' active · Realized premium · 30d '+money(realized);
   terminal.setAccount({net,power,free,marginDebit,collateral,active,realized,
-    scope:partial ? ' · partial' : syncedAccounts.length > 1 ? ' · all accounts' : ''});
+    scope:partial ? ' · partial' : syncedAccounts.length > 1 ? ' · all' : ''});
 }
 let syncedAccounts=[];
 let portfolioSyncAvailable=false;
@@ -435,6 +436,7 @@ async function serverApi(path, method = 'GET', signal, body = {}) {
     const error = new Error(message || 'Could not complete the request. Try again.');
     error.data = payload?.data;
     error.status = response.status;
+    error.code = payload?.code;
     if (response.status === 429) {
       const retry = response.headers.get('Retry-After') ?? payload?.retryAfter;
       error.retryAfter = Number(retry) || (Date.parse(retry)-Date.now())/1000;
@@ -1322,6 +1324,8 @@ const scanCurrent = (ticker, kind) => {
 };
 setupLeaderboard(document.getElementById('panel-leaderboard'), undefined, undefined, scanCurrent, () => accountState);
 setupLeaderboard(stackBoard,()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal), scanCurrent);
+for (const board of [document.getElementById('panel-leaderboard'), stackBoard]) setupTraders(board, {api: serverApi,
+  signedIn: () => sessionAuthenticated || Boolean(document.body.dataset.account), signIn: () => (document.getElementById('account-signin') ?? document.getElementById('login')).click()});
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
@@ -1370,6 +1374,7 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
     return {shares: lot?.shares ?? 0, capacity: lot?.capacity ?? 0, basis};
   },
   openChart: contractChart,
+  account: () => workspace.hidden ? paper.snapshot() : accountState,
   api: scannerApi,
   onSymbol(symbol) { terminal.selectSymbol(symbol); },
   onInspect() { if (workspace.hidden) showStack('chain'); },

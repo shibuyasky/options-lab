@@ -1,6 +1,8 @@
 import {strategyChip,ticketHeader} from './strategyHeader.js';
 import {latestRequest,readJson,pause} from '../lib/safeFetch.js';
 import {money,node} from '../ui.js';
+import {badgeLabel,scoreButton} from './scoreBreakdown.js';
+import {explainLeaderboardRow} from '../lib/wheelScoreV2.js';
 import {decisionPanel} from '../contractReview.js';
 import {priceNegotiator} from './priceNegotiator.js';
 import {createTradingChart,fetchChart} from './tradingChart.js';
@@ -75,7 +77,7 @@ function openDetail(r,account,chartOnly,stage){
     if(range.length) dialog.append(node('p','Range while open '+money(r.week_low_price)+' – '+money(r.week_high_price)));
     dialog.append(chart.root);
   } else {
-    const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,score:r.wheel_score,
+    const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,
       openInterest:r.open_interest,deltaSource:r.delta_source,reviewOnly:true};
     const ticket=ticketHeader(trade,account,()=>dialog.close(),{snapshot:true});
     dialog.setAttribute('aria-label','Review Ticket · '+ticket.label);
@@ -136,7 +138,7 @@ function cell(key,r){
   else if(key==='dte'||key==='days_to_er') text=Math.round(value)+'d';
   else if(key==='delta') text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
   else if(key==='open_interest') text=value.toLocaleString('en-US');
-  if(key==='wheel_score' && value!=null) cls='score '+(value>=80?'up':value>=65?'cool':'muted');
+  if(key==='wheel_score' && value!=null) cls='score-open score '+(value>=80?'up':value>=65?'cool':'muted');
   if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
   return [text,cls];
 }
@@ -150,7 +152,7 @@ export function applyTick(tr,r,update){
     const key=el.dataset.field;
     if(!(key in update) || key==='ticker') continue;
     const [text,cls]=cell(key,r);
-    if(key==='wheel_score') el.title=r.reason_summary || '';
+    if(key==='wheel_score'){el.title=r.reason_summary || '';if(el.ariaLabel) el.ariaLabel=badgeLabel(r.wheel_score);}
     if(key==='days_to_er') el.title=r.days_to_er==null?'No verified earnings date':'';
     if(key==='otm_pct') el.title=r.otm_pct<0?'In the money':'';
     if(el.textContent===text && el.className===cls) continue;
@@ -164,6 +166,11 @@ export function applyTick(tr,r,update){
   const mark=tr.querySelector('[data-field=mark_price]');
   if(mark) mark.title=r.spread_pct==null?'':(r.isEstimated?'Live Est. · ':'')+'Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
 }
+function explainRow(r){
+  return {title:r.ticker+' '+money(r.strike)+(r.strategy==='csp'?' put ':' call ')+r.expiration_date,side:r.strategy==='csp'?'PUT':'CALL',v2:explainLeaderboardRow(r),score:r.wheel_score,
+    // A live price moves the score without resending every input it was built from.
+    missing:r.isEstimated || r.pricingSource==='live'?'The live price moved this score after the snapshot, or the row was scored with an earlier formula. Its five factors cannot be shown.':undefined};
+}
 function row(r,account,stage){
   const tr=node('tr');
   tr.dataset.rank=r.rank_index;
@@ -174,7 +181,9 @@ function row(r,account,stage){
     for(const key of group){
       const value=r[key];
       const [text,cls]=cell(key,r);
-      const el=key==='ticker'?button(text,review,'symbol'):node('span',text,cls);
+      const el=key==='ticker'?button(text,review,'symbol'):key==='wheel_score' && value!=null?
+        scoreButton(value,()=>explainRow(r),{css:cls,text}):
+        node('span',text,cls);
       el.dataset.field=key;
       el.dataset.value=value??'';
       el.dataset.label=fields[key];

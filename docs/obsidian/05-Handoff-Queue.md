@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none. Released 2026-12-22 after the Gemini sign-off fixes.
+**Code owner:** none for 6.4 (`feat/options-lab-6-4-overhaul`, released 2026-12-22). Codex works on `feat/oss-readiness`; expect small conflicts in `package.json` and `tsconfig.build.json`.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,13 +16,15 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-imxqaksyj` (`dcb5474`), built from a clean copy of the commit, health ok 2026-12-22. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `pending deploy`. 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Mig-017 · Run `npm run db:migrate` with the direct owner connection. Adds the `ul_*` tables, and 014 and 015 if still pending; it only adds, but Preview and Production share data · [[06-v64-Swarm-Contracts]] · **Acceptance:** Top 10 Traders shows "0 of 10" instead of "not available".
+- [ ] Ranked-quotes · May members' ranked orders use the owner's Tradier quotes? Check Tradier's terms first. Until then every member order is refused, and the owner needs `TRADIER_API_TOKEN` on Preview · `api/[...route].ts` · **Acceptance:** a member order fills in market hours.
 - [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
 - [ ] Mig-014 · Run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.
 - [ ] Mig-016 · After Production runs the Phase 4 code, run `npm run db:migrate -- --state-rls`. Earlier, Production members would see empty Paper accounts · `database/016_user_state_rls.sql` · **Acceptance:** `tests/state-rls.test.ts` passes on a copy and a member's Paper trades still load.

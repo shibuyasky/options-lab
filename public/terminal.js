@@ -121,16 +121,29 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
     void poll();
   }
   // Company names and typos resolve to the listed ticker before it joins the watchlist.
-  const manager = byId('watch-manager');
-  byId('manage-watch').onclick = () => {
+  const manager = byId('watch-manager'), expand = byId('balance-toggle');
+  const openDrawer = field => {
+    byId('watch-choices').replaceChildren(...[...watch.keys()].map(ticker => {
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.textContent = ticker;
+      choice.setAttribute('aria-pressed', String(chosen && ticker === symbol));
+      choice.onclick = () => { manager.close(); watch.get(ticker).button.click(); };
+      return choice;
+    }));
     byId('watch-remove').disabled = watch.size <= 1 || !watch.has(symbol);
     byId('watch-remove').textContent = 'Remove ' + symbol;
     byId('watch-note').textContent = watch.size + ' of 15 symbols';
+    expand.setAttribute('aria-expanded', 'true');
     manager.showModal();
-    byId('watch-ticker').focus();
+    byId(field).focus();
   };
+  byId('manage-watch').onclick = () => openDrawer('watch-ticker');
+  expand.onclick = () => openDrawer('watch-done');
+  manager.onclick = event => { if (event.target === manager) manager.close(); }; // the backdrop; the padding is on the children
   byId('watch-done').onclick = () => manager.close();
   manager.onclose = () => {
+    expand.setAttribute('aria-expanded', 'false');
     byId('watch-edit').reset();
     byId('watch-ticker').dispatchEvent(new Event('input'));
   };
@@ -472,12 +485,12 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
 
   function setAccount({net, power, free, marginDebit, collateral, active, realized, pnl, delta, theta, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
     chart.redraw(); // Paper fills and settlements change the chart's trade markers and strike lines.
-    byId('net-label').textContent = 'Net liquidity' + scope;
+    byId('net-label').textContent = 'Net Liq' + scope;
+    byId('net-label').title = 'Net liquidity' + (scope === ' · all' ? ' of all synced accounts' : scope);
     const debit = byId('account-debit');
-    debit.hidden = !(marginDebit > 0);
-    debit.textContent = debit.hidden ? '' : 'Margin Debit ' + usd(marginDebit) + ' · ';
+    debit.closest('div').hidden = !(marginDebit > 0);
+    debit.textContent = usd(marginDebit);
     if (mode === 'live') {
-      byId('power-label').textContent = 'Available Cash / Buying power';
       byId('account-cycles').textContent = active ?? '—';
       byId('account-premium').textContent = usd(realized);
     }
@@ -516,7 +529,8 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
     byId('account-age').textContent = live ? 'Awaiting sync' : 'Simulated · USD';
     byId('account-age').removeAttribute('data-stale');
     byId('account-age').title = '';
-    byId('power-label').textContent = live ? 'Cash after CSPs / Buying power' : 'Buying power';
+    byId('power-label').textContent = live ? 'Free cash / BP' : 'Free BP';
+    byId('power-label').title = live ? 'Cash left after cash-secured puts / broker buying power' : 'Buying power left after reserved collateral';
     byId('account-free').hidden = !live;
     document.querySelectorAll('[data-account-live]').forEach(cell=>cell.hidden = !live);
     document.querySelectorAll('[data-account-demo]').forEach(cell=>cell.hidden = live);

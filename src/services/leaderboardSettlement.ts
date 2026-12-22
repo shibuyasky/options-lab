@@ -203,8 +203,8 @@ export function backfillWeek(week:string, bars:Map<string,Bar[]>, now=Date.now()
           iv:volatility,delta:null,gamma:null,theta:null,vega:null,rho:null,last:null,volume:null,openInterest:null},er,entry_at,'Yahoo Delayed');
         // Under 0.1% on collateral for the week is not a trade worth listing, win or lose.
         if(!r || r.roc_pct<.1) continue;
-        // No quote existed: drop the eight liquidity points a zero spread would earn.
-        opening.push({...r,bid:null,ask:null,spread_pct:null,wheel_score:r.wheel_score-8,entry_mark:mark,entry_stock_price:price,
+        // No quote existed: drop the nine score points a zero spread would earn.
+        opening.push({...r,bid:null,ask:null,spread_pct:null,wheel_score:r.wheel_score-9,entry_mark:mark,entry_stock_price:price,
           entry_at:new Date(entry_at).toISOString(),reason_summary:'Entry estimated with Black–Scholes at the Monday open · real closing price'+
             (er ? ' · earnings '+er+': volatility raised for the release' : '')});
       }

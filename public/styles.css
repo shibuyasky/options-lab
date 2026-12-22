@@ -67,8 +67,8 @@ button, summary { cursor: pointer; }
   justify-content: space-between;
   align-items: center;
   gap: .75rem;
-  min-height: 4.15rem;
-  padding: .6rem var(--space);
+  min-height: 3rem;
+  padding: .25rem var(--space);
   border-bottom: 1px solid var(--line);
 }
 .brand, .session-controls, .terminal-controls { display: flex; align-items: center; gap: .65rem; }
@@ -163,6 +163,13 @@ button, summary { cursor: pointer; }
 .view-header p { margin-top: .45rem; max-width: 72ch; }
 .view-header .badge { margin-top: .45rem; }
 .view-header > button { align-self: end; }
+@media (min-width: 768px) { /* Title and description share one line, so the page starts higher. */
+  .view-header { padding-bottom: .5rem; }
+  .view-header > div:has(> h1) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .9rem; }
+  .view-header h1 { font-size: 1.45rem; }
+  .view-header :is(p, .eyebrow) { margin: 0; }
+  .view-header > button { align-self: center; }
+}
 .section-heading p { margin-top: .32rem; }
 .heading-with-badge { display: flex; gap: .35rem .65rem; align-items: center; flex-wrap: wrap; }
 
@@ -435,58 +442,54 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .refresh-icon { width: .62rem; height: .72rem; border-inline: 2px solid currentColor; }
 [aria-pressed="false"] .refresh-icon { border: 0; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 
-.account-ribbon, .watch-ribbon { display: flex; align-items: center; gap: 1rem; padding-inline: var(--space); border-bottom: 1px solid var(--line); }
-.account-ribbon { padding-block: .38rem; background: linear-gradient(95deg, #102433, var(--inset) 35%); }
-.account-mode { display: grid; flex: 0 0 auto; gap: .26rem; align-items: center; }
-#account-mode { font-size: 12px; letter-spacing: .065em; }
+/* One pinned row: account label and sync age, three balances, ticker pills, and the drawer button. */
+.account-ribbon { display: flex; align-items: center; gap: .75rem; min-height: 2.6rem; padding: .2rem var(--space); border-bottom: 1px solid var(--line); background: linear-gradient(95deg, #102433, var(--inset) 35%); }
+.account-mode { display: flex; flex: none; gap: .5rem; align-items: center; }
+.account-mode .button-primary { min-height: 2rem; padding-block: .2rem; }
+#account-mode { font-size: 12px; letter-spacing: .03em; white-space: nowrap; }
 #account-age {
-  justify-self: start; display: inline-flex; align-items: center; gap: .42rem;
+  display: inline-flex; align-items: center; gap: .42rem;
   padding: .12rem .5rem; border: 1px solid var(--control); border-radius: 99rem;
   color: var(--muted); font-size: 12px; font-weight: 550; white-space: nowrap;
 }
 #account-age[data-stale]::before { content: ""; height: .42rem; width: .42rem; background: currentColor; border-radius: 50%; }
 #account-age[data-stale="true"] { color: var(--warning); border-color: #f5b94355; background: var(--warning-bg); }
 #account-age[data-stale="false"] { color: var(--mint); border-color: #45dab644; background: var(--positive-bg); }
-.account-summary {
-  display: grid; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr);
-  flex: 1; min-width: 0; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity;
-}
-.account-summary > div { padding: .24rem clamp(.78rem, 1.38vw, 1.4rem); scroll-snap-align: start; white-space: nowrap; }
-.account-summary > div + div { border-inline-start: 1px solid var(--line); }
+.account-summary { display: flex; flex: none; margin: 0; }
+.account-summary > div { display: flex; align-items: baseline; gap: .4rem; padding-inline: .75rem; white-space: nowrap; border-inline-start: 1px solid var(--line); }
 .account-summary dt, .market-stats dt { color: var(--muted); font-size: 12px; font-weight: 550; }
-#account-net { color: var(--ink); font-size: 1.08rem; }
 #account-free::after { content: " / "; color: var(--muted); font-weight: 400; }
-.account-summary dd, .market-stats dd { margin: .1rem 0 0; font: 600 .97rem/1.4 var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.account-summary [data-direction="up"], .watch-change[data-direction="up"], #market-change[data-direction="up"] { color: var(--mint); }
-.account-summary [data-direction="down"], .watch-change[data-direction="down"], #market-change[data-direction="down"] { color: #fb8296; }
-
-.watch-ribbon { gap: .8rem; align-items: stretch; }
-.watch-heading { display: grid; align-self: center; flex: 0 0 auto; }
-.watch-heading .eyebrow { color: var(--muted); }
-.active-symbol { max-width: 10ch; overflow: hidden; text-overflow: ellipsis; font: 500 12px/1.4 var(--mono); color: var(--focus); }
-.watchlist { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(8.5rem, 1fr); flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.account-summary dd, .market-stats dd, .account-details dd { margin: 0; font: 600 .94rem/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+.market-stats dd { margin-top: .1rem; overflow-wrap: anywhere; }
+/* An old balance is dimmed as well as labelled, so it never reads as current. */
+.account-mode:has([data-stale="true"]) + .account-summary dd { color: var(--warning); }
+:is(.account-summary, .account-details) [data-direction="up"], .watch-change[data-direction="up"], #market-change[data-direction="up"] { color: var(--mint); }
+:is(.account-summary, .account-details) [data-direction="down"], .watch-change[data-direction="down"], #market-change[data-direction="down"] { color: #fb8296; }
+:is(#manage-watch, #balance-toggle) { flex: none; display: grid; place-content: center; width: 2.1rem; min-height: 2.1rem; padding: 0; }
+#balance-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+#balance-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.ribbon-drawer { width: min(27rem, 94vw); margin: calc(var(--header-height) + .4rem) var(--space) auto auto; padding: 0; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--ink); overflow: visible; }
+.ribbon-drawer > * { margin: .85rem 1rem; }
+.ribbon-drawer h2 { font-size: 1rem; }
+.account-details > div { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line); }
+.account-details dd { white-space: nowrap; }
+.account-details dt { color: var(--muted); font-size: 13px; }
+.account-details small { display: block; font-size: 12px; }
+.watch-choices { display: flex; flex-wrap: wrap; gap: .4rem; }
+.watch-choices button { min-height: 2.2rem; padding: .2rem .7rem; }
+.active-symbol { color: var(--focus); font-size: 12px; font-weight: 500; }
+.watchlist { display: flex; gap: .35rem; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .watchlist .watch-item {
-  display: grid;
-  grid-template-columns: auto minmax(2rem, 1fr);
-  grid-template-areas: "symbol chart" "price change";
-  align-items: center;
-  gap: .1rem .38rem;
-  padding: .46rem .64rem;
-  min-height: 3.55rem;
-  border: 0;
-  border-inline-start: 1px solid var(--line);
-  border-radius: 0;
-  background: transparent;
-  text-align: left;
-  white-space: nowrap;
+  flex: none; display: flex; align-items: baseline; gap: .4rem;
+  min-height: 2.1rem; padding: .3rem .65rem;
+  border: 1px solid var(--line); border-radius: 99rem; background: transparent; white-space: nowrap; font-size: 13px;
 }
 .watchlist .watch-item:focus-visible { outline-offset: -3px; }
-.watchlist .watch-item[aria-pressed="true"] { background: var(--elevated); box-shadow: inset 0 -2px var(--accent); }
-.watch-symbol { grid-area: symbol; letter-spacing: .03em; }
-.watch-price { grid-area: price; color: var(--ink); font: 500 12px/1.4 var(--mono); }
-.watch-change { grid-area: change; justify-self: end; color: var(--muted); font: 500 12px/1.4 var(--mono); }
+.watchlist .watch-item[aria-pressed="true"] { background: var(--elevated); border-color: var(--accent); }
+.watch-price { color: var(--ink); font: 500 12px/1.4 var(--mono); }
+.watch-change { color: var(--muted); font: 500 12px/1.4 var(--mono); }
 .watch-price, .watch-change { font-variant-numeric: tabular-nums; }
-.watch-trace { grid-area: chart; justify-self: end; width: min(100%, 3.2rem); height: 1.04rem; }
+.watch-trace { display: none; } /* the compact pill keeps the symbol, price and change */
 .watch-trace path, .market-line { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .watch-item[data-tick="up"] .watch-price { animation: tick-up .85s ease-out; }
 .watch-item[data-tick="down"] .watch-price { animation: tick-down .85s ease-out; }
@@ -501,8 +504,6 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .market-close { min-width: 2.2rem; min-height: 2.2rem; padding: 0; font-size: 1.25rem; line-height: 1; color: var(--muted); background: transparent; border-color: transparent; }
 .market-close:hover { color: var(--ink); border-color: var(--line); }
 #switch-paper, #overview-risk:empty, #broker-status:empty { display: none; }
-#watch-manager { width: min(26rem, 94vw); overflow: visible; }
-#watch-edit { margin-top: 1rem; }
 #manage-watch { align-self: center; padding-inline: .55rem; min-height: 2.25rem; color: var(--mint); }
 .overview-header { align-items: center; }
 .overview-header .eyebrow { color: var(--mint); margin: 0 0 .2rem; }
@@ -584,6 +585,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .scan-card dd[data-tone] { background: none; }
 .scan-card dd[data-tone=positive] { color: var(--positive); }
 .scan-card dd[data-tone=warning] { color: var(--warning); }
+.scan-row-actions { display: flex; align-items: center; justify-content: flex-end; gap: .4rem; }
 .scan-card .scan-actions { margin-top: auto; }
 .scan-card .scan-actions button { flex: 1; }
 .scan-card meter { width: 4.5rem; vertical-align: middle; }
@@ -622,7 +624,9 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .scan-table td:is(:first-child, :nth-child(5), :last-child) { grid-column: 1 / -1; }
   .scan-table td:nth-child(5) { grid-column: 1 / 3; }
   .scan-table td:nth-child(6) { justify-self: end; }
-  .scan-table td:last-child button { width: 100%; min-height: 2.75rem; }
+  .scan-table td:last-child button { min-height: 2.75rem; }
+  .scan-row-actions button:first-child { flex: 1; }
+  .scan-row-actions .score-open { min-width: 2.75rem; }
 }
 .scan-compare { display: grid; gap: .5rem; min-width: 0; scroll-margin: 1rem; padding: .8rem; background: var(--elevated); border: 1px solid var(--control); border-radius: var(--radius); }
 .scan-compare :is(th, td) { padding: .35rem .6rem; }
@@ -697,26 +701,14 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .command-footer { justify-content: flex-start; border-top: 1px solid var(--line); }
 
 @media (max-width: 940px) {
-  .watchlist { grid-auto-columns: minmax(8.3rem, 1fr); }
-  .account-mode { flex-basis: 8.2rem; }
+  .account-ribbon { flex-wrap: wrap; }
+  .watchlist { flex-basis: 12rem; }
   .masthead .command-trigger { margin-inline-start: auto; }
 }
 
 @media (max-width: 760px) {
   .terminal-home { grid-template-columns: minmax(0, 1fr); }
   .auth-card h1 { max-width: 15ch; }
-  .account-ribbon { display: grid; grid-template-columns: minmax(0, 1fr); gap: .15rem; }
-  .account-mode { display: flex; flex-wrap: wrap; justify-content: space-between; padding-inline: .38rem; }
-  #account-mode { font-size: 12px; }
-  #account-age { font-size: 12px; }
-  .account-summary > div { padding-inline: .65rem; }
-  .account-summary > div:first-child { padding-inline-start: .38rem; }
-  .account-summary dd, #account-net { font-size: .91rem; }
-  .account-summary dt { font-size: 12px; }
-  .watch-heading { display: none; }
-  .watch-heading:has(.active-symbol:not([hidden])) { display: grid; }
-  .watch-heading .eyebrow { display: none; }
-  .active-symbol { max-width: 6ch; }
   .masthead .command-trigger { flex: 0 0 auto; padding: .58rem; }
   .command-trigger span, .command-trigger kbd { display: none; }
   .workspace { display: block; background: var(--canvas); }
@@ -736,25 +728,20 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .masthead { flex-wrap: wrap; gap: .35rem; min-height: 3.5rem; padding-inline: .65rem; }
   .terminal-controls { flex-wrap: nowrap; gap: .38rem; justify-content: space-between; width: 100%; }
   .terminal-controls button { padding-inline: .45rem; min-height: 2.2rem; }
-  .terminal-controls #refresh-toggle span:last-child, #manage-watch span { display: none; }
-  #manage-watch { min-width: 2.5rem; font-size: 1.25rem; }
-  .watch-heading:has(.active-symbol:not([hidden])) { display: none; }
+  .terminal-controls #refresh-toggle span:last-child { display: none; }
   .overview-header .wheel-search-entry { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; }
   .overview-header .wheel-search-entry button { font-size: .86rem; padding-inline: .55rem; }
   .overview-header .ticker-note { grid-column: 1 / -1; }
   .terminal-header { position: static; }
   :root { scroll-padding-top: calc(var(--stack-tabs-height, 0px) + .75rem); }
   .live-metrics-group { font-size: 12px; }
-  .watchlist, .account-summary, .workspace-tabs { scrollbar-width: none; }
+  .workspace-tabs { scrollbar-width: none; }
   .brand { font-size: 1.09rem; gap: .4rem; }
   .brand-mark { width: 1.85rem; height: 1.85rem; padding-bottom: .37rem; }
   .auth-card { gap: .8rem; }
   .auth-card .wheel-search-entry { display: grid; margin: 0; }
   .auth-card .builder-actions > button { width: 100%; }
   .market-stats { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .account-summary { margin-inline-end: -.6rem; }
-  .account-ribbon, .watch-ribbon { padding-inline: .6rem; }
-  .account-summary dt { line-height: 1.35; }
   .tc-canvas { height: 300px; }
   .tc-hud { height: 2.9em; white-space: normal; }
   .tc-pill { padding-inline: .45rem; }
@@ -856,11 +843,11 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .stack-tabs {
   /* Pinned directly under the sticky header (its measured height); below the header's own dropdowns, above page content. */
   position: sticky; top: var(--header-height); z-index: 19;
-  display: flex; gap: .35rem; padding: .5rem var(--space);
+  display: flex; gap: .35rem; padding: .2rem var(--space);
   background: #0c1622; border-bottom: 1px solid var(--line); box-shadow: 0 6px 14px #02050c40;
   overflow-x: auto; scrollbar-width: none;
 }
-.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.6rem; white-space: nowrap; }
+.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.2rem; white-space: nowrap; }
 .stack-tabs [role=tab]:hover { color: var(--ink); }
 /* Same breakpoint as the static header (515px): it scrolls away on phones, so the tab bar pins to the top on its own.
    Declared after the base rule so it wins the cascade. */
@@ -976,6 +963,30 @@ main:is([data-mode=live], [data-stack=finder]) .option-lab:not([data-view=payoff
   background: conic-gradient(currentColor var(--quality), #2a394b 0);
 }
 .quality-ring strong { display: grid; place-items: center; width: 85%; aspect-ratio: 1; border-radius: 50%; background: var(--surface); font: 600 .95rem var(--mono); }
+/* Wheel Score badge (a button) and its breakdown sheet. */
+.score-open { cursor: pointer; font-variant-numeric: tabular-nums; }
+button.score-open.wheel-score-pill { min-height: 1.75rem; border: 1px solid currentColor; }
+button.quality-ring { padding: 0; border: 0; min-height: 0; }
+button.quality-ring:hover, button.score-open.wheel-score-pill:hover { filter: brightness(1.15); }
+.score-sheet { width: min(30rem, 94vw); max-height: 88dvh; margin: auto; padding: 0; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--ink); overflow-y: auto; }
+.score-sheet > .drawer-heading { position: sticky; top: 0; z-index: 1; padding: .85rem 1.1rem; background: var(--surface); border-bottom: 1px solid var(--line); }
+.score-body { display: grid; gap: .8rem; justify-items: start; padding: .9rem 1.1rem 1.1rem; }
+.score-body > :is(ul, dl, .score-gate) { width: 100%; }
+.score-body small, .score-gate, .score-contract { color: var(--muted); }
+.score-body small { font-size: 12px; }
+.score-gate { display: grid; gap: .4rem; justify-items: start; font-size: 13px; }
+.score-flags { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.score-body .badge { white-space: normal; }
+.score-factors { display: grid; gap: .85rem; margin: 0; padding: 0; list-style: none; }
+.score-line { display: flex; align-items: baseline; gap: .5rem; }
+.score-line strong { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+[data-known="false"] .score-line strong { color: var(--muted); font-weight: 500; }
+.score-track { height: .5rem; margin: .3rem 0; border-radius: 4px; background: var(--elevated); }
+.score-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--focus); }
+[data-known="false"] .score-track { background: none; border: 1px dashed var(--control); }
+.score-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem 1rem; margin: 0; padding-top: .8rem; border-top: 1px solid var(--line); }
+.score-metrics dt { color: var(--muted); font-size: 12px; }
+.score-metrics dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
 .wheel-headline { font-size: 1.14rem; }
 .wheel-summary { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .4rem 1rem; }
 @media (min-width: 1150px) {

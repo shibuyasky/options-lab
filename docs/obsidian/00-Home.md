@@ -14,6 +14,7 @@ This is the Tier-1 router: read this note plus [[05-Handoff-Queue]], then open *
 | `public/` modules, `api/[...route].ts`, `src/services/`, Neon RLS | [[01-Architecture]] |
 | Auth0, `APP_ORIGIN`, Preview alias, SnapTrade/Robinhood OAuth, deploys | [[02-Auth-and-Preview]] |
 | Wheel scoring, quote freshness, chain/ladder UI, tickets | [[03-Wheel-Invariants]] |
+| 6.4 types, API shapes and file ownership | [[06-v64-Swarm-Contracts]] |
 | Bugs, sprint history, open items | [[04-Known-Issues-and-Changelog]] |
 | Who does what next | [[05-Handoff-Queue]] |
 | Market research and feature roadmap | [[research/01-market-benchmark-roadmap]] |

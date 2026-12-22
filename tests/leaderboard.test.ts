@@ -33,6 +33,8 @@ test('midpoint ROC, simple annualization and signed OTM use strategy collateral'
 test('cushion and liquidity outrank event lotteries, broken contracts are discarded',()=>{
   const rate=(overrides:object,er:string|null=null)=>evaluateContract('NVDA',quote,{...contract,...overrides},er,time,'Tradier');
   const trap=rate({strike:99,delta:-.48,iv:2,bid:4,ask:9,openInterest:2,volume:0},'2026-12-15')!;
+  // Score v2 caps a contract with a disqualifier (here a 77% spread) at 44.
+  assert.ok(trap.wheel_score<=44);
   assert.ok(put.wheel_score>trap.wheel_score+40);
   assert.ok(put.wheel_score>rate({},'2026-12-20')!.wheel_score);
   for(const patch of [{bid:0},{bid:3},{expiration:'2026-12-14'},{ask:NaN},{multiplier:null}]) assert.equal(rate(patch),null);

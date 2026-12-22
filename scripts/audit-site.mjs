@@ -26,6 +26,29 @@ const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateStr
 let spyChain=false;
 let signedOut=false, burst=false;
 const boardReads=[];
+// Top 10 Traders and Ranked Paper. The audit moves `traders` through the four statuses; `rankedOrders` keeps every order body sent.
+const traders={status:'cohort_building',me:{optedIn:false,pseudonym:null,cooldownUntil:null},failOrder:false,positions:[]}, rankedOrders=[];
+const rankedAccount=()=>({status:traders.positions.length || rankedOrders.length ? 'open' : 'not_opened',startingCash:100000,cash:100209.35,reserved:50000,buyingPower:50209.35,netLiq:99999.35,
+  positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[]});
+function tradersApi(route,body){
+  if(route==='leaderboard/users')return {mode:'paper',window:'weekly',status:traders.status,asOf:'2026-12-18T21:30:00Z',minCohort:10,eligibleCount:traders.status==='published'?12:4,
+    rows:traders.status==='published'?Array.from({length:10},(_,i)=>({rank:i+1,pseudonym:i?'Trader '+(i+1):'<b>ThetaFox</b>',score:90-i,twrPct:3.1-i,maxDrawdownPct:1.2,winRatePct:71,closedCycles:9})):[]};
+  if(route==='leaderboard/users/me')return {mode:'paper',window:'weekly',status:traders.status,...traders.me,rank:null,score:null,
+    eligibility:{eligible:false,requirements:[{key:'navDays',label:'Trading days recorded',have:2,need:5},{key:'closedCycles',label:'Closed Wheel cycles',have:1,need:1}]},
+    metrics:{twrPct:null,maxDrawdownPct:null,winRatePct:null,closedCycles:1}};
+  if(route==='leaderboard/users/preferences'){
+    traders.me=body.optIn?{optedIn:true,pseudonym:body.pseudonym,cooldownUntil:null}:{optedIn:false,pseudonym:traders.me.pseudonym,cooldownUntil:new Date(Date.now()+7*86400000).toISOString()};
+    return {mode:'paper',...traders.me};
+  }
+  if(route==='ranked-paper/account')return rankedAccount();
+  if(route==='ranked-paper/orders'){
+    rankedOrders.push(body);
+    if(traders.failOrder){traders.failOrder=false;return {status:503,body:{error:'Service unavailable',code:'ranked_unavailable'}};}
+    const {idempotencyKey,action,...contract}=body;
+    traders.positions=action==='BTC'?[]:[{id:idempotencyKey,...contract,entryPrice:2.1,openedAt:new Date().toISOString()}];
+    return {order:{id:idempotencyKey,type:action,...contract,price:2.1,fee:.65,at:new Date().toISOString()},account:rankedAccount()};
+  }
+}
 // Owner drawer and Leaderboard sync checks: a held trades reply, and pinned fields on the live tick.
 let tradesGate=null, heldTrades=0, liveFixture=null;
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
@@ -191,7 +214,9 @@ const server=createServer(async(req,res)=>{
       if(u.pathname.startsWith('/api/leaderboard')) boardReads.push(u.pathname+u.search);
       if(burst && /^\/api\/(leaderboard|market\/chain|journal)$/.test(u.pathname)) await wait(125);
       if(tradesGate && u.pathname==='/api/admin/users/owner/trades'){heldTrades++;await tradesGate;}
-      let out=api(u.pathname.slice(5),u.searchParams);
+      const route=u.pathname.slice(5);
+      let sent='';if(req.method!=='GET' && /^(leaderboard\/users|ranked-paper)\//.test(route))for await(const part of req)sent+=part;
+      let out=tradersApi(route,sent && JSON.parse(sent)) ?? api(route,u.searchParams);
       if(out?.status>=400){res.statusCode=out.status;out=out.body;}
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify(out));return;
     }
@@ -229,7 +254,7 @@ try{
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Log.entryAdded'&&/Content Security Policy|Refused to (load|execute|apply)/i.test(p.entry.text))addError(step,'CSP: '+p.entry.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
-    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync')&&!(liveFixture?.status&&new URL(p.response.url).pathname==='/api/leaderboard/live-quotes'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
+    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync')&&!(p.response.status===503&&new URL(p.response.url).pathname==='/api/ranked-paper/orders')&&!(liveFixture?.status&&new URL(p.response.url).pathname==='/api/leaderboard/live-quotes'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
     if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
       const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
       headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
@@ -503,7 +528,97 @@ try{
     };
     const stackTabs='#stack-tabs [role=tab]',liveTabs='.workspace-tabs [role=tab]';
     const waitBoard=async (selector,page)=>browserPage.locator(selector+'[aria-busy=false][data-page="'+page+'"] tbody tr').first().waitFor({state:'visible',timeout:8000});
-    const capture=async name=>writeFile('dist/audit/'+name+'.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    // One pinned row: figures, account mode and freshness stay visible, and the drawer holds the rest.
+    const checkRibbon=async where=>{
+      step='Slim ribbon · '+where;
+      const heights=await browserPage.evaluate(()=>[document.querySelector('.terminal-header').offsetHeight,document.querySelector('.account-ribbon').offsetHeight]);
+      assert.ok(mobile ? heights[0]<=200 : heights[0]<=100 && heights[1]<=48,'ribbon height '+heights);
+      for(const id of ['account-mode','account-age','account-net','account-power','account-pnl'])assert.ok(await browserPage.locator('#'+id).isVisible(),'#'+id+' visible in the ribbon');
+      const toggle=browserPage.locator('#balance-toggle');
+      assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+      await toggle.click();
+      await browserPage.locator('#watch-manager[open] .account-details').waitFor();
+      assert.equal(await toggle.getAttribute('aria-expanded'),'true');
+      assert.ok(await browserPage.locator('#watch-ticker').isVisible(),'watchlist editor in the drawer');
+      await renderCheck(step);
+      await browserPage.keyboard.press('Escape');
+      await browserPage.locator('#watch-manager:not([open])').waitFor({state:'attached'});
+      await until("document.querySelector('#balance-toggle').getAttribute('aria-expanded')==='false'");
+      assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+      assert.equal(await browserPage.evaluate(()=>document.activeElement.id),'balance-toggle','focus returns to the button');
+      report.checks.push(step+' · '+heights.join(' / ')+' px');
+    };
+    const checkBreakdown=async (badge,where)=>{
+      step='Wheel Score breakdown · '+where;
+      const button=browserPage.locator(badge).first();
+      await button.scrollIntoViewIfNeeded();
+      await button.click();
+      const sheet=browserPage.locator('dialog.score-sheet[open]');
+      await sheet.waitFor();
+      const text=await sheet.innerText();
+      const factors=await sheet.locator('[data-factor]').count();
+      assert.ok(factors===5 || /earlier formula/.test(text),'five factors, or the reason there are none');
+      for(const row of await sheet.locator('[data-factor][data-known=false]').allInnerTexts())assert.match(row,/not known/i);
+      await renderCheck(step);
+      await browserPage.keyboard.press('Escape');
+      await sheet.waitFor({state:'detached'});
+      report.checks.push(step+' · '+factors+' factors');
+    };
+    const auditTraders=async (selector,signedIn)=>{
+      const board=browserPage.locator(selector), pick=key=>board.locator('.lb-boards [data-board='+key+']').click();
+      const ranking=board.locator('.traders-ranking');
+      traders.me={optedIn:false,pseudonym:null,cooldownUntil:null};traders.positions=[];rankedOrders.length=0;
+      for(const [status,text] of [['cohort_building',/4 of 10/],['unavailable',/not available right now/],['disabled',/switched off/],['published',/ThetaFox/]]){
+        step='Top 10 Traders · '+status+' · '+selector;
+        traders.status=status;
+        await pick('picks');await pick('traders');
+        await board.locator('.traders-ranking[data-status='+status+'][aria-busy=false]').waitFor();
+        assert.match(await ranking.innerText(),text);
+        assert.equal(await board.locator('.lb-table').isVisible(),false,'the contract picks are hidden');
+        await renderCheck(step);
+        report.checks.push(step);
+      }
+      assert.equal(await ranking.locator('li').count(),10);
+      assert.equal(await ranking.locator('b').count(),0,'a pseudonym is text, never markup');
+      step='Top 10 Traders · '+(signedIn?'standing and Ranked Paper':'signed out')+' · '+selector;
+      if(!signedIn){
+        assert.equal(await board.getByRole('button',{name:'Sign in or create an account'}).count(),2);
+      }else{
+        const me=board.locator('.traders-me'),book=board.locator('.traders-ranked');
+        assert.match(await me.innerText(),/2 of 5/);
+        await me.locator('[name=pseudonym]').fill('ThetaFox');
+        await me.getByRole('button',{name:'Join the leaderboard'}).click();
+        await me.getByRole('button',{name:'Leave the leaderboard'}).click();
+        await me.getByText(/You can join again on/).waitFor();
+        assert.ok(await me.getByRole('button',{name:'Join the leaderboard'}).isDisabled(),'cooldown blocks joining');
+        assert.match(await book.innerText(),/Simulated[^]*permanent[^]*separate from your Practice account/);
+        const fields={Ticker:'SPY',Strike:'500',Expiration:new Date(Date.now()+30*86400000).toISOString().slice(0,10),Contracts:'1'};
+        for(const [label,value] of Object.entries(fields))await book.getByLabel(label,{exact:true}).fill(value);
+        traders.failOrder=true; // The reply is lost once: sending again must reuse the same key.
+        const send=book.getByRole('button',{name:'Sell to Open'});
+        await send.click();
+        await book.getByText(/cannot fill twice/).waitFor();
+        await send.click();
+        const close=book.getByRole('button',{name:/^Buy to Close SPY/});
+        await close.waitFor();
+        await send.click();
+        await until("document.querySelector('"+selector+" .traders-ranked [role=status]').dataset.state==='success'");
+        browserPage.once('dialog',dialog=>dialog.accept());
+        await close.click();
+        await book.getByText('No open position.').or(book.getByText('AMD shares')).first().waitFor();
+        await close.waitFor({state:'detached'});
+        const keys=rankedOrders.map(order=>order.idempotencyKey);
+        assert.equal(rankedOrders.length,4);
+        assert.equal(keys[0],keys[1],'a retry reuses its key');
+        assert.equal(new Set(keys).size,3,'every new order gets a new key');
+        assert.ok(rankedOrders.every(order=>!Object.keys(order).some(key=>/price|bid|ask|premium/i.test(key))),'no price is ever sent');
+      }
+      await renderCheck(step);
+      report.checks.push(step);
+      await pick('picks');
+      assert.ok(await board.locator('.lb-table').isVisible());
+    };
+    const capture=async name=>mkdir('dist/audit',{recursive:true}) && writeFile('dist/audit/'+name+'.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
     const checkPaperStrip=async()=>{
       step='Paper strip and sub-tabs on a phone';
       await browserPage.goto(origin+'/#paper');
@@ -692,6 +807,8 @@ try{
     report.checks.push(step);
     await auditFinishedWeeks(paperBoard,'signed-out Paper');
     await auditLeaderboard(paperBoard,'signed-out Paper');
+    await checkBreakdown(paperBoard+' tbody button.score','Leaderboard');
+    await auditTraders(paperBoard,false);
     await checkSyncControls();
     await browserPage.goto(origin+'/?scan=1#leaderboard?week=2026-12-14');
     await browserPage.locator(paperBoard+' .lb-scan').first().waitFor({state:'visible',timeout:8000});
@@ -721,6 +838,11 @@ try{
     await browserPage.locator('body[data-account=owner]').waitFor(); // A first sign-in on this device reloads once.
     await visibleClick(paperTab);
     await auditLeaderboard(paperBoard,'signed-in Paper');
+    await auditTraders(paperBoard,true);
+    await visibleClick('#stack-tab-paper');
+    await checkRibbon('Paper');
+    await visibleClick(paperTab);
+    await waitBoard(paperBoard,3);
     await visibleClick('#mode-live');
     await waitBoard('#panel-leaderboard',3);
     assert.match(browserPage.url(),/#leaderboard\?.*page=3/);
@@ -736,6 +858,8 @@ try{
     assert.equal(await browserPage.locator('#tab-leaderboard').getAttribute('aria-selected'),'true');
     await auditFinishedWeeks('#panel-leaderboard','Live sidebar');
     await auditLeaderboard('#panel-leaderboard','Live sidebar');
+    await auditTraders('#panel-leaderboard',true);
+    await checkRibbon('Live');
     await checkOwnerDrawer();
     await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
     await browserPage.goto('about:blank');
@@ -938,8 +1062,12 @@ try{
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
   const winnerText = "Array.from(document.querySelector('#csp-workspace tbody tr').cells, cell => cell.querySelector('summary')?.textContent ?? cell.textContent).join('')";
-  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$250.*5\.00%5\.0% \/ 30d75% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review$/);
-  await evaluate("document.querySelector('#csp-workspace tbody button').click()");await until(scanDrawer+"?.textContent.includes('Credit collected$250')");
+  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$260.*5\.20%10\.4% \/ 30d75% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review\d+$/);
+  {const scores=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody .score-open'),b=>Number(b.textContent))");assert.ok(scores[0]>=scores[1],'inside the target the higher Wheel Score comes first: '+scores);}
+  {const badge=await evaluate("document.querySelector('#csp-workspace tbody .score-open').click(),document.querySelector('dialog.score-sheet').innerText");
+    for(const [known,text] of await evaluate("[...document.querySelectorAll('.score-sheet [data-factor]')].map(f=>[f.dataset.known,f.innerText])"))assert.match(text,known==='true'?/\d/:/not known/i,'a factor has a number or says it is not known');assert.match(badge,/Yield[^]*IV Edge[^]*Safety[^]*Liquidity[^]*Portfolio Fit/i);
+    await renderCheck('Scanner score breakdown');await evaluate("document.querySelector('dialog.score-sheet').close()");}
+  await evaluate("document.querySelector('#csp-workspace tbody tr:nth-child(2) button').click()");await until(scanDrawer+"?.textContent.includes('Credit collected$250')");
   const cards=await evaluate(scanDrawer+".innerText");
   assert.match(cards,/Your Profit Upfront[^]*Your Holdings & Total Upside[^]*Simple Takeaway[^]*Within your target yield\. Strike is \$5\.00 below current price \(\$55\.00\)\.[^]*Market & Liquidity Check[^]*Good[^]*Spread 2\.0% · OI 100 · Vol 50[^]*Audit fixture live · .+ ET/);
   assert.doesNotMatch(cards,/percentage points|fall to zero|normaliz|Ranked by/i);
@@ -948,10 +1076,10 @@ try{
   await evaluate("document.querySelector('#csp-workspace tbody tr').cells[2].click()");await until(scanDrawer+"?.textContent.includes('AAPL $50.00 Put')");await closeDrawer();
   await verifyScannerTable('#csp-workspace',step);report.checks.push(step);
   const returns=()=>evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>row.cells[2].textContent)");
-  assert.deepEqual(await returns(),['5.00%5.0% / 30d','5.20%10.4% / 30d'],'target pricing by default');
-  assert.match(await evaluate("document.querySelectorAll('#csp-workspace tbody tr')[1].innerText"),/\$2\.60 \/ sh · bid \$2\.50/,'a target never hides the bid');
+  assert.deepEqual(await returns(),['5.20%10.4% / 30d','5.00%5.0% / 30d'],'target pricing by default');
+  assert.match(await evaluate("document.querySelectorAll('#csp-workspace tbody tr')[0].innerText"),/\$2\.60 \/ sh · bid \$2\.50/,'a target never hides the bid');
   await evaluate("document.querySelector('#csp-workspace [data-pricing=bid]').click()");
-  assert.deepEqual(await returns(),['5.00%5.0% / 30d','5.00%10.0% / 30d'],'bid pricing, same ranking');
+  assert.deepEqual(await returns(),['5.00%10.0% / 30d','5.00%5.0% / 30d'],'bid pricing, same ranking');
   await evaluate("document.querySelector('#csp-workspace [data-pricing=target]').click()");
   await stress('Options Scanner',['#tab-portfolio','#tab-scanner',...['CALL','PUT','CALL','PUT'].map(value=>'#csp-workspace [data-value='+value+']')]);
   await until("document.querySelector('#csp-workspace .scan-status').textContent.includes('Scan complete')");
@@ -1329,6 +1457,12 @@ try{
   assert.match(shock,/\$5,200\.00/);
   assert.match(shock,/Shock USD[^\n]* would need \$2,200\.00 more than its synced USD cash \(\$3,000\.00\)/);
   assert.match(shock,/\$55\.00 · live/);
+  // The same four drops for the whole portfolio, with the verdict in words, plus the expiry calendar.
+  const portfolioStress=await evaluate("[...document.querySelectorAll('.stress-panel .stress-table tbody tr')].map(r=>r.innerText.replace(/\\s+/g,' '))");
+  assert.equal(portfolioStress.length,4,'-5, -10, -15 and -20%');
+  assert.ok(portfolioStress.every(row=>/Surplus|Deficit/.test(row)),portfolioStress.join(' | '));
+  assert.match(portfolioStress[1],/\$5,200 · 1 put/);
+  assert.match(shock,/Upcoming expirations[^]*AMD/);
   await renderCheck(step);
   report.checks.push(step);
   step='Wheel ledger breakeven ladder';
@@ -1338,6 +1472,7 @@ try{
   assert.match(ladder,/Original basis \(assigned\)\s*\$60\.00/);
   assert.match(ladder,/Adjusted break-even\s*\$57\.50/);
   assert.match(ladder,/below break-even/);
+  assert.equal(await evaluate("document.querySelector('#wheel-results .life-pill [aria-current]').textContent"),'Assigned','lifecycle stage in Live');
   await renderCheck(step);
   report.checks.push(step);
   step='Every workspace tab renders cleanly and arrow keys move between tabs';
@@ -1697,6 +1832,25 @@ try{
   assert.match(await evaluate("document.querySelector('#market-card .tc-summary').textContent"),/1 confirmed trade on chart/);
   await renderCheck(step);
   report.checks.push(step);
+  step='Trader cockpit: lifecycle, stress panel, expiry calendar and three roll cards';
+  await evaluate("document.querySelector('[data-paper=positions]').click()");
+  await until("document.querySelector('#paper-lifecycle .life-card [aria-current]')?.textContent==='CSP Open' && document.querySelectorAll('#paper-shocks .stress-table tbody tr').length===4");
+  const cockpit=await evaluate("document.querySelector('#paper-lifecycle').innerText+document.querySelector('#paper-shocks').innerText");
+  for(const text of ['Premium collected','Original cost basis','Net wheel breakeven','Unrealized P&L','Value at expiration after the drop','Upcoming expirations'])assert.ok(cockpit.includes(text),text);
+  assert.match(cockpit,/Surplus: \$|Deficit: short \$/);
+  await renderCheck(step);
+  await evaluate("[...document.querySelectorAll('#paper-management [data-trade] button')].find(b=>b.textContent==='Compare rolls').click()");
+  await until("document.querySelectorAll('dialog[open] .roll-card').length===3");
+  const rolls=await evaluate("[...document.querySelectorAll('dialog[open] .roll-card')].map(c=>({top:Math.round(c.getBoundingClientRect().top),text:c.innerText,ticket:!!c.querySelector('button')}))");
+  assert.equal(new Set(rolls.map(r=>r.top)).size,1,'roll cards sit side by side');
+  assert.ok(rolls.every(r=>r.ticket || r.text.trim().split('\n').length>1),'a card without a roll gives its reason');
+  await renderCheck(step+' · roll drawer');
+  if(rolls.some(r=>r.ticket)){
+    await evaluate("document.querySelector('dialog[open] .roll-card button').click()");
+    await until("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='Confirm paper roll')");
+  }
+  await evaluate("document.querySelector('dialog[open]').close()");
+  report.checks.push(step+' · '+rolls.filter(r=>r.ticket).length+' tickets');
   await evaluate("document.querySelector('#market-hide').click()");
   step='Paper Stats drawer shows the Early Exit & Profit Velocity card without overflow';
   await evaluate("location.hash='#paper'");

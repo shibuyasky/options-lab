@@ -12,6 +12,7 @@
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/components/notificationCenter.css">
   <link rel="stylesheet" href="/components/leaderboard.css">
+  <link rel="stylesheet" href="/components/cockpit.css">
   <link rel="stylesheet" href="/components/account.css">
   <link rel="stylesheet" href="/mobile.css">
 </head>
@@ -66,31 +67,33 @@
     </div>
     <div class="account-ribbon">
       <div class="account-mode"><span class="eyebrow" id="account-mode">Demo / Practice Balance</span><span id="account-age">Simulated · USD</span><button type="button" id="strip-connect" class="button-primary" data-connect-broker hidden>Connect Broker</button></div>
-      <button type="button" id="balance-toggle" class="phone-only" aria-label="Balance and watchlist details" aria-expanded="false" aria-controls="balance-summary watchlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-      <dl id="balance-summary" class="account-summary" aria-label="USD account summary" tabindex="0">
-        <div><dt id="net-label">Net liquidity</dt><dd id="account-net">—</dd></div>
-        <div data-account-live data-account-only hidden><dt title="Strike × contract size for all synced USD short puts">CSP collateral</dt><dd id="account-collateral">—</dd></div>
-        <div><dt id="power-label">Buying power</dt><dd><span id="account-debit" hidden></span><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
-          <div data-account-live data-account-only hidden><dt title="Tracked USD cycles from the last Wheel Ledger import">Active cycles · Ledger</dt><dd id="account-cycles">—</dd></div>
-        <div data-account-live data-account-only hidden><dt title="Net option premiums on tracked USD cycles closed in the past 30 days">Realized premium · 30d</dt><dd id="account-premium">—</dd></div>
-        <div data-account-demo><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
-        <div data-account-demo><dt title="Portfolio beta-weighted delta in equivalent SPY shares">β-Weighted Δ</dt><dd id="account-delta">—</dd></div>
+      <dl id="balance-summary" class="account-summary" aria-label="USD account summary">
+        <div><dt id="net-label">Net Liq</dt><dd id="account-net">—</dd></div>
+        <div><dt id="power-label">Free BP</dt><dd><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
+        <div><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
+      </dl>
+      <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
+      <button id="manage-watch" type="button" aria-haspopup="dialog" aria-label="Edit watchlist">＋</button>
+      <button type="button" id="balance-toggle" aria-label="Balance details and watchlist editor" aria-expanded="false" aria-controls="watch-manager"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+    </div>
+    <dialog id="watch-manager" class="ribbon-drawer" aria-label="Balance details and watchlist">
+      <div class="drawer-heading"><h2>Balance details</h2><button type="button" id="watch-done">Done</button></div>
+      <dl class="account-details">
+        <div hidden><dt>Margin debit</dt><dd id="account-debit">—</dd></div>
+        <div data-account-live data-account-only hidden><dt>CSP collateral <small>Strike × contract size for all synced USD short puts</small></dt><dd id="account-collateral">—</dd></div>
+        <div data-account-live data-account-only hidden><dt>Active cycles · Ledger <small>From the last Wheel Ledger import</small></dt><dd id="account-cycles">—</dd></div>
+        <div data-account-live data-account-only hidden><dt>Realized premium · 30d <small>Tracked USD cycles closed in the past 30 days</small></dt><dd id="account-premium">—</dd></div>
+        <div data-account-demo><dt>β-Weighted Δ <small>Portfolio delta in equivalent SPY shares</small></dt><dd id="account-delta">—</dd></div>
         <div data-account-demo><dt>Daily Theta $</dt><dd id="account-theta">—</dd></div>
       </dl>
-    </div>
-    <div class="watch-ribbon">
-      <div class="watch-heading"><span class="eyebrow">Watchlist</span><span id="active-symbol" class="active-symbol" hidden></span></div>
-      <button id="manage-watch" type="button" aria-haspopup="dialog" aria-label="Edit watchlist">＋ <span>Edit</span></button>
-      <dialog id="watch-manager" class="proposal-dialog" aria-labelledby="watch-title">
-        <div class="drawer-heading"><h2 id="watch-title">Edit watchlist</h2><button type="button" id="watch-done">Done</button></div>
-        <form id="watch-edit">
-          <label>Stock or ETF <input id="watch-ticker" placeholder="Ticker or company" maxlength="15" required></label>
-          <div class="builder-actions"><button class="button-primary">Add or select</button><button type="button" id="watch-remove">Remove selected</button></div>
-          <span id="watch-note" role="status"></span>
-        </form>
-      </dialog>
-      <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
-    </div>
+      <h2 id="watch-title">Watchlist <span id="active-symbol" class="active-symbol" hidden></span></h2>
+      <div id="watch-choices" class="watch-choices" role="group" aria-label="Open a watchlist ticker"></div>
+      <form id="watch-edit">
+        <label>Stock or ETF <input id="watch-ticker" placeholder="Ticker or company" maxlength="15" required></label>
+        <div class="builder-actions"><button class="button-primary">Add or select</button><button type="button" id="watch-remove">Remove selected</button></div>
+        <span id="watch-note" role="status"></span>
+      </form>
+    </dialog>
   </header>
   <main id="main-content" tabindex="-1" data-stack="paper">
     <div id="stack-tabs" class="stack-tabs" role="tablist" aria-label="Terminal sections">
@@ -155,9 +158,11 @@
       <div class="pd-body">
       <section data-desk="positions">
         <section id="paper-risk" class="data-card" aria-label="Exposure"></section>
+        <section id="paper-lifecycle" class="data-card" aria-label="Wheel lifecycle"></section>
         <section id="paper-cc" class="cc-workspace" aria-label="Covered Call Opportunities" tabindex="-1"></section>
         <div id="paper-results"></div>
         <div class="data-card"><h2>Open Option &amp; Spread Positions</h2><div id="paper-management"></div></div>
+        <section id="paper-shocks" class="data-card stress-pair" aria-label="Stress test and expirations"></section>
         <details class="data-card"><summary>Portfolio Stress Simulator</summary>
           <label>Market shock <input type="range" min="-20" max="20" value="0" id="paper-shock"></label>
           <output id="paper-stress"></output>

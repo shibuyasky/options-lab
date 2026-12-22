@@ -31,7 +31,7 @@ export function decisionPanel(r,account,dte = r.dte,{strip = false, limit = r.bi
   const panel = node('div',undefined,'decision-panel');
   const chip = (text,extra = '') => node('span',text,('chip '+extra).trim());
   const source = r.source === 'simulated' ? 'Modeled · ' : r.lastClose ? 'Last close · ' : '';
-  if (!strip) panel.append(node('strong','At the bid · '+percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Score '+score+'/100'));
+  if (!strip) panel.append(node('strong','At the bid · '+percent(term)+' over '+dte+' DTE · '+percent(monthly)+' / 30d'),chip('Strict gate '+score+'/100'));
   if (r.source === 'simulated') panel.append(chip('IV Rank unknown · Practice gate'));
   panel.append(chip('Capital committed '+(impact ? percent(impact.allocation) : '· unavailable')),
     chip('Spread '+(spread === null ? '—' : money(r.ask-r.bid)+' ('+percent(spread)+' of mid)')),
@@ -76,7 +76,7 @@ export function cardDetails(r) {
   const details = node('details', undefined, 'review-details');
   const {parts} = wheelScore({absDelta:Math.abs(r.delta), return30dPct:r.monthly,
     spreadPct:spreadPct(r.bid,r.ask), volume:r.volume, openInterest:r.openInterest});
-  details.append(node('summary','Greeks & score · '+r.score+'/100'),
+  details.append(node('summary','Greeks & strict gate · '+r.score+'/100'),
     metrics([...greeks(r), ['Gamma',format(r.gamma,4)], ['Vega',format(r.vega)], ['Rho',format(r.rho)],
       ['Volume',r.volume ?? '—'], ['Delta / 35',format(parts.delta,1)],
       ['Efficiency / 45',format(parts.efficiency,1)], ['Liquidity / 20',format(parts.liquidity,1)]]));

@@ -127,13 +127,6 @@
 
 .wheel-card { gap: .8rem; }
 .wheel-card > button { justify-self: start; }
-.wheel-pipeline { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .4rem; }
-.wheel-pipeline li { display: grid; align-content: start; gap: .35rem; border-top: 3px solid #344259; padding: .5rem .28rem;
-  color: var(--muted); font-size: 12px; }
-.wheel-pipeline li span { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--inset); }
-.wheel-pipeline li[data-complete] { border-color: #4b8b8e; color: #b8ced8; }
-.wheel-pipeline li[aria-current] { border-color: #7ee4c5; color: var(--ink); background: #4bc3a518; }
-.wheel-pipeline li[aria-current] span { color: #042921; background: #7ee4c5; }
 .wheel-basis { display: grid; gap: .55rem; }
 .wheel-basis .payoff-metrics { grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.4rem), 1fr)); gap: .4rem; }
 .wheel-card .payoff-metrics > div { background: var(--inset); padding: .65rem; }
@@ -147,7 +140,6 @@
   .copilot-form { flex-direction: column; }
   .copilot-form input { min-height: 2.8rem; }
   .overview-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .wheel-pipeline li { font-size: 12px; }
 }
 
 .proposal-hedge { display: grid; gap: .45rem; margin: .5rem 0; padding: .6rem .7rem; border-radius: .5rem; border: 1px solid rgba(16, 185, 129, .35); background: rgba(16, 185, 129, .06); }

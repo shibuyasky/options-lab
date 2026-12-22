@@ -8,6 +8,7 @@ import {dateLabel, money, node} from '../ui.js';
 import {loadChain} from './chainData.js';
 import {calendarDays, marketDay, quotesFresh, CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS} from './optionMath.js';
 import {earlyExit} from '../lib/earlyExit.js';
+import {rollCards} from './cockpit.js';
 import {priceNegotiator, signedMoney} from './priceNegotiator.js';
 import {limitMetrics, negotiate, rollCredit} from './spreadNegotiator.js';
 
@@ -154,13 +155,18 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
   async function showRolls(box, chain, row, signal) {
     box.replaceChildren(node('p', 'Comparing later expirations…'));
     if (!currentMarket(chain,row,Date.now())) return box.replaceChildren(node('p','No later strike verified. Rolls require fresh broker quotes and reported delta.'));
-    const later = chain.expirations.filter(e => e.date > trade.expiration), window = later.filter(e => { const days = calendarDays(e.date, Date.now()); return days >= 21 && days <= 45; });
+    const later = chain.expirations.filter(e => e.date > trade.expiration), window = later.filter(e => { const days = calendarDays(e.date, Date.now()), added = days - calendarDays(trade.expiration, Date.now()); return days >= 21 && days <= 45 || added >= 7 && added <= 21; });
     const dates = (window.length ? window : later).slice(0, 3);
     const loaded = (await Promise.allSettled(dates.map(e => loadChain({api, signal, mode: 'live', symbol: trade.ticker, expiration: e.date})))).flatMap(r => r.status === 'fulfilled' ? [r.value] : []);
     if (signal.aborted) return;
     const choices = currentMarket(chain,row,Date.now()) ? rollChoices(trade, row,
       loaded.filter(c => c.provider === chain.provider && c.dataSource === chain.dataSource)) : [];
-    if (!choices.length) return box.replaceChildren(node('p', loaded.length ? 'No later strike verified. Rolls require fresh broker quotes, reported |Δ| ≤ 0.40 and a safe strike.' : 'Later expirations could not be loaded. Try again shortly.'));
+    // Live never knows which share lots cover a call, so its safe strike cannot be set: the cards say so. Review only, no ticket.
+    const side = trade.kind === 'CALL' ? 'calls' : 'puts';
+    const cards = rollCards({kind:trade.kind, ticker:trade.ticker, strike:trade.strike, expiration:trade.expiration, contracts:trade.contracts, entryCredit:trade.entry, ask:row.ask,
+      dte:calendarDays(trade.expiration, Date.now())}, loaded.flatMap(c => c[side].filter(r => !r.researchOnly && (r.multiplier ?? 100) === 100 && !['modeled','estimated_bs'].includes(r.deltaSource))
+      .map(r => ({...r, dte:calendarDays(r.expiration, Date.now()), fresh:c.provider === chain.provider && currentMarket(c,r,Date.now())}))), {spot:chain.spot});
+    if (!choices.length) return box.replaceChildren(...(loaded.length ? [cards] : []), node('p', loaded.length ? 'No later strike verified. Rolls require fresh broker quotes, reported |Δ| ≤ 0.40 and a safe strike.' : 'Later expirations could not be loaded. Try again shortly.'));
     const list = node('ul', undefined, 'roll-list');
     for (const {row: next, spot, dte, credit} of choices) {
       const item = node('li'), net = credit.target * 100 * trade.contracts, natural = credit.natural * 100 * trade.contracts;
@@ -182,7 +188,7 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     const deadline = Math.min(...[...stamps,row.quoteAt,...choices.map(c=>c.row.quoteAt)].map(Date.parse))+QUOTE_MAX_AGE_MS;
     const expiry = setTimeout(()=>box.replaceChildren(node('p','Roll quotes expired. Refresh before comparing.')),Math.max(0,deadline-Date.now()));
     signal.addEventListener('abort',()=>clearTimeout(expiry),{once:true});
-    box.replaceChildren(list, node('p', 'Buys back at the ask side and sells at the bid side, each at its negotiated target. Review only: nothing is ordered.'));
+    box.replaceChildren(cards, list, node('p', 'Buys back at the ask side and sells at the bid side, each at its negotiated target. Review only: nothing is ordered.'));
   }
 
   function render(chain, row, failure, signal) {

@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 · Claude + 4 agents · 6.4 quant engine, terminal UI, Ranked Paper
+- Added: Wheel Score v2 with its five factors, three-way roll optimizer, market-drop table, one-row ribbon, lifecycle cards, Ranked Paper and Top 10 Traders (`017_user_leaderboard.sql`). Fixed in review: permission errors were read as "not set up", the Scanner ignored the new score, Live collateral wrapped, and the old weekly backfill dropped a point too few.
+- Evidence: 600 tests pass, 0 fail, 6 skipped (all 6 pass on their own local PostgreSQL); both audits, paper agent and `qa:full` 0 errors, 475 account checks. Preview `pending deploy`.
+- Open: migration 017 is not on Neon. Member ranked orders need a timed quote source. Score cut-offs are not backtested. Dividends and splits in Ranked Paper need manual care. The daily job uses a lease row, not an advisory lock, because of Neon pooling.
 ## 2026-12-22 · Claude · Phone ladder and payoff above the fold
 - On phones, picking Strike Ladder or Payoff & Compare scrolls the results to the top, and the ladder fills the screen. The Gemini brief fails if fewer than 3 strike rows or only part of the chart shows.
 - Evidence: 534 tests pass, 6 PostgreSQL skips; both audits, paper agent and `qa:full` 0 errors; Gemini brief 18/18 on Preview.

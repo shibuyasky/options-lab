@@ -3,14 +3,14 @@ import {accountLabel} from './formatters.js';
 import {badge, busy, dateLabel, emptyState, feedback, metricGrid, money, node, number, skeleton} from './ui.js';
 import {trendLine} from './portfolioOverview.js';
 import {breakevenLadder} from './components/wheelLadder.js';
+import {lifecyclePill} from './components/cockpit.js';
 
 const stages={
   put_open:'Short put open', shares_held:'Assigned shares', call_open:'Covered call open',
   put_expired:'Put expired', put_closed:'Put bought back', called_away:'Shares called away',
 };
 const percent=new Intl.NumberFormat('en-US',{style:'percent',maximumFractionDigits:1});
-const pipeline = ['CSP open', 'Assigned shares', 'CC open', 'Called away / rolled'];
-const stageIndex = {put_open: 0, shares_held: 1, call_open: 2, called_away: 3, put_expired: 0, put_closed: 0};
+const stageIndex = {put_open: 0, shares_held: 1, call_open: 2, called_away: 3, put_expired: 3, put_closed: 3};
 
 export function ledgerKpis(data, now = Date.now()) {
   const tracked = data?.cycles?.filter(c => c.tracked && c.currency === 'USD');
@@ -87,11 +87,24 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
     }
     if (!controller.current()) return;
     quotes = next;
+    for (const cell of results.querySelectorAll('[data-pnl]')) {
+      const cycle = cycles.find(c => c.accountId + '|' + c.id === cell.dataset.pnl);
+      if (cycle) paintPnl(cycle, cell.parentElement);
+    }
     for (const old of results.querySelectorAll('.wheel-ladder')) {
       const cycle = cycles.find(c => c.accountId + '|' + c.id === old.dataset.cycle);
       const fresh = cycle && ladderSection(cycle);
       if (fresh) { fresh.dataset.cycle = old.dataset.cycle; old.replaceWith(fresh); }
     }
+  }
+
+  /** Shares only: the ledger holds no option marks, so a cycle with an open contract stays unknown instead of half right. */
+  function paintPnl(cycle, box) {
+    const quote = cycle.currency === 'USD' ? quotes.get(cycle.ticker) : null, cell = box.lastElementChild;
+    const known = !cycle.openOptions?.length && cycle.shares > 0 && Number.isFinite(cycle.rawCostBasis) && quote?.price > 0 && quote.dataSource !== 'simulated';
+    cell.dataset.pnl = cycle.accountId + '|' + cycle.id;
+    cell.title = known ? 'Shares only, at the ' + quote.dataSource + ' price' : 'Unknown until a share cost and a market price are available; open contracts show theirs under Stats.';
+    cell.querySelector('strong, dd').textContent = known ? money(cycle.shares * (quote.price - cycle.rawCostBasis)) : '—';
   }
 
   function cycleCard(cycle) {
@@ -105,15 +118,7 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
     badges.append(badge(stages[cycle.status] ?? 'Unknown stage', cycle.closedAt ? '' : 'positive'));
     if (cycle.positionsMatch === false) badges.append(badge('Check positions', 'warning'));
     header.append(title, badges);
-    const steps = node('ol', undefined, 'wheel-pipeline');
-    pipeline.forEach((label, index) => {
-      const step = node('li');
-      step.append(node('span', String(index + 1)), node('strong', label));
-      if (index === stage) step.setAttribute('aria-current', 'step');
-      else if (index < stage || (index === 3 && cycle.rolledContracts > 0)) step.dataset.complete = 'true';
-      steps.append(step);
-    });
-    item.append(header, steps);
+    item.append(header, lifecyclePill(stage ?? 0));
     if (cycle.rawCostBasis != null && cycle.adjustedCostBasis != null) {
       const raw = cycle.rawCostBasis;
       const adjusted = cycle.adjustedCostBasis;
@@ -140,8 +145,9 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
     const stats = metricGrid([
       ['Net premium', money(cycle.netPremium, cycle.currency)], ['Shares', number(cycle.shares)],
       ['Annualized yield', cycle.annualizedYield == null ? '—' : percent.format(cycle.annualizedYield)],
-      ['Contracts rolled', number(cycle.rolledContracts)],
+      ['Contracts rolled', number(cycle.rolledContracts)], ...(cycle.closedAt ? [] : [['Unrealized P&L', '—']]),
     ]);
+    if (!cycle.closedAt) paintPnl(cycle, stats);
     const trackCycle = node('button', cycle.tracked ? 'Exclude cycle' : 'Track again');
     trackCycle.type = 'button';
     trackCycle.setAttribute('aria-label', trackCycle.textContent + ' for ' + cycle.ticker + ' in ' + account);

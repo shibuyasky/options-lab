@@ -75,6 +75,14 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - **`alert_dispatch_log`** has one row per New York day, ticker and channel. Only the runtime role can read, insert or delete. A failed claim on a configured database stops dispatch. Without a database, deduplication lasts for one server instance.
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).
 
+## User leaderboard and Ranked Paper (6.4)
+- **Contract:** [[06-v64-Swarm-Contracts]]. `017_user_leaderboard.sql` adds the `ul_*` tables, all with forced RLS on `app.current_user_id`, which `asUser` (`src/db.ts`) sets from a verified account. Until it runs, reads answer `unavailable` and writes 503.
+- **Ranked Paper** (`rankedPaper.ts`): one permanent $100,000 account. Cash, collateral and shares are replayed from the append-only `ul_events`; there is no balance column. Fills use only a server quote at most 60 s old. Nothing is shared with Practice.
+- **Quotes:** the owner's orders read `marketDataEngine`, members' orders the free feeds, which have no quote time. So a member order is refused until the owner decides otherwise.
+- **Daily job** (`userLeaderboard.ts`): runs inside `cron/covered-call-watch` after the alerts, with its own error handling and time budget. It uses a lease row, not an advisory lock, because pooled Neon connections can lose session locks. Dividends are not credited, and a split pauses the account until it is fixed by hand.
+- `RANKED_LIVE_ENABLED` only opens the Live tab. No data source stands behind it yet: leave it unset.
+- **Database tests:** set `LEADERBOARD_AUTH_`, `LEADERBOARD_APP_` and `LEADERBOARD_OWNER_DATABASE_URL` to one disposable local database. Give `user-auth`, `state-rls` and `multi-tenant-broker` (`AUDIT_AUTH_`, `AUDIT_APP_DATABASE_URL`) a fresh database each.
+
 ## Integrations
 - Paper uses `paperWorkspace.js` and the local option model. In the signed-out shell, `tickerSuggest.js` accepts ticker symbols without protected lookups and `optionStrategyLab.js` skips the authenticated overview.
 - `scripts/agents/watch-figr-cc-agent.mjs` (`agent:watch-figr`, `:headless`) drives the signed-in Scanner with a visible cursor and HUD. Without `--url` it serves `public/` with real quotes and a made-up margin account. With `--url` it uses its own Chrome profile (`~/.options-lab-agent`) and the user signs in by hand. Its report is committed to a public repository, so it never records real balances.

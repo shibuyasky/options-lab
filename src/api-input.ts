@@ -16,6 +16,8 @@ const ticker = z.string().trim().regex(/^[A-Z][A-Z0-9.\-]{0,14}$/i);
 const tickerList = z.array(ticker).max(100).optional();
 const decimal = z.string().regex(/^-?\d{1,16}(\.\d{1,8})?$/);
 const price = z.number().min(0.01).max(1_000_000);
+/** Whole cents, so it can be stored as an integer. */
+const strikePrice = () => price.refine(value => Math.abs(value * 100 - Math.round(value * 100)) < 1e-6);
 const percent = z.number().min(0).max(100);
 const dte = z.int().min(0).max(2_147_483_647);
 
@@ -23,6 +25,12 @@ const password = z.string().max(128);
 // Unknown keys are dropped, so a client can never send its own role.
 const registration = z.object({displayName: z.string().max(200), username: z.string().max(200), password,
   email: z.string().max(300).nullish(), ownerCode: z.string().max(200).optional()});
+const rankedOrder = z.strictObject({
+  idempotencyKey: uuid, action: z.enum(['STO', 'BTC', 'ROLL']), ticker, kind: z.enum(['PUT', 'CALL']), strike: strikePrice(), expiration: day,
+  contracts: z.int().min(1).max(1000), rollTo: z.strictObject({strike: strikePrice(), expiration: day}).optional(),
+}).refine(order => (order.action === 'ROLL') === (order.rollTo !== undefined));
+// The service checks the pseudonym, so a bad one gets its own error code.
+const leaderboardPreferences = z.strictObject({mode: z.enum(['paper', 'live']), optIn: z.boolean(), pseudonym: z.string().max(200).nullish()});
 // Paper trades and the watchlist of one account. The browser validates the trades when it loads them; nothing on the server acts on them.
 const accountState = z.strictObject({revision: z.int().min(0), watchlist: z.array(ticker).max(15).optional(),
   paper: z.record(z.string(), z.unknown()).nullish()});
@@ -151,6 +159,12 @@ const routes = new Map<string, Methods>([
   ['alerts/test', {POST: empty}],
   ['leaderboard', {GET:null}],
   ['leaderboard/weeks', {GET:null}],
+  ['leaderboard/users', {GET: null}],
+  ['leaderboard/users/me', {GET: null}],
+  ['leaderboard/users/preferences', {PATCH: leaderboardPreferences}],
+  ['ranked-paper/account', {GET: null}],
+  ['ranked-paper/orders', {POST: rankedOrder}],
+  ['admin/leaderboard/users/reconcile', {POST: empty}],
   ['leaderboard/live-quotes', {POST:null}],
   ['leaderboard/refresh', {POST:null}],
   ['leaderboard/settle', {POST:null}],

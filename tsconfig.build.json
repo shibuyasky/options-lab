@@ -7,5 +7,5 @@
     "noEmit": false,
     "noEmitOnError": true
   },
-  "include": ["src/**/*.ts", "api/**/*.ts", "public/components/sessionHours.js", "public/components/ccSignals.js", "public/lib/strategyLabel.js", "public/lib/earlyExit.js"]
+  "include": ["src/**/*.ts", "api/**/*.ts", "public/components/sessionHours.js", "public/components/ccSignals.js", "public/lib/strategyLabel.js", "public/lib/earlyExit.js", "public/lib/wheelScoreV2.js", "public/lib/rollOptimizer.js", "public/lib/portfolioStress.js"]
 }

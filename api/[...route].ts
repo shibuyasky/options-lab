@@ -32,6 +32,9 @@ import {marketDataRouter} from '../src/services/marketDataRouter.ts';
 import {marketState} from '../src/services/marketCalendar.ts';
 import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
 import {accountNameLimiter,quoteLimit,quotePaths,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
+import {boardQuery,myStanding,publicBoard,runUserLeaderboard,setPreferences} from '../src/services/userLeaderboard.ts';
+import {placeRankedOrder,rankedAccount} from '../src/services/rankedPaper.ts';
+import type {RankedOrder} from '../src/services/rankedPaper.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
 import {InvalidBody,readApiBody,resolveApiRoute} from '../src/api-input.ts';
@@ -84,6 +87,18 @@ async function marketRoute(engine: typeof marketDataEngine, path: string, params
 
 const boardReadLimit=createTenantLimiter({max:600,scope:'public-leaderboard'});
 const adminRefreshLimit=createTenantLimiter({max:2,windowMs:300_000,scope:'leaderboard-refresh'});
+const userBoardLimit=createTenantLimiter({max:600,scope:'public-user-leaderboard'});
+const rankedOrderLimit=createTenantLimiter({max:10,scope:'ranked-order'});
+/** Runs in whatever the watch left of the 300 s limit. Its failure never reaches the watch's own answer. */
+async function userLeaderboardJob(startedAt:number){
+  const budgetMs=Math.min(60_000,240_000-(performance.now()-startedAt));
+  if(budgetMs<5_000) return {status:'skipped'};
+  try { return await runUserLeaderboard({budgetMs}); }
+  catch(error) {
+    console.error(JSON.stringify({event:'user_leaderboard_failed',name:(error as Error)?.name,code:(error as {code?:unknown})?.code}));
+    return {status:'failed'};
+  }
+}
 async function leaderboardJob(route:string){
   // Option chains need a paced sweep that outlasts a request, so a manual settlement marks open contracts at the real close.
   if(route==='leaderboard/settle') return {settled:await settleFinishedWeeks({quotes:false})};
@@ -171,6 +186,14 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
      : 'public, max-age=0, s-maxage=30, stale-while-revalidate=120');
    return send(200,route==='leaderboard'?page:page.availableWeeks);
   }
+  if (route==='leaderboard/users') {
+   rateLimitStore=await publicTapeLimit(req.headers,userBoardLimit);
+   const query=boardQuery(url.searchParams);
+   if(!query) return send(400,{error:'Choose paper or live, and weekly, monthly or all.',code:'invalid_query'});
+   const board=await publicBoard(query.mode,query.window);
+   res.setHeader('Cache-Control','public, max-age=10, stale-while-revalidate=20');
+   return send(200,board);
+  }
   if (route==='leaderboard/live-quotes') {
    // Same query as the visible page, so the ticks match its rows. Read-only: nothing here writes a snapshot.
    rateLimitStore=await publicTapeLimit(req.headers,boardReadLimit);
@@ -190,7 +213,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   if (route === 'cron/covered-call-watch') {
    if (!cronAuthorized(req.headers.authorization)) return send(401,{error:'Unauthorized'},'cron_unauthorized');
-   return send(200,await runCoveredCallWatch());
+   const watch=await runCoveredCallWatch();
+   return send(200,{...watch,leaderboard:await userLeaderboardJob(started)});
   }
   if (method !== 'GET') {
    const appOrigin = process.env.APP_ORIGIN?.trim();
@@ -240,6 +264,10 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if (account.role !== 'owner') return send(403,{error:'Owner access required',code:'owner_required'});
    await tenantLimit(account.id);
    if (path === 'admin/users') return send(200,await listAccounts(url.searchParams));
+   if (path === 'admin/leaderboard/users/reconcile') {
+    await readApiBody(req, route, schema!);
+    return send(200,await runUserLeaderboard());
+   }
    if (route === 'admin/users/:id/trades') return send(200,await userInsights(accountSecret, adminUserId!));
    const {status} = schema ? await readApiBody(req, route, schema) as {status?: 'active' | 'disabled'} : {};
    await manageAccount(account, adminUserId!, status);
@@ -251,6 +279,25 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if (!schema) return send(200,await readState(account.id, accountSecret));
    const {revision, ...data} = await readApiBody(req, route, schema);
    return send(200,{revision:await writeState(account.id, data, revision as number, accountSecret)});
+  }
+  if (path.startsWith('leaderboard/users/') || path.startsWith('ranked-paper/')) {
+   if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
+   rateLimitStore = await (path === 'ranked-paper/orders' ? rankedOrderLimit : tenantLimit)(account.id);
+   if (path === 'ranked-paper/account') return send(200,await rankedAccount(account.id));
+   if (path === 'leaderboard/users/me') {
+    const query = boardQuery(url.searchParams);
+    return query ? send(200,await myStanding(account.id, query.mode, query.window))
+     : send(400,{error:'Choose paper or live, and weekly, monthly or all.',code:'invalid_query'});
+   }
+   const input = await readApiBody(req, route, schema!);
+   if (path === 'leaderboard/users/preferences') return send(200,await setPreferences(account.id, input as Parameters<typeof setPreferences>[1]));
+   // The same entitlements as every other quote: the owner's Tradier token answers only the owner, and Alpaca only listed accounts.
+   const own = account.role === 'owner';
+   if (usesAlpaca() && !own && !(process.env.MARKET_DATA_ALLOWED_TENANT_IDS ?? '').split(',').some(id => id.trim() === account.id)) {
+    return send(403,{error:'Real-time market data is not enabled for this account.',code:'market_data_access_required'});
+   }
+   const {replayed, ...filled} = await placeRankedOrder(account.id, input as RankedOrder, {chain:(own ? marketDataEngine : publicMarketEngine).chain});
+   return send(replayed ? 200 : 201,filled);
   }
   // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
   // A member's workspace hangs on their own account session, so it can never resolve to the owner's Auth0 workspace.

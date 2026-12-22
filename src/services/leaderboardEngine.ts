@@ -3,6 +3,7 @@ import {funds, universe} from '../config/leaderboardUniverse.ts';
 import {contractDetails} from './marketDataEngine.ts';
 import {listedFriday,tapeSession} from './marketCalendar.ts';
 import type {FeedContract, FeedQuote} from './marketDataFeeds.ts';
+import {scoreContract} from './wheelScoreV2.ts';
 
 export type Strategy = 'csp'|'cc';
 export type Source = 'Tradier'|'Alpaca'|'Yahoo Delayed'|'Sample Snapshot';
@@ -22,9 +23,8 @@ export function activeWeek(time = Date.now()) {
   return time<closeTime(weekEnd(week)) ? week : new Date(Date.parse(week)+7*DAY_MS).toISOString().slice(0,10);
 }
 export const daysUntil = (date:string, now:number) => (Date.parse(date)-Date.parse(marketDate(now)))/DAY_MS;
-const fraction = (x:number) => Math.max(0, Math.min(1,x));
 
-// Snapshot research uses the midpoint. Strict Wheel picks and execution still use the quoted bid.
+// Snapshot yields use the midpoint and the v2 score uses the quoted bid. Strict Wheel picks and execution still use the quoted bid.
 export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'previousClose'|'pctChange'|'quoteAt'> & Partial<Pick<FeedQuote,'dataSource'>>,
     c:FeedContract, er:string|null, now:number, source:Source, retrievedAt:string|null=null) {
   const {strike,bid,ask,expiration,kind} = c;
@@ -41,14 +41,13 @@ export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'pr
   const days = er ? daysUntil(er,now) : NaN;
   const days_to_er = Number.isInteger(days) && days>=0 ? days : null;
   const earnings_safe = funds.has(ticker) || (days_to_er !== null && days_to_er>dte);
-  const risk = Math.abs(delta);
-  const probability = 22*fraction(Math.min(risk/.1,(.45-risk)/.15)) + 13*fraction(Math.min(otm/8,(40-otm)/15));
-  const yieldPoints = (16*fraction(annual/15)+9*fraction(roc/1.5))*fraction(60/annual)*fraction(1/(c.iv || 1));
-  const liquidity = 8*fraction((c.openInterest??0)/500)+4*fraction((c.volume??0)/100)+8*fraction((25-spread)/20);
-  const safety = (earnings_safe ? 12 : days_to_er===null ? 5 : 0) + (dte>=7 && dte<=45 ? 8 : 2);
-  const score = Math.round(probability+yieldPoints+liquidity+safety);
-  const reason = [risk>.4 ? 'High assignment risk' : otm.toFixed(1)+'% cushion',
-    liquidity>=15 ? 'Liquid market' : 'Check liquidity',
+  const iv_pct = c.iv==null?null:c.iv*100;
+  // Only fields the row stores, so explainLeaderboardRow can rebuild the same score from the archive. IV context is unknown here.
+  const {wheelScore,factorBreakdown} = scoreContract({kind,strike,spot,dte,bid,ask,delta,iv:iv_pct===null?null:iv_pct/100,
+    openInterest:c.openInterest,volume:c.volume,today:marketDate(now),earningsDate:days_to_er===null?null:er,
+    earningsExempt:earnings_safe && !(days_to_er!==null && days_to_er>dte)});
+  const reason = [Math.abs(delta)>.4 ? 'High assignment risk' : otm.toFixed(1)+'% cushion',
+    factorBreakdown.liquidity.score>=75 ? 'Liquid market' : 'Check liquidity',
     funds.has(ticker) ? 'ETF' : days_to_er===null ? 'Earnings unverified' : earnings_safe ? 'Expires before earnings' : 'Crosses earnings'];
   const reported = source === 'Tradier' || source === 'Alpaca';
   return {spot_quote_at:quote.quoteAt ?? null,option_quote_at:c.quoteAt ?? null,retrieved_at:retrievedAt,
@@ -59,9 +58,9 @@ export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'pr
     rank_index:0,ticker,company_name:universe[ticker],strategy,strike,expiration_date:expiration,dte,
     mark_price:mark,bid,ask,spread_pct:spread,stock_price:spot,
     day_change_pct:quote.pctChange ?? (quote.previousClose ? (spot/quote.previousClose-1)*100 : null),
-    roc_pct:roc,annualized_yield_pct:annual,days_to_er,otm_pct:otm,iv_pct:c.iv==null?null:c.iv*100,delta,
+    roc_pct:roc,annualized_yield_pct:annual,days_to_er,otm_pct:otm,iv_pct,delta,
     delta_source:deltaSource==='reported' ? 'broker' as const : 'estimated_bs' as const,
-    open_interest:c.openInterest,volume:c.volume,wheel_score:score,earnings_safe,reason_summary:reason.join(' · '),source};
+    open_interest:c.openInterest,volume:c.volume,wheel_score:wheelScore,earnings_safe,reason_summary:reason.join(' · '),source};
 }
 type Evaluated = NonNullable<ReturnType<typeof evaluateContract>>;
 // Pre-provenance archives are still readable, but cannot earn a live badge.

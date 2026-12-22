@@ -61,18 +61,21 @@ export function createPaperLedger(start = 100000, saved) {
     const positions = new Map();
     let reserved = 0, optionPnl = 0, liability = 0, value = 0, theta = 0;
     for (const lot of lots) {
-      const {ticker, remaining, locked, basis} = lot;
+      const {ticker, remaining, locked, basis, entry, carry} = lot;
       if (!remaining) continue;
-      const h = positions.get(ticker) ?? {ticker, shares:0, lockedShares:0, available:0, cost:0, price:market.get(ticker)?.spot ?? dollars(marks.get(ticker).price)};
+      const h = positions.get(ticker) ?? {ticker, shares:0, lockedShares:0, available:0, cost:0, paid:0, premium:0, price:market.get(ticker)?.spot ?? dollars(marks.get(ticker).price)};
       h.shares += remaining;
       h.lockedShares += locked;
       h.available += remaining - locked;
       h.cost += basis * remaining;
+      h.paid += entry * remaining;
+      h.premium += (entry - basis) * remaining + carry;
       positions.set(ticker,h);
     }
-    const holdings = [...positions.values()].map(({cost,...h}) => {
+    const holdings = [...positions.values()].map(({cost,paid,premium,...h}) => {
       value += cents(h.price) * h.shares;
-      return {...h,coverBasis:eligibleStrikeFloor(h.ticker,1),available:Math.floor(h.available/100),basis:dollars(cost / h.shares)};
+      return {...h,coverBasis:eligibleStrikeFloor(h.ticker,1),available:Math.floor(h.available/100),basis:dollars(cost / h.shares),
+        entry:dollars(paid / h.shares), collected:dollars(premium)}; // purchase price per share, and this cycle's premium
     });
     const missingBeta = new Set(positions.keys());
     for (const trade of trades) {

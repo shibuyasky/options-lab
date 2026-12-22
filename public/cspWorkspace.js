@@ -6,6 +6,7 @@ import {node,money,number,timeLabel,dateLabel} from './ui.js';
 import {calendarDays} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
 import {liveLots} from './components/ccSignals.js';
+import {rowScoreButton,scoreRows} from './components/scoreBreakdown.js';
 import {breakeven,contractTitle,createContractDetails,liquidity,statusPill,WIDE_SPREAD} from './scannerReview.js';
 import {chainContract,cspCash,defaults,efficiencyPick,estimatedDelta,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
 import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
@@ -283,7 +284,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
       const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
       rank.title=r.kind==='CALL'?'Covered call':'Cash-secured put';
       const title=node('h3',r.ticker+' · '+contractName(r)+' ');title.append(strategyChip(r.kind));
-      head.append(title,rank,toned(r.pick?statusPill(r):['Next best','']));
+      head.append(title,rank,rowScoreButton(r,{gated:false}),toned(r.pick?statusPill(r):['Next best','']));
       const spread=node('dd'),meter=node('meter'),[text,tone]=basisText(r),basis=node('dd',text);
       basis.dataset.tone=tone;
       Object.assign(meter,{min:0,max:20,low:5,high:WIDE_SPREAD,optimum:0,value:Math.min(20,r.spread)});
@@ -371,7 +372,8 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
       });
       const status=tr.insertCell();status.dataset.label='Status';status.append(toned(statusPill(r)));
       const action=tr.insertCell(),review=button('Review',open);action.dataset.align='number';
-      review.setAttribute('aria-label','Review '+contractTitle(r)+' '+dateLabel(r.expiration));action.append(review);
+      review.setAttribute('aria-label','Review '+contractTitle(r)+' '+dateLabel(r.expiration));
+      const actions=node('div',undefined,'scan-row-actions');actions.append(review,rowScoreButton(r,{gated:false}));action.append(actions);
     });
     const scroller=node('div',undefined,'table-scroll scan-table');
     scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Ranked contracts');scroller.append(table);
@@ -408,7 +410,8 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
     clearTimeout(expiryTimer);
     raw=data;
     const now=Date.now(),basis=new Map(liveLots(chosen()).map(lot=>[lot.ticker,lot.basis]));
-    rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}).map(row=>({...row,basis:basis.get(row.ticker) ?? null})),v,now);
+    rows=rankPuts(raw.filter(row=>{const days=calendarDays(row.expiration,now);return days>=v.from&&days<=v.to;}).map(row=>({...row,basis:basis.get(row.ticker) ?? null})),v,now,undefined,
+      list=>scoreRows(list,row=>({volatility:row.volatility,account:reviewContext(row).account,now})));
     selected=selected.filter(key=>rows.some(r=>keyOf(r)===key));
     renderDiagnosis(v);render();
     if(details.isOpen){const row=rows.find(r=>keyOf(r)===opened);details.refresh(row&&shownAt(row));}
@@ -462,7 +465,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
               try{const chain=e.date===first.expiration?first:await get(e.date);
                 if(chain.symbol!==ticker||chain.expiration!==e.date)throw Error('Mismatched chain');
                 const snapshotChain=researchSnapshot(chain);
-                data.push(...(kind==='CALL'?snapshotChain.calls:snapshotChain.puts).map(c=>({...chainContract(snapshotChain,c,kind),calendar:earnings,exDividend:chain.exDividend ?? overview?.quotes?.[0]?.exDividend,earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
+                data.push(...(kind==='CALL'?snapshotChain.calls:snapshotChain.puts).map(c=>({...chainContract(snapshotChain,c,kind),calendar:earnings,volatility:overview?.quotes?.[0],exDividend:chain.exDividend ?? overview?.quotes?.[0]?.exDividend,earnings:earnings?.date && earnings.date<=e.date?dateLabel(earnings.date)+' ('+earnings.status+')':null})));
               }catch(err){if(task.ignore(err))throw err;errors.push(ticker+' '+e.date+': '+err.message);}
             }));
           }

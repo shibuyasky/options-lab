@@ -54,7 +54,8 @@ export function capacity(account, collateral) {
  * `limits.research` is the Options Scanner and Strategy Builder mode, for delayed feeds without greeks or a time per option quote. It accepts a
  * delta modeled from the provider's IV, times the quote by its chain, and ranks the last close after hours. All are labelled.
  */
-export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=45) {
+/** `score(rows)` may set `row.v2`. The target comes first, then that score orders the rows; it never makes one eligible. */
+export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=45, score) {
   const research = limits.research === true;
   const rows = contracts.map(c => {
     const dte = calendarDays(c.expiration, now);
@@ -115,7 +116,10 @@ export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=
     const downside=collateral && stress!==null ? Math.max(0,-stress/collateral) : Infinity;
     const distance=c.spot>0 ? Math.abs(c.strike/c.spot-1) : 0;
     return {...c,freshUntil,lastClose,failed,relaxable:filters>0 && filters===reasons.length,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
-  }).sort((a,b)=> Number(Boolean(a.reasons.length))-Number(Boolean(b.reasons.length)) || a.gap-b.gap ||
+  });
+  score?.(rows);
+  rows.sort((a,b)=> Number(Boolean(a.reasons.length))-Number(Boolean(b.reasons.length)) || a.gap-b.gap ||
+    (b.v2?.wheelScore ?? 0)-(a.v2?.wheelScore ?? 0) ||
     a.spread-b.spread || a.downside-b.downside || b.distance-a.distance || b.openInterest-a.openInterest || b.volume-a.volume || b.monthly-a.monthly ||
     a.ticker.localeCompare(b.ticker) || a.expiration.localeCompare(b.expiration) || a.strike-b.strike || String(a.symbol).localeCompare(String(b.symbol)));
   const winners = new Set();

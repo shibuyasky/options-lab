@@ -10,6 +10,7 @@ import {dividendGuardrail, rollCandidates} from './components/coveredCallPlayboo
 import {loadChain} from './components/chainData.js';
 import {scanWheelDates, wheelDecision} from './components/wheelSearch.js';
 import {earlyExit} from './lib/earlyExit.js';
+import {rollCards} from './components/cockpit.js';
 
 const expiry = r => Math.min(...[r.quoteAt,r.asOf,r.retrievedAt].map(Date.parse)) + QUOTE_MAX_AGE_MS;
 const markExpiry = t => t.markUntil ?? (t.asOf && t.retrievedAt ? expiry(t) : Date.parse(t.markAt)+QUOTE_MAX_AGE_MS);
@@ -104,6 +105,14 @@ function usable(t,r) {
 }
 
 const ROLL_LIMIT = 10;
+/** The held contract as the roll optimizer reads it. Premium per share covers this cycle only, this contract's credit included. */
+export function heldShort(t, current) {
+  const shares = t.contracts*100, cycle = t.bid + (t.cyclePnl ?? 0)/100/shares;
+  const lots = (t.cover ?? []).map(({lot,count})=>((lot.entry-lot.basis)*count + (lot.remaining ? lot.carry*count/lot.remaining : 0))/100);
+  return {kind:t.kind,ticker:t.ticker,strike:t.strike,expiration:t.expiration,contracts:t.contracts,entryCredit:t.bid,ask:current.ask,dte:current.dte,
+    netPremiumPerShare:cycle + lots.reduce((sum,n)=>sum+n,0)/shares,
+    ...(t.cover ? {lockedLotEntries:t.cover.map(({lot})=>lot.entry/100)} : {})};
+}
 export function setupManagement(paper,api,active,render,changed,openChart) {
   const queue = document.getElementById('paper-attention');
   const dialog = node('dialog',undefined,'contract-review');
@@ -274,6 +283,10 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
           action('Review paper roll',()=>ticket(t,current,row,alert)));
         return item;
       });
+      // Only contracts that already passed the ticket's own checks are ranked, so a card can never offer a roll the ticket refuses.
+      dialog.append(rollCards(heldShort(t,current),choices.map(r=>({...r,fresh:true})),{spot:current.spot,
+        onPick:pick=>ticket(t,current,choices.find(r=>r.strike===pick.strike && r.expiration===pick.expiration),alert)}));
+      if (items.length) dialog.append(node('h3','All eligible rolls'));
       dialog.append(...items);
       if (items.length > ROLL_LIMIT) {
         const more = action('Show all '+items.length+' rolls',()=>{

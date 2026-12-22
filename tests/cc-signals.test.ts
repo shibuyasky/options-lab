@@ -299,7 +299,11 @@ test('API: the cron route is 401 without the exact secret, and the alert routes 
   process.env.CRON_SECRET = 'a-long-enough-secret';
   assert.equal((await get('cron/covered-call-watch', 'Bearer wrong')).status, 401);
   const accepted = await get('cron/covered-call-watch', 'Bearer a-long-enough-secret');
-  assert.deepEqual([accepted.status, await accepted.json()], [200, {status: 'no_tickers'}]);
+  const {leaderboard, ...watch} = await accepted.json();
+  assert.deepEqual([accepted.status, watch], [200, {status: 'no_tickers'}]);
+  // 6.4 adds the user leaderboard job to the same answer. No database here, so it reports that and never fails the watch.
+  assert.equal(leaderboard.status, 'unavailable');
+  assert.ok(Object.entries(leaderboard).every(([key, value]) => key === 'status' || value === 0), 'counts only');
   const status = await get('alerts/status');
   assert.equal(status.status, 401);
   assert.equal((await get('alerts/test')).status, 405);

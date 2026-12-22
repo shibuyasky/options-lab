@@ -1,8 +1,9 @@
 import {accountLabel} from './formatters.js';
-import {badge, cashCell, dataTable, dateLabel, emptyState, metricGrid, money, node, number, timeLabel} from './ui.js';
-import {expiryDays} from './components/optionMath.js';
+import {badge, cashCell, dataTable, dateLabel, emptyState, metricGrid, money, node, number, skeleton, timeLabel} from './ui.js';
+import {calendarDays, expiryDays} from './components/optionMath.js';
 import {liveNetLiquidity, startPortfolioMarks} from './portfolioMarks.js';
 import {SHOCKS, stressShortPuts} from './components/stressTest.js';
+import {expiryCalendar, stressView} from './components/cockpit.js';
 
 const svgNs = 'http://www.w3.org/2000/svg';
 const finite = value => value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
@@ -222,18 +223,34 @@ function stressPanel(accounts) {
   const now = Date.now();
   const positions = accounts.flatMap(({account_id, positions}) => positions.map(p => ({
     accountId: account_id, ticker: String(p.ticker ?? '').trim().toUpperCase(), isOption: p.kind === 'option', optionKind: String(p.putCall ?? '').toUpperCase(),
-    units: finite(p.quantity), size: p.kind === 'option' ? finite(p.multiplier) : 1, strike: finite(p.strike),
+    units: finite(p.quantity), size: p.kind === 'option' ? finite(p.multiplier) : 1, strike: finite(p.strike), expiration: p.expiration,
     dte: p.kind === 'option' && p.expiration ? expiryDays(p.expiration, now) : NaN, value: finite(p.marketValue), currency: p.currency})));
   const shortPuts = positions.filter(p => p.isOption && p.optionKind === 'PUT' && p.units < 0 && p.currency === 'USD');
   const cash = new Map(accounts.map(item => [item.account_id, (item.balances ?? []).filter(b => b.currency === 'USD').map(b => finite(b.cash))
     .reduce((total, value, index) => value == null || (index && total == null) ? null : (total ?? 0) + value, null)]));
   const names = new Map(accounts.map(item => [item.account_id, accountLabel(item.account)]));
   const panel = node('section', undefined, 'surface stress-panel');
+  const controller = new AbortController();
+  let prices = null;
   panel.setAttribute('aria-label', 'Market shock stress test');
-  panel.append(node('h2', 'Stress test · market shock'));
+  const overview = node('div', undefined, 'stress-pair');
+  panel.append(node('h2', 'Stress test · market shock'), overview);
+  const book = positions.filter(p => p.currency === 'USD' && finite(p.units) && p.units !== 0 && (!p.isOption || p.dte >= 0));
+  const balances = [...cash.values()], total = balances.length && balances.every(value => value !== null) ? balances.reduce((sum, value) => sum + value, 0) : null;
+  function drawOverview() {
+    const spot = p => {
+      const quote = prices?.get(p.ticker), stock = book.find(q => !q.isOption && q.ticker === p.ticker);
+      return quote?.dataSource !== 'simulated' && quote?.price > 0 ? quote.price : stock && finite(stock.value) ? stock.value / stock.units : null;
+    };
+    const standard = book.filter(p => !p.isOption || p.size === 100), rows = standard.map(p => p.isOption
+      ? {type: 'option', ticker: p.ticker, kind: p.optionKind, strike: p.strike, expiration: p.expiration, dte: calendarDays(p.expiration, now), contracts: -p.units, mark: finite(p.value) ? Math.abs(p.value / (p.units * 100)) : null, spot: spot(p)}
+      : {type: 'stock', ticker: p.ticker, shares: p.units, spot: spot(p)});
+    overview.replaceChildren(prices ? stressView({cash: total, positions: rows, notes: [accounts.length > 1 ? 'All USD accounts are added together here. One account can still be short while the total is not; the check below is per account.' : '',
+      standard.length < book.length ? (book.length - standard.length) + ' non-standard contracts are left out.' : ''].filter(Boolean)}) : skeleton(), expiryCalendar(rows));
+  }
   if (!shortPuts.length) {
     panel.append(node('p', 'No open USD short puts. The shock check covers cash-secured puts that could be assigned.', 'builder-note'));
-    return {panel, stop() {}};
+    if (!book.some(p => p.isOption)) { prices = new Map(); drawOverview(); return {panel, stop() {}}; }
   }
   const switcher = node('div', undefined, 'stress-switch');
   switcher.setAttribute('role', 'group');
@@ -241,9 +258,8 @@ function stressPanel(accounts) {
   const output = node('div');
   const announce = node('p', '', 'sr-only');
   announce.setAttribute('aria-live', 'polite');
-  panel.append(switcher, announce, output);
-  let shock = SHOCKS[1], prices = null;
-  const controller = new AbortController();
+  if (shortPuts.length) panel.append(node('h3', 'Puts by account'), switcher, announce, output);
+  let shock = SHOCKS[1];
   for (const value of SHOCKS) {
     const button = node('button', '−' + Math.round(value * 100) + '%');
     button.type = 'button';
@@ -252,6 +268,8 @@ function stressPanel(accounts) {
     switcher.append(button);
   }
   function draw() {
+    drawOverview();
+    if (!shortPuts.length) return;
     for (const button of switcher.querySelectorAll('button')) {
       const on = Number(button.dataset.shock) === shock;
       button.setAttribute('aria-pressed', String(on));
@@ -282,7 +300,7 @@ function stressPanel(accounts) {
     output.append(node('p', 'Estimate: all USD stocks fall ' + Math.round(shock * 100) + '%; short puts are valued at intrinsic value. Time value, long options and short-call gains are ignored, so the loss is overstated.', 'builder-note'));
   }
   (async () => {
-    const tickers = [...new Set(shortPuts.map(p => p.ticker))].filter(t => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(t));
+    const tickers = [...new Set(book.filter(p => p.isOption).map(p => p.ticker))].filter(t => /^[A-Z][A-Z0-9.\-]{0,14}$/.test(t));
     const next = new Map();
     for (let i = 0; i < tickers.length; i += 10) {
       try {

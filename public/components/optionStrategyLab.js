@@ -20,7 +20,7 @@ const dayMs = 86_400_000;
 const quoteTtl = 30_000;
 const maxLegs = 20;
 
-export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}, availableCash = () => null, holding = () => null, openChart}) {
+export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceSpot, paperDesk, shortCalls, onInspect = () => {}, availableCash = () => null, holding = () => null, openChart, account}) {
   const read = id => root.querySelector('#lab-' + id);
   const ladder = read('ladder'), expiry = read('expirations'), presetBar = read('presets');
   const sheet=read('sheet'), chainPanel=ladder.closest('.lab-chain');
@@ -57,7 +57,7 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
   read('symbol-label').textContent = symbol;
   const selections = latestRequest();
   let chain, table, analytics, context, nextId = 0, refreshError = false, requestedPreset, requestedExpiry, followed;
-  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart});
+  const renderWheel = setupWheelTerminal(root, inspectWheel, shortCalls, openReview, {onWeek: pickWeek, openChart, account});
   // Live is review only: the drawer can never confirm a fill from here.
   function openReview(row) {
     const lot = mode === 'live' ? holding(row.ticker) : null;

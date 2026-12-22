@@ -44,12 +44,23 @@ export async function tenant<T>(sessionHash: string, fn: (c: PoolClient) => Prom
 }
 
 // Both pools need the same transaction-local scope and rollback/discard guarantees.
-export async function withSession<T>(pool: pg.Pool, sessionHash: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+export const withSession = <T>(pool: pg.Pool, sessionHash: string, fn: (c: PoolClient) => Promise<T>) =>
+  scoped(pool, "SELECT set_config('app.session_hash',$1,true)", sessionHash, fn);
+
+/** Leaderboard tables (017). `userId` comes from a verified account or the job's own account list, never from a request. */
+export const asUser = <T>(userId: string, fn: (c: PoolClient) => Promise<T>) =>
+  scoped(appPool(), "SELECT set_config('app.current_user_id',$1,true)", userId, fn);
+
+/** No database, or migration 017 has not run here. */
+export const leaderboardMissing = (error: unknown) => error instanceof DatabaseUnavailable ||
+  ['42P01', '42883', '3F000'].includes((error as {code?: string} | null)?.code ?? '');
+
+async function scoped<T>(pool: pg.Pool, setting: string, value: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   let discard = false;
   try {
     await client.query('BEGIN');
-    await client.query("SELECT set_config('app.session_hash',$1,true)", [sessionHash]);
+    await client.query(setting, [value]);
     const result = await fn(client);
     await client.query('COMMIT');
     return result;

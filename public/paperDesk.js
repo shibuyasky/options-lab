@@ -13,6 +13,7 @@ import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './c
 import {alignStrike,feedTimes} from './components/wheelTerminal.js';
 import {decisionMetrics} from './portfolioImpact.js';
 import {snapPrice} from './components/spreadNegotiator.js';
+import {expiryCalendar, lifecycleSection, paperCycles, paperPositions, pricesAsOf, stressView} from './components/cockpit.js';
 
 // Tickers the practice model prices; an empty paper account scans these for cash-secured puts.
 export const PRACTICE_WATCHLIST = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'AMD'];
@@ -232,6 +233,15 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       ' · Calls exercised '+result.called+' · Cash shortfall '+money(result.shortfall);
   }
   shock.oninput = simulate;
+  function renderCockpit(account) {
+    el('lifecycle').replaceChildren(...lifecycleSection(paperCycles(account,t=>freshMark(t))));
+    const positions = paperPositions(account), left = account.spreads.filter(p=>!p.closed).length;
+    // A refresh every few seconds must not fold the notes the user opened.
+    const wasOpen = el('shocks').querySelector('details')?.open;
+    el('shocks').replaceChildren(stressView({cash:account.cash,positions,notes:[pricesAsOf(account),
+      left ? left+' open '+(left===1 ? 'spread or long option is' : 'spreads and long options are')+' left out.' : ''].filter(Boolean)}),expiryCalendar(positions));
+    if (wasOpen) el('shocks').querySelector('details').open = true;
+  }
   const preset=setupPanels({paper,api,active,render,onPositionChange,checkPaper});
   el('results').addEventListener('click',e=>{
     const b=e.target.closest('[data-order]');
@@ -271,6 +281,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     refreshDecisions?.(account);
     const {trades,journal:entries} = account;
     cockpit.refresh();
+    renderCockpit(account);
     management.replaceChildren();
     if (!trades.length&&!account.spreads.some(p=>!p.closed)) management.append(node('p','No open contracts.'),button('Search Options →',()=>preset.trade('',0)),button('Scan Watchlist →',()=>el('scan').click()));
     for(const p of account.spreads.filter(p=>!p.closed)){
