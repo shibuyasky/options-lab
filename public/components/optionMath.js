@@ -58,6 +58,19 @@ export function normalCdf(z) {
   return z < 0 ? tail : 1 - tail;
 }
 
+/**
+ * Estimated chance in percent that a contract expires worthless: N(d2) for a put, N(-d2) for a call.
+ * 1 - |delta| overstates it when volatility is high, so it is only the fallback for a quote without IV.
+ */
+export function probOtm({kind, spot, strike, iv, dte, delta}) {
+  if (iv > 0 && spot > 0 && strike > 0 && dte > 0) {
+    const years = dte / 365, d2 = (Math.log(spot / strike) + (rate - iv ** 2 / 2) * years) / (iv * Math.sqrt(years));
+    return 100 * normalCdf(kind === 'CALL' ? -d2 : d2);
+  }
+  return Number.isFinite(delta) ? 100 * (1 - Math.abs(delta)) : null;
+}
+export const PROB_OTM_NOTE = 'Estimated from implied volatility, or 1 − |Δ| when the quote has none. Not a guarantee.';
+
 export function intrinsic(kind, spot, strike) {
   return Math.max(0, (kind === 'CALL' ? 1 : -1) * (spot - strike));
 }

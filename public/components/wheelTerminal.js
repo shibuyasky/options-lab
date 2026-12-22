@@ -9,6 +9,7 @@ import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
 import {DELTA_BAND, earningsInWindow, explainBest, explainWorst, GOOD_SCORE, marketToday, outcomeScenarios, scoreTone} from './wheelScore.js';
 import {estimatedDelta, quoteBadge} from '../csp.js';
+import {probOtm, PROB_OTM_NOTE} from './optionMath.js';
 import {pricedAt, priceNegotiator, priceNote, pricingToggle, targetPrice} from './priceNegotiator.js';
 import {qualified, renderStrikeLadder, shortDay} from './strikeLadder.js';
 import {contractPlan, copyText} from './tradePlan.js';
@@ -65,14 +66,15 @@ function bestPanel(title, row, side, chain, costBasis, limit, onLimit) {
   ring.append(node('strong', String(score)));
   header.append(badges, ring);
   const grid = node('div', undefined, 'wheel-best-grid');
-  const quoted = {...row, kind: side, spot: row.spot ?? chain.spot}, summary = node('summary');
+  const quoted = {...row, kind: side, spot: row.spot ?? chain.spot}, summary = node('summary'), chance = probOtm(quoted);
   function drawStats(price) {
     const r = pricedAt(quoted, price);
     grid.replaceChildren(stat('Strike & expiration', usd(row.strike) + ' · ' + row.expiration + ' · ' + row.dte + ' days'),
       stat('Upfront credit · at ' + usd(price), Number.isFinite(r.premium) ? usd(r.premium) : '—'), stat('Term premium yield', percent(r.actual)), stat('30-day equivalent', percent(r.monthly)),
-      stat((estimated ? 'Est. Δ' : 'Delta') + ' · Prob. OTM', fixed(row.delta, 2) + ' · ' + (Number.isFinite(row.delta) ? Math.round(100 * (1 - Math.abs(row.delta))) + '%' : '—')),
+      stat((estimated ? 'Est. Δ' : 'Delta') + ' · Prob. OTM', fixed(row.delta, 2) + ' · ' + (chance === null ? '—' : Math.round(chance) + '%')),
       stat('Cost basis check', basisCheck(r, side, costBasis)));
     for (const box of [...grid.children].slice(1, 4)) box.title = priceNote(row);
+    grid.children[4].title = PROB_OTM_NOTE;
     summary.textContent = 'Negotiate price · Bid ' + usd(row.bid) + ' · ' + (price === targetPrice(row) ? 'Target ' : 'Your limit ') + usd(price);
   }
   drawStats(limit);

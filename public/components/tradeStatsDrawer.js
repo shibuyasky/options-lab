@@ -6,7 +6,7 @@ import {chainContract, quoteBadge} from '../csp.js';
 import {accountLabel} from '../formatters.js';
 import {dateLabel, money, node} from '../ui.js';
 import {loadChain} from './chainData.js';
-import {calendarDays, marketDay, quotesFresh, CLOCK_SKEW_MS, QUOTE_MAX_AGE_MS} from './optionMath.js';
+import {calendarDays, marketDay, probOtm, quotesFresh, CLOCK_SKEW_MS, PROB_OTM_NOTE, QUOTE_MAX_AGE_MS} from './optionMath.js';
 import {earlyExit} from '../lib/earlyExit.js';
 import {rollCards} from './cockpit.js';
 import {priceNegotiator, signedMoney} from './priceNegotiator.js';
@@ -62,7 +62,7 @@ export function tradeStats(trade, quote, now = Date.now()) {
   const stats = {
     dte, entryCredit: total, mark, openPnl, pnlAtAsk: quoted ? pnlAt(ask) : null, pctCaptured: captured,
     cushion, cushionPct: cushion === null ? null : 100 * cushion / spot, delta: finite(delta) ? delta : null,
-    deltaEstimated: quote?.deltaSource === 'estimated_bs' || quote?.deltaSource === 'modeled', probOtm: absDelta === null ? null : 100 * (1 - absDelta),
+    deltaEstimated: quote?.deltaSource === 'estimated_bs' || quote?.deltaSource === 'modeled', probOtm: quote ? probOtm({kind, spot, strike, iv: quote.iv, dte, delta}) : null,
     termReturnPct: worth?.termReturnPct ?? null, monthlyPct: worth?.monthlyPct ?? null, breakeven: worth?.breakeven ?? null, maxProfit: worth?.maxProfit ?? null,
     basisSource: worth?.basisSource ?? null, pnlAt,
     edge: sold && low !== null ? {atFill, bid: low, ask: high, vsBid: Math.round((entry - low) * 10000) / 100 * contracts,
@@ -229,7 +229,7 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
 
     const safety = card('Safety, Greeks & Outcome', [['Stock price', money(quote?.spot), 'spot'], ['OTM cushion', s.cushion === null ? '—' : signedMoney(s.cushion) + ' (' + s.cushionPct.toFixed(1) + '%)', 'cushion', sign(s.cushion)],
       ['Days left', finite(s.dte) ? String(s.dte) : '—', 'dte'], [s.deltaEstimated ? 'Est. Δ' : 'Delta', s.delta === null ? '—' : s.delta.toFixed(2), 'delta', '', s.deltaEstimated ? 'The feed sends no Greeks. Black-Scholes from its implied volatility.' : ''],
-      ['Est. prob. OTM', s.probOtm === null ? '—' : s.probOtm.toFixed(0) + '%', 'prob', '', '1 − |Δ|. An estimate, not a guarantee.'], ['Term return', pct(s.termReturnPct), 'term'],
+      ['Est. prob. OTM', s.probOtm === null ? '—' : s.probOtm.toFixed(0) + '%', 'prob', '', PROB_OTM_NOTE], ['Term return', pct(s.termReturnPct), 'term'],
       ['30-day pace', pct(s.monthlyPct), 'pace', '', 'Your credit scaled from the days left today, because the fill date may be unknown.'], ['Effective breakeven', money(s.breakeven), 'breakeven'],
       [call ? 'Max total profit if called away' : 'Max total profit', money(s.maxProfit), 'max-profit']],
     ...(call && s.basisSource ? [node('p', 'Breakeven and max profit use ' + (s.basisSource === 'average cost' ? 'your average cost of ' + money(trade.basis) : 'today’s price, because no single share cost is synced') + '.')] : []));

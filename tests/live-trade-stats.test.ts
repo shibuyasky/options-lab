@@ -94,3 +94,14 @@ test('synced matching adds split positions and never borrows another account’s
   assert.deepEqual(syncedTrade([one, rich], {...call, strike: 31}), {basis: null, trade: null});
   assert.deepEqual(syncedTrade([rich], {...call, strike: 31}), {basis: 40, trade: null});
 });
+
+test('the chance to expire worthless comes from IV, and falls back to delta without one', async () => {
+  // @ts-ignore Browser module
+  const {probOtm} = await import('../public/components/optionMath.js');
+  const put = {kind: 'PUT', spot: 100, strike: 95, dte: 30, delta: -.31};
+  near(probOtm({...put, iv: 3}), 36, 1); near(probOtm({...put, iv: .4}), 66, 1);
+  near(probOtm({...put, iv: 3}) + probOtm({...put, kind: 'CALL', iv: 3}), 100, 1e-9);
+  for (const bad of [{}, {iv: 0}, {iv: .4, dte: 0}]) near(probOtm({...put, ...bad}), 69, 1e-9);
+  assert.equal(probOtm({...put, delta: null}), null);
+  near(tradeStats(call, {...quote, iv: 3}, now).probOtm, probOtm({kind: 'CALL', spot: 27, strike: call.strike, dte: 14, iv: 3}), 1e-9);
+});
