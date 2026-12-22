@@ -1,5 +1,5 @@
 import {exerciseDesk} from './desk-flow.mjs';
-import {checkAutoSync,checkWorkspace} from './workspace-check.mjs';
+import {checkAutoSync,checkLastClose,checkMarketOpen,checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
 import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
@@ -15,7 +15,9 @@ const root = fileURLToPath(new URL('../../',import.meta.url));
 const local = process.argv.includes('--local');
 // Fixed spot prices for --local practice chains (the app no longer invents a spot for any ticker).
 const localSpots = {SPY:594.36, QQQ:512.75, NVDA:158.75, AAPL:231.18, TSLA:335.72, COIN:238.40, AMD:146.55, OSCR:23.56};
-const report = local ? 'dist/audit/paper-local.md' : 'docs/obsidian/research/03-paper-agent-ux-findings.md';
+// --width=390 runs one viewport, so the three can run side by side while iterating.
+const only = Number(process.argv.find(a=>a.startsWith('--width='))?.slice(8)) || 0;
+const report = local ? 'dist/audit/paper-local'+(only ? '-'+only : '')+'.md' : 'docs/obsidian/research/03-paper-agent-ux-findings.md';
 process.chdir(root);
 // Get deployment protection access through the existing Vercel project. Never import a user browser profile.
 if (!local && !process.env.VERCEL_OIDC_TOKEN && !process.argv.includes('--protected') && existsSync('.vercel/project.json')) {
@@ -202,6 +204,9 @@ async function batch(page,result,canTrade) {
       assert.equal(overflow,0,'Radar horizontal overflow');
       console.log(result.width+'px Radar overflow',overflow,'px');
       assert.ok(cells[0].includes(contract) && cells[1].includes(usd(r.ask-r.bid)));
+      const mode=button.locator('xpath=ancestor::tr').locator('.review-mobile').filter({hasText:/Practice model/});
+      const at=await mode.boundingBox();
+      assert.ok(at && at.width>0 && at.x>=0 && at.x+at.width<=result.width,'Practice badge is visible on the phone card');
       assert.equal(cells[2],usd(r.bid*100));
       assert.equal(cells[3],reserve);
     } else {
@@ -391,6 +396,51 @@ async function faultChecks(page) {
   await drawer.getByRole('button',{name:'Cancel'}).click();
 }
 
+// M-qa with real input on the open Paper page: each way of closing the chart leaves the page free to scroll.
+async function snapshotDismiss(page,result) {
+  await tab(page,'paper');
+  const card=page.locator('#market-card'), item=page.locator('#watchlist .watch-item').first(), active=page.locator('#watchlist .watch-item[aria-pressed=true]');
+  if(await item.getAttribute('aria-pressed')!=='true')await item.click();
+  else await active.click();
+  await card.waitFor();
+  for(const [name,dismiss] of [
+    ['×',()=>page.click('#market-hide')],
+    ['active ticker',()=>active.click()],
+    ['double-click',()=>page.locator('#market-heading').dblclick()],
+    ['Esc',()=>page.keyboard.press('Escape')]
+  ]){
+    if(await card.isHidden())await active.click();
+    await card.waitFor();
+    await dismiss();
+    await card.waitFor({state:'hidden'});
+    const left=await page.evaluate(()=>{
+      scrollTo({top:120,behavior:'instant'});
+      const moved=scrollY;
+      scrollTo({top:0,behavior:'instant'});
+      return {moved,home:document.querySelector('#terminal-home').hidden,dialogs:document.querySelectorAll('dialog[open]').length,
+        locked:[document.documentElement,document.body].some(e=>getComputedStyle(e).overflowY==='hidden')};
+    });
+    assert.ok(left.moved>0 && left.home && !left.dialogs && !left.locked,name+' left the page locked: '+JSON.stringify(left));
+    result.dismissed.push(name);
+  }
+}
+
+// R-qa: with a Paper covered call open, the Builder's roll drawer opens by itself on that call.
+async function heldRoll(page,result,r) {
+  await tab(page,'finder');
+  await page.fill('#lab-symbol',r.ticker);
+  await page.press('#lab-symbol','Enter');
+  await page.locator('#lab-symbol-label').filter({hasText:new RegExp('^'+r.ticker+'$')}).waitFor();
+  await page.click('#wheel-cat-cc');
+  await page.click('#wheel-tab-payoff');
+  const drawer=page.locator('#wheel-compare .wheel-roll-compare');
+  await drawer.locator('#wheel-roll-source').waitFor(); // Visible only while the drawer is open. Nothing here opens it.
+  assert.equal(await drawer.evaluate(d=>d.open),true);
+  const picked=await drawer.locator('#wheel-roll-source').evaluate(s=>s.selectedOptions[0].textContent);
+  assert.ok(picked.startsWith(usd(r.strike)+' call · '+r.expiration),'Roll drawer starts on '+picked);
+  result.heldRoll=picked;
+}
+
 async function manageQueue(page,result) {
   const metric = async name => amount(await page.locator('#paper-summary').getByText(name,{exact:true}).locator('..').locator('dd').textContent());
   const ledger = async () => ({cash:await paperCash(page),reserved:await metric('Reserved cash'),realized:await metric('Realized Wheel P&L')});
@@ -441,11 +491,15 @@ async function manageQueue(page,result) {
   const put = await fill('PUT');
   const lot = async () => (await holdings(page)).find(h => h.ticker===seed.r.ticker).available;
   assert.equal(await lot(),0);
+  await heldRoll(page,result,call.r);
+  await tab(page,'paper');
 
   await page.clock.fastForward('03:00');
   await queue.locator('h2').filter({hasText:/Needs Attention · 2$/}).waitFor();
   const cards = queue.locator('article.paper-alert');
   for (const text of await cards.allInnerTexts()) assert.match(text,/Stale quote/);
+  const [alerts,summary] = [await queue.boundingBox(),await page.locator('#paper-summary').boundingBox()];
+  assert.ok(alerts.y+alerts.height <= summary.y+1,'Needs Attention sits above the account summary');
   await cards.filter({hasText:put.r.ticker+' · PUT · '}).getByRole('button',{name:'Hold',exact:true}).click();
   await queue.locator('h2').filter({hasText:/Needs Attention · 1$/}).waitFor();
   assert.match(await outcome.innerText(),new RegExp(put.id+' held'));
@@ -549,7 +603,7 @@ async function inspectJournal(page,result) {
 }
 
 async function audit(browser,width) {
-  const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
+  const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],dismissed:[],heldRoll:null,managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
   runs.push(result);
   const ctx=await browser.newContext({viewport:{width,height:width===390?844:width===360?800:900},locale:'en-US',
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:local});
@@ -590,6 +644,8 @@ async function audit(browser,width) {
     phase='Local workspace regressions at '+width;
     await checkWorkspace(ctx);
     await checkAutoSync(ctx);
+    await checkMarketOpen(ctx);
+    await checkLastClose(ctx);
   }
   const page=await ctx.newPage();
   if(local)await page.clock.install({time:new Date('2026-12-16T16:00:00Z')});
@@ -761,6 +817,7 @@ async function audit(browser,width) {
     await step('Paper Wheel lifecycle',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
       !blocked.size && !result.errors && !result.runtime && ![...findings.values()].some(f=>f.level===0)));
     await step('Trade Journal',()=>inspectJournal(page,result));
+    if(local)await step('Market Snapshot dismissal',()=>snapshotDismiss(page,result));
     if(local)await step('Needs Attention, atomic rolls and close',()=>manageQueue(page,result));
     await step('R5 dividend reminder',async()=>{
       await tab(page,'finder');
@@ -825,6 +882,8 @@ async function save(){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
     if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
     for(const x of r.rolls)lines.push('- '+r.width+' px · Needs Attention showed both stale legs and Hold cleared only the held one · '+x.kind+' roll '+x.from+' → '+x.to+' ('+x.choices+' choices, top 10 shown) · debit '+usd(x.debit/100)+' · credit '+usd(x.credit/100)+' · closed for '+usd(x.close/100)+' · cash, reserve, realized and journal reconciled.');
+    if(r.heldRoll)lines.push('- '+r.width+' px · Roll drawer opened by itself on the held Paper call: '+r.heldRoll+'.');
+    if(r.dismissed.length)lines.push('- '+r.width+' px · Market Snapshot closed by '+r.dismissed.join(', ')+' with no scroll lock left.');
     if(r.dividend)lines.push('- '+r.width+' px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.');
     if(r.assignment)lines.push('- '+r.width+' px · Put assigned → 100 shares at '+usd(r.assignment.basis)+' effective basis · cash '+usd(r.assignment.cash)+' · equity '+usd(r.assignment.equity)+' · net '+usd(r.assignment.net)+'.');
     if(r.closing)lines.push('- '+r.width+' px · Called away → stock '+usd(r.closing.stock)+' + combined premiums '+usd(r.closing.premium)+' = realized '+usd(r.closing.pnl)+'.');
@@ -841,7 +900,7 @@ async function save(){
 let browser;
 try {
   browser=await chromium.launch({executablePath,env,headless:true});
-  for(const width of [1440,390,360])await audit(browser,width);
+  for(const width of only ? [only] : [1440,390,360])await audit(browser,width);
 }catch(e){
   fatal=true;
   bug(phase,'Browser run stopped.','Check local Chromium availability, Preview access and the paper-mode boundary.',0);
@@ -850,7 +909,7 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||r.rolls.length!==2))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||r.rolls.length!==2||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
   // A recorded bug fails the run (QA-09). Level 3 stays a warning: it is timing only.
   if([...findings.values()].some(f=>f.section===0 && f.level<=2))process.exitCode=1;
 }

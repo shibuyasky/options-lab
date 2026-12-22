@@ -1666,13 +1666,22 @@ try{
     await pick.waitFor({timeout:6000});
     const chosen=JSON.parse(await pick.getAttribute('data-ticket'));
     assert.deepEqual([chosen.ticker,chosen.kind,chosen.source],['NVDA','PUT','live'],'reported quote, not the model');
+    assert.match(await ui.locator('#wheel-radar-results .ticket-source').first().innerText(),/^Live · Audit fixture/);
     await pick.click({timeout:3000});
+    // What the ticket says about the contract, read before and after the trip through the chain.
+    const terms=()=>review.evaluate(d=>({title:d.querySelector('h2').textContent,strategy:d.querySelector('.strategy-line strong').textContent,
+      badge:d.querySelector('.review-source').textContent,liquidity:[...d.querySelectorAll('.decision-panel .chip')].map(c=>c.textContent).find(t=>t.startsWith('Liquidity: '))}));
+    const first=await terms();
+    assert.match(first.strategy,/^SELL TO OPEN · /i);
+    assert.equal(first.badge,'Live quote');
+    assert.match(first.liquidity,/^Liquidity: (High|Moderate|Low)$/);
     await review.getByRole('button',{name:'Full chain',exact:true}).click({timeout:3000});
     await until("document.querySelector('#lab-stack-chain').getAttribute('aria-pressed')==='true' && document.querySelectorAll('#lab-legs .lab-leg').length===1");
     const leg=await evaluate("Object.fromEntries([...document.querySelectorAll('#lab-legs [data-field]')].map(i=>[i.dataset.field,i.value]))");
     assert.deepEqual([await evaluate("document.querySelector('#lab-symbol-label').textContent"),leg.side,leg.kind,leg.expiration,Number(leg.strike),Number(leg.limit)],
       [chosen.ticker,'sell',chosen.kind,chosen.expiration,chosen.strike,chosen.bid],'the chain shows the Radar contract');
     await ui.locator('#selected-contract').click({timeout:3000});
+    assert.deepEqual(await terms(),first,'side, quote badge and liquidity survive the chain');
     const ticketText=await review.innerText();
     for(const part of [chosen.ticker,chosen.expiration,'$'+chosen.strike.toFixed(2),chosen.provider])assert.ok(ticketText.includes(part),'ticket keeps '+part);
     await review.getByRole('button',{name:'Confirm paper trade'}).click({timeout:3000});

@@ -72,6 +72,8 @@
 #paper-journal .journal-toolbar > * {width:auto;margin:0}
 @media(max-width:840px){ #paper-risk .payoff-metrics {grid-template-columns:repeat(2,minmax(0,1fr))} }
 .pd-strip #paper-attention {flex:1 1 auto}
+/* Open alerts take their own row above the account summary. */
+.pd-strip #paper-attention.attention {flex-basis:100%}
 .pd-strip #paper-attention > :is(h2,span) {white-space:nowrap}
 @media(max-width:640px){
  #paper-workspace .pd-strip {gap:4px 10px;padding:6px 8px}

@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import {preview,assertPaper} from './paper-wheel.mjs';
+import {activeWeek} from '../../src/services/leaderboardEngine.ts';
+import {pageFrom} from '../../src/services/leaderboardStore.ts';
+import {sampleSnapshots} from '../../src/services/leaderboardRefresh.ts';
+import {repriceRows} from '../../src/services/leaderboardLive.ts';
+import {tapeSession} from '../../src/services/marketCalendar.ts';
+import {sessionHours} from '../../public/components/sessionHours.js';
 
 // Local only. Fulfill every API request in memory, including the simulated failed POST.
 export async function checkWorkspace(ctx) {
@@ -130,5 +136,92 @@ export async function checkAutoSync(ctx) {
     await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await pulled(2);
     await reconciled(7200);
+  } finally {await page.close();}
+}
+
+// The first full New York session of the active week, so holidays and half days never move these checks.
+function fullSession() {
+  let day=Date.parse(activeWeek());
+  while (sessionHours(day)?.close!==16) day+=86400000;
+  return tapeSession(day+17*3600000);
+}
+
+// Live Market QA 1. Real server session rules and the real page poller: closed is a 5-minute check, open is 15 seconds.
+export async function checkMarketOpen(ctx) {
+  const {open,close}=fullSession(), week=sampleSnapshots();
+  const page=await ctx.newPage();
+  page.setDefaultTimeout(6000);
+  let now=open-60000, polls=0;
+  await page.clock.install({time:new Date(now)});
+  await page.route(preview+'/api/**',route=>{
+    const url=new URL(route.request().url()), path=url.pathname;
+    if(path==='/api/leaderboard/live-quotes'){
+      polls++;
+      const data=pageFrom(week,url.searchParams), rows=data.rows.slice(0,25);
+      const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price,asOf:new Date(now).toISOString(),provider:'Fixture',isRealtime:true,previousClose:r.stock_price}]));
+      return route.fulfill({json:repriceRows(data.snapshot,data.marketContext,rows,spots,now)});
+    }
+    return route.fulfill({json:path==='/api/leaderboard'?pageFrom(week,url.searchParams):path==='/api/leaderboard/weeks'?pageFrom(week,url.searchParams).availableWeeks:
+      path==='/api/market/tape'?{dataSource:'delayed',quotes:[]}:{authenticated:false,mode:'demo',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}});
+  });
+  const advance=async ms=>{now+=ms;await page.clock.fastForward(ms);};
+  const polled=async n=>{for(let i=0;i<60&&polls<n;i++)await new Promise(r=>setTimeout(r,50));assert.equal(polls,n);};
+  const badge=page.locator('.lb-live-badge');
+  try {
+    await page.goto(preview+'/#leaderboard');
+    await page.locator('#stack-leaderboard tbody tr').first().waitFor();
+    await advance(1000);
+    await polled(1);
+    await badge.filter({hasText:/^Market Closed/}).waitFor();
+    await advance(200000);
+    await page.waitForTimeout(200);
+    assert.equal(polls,1,'closed market is not polled every 15 seconds');
+    await advance(100000);
+    await polled(2);
+    await badge.filter({hasText:/^● Live/}).waitFor();
+    await advance(15000);
+    await polled(3);
+    await advance(close-now);
+    await polled(4);
+    await badge.filter({hasText:/^Market Closed/}).waitFor();
+    await advance(60000);
+    await page.waitForTimeout(200);
+    assert.equal(polls,4,'polling slows again after the close');
+  } finally {await page.close();}
+}
+
+// QA-12. After the close a reported chain is labelled as a last close, and that exact quote can fill a Paper put.
+export async function checkLastClose(ctx) {
+  const {close}=fullSession(), now=close+3600000, at=new Date(close).toISOString(), day=86400000;
+  const dates=[15,30].map(n=>new Date(close+n*day).toISOString().slice(0,10));
+  const page=await ctx.newPage();
+  page.setDefaultTimeout(6000);
+  await page.clock.install({time:new Date(now)});
+  await page.route(preview+'/api/**',route=>{
+    const url=new URL(route.request().url()), path=url.pathname, symbol=url.searchParams.get('symbol');
+    const expiration=url.searchParams.get('expiration')||dates[0];
+    const quote=(kind,strike,bid)=>({symbol:kind+expiration,kind,strike,expiration,bid,ask:bid+.05,delta:kind==='PUT'?-.25:.25,deltaSource:'reported',iv:.38,
+      multiplier:100,volume:50,openInterest:100,quoteAt:at});
+    const json=path==='/api/auth/session'?{authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}:
+      path==='/api/auth/me'?{authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}}:path==='/api/account/state'?{revision:0}:
+      path==='/api/market/chain'?{symbol,provider:'Fixture',dataSource:'live',marketState:'closed',spot:55,asOf:at,retrievedAt:new Date(now).toISOString(),expiration,
+        expirations:dates.map((date,i)=>({date,dte:i?30:15})),puts:[quote('PUT',50,2.5)],calls:[quote('CALL',60,2.75)]}:{data:[],quotes:[]};
+    return route.fulfill({json});
+  });
+  try {
+    await page.goto(preview+'/#paper');
+    await page.locator('#paper-workspace').waitFor();
+    await page.click('[data-paper=scanner]');
+    await page.selectOption('#paper-source','reported');
+    await page.click('#paper-scan');
+    const ticket=page.locator('#paper-candidates button[data-ticket]').first();
+    await ticket.waitFor();
+    assert.match(await page.locator('#paper-candidates .ticket-source').first().innerText(),/Market Closed · Last Close · Fixture/);
+    await ticket.click();
+    const drawer=page.locator('dialog.contract-review[open]');
+    assert.equal(await drawer.locator('.review-source').first().innerText(),'Last close');
+    await drawer.getByRole('button',{name:'Confirm paper trade'}).click();
+    await drawer.waitFor({state:'hidden'});
+    assert.equal(await page.locator('#paper-management [data-trade]').count(),1);
   } finally {await page.close();}
 }
