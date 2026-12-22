@@ -9,7 +9,7 @@ base: d25fea8
 # Paper Wheel discovery
 [[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]
 
-[Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) · 2026-12-21T02:44:11.718Z · local runner base d25fea8 · npm run agent:paper-trade
+[Preview](https://optionslab-preview.vercel.app) · 2026-12-21T02:44:11.718Z · local runner base d25fea8 · npm run agent:paper-trade
 
 **Incomplete run.** 0 verified paper fills, 0 rule pairs verified, 0 journal entries reconciled.
 

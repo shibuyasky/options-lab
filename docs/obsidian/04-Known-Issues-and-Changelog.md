@@ -20,8 +20,8 @@ tags: [options-lab, changelog]
 - Open: signals use the fresh ask (invariant) not the sweet spot; no prior-day mark is stored, so the one-day-drop rule never fires in Paper; Snooze Today and settings (50%/7d) are in-memory defaults; Live Overview badges skipped. Preview `options-esn13cy7t`.
 ## 2026-12-21 · Claude · Preview: Auth0 alone opens Live; alias renamed
 - On Preview (`VERCEL_ENV=preview`) the Auth0 sign-in opens Live, alerts and the full quote feed without an owner app account; the page hides app-account buttons there (`data-auth0`). Production unchanged; leaderboard jobs stay owner/admin.
-- Preview alias renamed to `https://optionslab-preview.vercel.app` (Preview `APP_ORIGIN` and Auth0 callback, logout and web-origin lists updated; phase2 alias removed). 481 tests, both audits passed; Kevin signed in with Auth0 on Preview.
-- Open: Paper save across devices and the admin user list still need an app account. Auth0 Preview Web now allows only the optionslab-preview origin (phase2 entries removed 2026-12-21).
+- Preview alias renamed to `https://optionslab-preview.vercel.app` (Preview `APP_ORIGIN` and Auth0 callback, logout and web-origin lists updated; the earlier alias removed). 481 tests, both audits passed; Kevin signed in with Auth0 on Preview.
+- Open: Paper save across devices and the admin user list still need an app account. Auth0 Preview Web now allows only the optionslab-preview origin (entries for the earlier alias removed 2026-12-21).
 ## 2026-12-20 · Claude · Paper layout, nav and Payoff & Compare chart
 - Removed the front Trade Journal tab (`#journal`, `#paper/journal` still open it in Paper). Paper: one-row summary strip with Details, exposure cards moved to Positions & Risk, no inner scroll box (`fit()` gone), one-row journal toolbar, "All strategies". Compare chart: SVG at 1:1 px with HTML labels, 18% headroom, `yTicks` 18 px collision rule, Max tag, crosshair pill, A/B cards; `#lab-chart` text counter-scaled to 12 px and its colliding x-axis title dropped. The chart card now closes on a person's click, not pointerdown (clicks below it missed).
 - 481 tests passed, 5 skipped; both audits, `qa:full` 75 checks at five widths, 337 account checks, paper agent and UX scout passed.
@@ -68,7 +68,7 @@ tags: [options-lab, changelog]
 - Typecheck and build passed, 434 tests passed and 3 skipped. Both audits 59 checks, `qa:full` 60 checks at five widths, and the paper agent passed. Preview `options-9m3x29z5l` is on the fixed alias; its page was checked by HTTP only.
 ## 2026-12-19 · Codex, Claude · Weekly Leaderboard, shared account state, rolls and Paper accounting `50cf53c`
 - Added the Leaderboard tab in Paper and Live, one account state, Needs Attention, roll review and stress. Fixed broker share coverage, journal P&L, the Paper profit pool (call profit is sweepable only after the shares leave), archive access for the restricted database role, and phone, 1024 and 1280 px layouts.
-- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#leaderboard) ready. Typecheck and build passed. 434 tests passed, 3 PostgreSQL skips; the Leaderboard one passed separately on a disposable PostgreSQL 16. Desktop and mobile 59 checks each, full QA 60 at each of five widths, zero errors. Paper agent reconciled. Live-trade 118 and FIGR 37 checks, 0 issues.
+- [Preview](https://optionslab-preview.vercel.app/#leaderboard) ready. Typecheck and build passed. 434 tests passed, 3 PostgreSQL skips; the Leaderboard one passed separately on a disposable PostgreSQL 16. Desktop and mobile 59 checks each, full QA 60 at each of five widths, zero errors. Paper agent reconciled. Live-trade 118 and FIGR 37 checks, 0 issues.
 - Open: the archive holds the week of Dec 14, but weekday refreshes need a GitHub secret. Stored journal option rows were checked and are correct. Not checked signed in. See [[research/latest-change-report]].
 ## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
 - Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.
@@ -76,7 +76,7 @@ tags: [options-lab, changelog]
 - Open: not run against a signed-in account. Fill odds are a rule of thumb. The broker sends no quote from the fill, so execution edge uses the quote now.
 ## 2026-12-17 · Codex · Strategy Builder and FIGR review `ac56180`
 - Completed Claude’s Top Picks, Strike Ladder and Payoff & Compare. Research-only estimates stay separate from strict Wheel picks, plans, rolls and fills. Fixed stale timers, ETF close checks and uncovered reviews.
-- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) · Typecheck and build passed, 398 tests passed, 2 PostgreSQL skips. Site/mobile 53 each, full QA 54 per width, no errors. Four simulated fills reconciled. See [[research/latest-change-report]].
+- [Preview](https://optionslab-preview.vercel.app/#paper) · Typecheck and build passed, 398 tests passed, 2 PostgreSQL skips. Site/mobile 53 each, full QA 54 per width, no errors. Four simulated fills reconciled. See [[research/latest-change-report]].
 - The FIGR run passed 35 checks with a mock account. Zero default scanner matches meant five steps were skipped. Verify signed-in accounts and delivery separately. See [[research/figr-visual-agent-audit]].
 ## 2026-12-17 · Claude · Watchable FIGR agent and Scanner fixes `1fb309e`
 - Added `agent:watch-figr` (visible cursor, click ripples, HUD, 11 steps). `Relax Filters` had been writing a 0.80 delta that stayed for later scans; it now never touches the cap. The header and Scanner share one total, negative cash reads Margin Debit, the account strip is one line, zero-capacity cards say `Est. credit (1x)`, and the cards and table start fit at 1440×900.
@@ -92,7 +92,7 @@ tags: [options-lab, changelog]
 - Open: Cboe also fed IV Rank, IV30 and HV30, so those can show as unavailable. Preview has no Tradier key, so chains are delayed. Yahoo gives no greeks or time per option quote. Signed-in Preview scans still need a check.
 ## 2026-12-17 · Codex · Covered Call Opportunities · Today `1c7fd4f`
 - Added Live and Paper cards, WAIT groups, session toasts, quantity-aware review and ticker-specific repair limits. Hardened duplicate delivery protection.
-- [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper) ready. Typecheck and build passed. Tests passed 377, skipped 2. Desktop, mobile and full QA had zero errors. Four simulated fills reconciled. See [[research/latest-change-report]].
+- [Preview](https://optionslab-preview.vercel.app/#paper) ready. Typecheck and build passed. Tests passed 377, skipped 2. Desktop, mobile and full QA had zero errors. Four simulated fills reconciled. See [[research/latest-change-report]].
 - Background delivery is off. Verify real feeds, browser permission, provider delivery and PostgreSQL separately.
 ## 2026-12-17 · Claude · Covered calls ranked by capital efficiency
 - Owner decision: Paper no longer requires 5% per 30 days on covered calls. Signals rank fillable calls by return per 30 days. Puts, the 10% cap, score ≥ 65, delta, liquidity and cost-basis rules are unchanged.

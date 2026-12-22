@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) and the older phase2 alias point to `options-m4ft93thv` (`e83b069`), health ok 2026-12-21. Sign in only on the fixed alias.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-m4ft93thv` (`e83b069`), health ok 2026-12-21.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 

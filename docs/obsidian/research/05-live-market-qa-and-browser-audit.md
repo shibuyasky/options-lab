@@ -5,7 +5,7 @@
 
 ## Evidence boundary
 
-Read-only requests to [Preview](https://options-lab-phase2-kevinmontoya459-5762.vercel.app) via the authenticated Vercel fetch tool. Deployment seen in logs `dpl_BCPe8F9QmvrXt8ZojiVbaX2mHXke`. Vercel access did not confer an application identity. Remote source reviewed at 603cdd1 via Git objects. Local checkout f9c5ab2 was two commits behind. Radar and IV test modules were unchanged between them. Do not infer the Preview build SHA from the branch. No broker actions, persistent test fixtures, direct Redis writes or deployment.
+Read-only requests to [Preview](https://optionslab-preview.vercel.app) via the authenticated Vercel fetch tool. Deployment seen in logs `dpl_BCPe8F9QmvrXt8ZojiVbaX2mHXke`. Vercel access did not confer an application identity. Remote source reviewed at 603cdd1 via Git objects. Local checkout f9c5ab2 was two commits behind. Radar and IV test modules were unchanged between them. Do not infer the Preview build SHA from the branch. No broker actions, persistent test fixtures, direct Redis writes or deployment.
 
 ### Live checks
 

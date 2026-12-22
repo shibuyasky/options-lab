@@ -44,6 +44,6 @@ The previous report (hybrid live stock router) is in git history at `2805423`.
 
 ## 4. Data Source / Sign-In Requirements
 - **Signed out:** Paper, Strategy Builder practice chains, Market Snapshot and Leaderboard. Paper trades reset on reload.
-- **Signed in:** reported option chains, last-close fills and saved Paper trades. Sign in only on `optionslab-preview.vercel.app`; the older phase2 address opens the app but can't complete sign-in.
+- **Signed in:** reported option chains, last-close fills and saved Paper trades. Sign in only on `optionslab-preview.vercel.app`.
 - **Live brokerage:** needs a SnapTrade link and is read-only. The broker sync runs every 10 minutes at all hours. Live quote polling on the Leaderboard follows New York market hours: every 15 seconds when open, every 5 minutes when closed.
 - No simulated fill is a broker order.
