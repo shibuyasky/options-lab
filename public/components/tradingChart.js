@@ -89,7 +89,7 @@ export function createTradingChart({fetchBars, move, trades = () => [], strikes 
   let palette = prefs.get('palette', 'vivid');
   if (!PALETTES[palette]) palette = 'vivid';
   const on = Object.fromEntries(OVERLAYS.map(([key, , fallback]) => [key, prefs.get(key, fallback ? '1' : '0') === '1']));
-  let data = null, symbol = null, controller = null, loadedAt = 0, byTime = new Map(), aligned = null, levels = {supports: [], resistances: []};
+  let data = null, symbol = null, controller = null, loadedAt = 0, barsAt = 0, stale = false, byTime = new Map(), aligned = null, levels = {supports: [], resistances: []};
   if (move) on.move=prefs.get('move','0')==='1';
   let main = null, markers = null, volume = null, ema = [], vwap = null, priceLines = [], anchor = null, measured = '', pinned = '';
 
@@ -319,7 +319,8 @@ export function createTradingChart({fetchBars, move, trades = () => [], strikes 
     const at = Date.parse(data.asOf);
     source.textContent = [data.provider, {live: 'Live', delayed: 'Delayed'}[data.dataSource] ?? data.dataSource,
       (INTERVALS.find(([v]) => v === data.interval)?.[1] ?? data.interval) + ' bars',
-      Number.isFinite(at) ? 'as of ' + etClock.format(at) + ' ET' : null, data.ohlcAvailable ? null : 'Close-only data'].filter(Boolean).join(' · ');
+      Number.isFinite(at) ? 'as of ' + etClock.format(at) + ' ET' : null, data.ohlcAvailable ? null : 'Close-only data',
+      stale ? 'Refresh failed · bars from ' + etClock.format(barsAt) + ' ET' : null].filter(Boolean).join(' · ');
     detail.textContent = pinned;
   }
 
@@ -386,6 +387,14 @@ export function createTradingChart({fetchBars, move, trades = () => [], strikes 
     controller = null;
     root.removeAttribute('aria-busy');
     loadedAt = Date.now();
+    stale = !result?.bars?.length && data?.symbol === next && data.interval === interval && data.range === range;
+    if (stale) {
+      // Keep the bars and the user's pan and zoom, say how old they are, and try again in 30 seconds.
+      loadedAt += 30_000 - REFRESH_MS[interval];
+      draw();
+      return;
+    }
+    barsAt = loadedAt;
     setData(result?.bars?.length ? result : null);
   }
 

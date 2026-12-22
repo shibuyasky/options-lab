@@ -39,13 +39,14 @@ export function setupAttention(root, api, inspect) {
       ['Active short contracts',state.complete ? state.contracts : '—'],
       ['Top ticker / net',state.net > 0 && state.top != null ? (100*state.top/state.net).toFixed(1)+'%' : '—']
     ]),node('small','USD broker snapshot · '+stamp+' · Shares at market value plus gross put collateral. Profit and strike alerts require fresh live quotes.'));
-    const key = t => t.ticker+'|'+t.expiration, chains = new Map();
+    const key = t => t.ticker+'|'+t.expiration, chains = new Map(), delayed = new Set();
+    let shown;
     function render() {
       if (signal.aborted) return;
       clearTimeout(expiry);
       const now = Date.now();
       let deadline = Infinity;
-      queue.replaceChildren();
+      const alerts = [];
       for (const t of state.shorts) {
         const chain = chains.get(key(t));
         const reasons = attentionReasons(t, chain, now);
@@ -57,22 +58,31 @@ export function setupAttention(root, api, inspect) {
           }
         }
         if (!reasons.length) continue;
-        const action = node('button',t.ticker+' '+money(t.strike)+' '+t.kind+' · '+t.expiration+' · '+reasons.join(' · ')+' → Stats');
-        action.onclick = () => inspect(t);
-        queue.append(action);
+        alerts.push([t.ticker+' '+money(t.strike)+' '+t.kind+' · '+t.expiration+' · '+reasons.join(' · ')+' → Stats',t]);
       }
       if (Number.isFinite(deadline)) expiry = setTimeout(render,Math.max(1,deadline-Date.now()));
-      if (!queue.childElementCount) queue.append(node('span','No active short-option alerts.'));
+      // Redraw only when the words change, so a focused alert keeps focus.
+      const text = alerts.map(([label])=>label).join('\n');
+      if (text === shown) return;
+      shown = text;
+      queue.replaceChildren(...alerts.map(([label,t])=>{const action=node('button',label);action.onclick=()=>inspect(t);return action;}));
+      if (!alerts.length) queue.append(node('span','No active short-option alerts.'));
     }
     render();
     const read = async () => {
       for (const t of new Map(state.shorts.map(t => [key(t),t])).values()) {
         if (signal.aborted) return;
-        if (calendarDays(t.expiration,Date.now()) < 0) continue;
+        // Only a live chain can raise a price alert. A delayed one is not asked for again until the next sync.
+        if (calendarDays(t.expiration,Date.now()) < 0 || delayed.has(key(t))) continue;
         try {
           const params = new URLSearchParams({symbol:t.ticker,expiration:t.expiration,marketOnly:'true',includeClosed:'true'});
-          chains.set(key(t),await api('market/chain?'+params,'GET',signal));
-        } catch { chains.delete(key(t)); }
+          const chain = await api('market/chain?'+params,'GET',signal);
+          chains.set(key(t),chain);
+          if (chain.dataSource !== 'live') delayed.add(key(t));
+        } catch (error) {
+          chains.delete(key(t));
+          if (error?.status === 429) { render(); return; }
+        }
         render();
       }
     };

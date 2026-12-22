@@ -179,7 +179,9 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
   }
   symbol.addEventListener('input',clear);
   tickerForm(el('lookup'),symbol,ticker=>lookup(ticker),{note:text=>el('quote').textContent=text});
-  setInterval(()=>{if(active()&&page==='trade'&&!options&&quote&&el('auto').checked&&!document.hidden&&document.getElementById('main-content').dataset.stack==='paper')void lookup(quote.symbol,null,true)},5000);
+  let refreshing=false;
+  // A slow quote finishes before the next refresh starts; otherwise each tick would cancel the one before it.
+  setInterval(()=>{if(!refreshing&&active()&&page==='trade'&&!options&&quote&&el('auto').checked&&!document.hidden&&document.getElementById('main-content').dataset.stack==='paper'){refreshing=true;void lookup(quote.symbol,null,true).finally(()=>{refreshing=false;});}},5000);
   expiry.onchange=()=>lookup(symbol.value,expiry.value);
   for(const field of [strategy,el('delta'),el('min'),el('max'),el('otm')])field.onchange=()=>renderChain();
   function draftFor(c,r,other,qty){

@@ -593,6 +593,8 @@ function setupBacktest(api, table) {
   const resultLink = byId('backtest-result-link');
   const file = byId('backtest-file');
   const request = setupRequests(byId('backtest-fields'), status);
+  let priceChart;
+  const dropChart = () => { priceChart?.destroy(); priceChart = null; };
   const showSpread = () => setConditionalFields(byId('backtest-spread-fields'), form.elements.strategy.value === 'credit-spread');
   form.elements.strategy.addEventListener('change', showSpread);
   file.addEventListener('change', () => request.run('Reading CSV…', async signal => {
@@ -611,7 +613,7 @@ function setupBacktest(api, table) {
     const contract = t => (t.kind === 'CALL' ? 'Call ' : 'Put ') + money(t.shortStrike) + (t.longStrike ? ' / ' + money(t.longStrike) : '');
     const marks = trades.flatMap(t => [{tradedOn: t.openedOn, side: 'sell', label: 'Open', action: 'Opened ' + contract(t), contract: ''},
       {tradedOn: t.closedOn, side: 'buy', label: t.outcome, action: t.outcome, contract: contract(t), pnl: t.pnl}]);
-    const chart = createTradingChart({trades: () => marks, label: 'Underlying price from the backtest bars'});
+    const chart = priceChart = createTradingChart({trades: () => marks, label: 'Underlying price from the backtest bars'});
     const section = node('section', undefined, 'surface backtest-price');
     section.append(node('h2', 'Underlying Chart'), chart.root);
     section.hidden = true;
@@ -668,6 +670,7 @@ function setupBacktest(api, table) {
     const {strategy, shortDelta, dte, initialCapital, spreadType, spreadWidth, csv} = form.elements;
     void request.run('Running backtest…', async signal => {
       resultLink.hidden = true;
+      dropChart();
       results.replaceChildren(skeleton());
       busy(results, true);
       try {
@@ -693,6 +696,7 @@ function setupBacktest(api, table) {
     form.reset();
     showSpread();
     resultLink.hidden = true;
+    dropChart();
     busy(results, false);
     results.replaceChildren(emptyState('No simulation run yet', 'Upload or paste daily prices, then run the backtest to see returns, equity, and simulated trades.'));
   }};

@@ -93,7 +93,7 @@ function riskPanels(telemetry, usd) {
   return grid;
 }
 
-function holdingsTable(accounts, onAction, previous, movedOnly) {
+function holdingsTable(accounts, onAction, previous, movedOnly, view) {
   const panel = node('section', undefined, 'surface holdings-panel');
   const search = node('input');
   search.type = 'search';
@@ -113,6 +113,9 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
     option.value = value;
     sort.append(option);
   }
+  search.value = view.search;
+  types.value = view.type;
+  sort.value = view.sort;
   const controls = node('div', undefined, 'holdings-filters');
   const inspect = node('button', 'Inspect any trade');
   inspect.type = 'button';
@@ -143,6 +146,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
   previous.clear();
   for (const p of positions) previous.set(p.key, p.value);
   function render() {
+    Object.assign(view, {search: search.value, type: types.value, sort: sort.value});
     const filter = search.value.trim().toUpperCase();
     const matches = positions.filter(item => (item.ticker.includes(filter) || item.account.toUpperCase().includes(filter)) &&
       (types.value === 'all' || (types.value === 'option') === item.isOption));
@@ -219,7 +223,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly) {
 }
 
 /** Market-shock estimate: how many short puts go in the money, cash to take assignment, and the net liquidity hit. */
-function stressPanel(accounts) {
+function stressPanel(accounts, view) {
   const now = Date.now();
   const positions = accounts.flatMap(({account_id, positions}) => positions.map(p => ({
     accountId: account_id, ticker: String(p.ticker ?? '').trim().toUpperCase(), isOption: p.kind === 'option', optionKind: String(p.putCall ?? '').toUpperCase(),
@@ -259,12 +263,12 @@ function stressPanel(accounts) {
   const announce = node('p', '', 'sr-only');
   announce.setAttribute('aria-live', 'polite');
   if (shortPuts.length) panel.append(node('h3', 'Puts by account'), switcher, announce, output);
-  let shock = SHOCKS[1];
+  let shock = view.shock;
   for (const value of SHOCKS) {
     const button = node('button', '−' + Math.round(value * 100) + '%');
     button.type = 'button';
     button.dataset.shock = String(value);
-    button.onclick = () => { shock = value; draw(); };
+    button.onclick = () => { view.shock = shock = value; draw(); };
     switcher.append(button);
   }
   function draw() {
@@ -323,6 +327,9 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
   const history = [];
   let risk;
   let stopMarks, stopStress;
+  // A broker sync redraws everything below, so the user's choices live here.
+  const fresh = () => ({search: '', type: 'all', sort: 'ticker', shock: SHOCKS[1], accountsOpen: false});
+  let view = fresh();
   let current = {accounts: [], synced: null, usd: null, rows: null};
   function paint() {
     const live = liveNetLiquidity(current.usd?.netLiquidity ?? NaN, current.accounts, current.rows);
@@ -343,6 +350,8 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       }
       risk.append(overviewKpis(current.usd, history, synced?.balancesAsOf), riskPanels(null, null));
       const accountsDetails = node('details', undefined, 'overview-accounts');
+      accountsDetails.open = view.accountsOpen;
+      accountsDetails.ontoggle = () => { view.accountsOpen = accountsDetails.open; };
       accountsDetails.append(node('summary', 'Connected accounts & balances'), dataTable('Synced account balances',
         ['Account', 'Currency', 'Net equity', 'Cash', 'Buying power', 'Broker as of', 'Last sync'],
         accounts.flatMap(item => item.balances.length ? item.balances.map(balance =>
@@ -353,9 +362,11 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
         {level: 'h3', numeric: [2, 3, 4]}));
       const marks = node('section', undefined, 'surface');
       riskRoot.append(risk);
-      const stress = stressPanel(accounts);
+      const stress = stressPanel(accounts, view);
+      const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
       stopStress = stress.stop;
-      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly), stress.panel, marks, accountsDetails);
+      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly, view), stress.panel, marks, accountsDetails);
+      if (focused) [...root.querySelectorAll('[aria-label]')].find(element => element.getAttribute('aria-label') === focused)?.focus();
       stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); }, optionQuotes);
     },
     telemetry(telemetry, snapshotTime) {
@@ -370,6 +381,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       paint();
     },
     reset() {
+      view = fresh();
       riskRoot.replaceChildren();
       previous.clear();
       stopMarks?.(); stopStress?.(); stopStress = null; history.length = 0; risk = null; current = {accounts: [], synced: null, usd: null, rows: null};

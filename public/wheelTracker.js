@@ -174,6 +174,8 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
     const active = cycles.filter(c => c.tracked && !c.closedAt);
     const closed = cycles.filter(c => c.tracked && c.closedAt);
     const excluded = cycles.filter(c => !c.tracked);
+    // A sync redraws the ledger; keep the lists the user opened.
+    const opened = new Set([...results.querySelectorAll('details[open]')].map(details => details.dataset.section));
     results.replaceChildren(metricGrid([['All tracked currencies · closed cycles', number(closed.length)],
       ...premiumTotals.map(p => ['Net premium · ' + p.currency, money(p.netPremium, p.currency)])]));
     if (premiumHistory.length) {
@@ -202,6 +204,8 @@ export function setupWheelTracker(api, onLedger = ()=>{}, {onStats} = {}) {
       if (!entries.length) continue;
       const details = node('details');
       details.className = 'manual-drawer';
+      details.dataset.section = title;
+      details.open = opened.has(title);
       details.append(node('summary', title + ' (' + entries.length + ')'), ...entries.map(cycleCard));
       results.append(details);
     }
