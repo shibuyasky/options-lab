@@ -10,11 +10,16 @@ ALTER TABLE public.app_users ADD COLUMN IF NOT EXISTS leaderboard_opt_in boolean
 GRANT UPDATE (last_seen_at) ON public.app_users TO options_lab_auth;
 
 -- Both tables FORCE row security and their only policy names options_lab_runtime, so without this the definer
--- function below would read nothing unless the migration role happened to hold BYPASSRLS. Read only, owner role only.
+-- function below would read nothing unless the migration role holds BYPASSRLS. Neon's owner does, so no policy is added
+-- there: releases before 6.4 fail their health check, and close Live, when a second policy exists.
 DROP POLICY IF EXISTS owner_summary ON public.user_broker_connections;
-CREATE POLICY owner_summary ON public.user_broker_connections FOR SELECT TO CURRENT_USER USING (true);
 DROP POLICY IF EXISTS owner_summary ON public.wheel_ledger;
-CREATE POLICY owner_summary ON public.wheel_ledger FOR SELECT TO CURRENT_USER USING (true);
+DO $$ BEGIN
+  IF NOT (SELECT rolbypassrls OR rolsuper FROM pg_roles WHERE rolname = current_user) THEN
+    CREATE POLICY owner_summary ON public.user_broker_connections FOR SELECT TO CURRENT_USER USING (true);
+    CREATE POLICY owner_summary ON public.wheel_ledger FOR SELECT TO CURRENT_USER USING (true);
+  END IF;
+END $$;
 
 -- Totals only, for a signed-in owner. Anyone else gets no row. The workspace id is the account id (012).
 CREATE OR REPLACE FUNCTION auth_api.owner_live_summary(p_hash text, p_user uuid)

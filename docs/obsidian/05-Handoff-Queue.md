@@ -23,10 +23,11 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] Mig-017 · Run `npm run db:migrate` with the direct owner connection. Adds the `ul_*` tables, and 014 and 015 if still pending; it only adds, but Preview and Production share data · [[06-v64-Swarm-Contracts]] · **Acceptance:** Top 10 Traders shows "0 of 10" instead of "not available".
+- [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.
+- [ ] Live-policy · Drop policy `owner_summary` on `wheel_ledger` and `user_broker_connections` on Neon. Production's older health check fails while they exist, which closes Live. Neon's owner bypasses row security, so nothing uses them · `database/014_user_insights.sql` · **Acceptance:** Production `/api/health` says `rls: ok`.
 - [ ] Ranked-quotes · May members' ranked orders use the owner's Tradier quotes? Check Tradier's terms first. Until then every member order is refused, and the owner needs `TRADIER_API_TOKEN` on Preview · `api/[...route].ts` · **Acceptance:** a member order fills in market hours.
 - [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
-- [ ] Mig-014 · Run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.
+- [x] Mig-014 · Done 2026-12-22 with Mig-017. Was: run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.
 - [ ] Mig-016 · After Production runs the Phase 4 code, run `npm run db:migrate -- --state-rls`. Earlier, Production members would see empty Paper accounts · `database/016_user_state_rls.sql` · **Acceptance:** `tests/state-rls.test.ts` passes on a copy and a member's Paper trades still load.
 - [x] Prod-strikes · 2026-12-20: `966ce46` on Production `options-t7vh1ma1s` (owner said DEPLOY; undo `options-hm8fkyec1`) and Preview `options-d01jr16l3`. Production checked in a browser at 1440 and 390. Preview browser checks need a fresh `VERCEL_OIDC_TOKEN` (`.env.local` one expired 2026-12-11).
 - [ ] WAF-rate · Add the one Hobby WAF rate-limit rule on `/api/*` keyed by IP (about 300 per 60 s) in the Vercel Firewall. Covers SEC-04/05/06 at the edge · [[research/claude-swarm/01-security-hobby-audit]] · **Acceptance:** rule visible in the Firewall log.

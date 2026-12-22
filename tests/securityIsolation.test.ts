@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {authPool} from '../src/auth.ts';
 import {appPool,asUser,tenant,withSession} from '../src/db.ts';
+import {createHealthCheck} from '../src/health.ts';
 import {hash,token} from '../src/security.ts';
 import {snaptradeClient} from '../src/services/snaptrade.ts';
 import {configured,leaderboardDatabase,place} from './leaderboardDatabase.ts';
@@ -201,4 +202,17 @@ test('no response carries credentials, and the public board carries no identity'
   assert.deepEqual(leaks(kept,[],[raw]), [], 'nor is the full number stored');
   assert.ok(logs.length > 0);
   assert.deepEqual(leaks(logs,[],[...hidden,...identities]), [], 'logs');
+});
+
+test('the migrated database passes the health check that opens Live, and an extra rule for the site fails it', {skip:!configured}, async t => {
+  const {owner} = await leaderboardDatabase(t);
+  const rls = async () => (await createHealthCheck()()).checks.rls; // A new check each time: the site's answer is kept 10 seconds.
+  assert.equal(await rls(), 'ok');
+  const {rows:[role]} = await owner.query('SELECT rolbypassrls OR rolsuper AS bypass FROM pg_roles WHERE rolname=current_user');
+  const {rows:[extra]} = await owner.query("SELECT count(*)::int AS n FROM pg_policy WHERE polname='owner_summary'");
+  assert.equal(extra.n, role.bypass ? 0 : 2);
+  for (const who of ['PUBLIC','options_lab_runtime']) {
+    await owner.query('CREATE POLICY everyone ON public.wheel_ledger FOR SELECT TO '+who+' USING (true)');
+    try { assert.equal(await rls(), 'failed', who); } finally { await owner.query('DROP POLICY everyone ON public.wheel_ledger'); }
+  }
 });

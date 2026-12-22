@@ -67,10 +67,11 @@ async function rlsReady() {
           WHERE n.nspname = 'public' AND c.relname = ANY($2::name[])
             AND c.relforcerowsecurity AND pg_catalog.row_security_active(c.oid)
             AND (
-              SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid
+              -- Rules for other roles never apply here. 0 is PUBLIC, which does.
+              SELECT count(*) FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid AND p.polroles && ARRAY[r.oid, 0::oid]
             ) = CASE WHEN c.relname IN ('strategy_templates', 'ai_portfolio_analyses') THEN 2 ELSE 1 END
             AND NOT EXISTS (
-              SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid
+              SELECT 1 FROM pg_catalog.pg_policy p WHERE p.polrelid = c.oid AND p.polroles && ARRAY[r.oid, 0::oid]
                 AND (p.polroles <> ARRAY[r.oid] OR
                   (p.polqual IS NOT NULL AND pg_get_expr(p.polqual, c.oid) NOT LIKE '%auth_api.current_tenant()%') OR
                   (p.polwithcheck IS NOT NULL AND pg_get_expr(p.polwithcheck, c.oid) NOT LIKE '%auth_api.current_tenant()%'))
