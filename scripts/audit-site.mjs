@@ -26,6 +26,8 @@ const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateStr
 let spyChain=false;
 let signedOut=false, burst=false;
 const boardReads=[];
+// Owner drawer and Leaderboard sync checks: a held trades reply, and pinned fields on the live tick.
+let tradesGate=null, heldTrades=0, liveFixture=null;
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
@@ -40,7 +42,7 @@ const {pageFrom}=await import('../src/services/leaderboardStore.ts');
 const {sampleSnapshots}=await import('../src/services/leaderboardRefresh.ts');
 const {universe}=await import('../src/config/leaderboardUniverse.ts');
 const {activeWeek}=await import('../src/services/leaderboardEngine.ts');
-const {repriceRows}=await import('../src/services/leaderboardLive.ts');
+const {repriceRows,contractKey}=await import('../src/services/leaderboardLive.ts');
 const {DECEMBER,backfillWeek}=await import('../src/services/leaderboardSettlement.ts');
 const archived=existsSync('data/leaderboard-snapshots.json') ? JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : [];
 // Synthetic weekday bars stand in when this machine has not run the December backfill.
@@ -59,7 +61,9 @@ const api=(route,q)=>{
       // The real repricer on the visible rows, with each stock 0.5% higher from a fixture feed.
       const page=pageFrom(leaderboard,q),rows=page.rows.slice(0,25);
       const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price*1.005,asOf:new Date().toISOString(),provider:'Finnhub',isRealtime:true,previousClose:r.stock_price}]));
-      return repriceRows(page.snapshot,page.marketContext,rows,spots,Date.now());
+      const tick=repriceRows(page.snapshot,page.marketContext,rows,spots,Date.now());
+      // Pinned ticks always price the first row: outside market hours the repricer prices none.
+      return liveFixture ? {...tick,updatesByContractKey:{[contractKey(rows[0])]:{}},...liveFixture} : tick;
     }
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
@@ -67,7 +71,16 @@ const api=(route,q)=>{
     case 'auth/me':return signedOut ? {authenticated:false,user:null} : {authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}};
     case 'account/state':return {revision:0};
     case 'admin/users':return {stats:{totalUsers:1,activeUsers:1,membersCount:0,ownersCount:1,newLast7Days:1,activeLast24Hours:1},
-      users:[{id:'owner',username:'owner',displayName:'Owner',email:null,role:'owner',status:'active',createdAt:'2026-12-01T15:00:00Z',lastLoginAt:'2026-12-10T15:00:00Z',loginCount:1,activeSessions:1}]};
+      users:[{id:'owner',username:'owner',displayName:'Owner',email:null,role:'owner',status:'active',createdAt:'2026-12-01T15:00:00Z',lastLoginAt:'2026-12-10T15:00:00Z',loginCount:1,activeSessions:1},
+        {id:'second',username:'second',displayName:'Second',email:null,role:'member',status:'active',createdAt:'2026-12-02T15:00:00Z',lastLoginAt:null,loginCount:0,activeSessions:0}]};
+    // The owner has Live totals; the second user's are null (migration 014 not run).
+    case 'admin/users/owner/trades':case 'admin/users/second/trades':{
+      const owner=route==='admin/users/owner/trades';
+      return {user:{id:owner?'owner':'second',username:owner?'owner':'second',displayName:owner?'Owner':'Second',role:owner?'owner':'member',status:'active',createdAt:'2026-12-01T15:00:00Z',lastSeenAt:null,leaderboardOptIn:false},
+        paper:{realizedPnl:owner?111:222,returnPct:.1,cash:99000,openTrades:1,closedTrades:1,wins:1,losses:0,winRatePct:100,savedAt:'2026-12-10T15:00:00Z'},
+        live:owner?{connected:true,lastSyncedAt:null,closedCycles:2,openCycles:1,wins:2,winRatePct:100,netPremium:7777,realizedStock:0}:null,
+        trades:[{id:'t1',ticker:'NVDA',kind:'PUT',strike:150,contracts:1,openedAt:'2026-12-01T15:00:00Z',expiration:'2027-01-15',credit:120,status:'closed',closedAt:'2026-12-09T15:00:00Z',realizedPnl:60}]};
+    }
     case 'brokers/sync':
       if(syncFailure)return {status:503,body:{error:syncFailure,data:{reconnect:true}}};
     // falls through
@@ -177,6 +190,7 @@ const server=createServer(async(req,res)=>{
     if(u.pathname.startsWith('/api/')){
       if(u.pathname.startsWith('/api/leaderboard')) boardReads.push(u.pathname+u.search);
       if(burst && /^\/api\/(leaderboard|market\/chain|journal)$/.test(u.pathname)) await wait(125);
+      if(tradesGate && u.pathname==='/api/admin/users/owner/trades'){heldTrades++;await tradesGate;}
       let out=api(u.pathname.slice(5),u.searchParams);
       if(out?.status>=400){res.statusCode=out.status;out=out.body;}
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify(out));return;
@@ -215,7 +229,7 @@ try{
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Log.entryAdded'&&/Content Security Policy|Refused to (load|execute|apply)/i.test(p.entry.text))addError(step,'CSP: '+p.entry.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
-    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
+    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync')&&!(liveFixture?.status&&new URL(p.response.url).pathname==='/api/leaderboard/live-quotes'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
     if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
       const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
       headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
@@ -489,8 +503,141 @@ try{
     };
     const stackTabs='#stack-tabs [role=tab]',liveTabs='.workspace-tabs [role=tab]';
     const waitBoard=async (selector,page)=>browserPage.locator(selector+'[aria-busy=false][data-page="'+page+'"] tbody tr').first().waitFor({state:'visible',timeout:8000});
+    const capture=async name=>writeFile('dist/audit/'+name+'.png',Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
+    const checkPaperStrip=async()=>{
+      step='Paper strip and sub-tabs on a phone';
+      await browserPage.goto(origin+'/#paper');
+      await browserPage.locator('.pd-strip').waitFor();
+      assert.equal(await browserPage.evaluate(()=>innerWidth),phoneWidth,'phone viewport');
+      assert.equal(await browserPage.locator('#paper-attention.attention').count(),0,'an empty account has no alerts');
+      const height=await browserPage.locator('.pd-strip').evaluate(e=>e.getBoundingClientRect().height);
+      assert.ok(height>0 && height<=140,'Paper strip with no alerts is '+height+' px tall');
+      for(const name of ['positions','trade','scanner','reinvest','journal']){
+        await browserPage.goto(origin+'/?sub='+name+'#paper/'+name); // a click would scroll the tab into view itself
+        await browserPage.locator('[data-desk='+name+']').waitFor();
+        await wait(400); // the tab row may scroll itself smoothly
+        assert.deepEqual(await browserPage.locator('.pd-tabs').evaluate((nav,name)=>{
+          const tabs=[...nav.querySelectorAll('button')].filter(b=>b.offsetWidth), r=nav.querySelector('[data-paper='+name+']').getBoundingClientRect(), n=nav.getBoundingClientRect();
+          return {oneRow:new Set(tabs.map(b=>Math.round(b.getBoundingClientRect().top))).size===1,
+            visible:r.left>=Math.max(0,n.left)-1 && r.right<=Math.min(innerWidth,n.right)+1};
+        },name),{oneRow:true,visible:true},'sub-tab '+name);
+      }
+      await capture('paper-strip-'+phoneWidth);
+      report.checks.push(step+': '+Math.round(height)+' px');
+    };
+    // Waits are real: the board ticks every 15 s only while the market reads open.
+    const checkSyncControls=async()=>{
+      step='Leaderboard · Auto-Sync and Sync Now';
+      let posts=0;
+      const count=r=>{if(r.method()==='POST' && r.url().includes('/api/leaderboard/live-quotes'))posts++;};
+      browserPage.on('request',count);
+      liveFixture={marketSession:'open'};
+      await browserPage.goto(origin+'/?sync=1#leaderboard');
+      await waitBoard(paperBoard,1);
+      const auto=browserPage.locator(paperBoard+' .lb-sync button',{hasText:'Auto-Sync'}), now=browserPage.locator(paperBoard+' .lb-sync button',{hasText:'Sync Now'});
+      const last=browserPage.locator(paperBoard+' .lb-sync small');
+      assert.equal(await auto.getAttribute('aria-pressed'),'true','Auto-Sync starts on');
+      await wait(17500);
+      assert.ok(posts>=2,'Auto-Sync ticks again within 17 s, saw '+posts);
+      await auto.click();
+      assert.equal(await auto.getAttribute('aria-pressed'),'false');
+      assert.equal(await browserPage.locator(paperBoard+' .lb-live-badge').textContent(),'Paused · Prices not updating');
+      await wait(200);
+      let before=posts;
+      await wait(16500);
+      assert.equal(posts-before,0,'no ticks with Auto-Sync off');
+      liveFixture={marketSession:'open',syncedAt:'2026-12-21T15:04:05Z'};
+      assert.doesNotMatch(await last.textContent(),/10:04:05/);
+      before=posts;
+      await now.click();
+      await wait(16500);
+      assert.equal(posts-before,1,'Sync Now sends exactly one request');
+      assert.equal(await last.textContent(),'Last sync 10:04:05 AM ET');
+      const says=async(text,why)=>{await now.click();await browserPage.waitForFunction(([selector,text])=>document.querySelector(selector).textContent===text,
+        [paperBoard+' .lb-sync small',text],{timeout:4000}).catch(async()=>assert.equal(await last.textContent(),text,why));};
+      liveFixture={marketSession:'open',syncedAt:'2026-12-21T15:05:06Z',updatesByContractKey:{}};
+      await says('No new prices · checked 10:05:06 AM ET','a reply that priced nothing is not a sync');
+      liveFixture={status:429,body:{error:'slow down'}};
+      await says('Too many requests. Try again in a minute.','a 429 says so');
+      liveFixture={marketSession:'open',syncedAt:'2026-12-21T15:06:07Z'};
+      before=posts;
+      await now.click();
+      await wait(500);
+      assert.equal(posts-before,0,'clicks send nothing during the minute after a 429');
+      await browserPage.evaluate(()=>{const real=Date.now;Date.now=()=>real()+61_000;});
+      await says('Last sync 10:06:07 AM ET','Sync Now works again after the minute');
+      const rows=browserPage.locator(paperBoard+'[aria-busy=false] tbody tr').first();
+      await browserPage.locator(paperBoard+' [aria-label="Reverse sort direction"]').click();
+      await rows.waitFor();
+      await browserPage.waitForFunction(selector=>document.querySelector(selector).textContent==='Last sync —',paperBoard+' .lb-sync small',{timeout:4000})
+        .catch(async()=>assert.equal(await last.textContent(),'Last sync —','a new sort shows snapshot prices again'));
+      await says('Last sync 10:06:07 AM ET','a sync after sorting');
+      const thisWeek=await browserPage.locator(paperBoard).getAttribute('data-week');
+      await visibleClick(paperBoard+' [data-week="2026-11-30"]');
+      await browserPage.locator(paperBoard+'[data-mode=settled][aria-busy=false]').waitFor();
+      await visibleClick(paperBoard+' [data-week="'+thisWeek+'"]');
+      await browserPage.locator(paperBoard+'[data-week="'+thisWeek+'"][aria-busy=false]').waitFor();
+      assert.equal(await last.textContent(),'Last sync —','returning to This Week starts from snapshot prices');
+      liveFixture={status:503,body:{error:'unavailable'}};
+      await says('Sync failed. Prices unchanged.','a 5xx says so');
+      before=posts;
+      await auto.click();
+      await wait(17500);
+      assert.ok(posts-before>=2,'Auto-Sync keeps retrying after a 5xx, saw '+(posts-before));
+      assert.equal(await last.textContent(),'Sync failed. Prices unchanged.');
+      await visibleClick(paperBoard+' [data-week="2026-11-30"]');
+      await browserPage.locator(paperBoard+'[data-mode=settled][aria-busy=false]').waitFor();
+      assert.deepEqual([await auto.isVisible(),await now.isVisible()],[false,false],'finished weeks hide both sync controls');
+      browserPage.off('request',count);
+      liveFixture=null;
+      report.checks.push(step);
+    };
+    const checkOwnerDrawer=async()=>{
+      step='Owner · user trades drawer';
+      await browserPage.goto(origin+'/?owner=1#admin-users');
+      const view=id=>browserPage.locator('.owner-admin [data-user='+id+']:visible'), drawer=browserPage.locator('dialog.user-drawer[open]');
+      const section=name=>drawer.locator('section',{has:browserPage.locator('h3',{hasText:name})});
+      const escape=async id=>{
+        await browserPage.keyboard.press('Escape');
+        await drawer.waitFor({state:'hidden',timeout:3000});
+        await wait(50);
+        assert.equal(await browserPage.evaluate(()=>document.activeElement?.dataset.user),id,'focus returns to the opener');
+      };
+      await view('owner').click();
+      await section('Live').waitFor({timeout:4000});
+      assert.equal(await drawer.locator('.user-drawer-body > section').count(),2,'Paper and Live are separate sections');
+      const [paper,live]=[await section('Paper').innerText(),await section('Live').innerText()];
+      assert.ok(paper.includes('$111.00') && !paper.includes('$7,777.00'),'Paper holds only Paper money: '+paper);
+      assert.ok(live.includes('$7,777.00') && !live.includes('$111.00'),'Live holds only Live totals: '+live);
+      await escape('owner');
+      await view('second').click();
+      await section('Live').waitFor({timeout:4000});
+      assert.match(await section('Live').innerText(),/Live totals unavailable/);
+      assert.equal(await browserPage.evaluate(()=>{const d=document.querySelector('dialog.user-drawer[open]');
+        return Math.max(0,document.documentElement.scrollWidth-innerWidth,d.scrollWidth-d.clientWidth);}),0,'drawer overflow');
+      // Measure and capture after the slide-in, not during it.
+      await evaluate("Promise.all(document.querySelector('dialog.user-drawer').getAnimations().map(a=>a.finished))");
+      await renderCheck(step);
+      await capture('owner-drawer-'+(mobile?phoneWidth:width||1440));
+      await escape('second');
+      let release;
+      heldTrades=0;tradesGate=new Promise(resolve=>release=resolve);
+      await view('owner').click();
+      for(let i=0;i<50 && !heldTrades;i++)await wait(50);
+      assert.equal(heldTrades,1,'the first reply is held');
+      await escape('owner');
+      await view('second').click();
+      await section('Live').waitFor({timeout:4000});
+      release();tradesGate=null;
+      await wait(500);
+      assert.match(await drawer.locator('h2').innerText(),/@second/,'a late reply never replaces the open user');
+      assert.doesNotMatch(await drawer.innerText(),/\$7,777|\$111/,'a late reply never replaces the open user');
+      await escape('second');
+      report.checks.push(step);
+    };
     step='Leaderboard · signed-out entry';
     signedOut=true;
+    if(mobile) await checkPaperStrip();
     await browserPage.goto(origin+'/');
     await browserPage.locator(paperTab).waitFor();
     await assertFront(paperTab,stackTabs);
@@ -545,6 +692,7 @@ try{
     report.checks.push(step);
     await auditFinishedWeeks(paperBoard,'signed-out Paper');
     await auditLeaderboard(paperBoard,'signed-out Paper');
+    await checkSyncControls();
     await browserPage.goto(origin+'/?scan=1#leaderboard?week=2026-12-14');
     await browserPage.locator(paperBoard+' .lb-scan').first().waitFor({state:'visible',timeout:8000});
     await browserPage.locator(paperBoard+' .lb-scan').first().click();
@@ -588,6 +736,7 @@ try{
     assert.equal(await browserPage.locator('#tab-leaderboard').getAttribute('aria-selected'),'true');
     await auditFinishedWeeks('#panel-leaderboard','Live sidebar');
     await auditLeaderboard('#panel-leaderboard','Live sidebar');
+    await checkOwnerDrawer();
     await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
     await browserPage.goto('about:blank');
     assert.equal(report.errors.length,0,'Leaderboard console, network or layout failures');

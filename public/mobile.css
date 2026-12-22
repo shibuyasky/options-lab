@@ -190,11 +190,11 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   #option-lab .lab-header { padding:0; gap:6px }
   #option-lab .lab-header h1 { font-size:18px; margin:0 }
   #wheel-terminal-controls .wheel-filter-pills { flex-wrap:nowrap; min-width:0; max-width:100%; overflow-x:auto; scrollbar-width:none }
-  #wheel-terminal-controls .wheel-filter-pills > * { flex:none }
+  #wheel-terminal-controls .wheel-filter-pills > * { flex:none; outline-offset:-3px }
   #option-lab .lab-market { padding:4px 8px; gap:2px 8px }
   #option-lab .lab-market dl { margin:0 }
   #option-lab .lab-instrument { min-width:0; max-width:100% }
-  #option-lab .lab-company { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+  #option-lab .lab-company { flex:1; min-width:0; overflow-wrap:anywhere }
   .payoff-compare .compare-pickers { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
   .payoff-compare .compare-pickers select { padding-inline:2px }
   @media (max-width:379px) { .payoff-compare .compare-pickers { grid-template-columns:minmax(0,1fr) } } /* "Dec 24 · $725 Put" clips in half of 360 px */

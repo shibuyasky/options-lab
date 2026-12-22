@@ -17,6 +17,8 @@ const local = process.argv.includes('--local');
 const localSpots = {SPY:594.36, QQQ:512.75, NVDA:158.75, AAPL:231.18, TSLA:335.72, COIN:238.40, AMD:146.55, OSCR:23.56};
 // --width=390 runs one viewport, so the three can run side by side while iterating.
 const only = Number(process.argv.find(a=>a.startsWith('--width='))?.slice(8)) || 0;
+// The control and script line that failed, without addresses.
+const where = e => clean([(e.stack?.match(/[\w-]+\.mjs:\d+/g)??[]).slice(0,2).join(' < '),...e.message.split('\n').slice(0,6)].join(' ')).replace(/https?:\S+/g,'[URL]');
 const report = local ? 'dist/audit/paper-local'+(only ? '-'+only : '')+'.md' : 'docs/obsidian/research/03-paper-agent-ux-findings.md';
 process.chdir(root);
 // Get deployment protection access through the existing Vercel project. Never import a user browser profile.
@@ -417,10 +419,11 @@ async function snapshotDismiss(page,result) {
       scrollTo({top:120,behavior:'instant'});
       const moved=scrollY;
       scrollTo({top:0,behavior:'instant'});
-      return {moved,home:document.querySelector('#terminal-home').hidden,dialogs:document.querySelectorAll('dialog[open]').length,
-        locked:[document.documentElement,document.body].some(e=>getComputedStyle(e).overflowY==='hidden')};
+      return {moved,fits:document.documentElement.scrollHeight<=innerHeight,home:document.querySelector('#terminal-home').hidden,dialogs:document.querySelectorAll('dialog[open]').length,
+        locked:[document.documentElement,document.body].some(e=>getComputedStyle(e).overflowY==='hidden'||getComputedStyle(e).position==='fixed')};
     });
-    assert.ok(left.moved>0 && left.home && !left.dialogs && !left.locked,name+' left the page locked: '+JSON.stringify(left));
+    // A page that fits the screen has nothing to scroll; the overflow check still catches a lock.
+    assert.ok((left.moved>0 || left.fits) && left.home && !left.dialogs && !left.locked,name+' left the page locked: '+JSON.stringify(left));
     result.dismissed.push(name);
   }
 }
@@ -553,6 +556,7 @@ async function manageQueue(page,result) {
     result.rolls.push({from:leg.id,to:rolled,kind:leg.r.kind,choices:total,debit,credit:next.credit,close});
   }
   await queue.locator('h2').filter({hasText:/Needs Attention · 0$/}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.matches('#paper-attention h2')),true,'closing the last alert leaves focus on the Needs Attention heading');
 
   // The journal links each roll in both directions and settles every leg exactly once.
   await tab(page,'paper');
@@ -674,7 +678,7 @@ async function audit(browser,width) {
       const boundary=e.message==='Paper-only boundary lost';
       bug(label,boundary?'Paper boundary lost. Stopped.':e.name==='TimeoutError'?'Control or result timed out at '+width+' px.':'Step did not complete at '+width+' px.',
         'Reproduce from the prior step and verify that the control is visible and actionable.',boundary?0:1);
-      console.error(label,e.name,clean(e.message.split('\n').slice(0,2).join(' ')).replace(/https?:\S+/g,'[URL]'));
+      console.error(label,e.name,where(e));
       if(essential||boundary||label==='Paper Wheel lifecycle')throw Error('Stop paper run');
     }finally{
       const elapsed=Math.round(performance.now()-then);
@@ -820,6 +824,8 @@ async function audit(browser,width) {
     if(local)await step('Market Snapshot dismissal',()=>snapshotDismiss(page,result));
     if(local)await step('Needs Attention, atomic rolls and close',()=>manageQueue(page,result));
     await step('R5 dividend reminder',async()=>{
+      // Earlier steps moved the page clock ahead, so near midnight only the page knows its date.
+      const now=await page.evaluate(()=>Date.now());
       await tab(page,'finder');
       await page.click('#wheel-tab-payoff');
       const drawer=page.locator('.wheel-roll-compare');
@@ -828,11 +834,11 @@ async function audit(browser,width) {
       const spot=amount(await page.locator('#lab-spot').innerText());
       const choices=await select.locator('option').allTextContents();
       const index=choices.findIndex(text=>amount(text.split(' call')[0])>0 && amount(text.split(' call')[0])<spot &&
-        calendarDays(text.split(' · ')[1],Date.now())>0);
+        calendarDays(text.split(' · ')[1],now)>0);
       assert.ok(index>=0);
       await select.selectOption({index});
       await drawer.getByText('Check ex-dividend date',{exact:true}).waitFor();
-      await drawer.getByLabel('Manual ex-date').fill(marketDay(Date.now()+86400000));
+      await drawer.getByLabel('Manual ex-date').fill(marketDay(now+86400000));
       await drawer.getByLabel('Cash dividend / share').fill('2.50');
       await drawer.getByRole('button',{name:'Check dividend',exact:true}).click();
       await drawer.getByText('Ex-dividend early-assignment risk',{exact:true}).waitFor();
@@ -904,7 +910,7 @@ try {
 }catch(e){
   fatal=true;
   bug(phase,'Browser run stopped.','Check local Chromium availability, Preview access and the paper-mode boundary.',0);
-  console.error('Paper discovery stopped at',phase,e.name,/spawn EPERM/.test(e.message) ? 'spawn EPERM' : e.code ?? '');
+  console.error('Paper discovery stopped at',phase,e.name,/spawn EPERM/.test(e.message) ? 'spawn EPERM' : e.message==='Stop paper run' ? '' : where(e));
 }finally{
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);

@@ -169,7 +169,7 @@ const insertRows=(db:pg.PoolClient, id:string, rows:Row[])=>db.query(`INSERT INT
   SELECT $1,${entryColumns},coalesce(outcome_status,'pending'),coalesce(is_winner,false)
   FROM jsonb_populate_recordset(NULL::weekly_leaderboard_entries,$2::jsonb)`,[id,JSON.stringify(rows)]);
 
-export async function saveSnapshots(batch:Snapshot[], now=Date.now(), file=cache) {
+export async function saveSnapshots(batch:Snapshot[], now=Date.now(), file=cache, freeze=true) {
   if (batch.some(s=>s.week_start!==activeWeek(now))) throw Error('Only the active ET week can be refreshed');
   if (!batch.length) return;
   if (usesFile(file)) return editFile(file,all=>{
@@ -177,7 +177,7 @@ export async function saveSnapshots(batch:Snapshot[], now=Date.now(), file=cache
       const i=all.findIndex(s=>s.strategy===next.strategy && s.week_start===next.week_start), old=all[i];
       if(old && old.status!=='sample' && (next.status==='sample' || old.snapshot_mode==='settled' || old.refreshed_at>next.refreshed_at)) continue;
       const frozen=old && old.status!=='sample' ? old.rows.filter(r=>r.rank_index>OPENING) : [];
-      const saved={...next,rows:[...next.rows,...(frozen.length ? frozen : opening(next))]};
+      const saved={...next,rows:[...next.rows,...(frozen.length ? frozen : freeze ? opening(next) : [])]};
       if(i<0) all.push(saved); else all[i]=saved;
     }
   });
@@ -189,7 +189,7 @@ export async function saveSnapshots(batch:Snapshot[], now=Date.now(), file=cache
       if (!id) continue;
       await db.query('DELETE FROM weekly_leaderboard_entries WHERE snapshot_id=$1 AND rank_index<=$2',[id,OPENING]);
       const frozen=await db.query('SELECT FROM weekly_leaderboard_entries WHERE snapshot_id=$1 LIMIT 1',[id]);
-      await insertRows(db,id,frozen.rowCount ? s.rows : [...s.rows,...opening(s)]);
+      await insertRows(db,id,frozen.rowCount || !freeze ? s.rows : [...s.rows,...opening(s)]);
     }
   });
 }

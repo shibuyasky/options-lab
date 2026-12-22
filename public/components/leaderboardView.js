@@ -283,15 +283,22 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const note=node('small'),scorecard=box('lb-scorecard');
   const pulse=box('lb-pulse'),stamp=box('lb-line muted'),liveBadge=node('span','','lb-tag lb-live-badge');
   liveBadge.hidden=true;
-  let tickTimer=0,tickController=null,tickRows=new Map(),autoSync=true;
+  let tickTimer=0,tickController=null,tickRows=new Map(),autoSync=true,blockedUntil=0;
   const archiveTag=node('span','Weekly Archive','lb-tag'),syncTime=node('small','Last sync —');
   const auto=button('Auto-Sync',()=>{
     autoSync=!autoSync;
     auto.setAttribute('aria-pressed',String(autoSync));
-    if(autoSync) void tick(); else stopTicks();
+    if(autoSync) void tick();
+    else {stopTicks();if(!liveBadge.hidden) showBadge(...paused);}
   });
   auto.setAttribute('aria-pressed','true');
-  const syncNow=button('Sync Now',()=>void tick());
+  // aria-disabled, not disabled: a tick every 15 s must not drop keyboard focus from the button.
+  const syncNow=button('Sync Now',()=>{
+    if(syncNow.getAttribute('aria-disabled')==='true') return;
+    if(Date.now()<blockedUntil) syncTime.textContent='Too many requests. Try again in a minute.';
+    else void tick();
+  });
+  const paused=['Paused · Prices not updating','','Turn Auto-Sync on, or use Sync Now.'];
   const syncBar=box('lb-line lb-sync muted',auto,syncNow,syncTime);
   archiveTag.hidden=syncBar.hidden=weeks.hidden=true; // nothing to show until the first page arrives
   const info=box('lb-info',box('lb-line',node('h2','Weekly Leaderboard'),archiveTag),
@@ -441,6 +448,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     archiveTag.hidden=current && !settled;
     weeks.hidden=tableBox.hidden=false;
     stopTicks();
+    syncTime.textContent='Last sync —'; // these are snapshot prices again
     if(tickRows.size && autoSync) tickTimer=setTimeout(tick,1000);
     else liveBadge.hidden=true;
     status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
@@ -473,49 +481,56 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     root.dataset.strategy=s?.strategy??'';
     displayed=new URLSearchParams(params);
   }
-  function stopTicks(){clearTimeout(tickTimer);tickController?.abort();tickController=null;syncNow.disabled=false;}
-  function badge(data){
-    const time=new Date(data.chainCapturedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
-    const [text,cls,title]=data.marketSession!=='open'?['Market Closed · Last Close','',' Live ticks resume at the next open.']:
-      data.pricingMode==='live'?['● Live '+(data.chainProvider==='Alpaca'?'OPRA':'Broker'),'up','Real-time option quotes.']:
-      data.pricingMode==='live_estimated'?['● Live Est. · Delayed Chain','cool','Live stock price via '+data.spotProvider+' + Delta/Gamma mark estimate anchored to '+time+' ET chain. Snaps automatically to real quotes on chain sync or live feed.']:
-      ['Delayed','','No live stock price available right now.'];
+  function stopTicks(){clearTimeout(tickTimer);tickController?.abort();tickController=null;syncNow.removeAttribute('aria-disabled');}
+  function showBadge(text,cls,title){
     liveBadge.textContent=text;
     liveBadge.className='lb-tag lb-live-badge '+cls;
     liveBadge.title=title;
     liveBadge.hidden=false;
     if(!liveBadge.isConnected) stamp.append(liveBadge);
   }
+  function badge(data){
+    const time=new Date(data.chainCapturedAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
+    showBadge(...data.marketSession!=='open'?['Market Closed · Last Close','',' Live ticks resume at the next open.']:
+      !autoSync?paused:
+      data.pricingMode==='live'?['● Live '+(data.chainProvider==='Alpaca'?'OPRA':'Broker'),'up','Real-time option quotes.']:
+      data.pricingMode==='live_estimated'?['● Live Est. · Delayed Chain','cool','Live stock price via '+data.spotProvider+' + Delta/Gamma mark estimate anchored to '+time+' ET chain. Snaps automatically to real quotes on chain sync or live feed.']:
+      ['Delayed','','No live stock price available right now.']);
+  }
   // Every 15 s while This Week is on screen, the tab is visible and the market is open. Failures keep the last numbers.
   async function tick(){
     stopTicks();
     if(!visible || document.hidden || !tickRows.size) return;
     const controller=tickController=new AbortController();
-    syncNow.disabled=true;
-    let next=15_000;
+    syncNow.setAttribute('aria-disabled','true');
+    let next=15_000, moved=false;
     try {
       const query=new URLSearchParams(params);
       if(!query.has('page')) query.set('page','1');
       if(!query.has('pageSize')) query.set('pageSize','20');
       const response=await fetch('/api/leaderboard/live-quotes?'+query,{method:'POST',signal:controller.signal,headers:{Accept:'application/json'}});
       if(controller!==tickController) return;
-      if(response.status===429) next=60_000;
+      if(response.status===404) return; // the week rolled over: nothing to tick
+      if(response.status===429){next=60_000;blockedUntil=Date.now()+next;}
       else if(response.ok){
         const data=await response.json();
         if(controller!==tickController) return;
         badge(data);
-        const at=new Date(data.syncedAt??'');
-        syncTime.textContent='Last sync '+(Number.isFinite(+at)?at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/New_York'})+' ET':'—');
         for(const [key,update] of Object.entries(data.updatesByContractKey??{})){
           const hit=tickRows.get(key);
-          if(hit) applyTick(hit[0],hit[1],update);
+          if(hit){applyTick(hit[0],hit[1],update);moved=true;}
         }
+        // Only a response that priced a row counts as a sync.
+        const at=new Date(data.syncedAt??''), time=Number.isFinite(+at)?at.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit',timeZone:'America/New_York'})+' ET':'—';
+        syncTime.textContent=moved?'Last sync '+time:'No new prices · checked '+time;
         if(data.marketSession!=='open') next=300_000; // closed: a slow check so ticks resume at the open
-      } else return;
+      }
+      if(!response.ok) syncTime.textContent=response.status===429?'Too many requests. Try again in a minute.':'Sync failed. Prices unchanged.';
     } catch(error) {
-      if(error?.name==='AbortError') return;
+      if(error?.name==='AbortError' || controller!==tickController) return;
+      syncTime.textContent='Sync failed. Prices unchanged.';
     } finally {
-      if(controller===tickController) syncNow.disabled=false;
+      if(controller===tickController) syncNow.removeAttribute('aria-disabled');
     }
     if(controller===tickController && autoSync) tickTimer=setTimeout(tick,next);
   }
@@ -558,6 +573,8 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
         history.replaceState(null,'',hash+(params.size?'?'+params:''));
         sync();
         weeks.value=root.dataset.week;
+        // The old rows are still on screen, so keep them ticking.
+        if(autoSync && visible && tickRows.size) tickTimer=setTimeout(tick,15_000);
       }
       if(error?.name==='AbortError'){status.textContent='';return;}
       const message=error.status===429?'Too many requests. Please try again shortly. ':'Snapshot unavailable. ';

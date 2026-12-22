@@ -170,7 +170,10 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       changed(t.ticker);
       render();
       document.getElementById('paper-outcome').textContent = t.id+' '+event.type+(event.rolledTo ? ' → '+event.rolledTo : '')+' · Realized '+money(event.pnl);
-      queue.focus({preventScroll:true});
+      // With no alerts left the strip has no box of its own, so focus its heading.
+      const heading = queue.querySelector('h2');
+      heading.tabIndex = -1;
+      heading.focus({preventScroll:true});
       window.scrollTo({top:0,behavior:'instant'});
     });
     confirm.className = 'button-primary';

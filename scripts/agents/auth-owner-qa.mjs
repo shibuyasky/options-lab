@@ -159,7 +159,8 @@ async function run(width, height, username) {
     await page.unroute('**/api/**');
   };
   await visitorPage('visitor');
-  check(/create a free account/i.test(await page.locator('#welcome').innerText()), at + 'the welcome banner invites a new visitor');
+  // Phones show a shorter line beside the Create Account button.
+  check(/create (a free )?account/i.test(await page.locator('#welcome').innerText()), at + 'the welcome banner invites a new visitor');
   await everySize('signed-out');
   await everyTab('visitor');
   await page.click('#mode-live');

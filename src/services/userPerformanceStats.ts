@@ -26,15 +26,18 @@ function positions(paper: Obj): Position[] {
     if (!t || !name || (t.kind !== 'PUT' && t.kind !== 'CALL')) return [];
     const settled = obj(t.settlement);
     // An unknown settlement type is still settled, never an open position.
-    const status = !t.settlement ? 'open' as const : statuses[settled?.type as keyof typeof statuses] ?? 'closed';
+    const type = settled?.type;
+    const status = !t.settlement ? 'open' as const :
+      typeof type === 'string' && Object.hasOwn(statuses, type) ? statuses[type as keyof typeof statuses] : 'closed';
     const realizedPnl = money(num(settled?.pnl)), contracts = count(t.contracts), bid = num(t.bid);
     return [{
       trade: {id: typeof t.id === 'string' ? t.id.slice(0, 40) : '', ticker: name, kind: t.kind, strike: num(t.strike), contracts,
         openedAt: day(t.confirmedAt) ?? day(t.opened), expiration: day(t.expiration),
         credit: bid === null || contracts === null ? null : money(bid * contracts * 100), status,
         closedAt: day(settled?.date), realizedPnl},
-      // An assigned put has no result of its own: its premium moves into the share basis.
-      result: status === 'rolled' || realizedPnl === null ? null : money(realizedPnl + (cents(t.cyclePnl) ?? 0)),
+      // An assigned put's own premium moves into the share basis, but what its earlier rolls made or lost still counts.
+      result: status === 'rolled' || status === 'open' ? null : realizedPnl === null ? cents(t.cyclePnl) || null :
+        money(realizedPnl + (cents(t.cyclePnl) ?? 0)),
     }];
   });
   const spreads = list(paper.spreads).flatMap((value, index): Position[] => {
@@ -59,8 +62,10 @@ export function paperStats(state: unknown) {
   const paper = obj(state);
   if (!paper) return null;
   const all = Array.isArray(paper.journal) ? positions(paper) : null, realizedPnl = cents(paper.realized);
-  const wins = all?.filter(p => p.result !== null && p.result > 0).length ?? null;
-  const losses = all?.filter(p => p.result !== null && p.result < 0).length ?? null;
+  // Share sales count as wins or losses too, as they do in the member's own journal.
+  const results = all && [...all.map(p => p.result), ...list(paper.stockFills).map(fill => num(obj(fill)?.pnl))];
+  const wins = results?.filter(result => result !== null && result > 0).length ?? null;
+  const losses = results?.filter(result => result !== null && result < 0).length ?? null;
   return {
     realizedPnl, returnPct: realizedPnl === null ? null : money(realizedPnl / START * 100), cash: cents(paper.cash),
     openTrades: all?.filter(p => p.trade.status === 'open').length ?? null,
@@ -81,7 +86,7 @@ export async function userInsights(ownerSecret: string, userId: string) {
   const stats = paperStats(paper);
   return {
     user, paper: stats && {...stats, savedAt},
-    live: {...live, winRatePct: live.closedCycles ? money(live.wins / live.closedCycles * 100) : null},
+    live: live && {...live, winRatePct: live.closedCycles ? money(live.wins / live.closedCycles * 100) : null},
     trades: paperTrades(paper),
   };
 }

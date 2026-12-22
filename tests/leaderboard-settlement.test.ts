@@ -10,7 +10,7 @@ import {createHealthCheck} from '../src/health.ts';
 import {universe} from '../src/config/leaderboardUniverse.ts';
 import {activeWeek,evaluateContract,queryEntries,settledSorts,weekEnd} from '../src/services/leaderboardEngine.ts';
 import type {Row,Strategy} from '../src/services/leaderboardEngine.ts';
-import {sampleSnapshots} from '../src/services/leaderboardRefresh.ts';
+import {mayReplace,sampleSnapshots} from '../src/services/leaderboardRefresh.ts';
 import {backfillWeek,earningsCalendar,settleFinishedWeeks,settleRow,settled,summarize} from '../src/services/leaderboardSettlement.ts';
 import type {Bar} from '../src/services/leaderboardSettlement.ts';
 import {pageFrom,refileLateCaptures,saveSettled,saveSnapshots,settlementStatus} from '../src/services/leaderboardStore.ts';
@@ -269,6 +269,18 @@ test('disposable Postgres settles a tracked week and refuses to replace it',{ski
   }
 });
 
+test('a scan replaces the week only when it is current, in session and deep enough',()=>{
+  const scan=(refreshed_at:string,universe_count=60,status='ready',week_start='2026-12-21')=>[{refreshed_at,universe_count,status,week_start}];
+  const old={universe_count:60,refreshed_at:'2026-12-21T16:17:00Z'}, open='2026-12-22T17:47:00Z', shut='2026-12-22T11:17:00Z', week='2026-12-21';
+  assert.equal(mayReplace([],undefined,false,week),false);
+  assert.equal(mayReplace(scan(open),old,false,week),true);
+  assert.equal(mayReplace(scan(shut),old,false,week),false,'closed-market quotes never replace a ranking');
+  assert.equal(mayReplace(scan(shut),undefined,false,week),true,'but they may fill an empty week');
+  assert.equal(mayReplace(scan(open),old,false,'2026-12-28'),false,'the week ended during the scan');
+  assert.deepEqual([47,48].map(n=>mayReplace(scan(open,n,'partial'),old,false,week)),[false,true]);
+  assert.equal(mayReplace(scan(open,59,'partial'),old,true,week),false);
+  assert.equal(mayReplace(scan(open,30,'partial'),{...old,refreshed_at:shut},false,week),true,'a pre-open ranking never blocks a session run');
+});
 test('only a capture whose delayed quotes are from the session freezes entry marks',async()=>{
   for(const [at,frozen] of [['14:29',false],['14:44',false],['14:45',true],['20:59',true],['21:00',false],['22:16',false]] as const)
     await scratch(async file=>{
@@ -277,6 +289,15 @@ test('only a capture whose delayed quotes are from the session freezes entry mar
       assert.equal((await load(file))[0].rows.length,frozen?2:1,at);
     });
 });
+
+test('a short manual scan saves a ranking but never freezes the week',()=>scratch(async file=>{
+  const time=Date.parse('2026-12-14T15:30Z'), {entry_mark:_,...r}=opened('csp',90,friday);
+  const save=(freeze:boolean)=>saveSnapshots([{...head,refreshed_at:new Date(time).toISOString(),total_contracts:1,rows:[{...r,rank_index:1}]}],time,file,freeze);
+  await save(false);
+  assert.equal((await load(file))[0].rows.length,1);
+  await save(true);
+  assert.equal((await load(file))[0].rows.length,2,'the next full run still can');
+}));
 
 test('the workflow keeps off-peak triggers inside the session in both EST and EDT',async()=>{
   const yml=await readFile('.github/workflows/leaderboard-refresh.yml','utf8');

@@ -35,7 +35,9 @@ export async function exerciseDesk(page,spots){
   for(const index of [1,0]){
     await tab('trade');
     await click('options');
-    await page.click('#paper-chips button:text-is("NVDA")');
+    // The old chain must go at once: an expiry picked from it is lost when the new chain arrives.
+    await page.locator('#paper-expiry option').first().waitFor({state:'attached'});
+    assert.equal(await page.locator('#paper-chips button:text-is("NVDA")').evaluate(b=>{b.click();return document.querySelector('#paper-expiry').options.length;}),0,'a ticker button clears the old chain');
     await page.selectOption('#paper-strategy',{index});
     await page.locator('#paper-expiry option').first().waitFor({state:'attached'});
     await page.selectOption('#paper-expiry',{index:0});

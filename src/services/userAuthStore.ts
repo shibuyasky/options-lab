@@ -224,14 +224,18 @@ const activity = (row: Row) => ({lastSeenAt: iso(row.last_seen_at ?? null), lead
 export async function accountSources(ownerSecret: string, id: string) {
   const row = await store().byId(id);
   if (!row) throw new AccountError(404, 'account_missing', 'Account not found.');
-  const [saved, live] = await Promise.all([store().state(id), store().live(hash(ownerSecret), id)]);
-  if (!live) throw new AccountError(403, 'owner_required', 'Owner access required');
+  const [saved, live] = await Promise.all([store().state(id), store().live(hash(ownerSecret), id).catch(error => {
+    // 42883: migration 014 has not run here. Paper results still work; Live totals read as unavailable.
+    if ((error as {code?: string}).code === '42883') return null;
+    throw error;
+  })]);
+  if (live === undefined) throw new AccountError(403, 'owner_required', 'Owner access required');
   const paper = (saved?.data as {paper?: unknown} | undefined)?.paper ?? null;
   return {
     user: {id: row.id, username: row.username, displayName: row.display_name, role: roleOf(row), status: row.status,
       createdAt: iso(row.created_at), ...activity(row)},
     paper, savedAt: iso(saved?.updated_at ?? null) ?? null,
-    live: {connected: live.connected, lastSyncedAt: iso(live.last_synced_at), closedCycles: live.closed_cycles,
+    live: live && {connected: live.connected, lastSyncedAt: iso(live.last_synced_at), closedCycles: live.closed_cycles,
       openCycles: live.open_cycles, wins: live.wins, netPremium: Number(live.net_premium), realizedStock: Number(live.realized_stock)},
   };
 }

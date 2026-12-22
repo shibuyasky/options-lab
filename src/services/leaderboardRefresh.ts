@@ -7,6 +7,8 @@ import type {FeedContract,FeedQuote} from './marketDataFeeds.ts';
 import {activeWeek,daysUntil,evaluateContract} from './leaderboardEngine.ts';
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
+import type {Snapshot} from './leaderboardStore.ts';
+import {marketState} from './marketCalendar.ts';
 
 export function sampleSnapshots(now=Date.now()){
   const entries:Entry[]=[];
@@ -106,15 +108,28 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
   return snapshots(entries,pulse,time,new Set(entries.map(r=>r.ticker)).size<symbols.length);
 }
 
+/** Whether a finished scan may replace what is stored for this week. */
+export function mayReplace(batch:Pick<Snapshot,'week_start'|'status'|'universe_count'|'refreshed_at'>[], current:Pick<Snapshot,'universe_count'|'refreshed_at'>|undefined, fast:boolean, week:string) {
+  // A scan that crossed the week's last close belongs to a finished week.
+  if(!batch.length || batch[0].week_start!==week) return false;
+  if(!current) return true;
+  // Closed-market quotes are wide or empty: keep the last ranking from a session.
+  if(marketState(Date.parse(batch[0].refreshed_at))!=='open') return false;
+  // A stored pre-open ranking must never block the week's first real one.
+  if(marketState(Date.parse(current.refreshed_at))!=='open') return true;
+  // A short HTTP scan must not displace a deeper run. A worker run may miss a few tickers, not a fifth of them.
+  return !(batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count*(fast ? 1 : .8));
+}
+
 let refreshing:Promise<ReturnType<typeof snapshots>>|undefined;
 export async function refreshLeaderboard(fast=false) {
   refreshing ??= scanMarket({fast}).then(async batch=>{
     if(batch.length){
       const existing=await readSnapshots(new URLSearchParams());
       const current=existing.find(s=>s.week_start===activeWeek() && s.status!=='sample');
-      // A short HTTP scan must not displace a deeper run. A worker run may miss a few tickers, not a fifth of them.
-      if(current && batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count*(fast ? 1 : .8)) return [];
-      await saveSnapshots(batch);
+      if(!mayReplace(batch,current,fast,activeWeek())) return [];
+      // Only a full worker run may set the entry marks the week is scored on.
+      await saveSnapshots(batch,undefined,undefined,!fast);
     }
     return batch;
   }).finally(()=>{refreshing=undefined;});
@@ -127,7 +142,7 @@ let fallback: {week:string; until:number; batch:Promise<ReturnType<typeof snapsh
 function temporaryWeek(week:string) {
   if(!fallback || fallback.week!==week || Date.now()>=fallback.until){
     const batch=scanMarket({fast:true}).catch(()=>[]).then(async fresh=>{
-      if(!archiveUrl() && fresh.length) await saveSnapshots(fresh).catch(()=>{});
+      if(!archiveUrl() && fresh.length) await saveSnapshots(fresh,undefined,undefined,false).catch(()=>{});
       return fresh.length===2 ? fresh : [...fresh,...sampleSnapshots().filter(s=>!fresh.some(r=>r.strategy===s.strategy))];
     });
     fallback={week,until:Date.now()+15*60_000,batch};

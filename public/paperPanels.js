@@ -93,7 +93,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       outcome.append(button('Sell Covered Call',()=>trade(ticker,1)));
   }
   for(const ticker of ['SPY','QQQ','NVDA','AAPL','TSLA','COIN','AMD'])
-    el('chips').append(button(ticker,()=>{symbol.value=ticker;el('lookup').requestSubmit()}));
+    el('chips').append(button(ticker,()=>{clear();symbol.value=ticker;el('lookup').requestSubmit()}));
   function impact(){
     el('limit-label').hidden=!order.selectedIndex;
     const sell=side.selectedIndex===1;

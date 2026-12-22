@@ -45,6 +45,20 @@ test('paper stats and trades match hand-computed values', () => {
     expiration: '2026-02-20', credit: 100, status: 'closed', closedAt: '2026-01-05', realizedPnl: 60});
 });
 
+test('a put rolled at a loss, then assigned, still counts as a loss, and so does a losing share sale', () => {
+  const ledger = createPaperLedger(100000);
+  const day = (d: string) => ({opened: d, confirmedAt: d + 'T15:00:00.000Z'});
+  assert.ok(ledger.record({id: 'P-1', ticker: 'AAA', kind: 'PUT', strike: 50, bid: 1, spot: 51, expiration: '2026-02-20', ...day('2026-01-02')}));
+  assert.ok(ledger.close('P-1', 6, '2026-01-20', {id: 'P-2', ticker: 'AAA', kind: 'PUT', strike: 45, bid: 4, ask: 4.1, spot: 44, expiration: '2026-03-20'})); // -500
+  assert.ok(ledger.assign('P-2', '2026-03-20')); // basis 41
+  assert.ok(ledger.record({id: 'C-1', ticker: 'AAA', kind: 'CALL', strike: 45, bid: .5, spot: 44, expiration: '2026-04-17', ...day('2026-03-23')}));
+  assert.ok(ledger.assign('C-1', '2026-04-17')); // +450
+  const saved = JSON.parse(JSON.stringify(ledger.save())), stats = paperStats(saved)!;
+  assert.deepEqual([stats.realizedPnl, stats.wins, stats.losses, stats.winRatePct], [-50, 1, 1, 50]);
+  saved.stockFills.push({ticker: 'BBB', quantity: 100, price: 49}, {ticker: 'BBB', quantity: -100, price: 30, pnl: -1900});
+  assert.deepEqual([paperStats(saved)!.wins, paperStats(saved)!.losses], [1, 2]);
+});
+
 test('malformed saved state reads as null, never NaN or a throw', () => {
   for (const bad of [null, undefined, 4, 'x', []]) assert.deepEqual([paperStats(bad), paperTrades(bad)], [null, []]);
   const stats = paperStats({cash: '5', realized: 1.5, journal: 'no'})!;
@@ -55,6 +69,9 @@ test('malformed saved state reads as null, never NaN or a throw', () => {
   assert.equal(trades.length, 2);
   assert.deepEqual([trades[0].credit, trades[0].strike, trades[0].openedAt, trades[0].status, trades[0].realizedPnl], [null, null, null, 'closed', null]);
   assert.doesNotMatch(JSON.stringify([trades, paperStats(junk)]), /NaN|Infinity|<b>/);
+  for (const type of ['constructor', {toString: 1}]) {
+    assert.equal(paperTrades({journal: [{ticker: 'A', kind: 'PUT', settlement: {type}}]})[0].status, 'closed');
+  }
   const open = {ticker: 'A', kind: 'PUT'};
   assert.equal(paperTrades({journal: Array(250).fill(open)}).length, 200);
   assert.equal(paperStats({journal: Array(250).fill(open)})!.openTrades, 250);

@@ -1,6 +1,6 @@
 ---
 title: ux-scout-backlog
-updated: 2026-12-21
+updated: 2026-12-22
 owner: shared
 tags: [options-lab, qa, ux]
 ---
@@ -57,7 +57,6 @@ Standing ideas for Kevin to approve (not defects):
 - desktop scan: Paper Workspace
 - desktop scan: Strategy Builder
 - desktop scan: Trade Journal
-- mobile Esc + scan: sign-in dialog
 - mobile Esc: chart
 - mobile burst: Leaderboard
 - mobile burst: Option Chain

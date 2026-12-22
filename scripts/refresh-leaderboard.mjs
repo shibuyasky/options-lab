@@ -5,13 +5,14 @@ import {marketState} from '../src/services/marketCalendar.ts';
 if(!process.env.DATABASE_URL && process.env.GITHUB_ACTIONS){
   console.log('::warning::Leaderboard skipped. No archive database configured (GitHub secret DATABASE_URL).');
 } else {
+  const started=Date.now();
   try {
     const batch=await refreshLeaderboard();
     if(batch.length) console.log(batch.map(s=>[s.week_start,s.strategy,s.data_source,s.universe_count,s.total_contracts,s.status]));
     else if(!process.env.DATABASE_URL){
       await saveSnapshots(sampleSnapshots());
       console.log('No new provider snapshot. Existing real cache preserved. Sample Snapshot available for empty weeks.');
-    } else if(marketState(Date.now())!=='open'){
+    } else if([started,Date.now()].some(at=>marketState(at)!=='open')){
       // A pre-open or late run can find no usable quotes. That is expected, not a failed job.
       console.log('::warning::No new provider snapshot outside the regular session. Permanent archive unchanged.');
     } else {
