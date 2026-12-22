@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `pending deploy`. 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-hfu092opr` (`80a50ab`). 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -34,7 +34,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
-- [ ] LB-freeze · The week of 2026-12-21 has 0 frozen Monday rows. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
+- [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
 - [ ] Plan-rest · Remaining audit items: QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11, MATH-13 (N(d2) probability) · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
 - [ ] Test-db · `user-auth` and `multi-tenant-broker` share `AUDIT_AUTH_DATABASE_URL`; run in parallel, user-auth gets 409 on sign-up. Give each its own database or run them serially · `tests/user-auth.test.ts` · **Acceptance:** full gated run 477/477.
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`

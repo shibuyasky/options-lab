@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `pending deploy` on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migration `017_user_leaderboard.sql` has not run on Neon**, so Ranked Paper and Top 10 Traders say they are not available there. The previous report is in git history at `c235c62`.
+**Status:** Preview only: `options-hfu092opr` (`80a50ab`) on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migration `017_user_leaderboard.sql` has not run on Neon**, so Ranked Paper and Top 10 Traders say they are not available there. The previous report is in git history at `c235c62`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
@@ -34,6 +34,7 @@ tags: [options-lab, handoff]
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - PASS `npm run typecheck`, `npm run build`
 - PASS `npm test` with a local PostgreSQL: 600 pass, 0 fail, 6 skipped. Those 6 pass on their own local databases.
+- PASS Preview: health ok, ranking says unavailable without 017, private routes 401, Gemini brief 18 steps, 0 failed, 1 warning (a label hidden on phones counts as tiny text)
 - PASS `npm run audit:site` 101 checks; `npm run audit:mobile` 103 at 390 and 103 at 360; 0 errors
 - PASS `npm run qa:full`: 0 errors at six widths, plus 475 account checks. The first run found a Live balance figure broken over two lines; fixed.
 - PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, roll, winning close, spread, journal, CSV
@@ -44,4 +45,5 @@ Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - **Options Lab account:** joining the ranking and Ranked Paper. **Broker sign-in:** Live lifecycle and stress (read-only, no orders).
 - **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
 - **Migration:** `npm run db:migrate` would also apply 014 and 015 if they are still pending. All three only add. Preview and Production share data.
+- **Weekly Contract Picks still show 6.3 scores.** The GitHub job that writes them runs the default branch (`feat/astra-6-3-revamp`). Their badge says the five factors are not available. A row repriced live can show a new score beside old ones.
 - **Known limits:** score cut-offs are judgement, not backtested. Brokers send average cost, not lots, so Live call rolls are unavailable. Dividends are not credited in Ranked Paper, and a split pauses the account. Live ranking is a closed switch with no data behind it. Practice cannot close part of a multi-contract position.
