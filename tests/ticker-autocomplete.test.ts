@@ -73,3 +73,42 @@ test('Escape dismisses a pending remote match even if the response ignores abort
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(list.hidden);
 });
+
+test('the suggestion list is named, wraps with the arrow keys, picks with Enter and goes quiet on Escape',t=>{
+  // Just enough DOM for the list: attributes, children and one role lookup.
+  class El extends EventTarget {
+    hidden=false; value=''; textContent=''; className=''; id=''; maxLength=0; kids:El[]=[]; attrs=new Map<string,string>();
+    parentElement={classList:{add(){}}};
+    closest(){return null;} after(){}
+    setAttribute(key:string,value:string){this.attrs.set(key,value);} removeAttribute(key:string){this.attrs.delete(key);}
+    append(...kids:El[]){this.kids.push(...kids);} replaceChildren(...kids:El[]){this.kids=kids;}
+    querySelectorAll(){return this.kids.filter(kid=>kid.attrs.get('role')==='option');}
+    setCustomValidity(){}
+  }
+  const made:El[]=[];
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{activeElement:null,createElement(){const el=new El();made.push(el);return el;}}});
+  t.after(()=>{Reflect.deleteProperty(globalThis,'document');});
+  const input=new El(),picked:string[]=[];
+  const suggest=attachTickerSuggest(input,{onPick:(symbol:string)=>picked.push(symbol)});
+  const [list,status]=made;
+  const press=(key:string)=>{const event=Object.assign(new Event('keydown',{cancelable:true}),{key});input.dispatchEvent(event);return event.defaultPrevented;};
+  const active=()=>{const id=input.attrs.get('aria-activedescendant');return list.kids.find(kid=>kid.id===id)?.kids[0].textContent;};
+  const rows=['AAA','BBB','CCC'].map(symbol=>({symbol,name:symbol+' Inc.'}));
+
+  assert.equal(list.attrs.get('aria-label'),'Ticker suggestions');
+  assert.equal(input.attrs.get('aria-controls'),list.id);
+  suggest.showSuggestions(rows);
+  assert.equal(status.textContent,'3 suggestions available');
+  press('ArrowUp');assert.equal(active(),'CCC','the first Up selects the last result');
+  press('ArrowDown');assert.equal(active(),'AAA','Down wraps to the first');
+  press('ArrowUp');assert.equal(active(),'CCC');
+  press('ArrowUp');assert.equal(active(),'BBB');
+  assert.equal(press('Escape'),true);
+  assert.deepEqual([list.hidden,active(),status.textContent,input.attrs.get('aria-expanded')],[true,undefined,'','false']);
+  suggest.showSuggestions(rows);
+  press('ArrowUp');press('Enter');
+  assert.deepEqual([picked,input.value,list.hidden],[['CCC'],'CCC',true]);
+
+  const other=new El();attachTickerSuggest(other);
+  assert.notEqual(other.attrs.get('aria-controls'),input.attrs.get('aria-controls'));
+});

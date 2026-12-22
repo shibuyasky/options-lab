@@ -139,6 +139,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
   list.id = id;
   list.className = 'ticker-suggest';
   list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Ticker suggestions');
   list.hidden = true;
   // The list goes beside the <label>, never inside it, so the field's accessible name stays "Ticker".
   const anchor = input.closest('label') ?? input;
@@ -168,6 +169,7 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     list.hidden = true;
     input.setAttribute('aria-expanded', 'false');
     input.removeAttribute('aria-activedescendant');
+    status.textContent = '';
     active = -1;
   }
   function highlight(index) {
@@ -251,8 +253,8 @@ export function attachTickerSuggest(input, {onPick} = {}) {
     if (list.hidden) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      highlight((active + step + items.length) % items.length);
+      // With nothing highlighted (-1), Up starts from the end.
+      highlight(event.key === 'ArrowDown' ? (active + 1) % items.length : (active > 0 ? active : items.length) - 1);
     } else if (event.key === 'Enter' && active >= 0) {
       event.preventDefault();
       pick(items[active]);
