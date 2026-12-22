@@ -120,3 +120,26 @@ test('S&R prefers levels within 18% of the visible price window and falls back w
   // Nothing within the window on a side: keep what there is instead of inventing levels.
   assert.deepEqual(detectSupportResistance(bars, 101, {near: {low: 300, high: 320}}).supports, all.supports);
 });
+
+test('Live broker fills become chart markers that never claim a time of day', async () => {
+  // @ts-ignore Browser module
+  const {fillMarkers, liveFills} = await import('../public/liveFills.js');
+  const day = new Date(T0 * 1000).toISOString().slice(0, 10);
+  const fill = (trade: object, source = 'broker') => ({source, tradedOn: day, trade: {ticker: 'AMD', side: 'PUT', strike: 95, expiration: '2026-12-18', contracts: 2, price: 1.2, realizedPnl: null, ...trade}});
+  const entries = [fill({action: 'Sold to open'}), fill({action: 'Bought to close', price: .4, realizedPnl: 160}), fill({action: 'Bought shares', side: 'SHARES', shares: 200, contracts: null}),
+    fill({action: 'Voided'}), fill({action: 'Holdings change'}), fill({action: 'constructor'}), fill({action: 'Sold to open', ticker: 'KO'}), fill({action: 'Sold to open'}, 'proposal'), {source: 'manual', tradedOn: day, trade: null}];
+  const marks = fillMarkers(entries, 'AMD');
+  assert.deepEqual(marks.map((m: {side: string; label: string; contract: string; breakeven: number | null; pnl: number | null}) => [m.side, m.label, m.contract, m.breakeven, m.pnl]),
+    [['sell', 'Sell PUT', 'PUT 2026-12-18 $95.00', 93.8, null], ['buy', 'Close', 'PUT 2026-12-18 $95.00', null, 160], ['buy', 'Buy shares', '200 shares', null, null]]);
+  const {details} = alignTradeMarkers(marks, [bar(0, 10, 11, 9, 10, 100, 86_400)]);
+  assert.match([...details.values()][0][0].confirmed, /^[A-Z][a-z]{2} \d+, \d{4} · time not recorded$/);
+
+  let redraws = 0, fail = false;
+  const live = liveFills(async () => { if (fail) throw Error('offline'); return {entries}; }, () => redraws++);
+  await live.load();
+  fail = true;
+  await live.load();
+  assert.deepEqual([live.markers('AMD').length, redraws], [3, 1], 'a failed reload keeps the markers');
+  live.clear();
+  assert.equal(live.markers('AMD').length, 0, 'signing out removes them');
+});

@@ -98,6 +98,7 @@ export function detectSupportResistance(bars, currentPrice, {max = 3, near} = {}
   };
 }
 
+const etDate = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', dateStyle: 'medium'});
 const etStamp = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
 /** A trade's confirmation time in epoch seconds. A date-only value (tradedOn) is read as midday New York, inside that session. */
 export function tradeSeconds(trade) {
@@ -130,7 +131,7 @@ export function alignTradeMarkers(trades, bars) {
     markers.push({time, position: buy ? 'belowBar' : 'aboveBar', shape: buy ? 'arrowUp' : 'arrowDown',
       color: buy ? '#2dd4bf' : '#fb7185', text: trade.label ?? (buy ? 'Buy' : 'Sell'), id: 'trade-' + index});
     const list = details.get(time) ?? [];
-    list.push({confirmed: etStamp.format(t * 1000) + ' ET', action: trade.action ?? (buy ? 'Buy' : 'Sell'), contract: trade.contract ?? '',
+    list.push({confirmed: trade.confirmedAt || trade.createdAt ? etStamp.format(t * 1000) + ' ET' : etDate.format(t * 1000) + ' · time not recorded', action: trade.action ?? (buy ? 'Buy' : 'Sell'), contract: trade.contract ?? '',
       price: trade.price ?? null, contracts: trade.contracts ?? null, pnl: Number.isFinite(trade.pnl) ? trade.pnl : null,
       breakeven: Number.isFinite(trade.breakeven) ? trade.breakeven : null});
     details.set(time, list);
