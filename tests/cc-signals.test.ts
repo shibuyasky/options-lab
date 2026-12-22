@@ -320,3 +320,42 @@ test('the watch stops fetching chains after 200 s so delivery fits the 300 s lim
   await assert.rejects(chain('CCC'), /Out of time/);
   assert.equal(calls, 2, 'no upstream call after the deadline');
 });
+
+test('settings with reversed ranges fall back to the defaults for that pair only', () => {
+  const {minDelta, maxDelta, minDte, maxDte} = CC_RULES;
+  const delta = ccSettings({minDelta: .3, maxDelta: .2, ivRank: 50});
+  assert.deepEqual([delta.minDelta, delta.maxDelta, delta.ivRank], [minDelta, maxDelta, 50]);
+  const dte = ccSettings({minDte: 30, maxDte: 12, ivRank: 50});
+  assert.deepEqual([dte.minDte, dte.maxDte, dte.ivRank], [minDte, maxDte, 50]);
+  const equal = ccSettings({minDelta: .25, maxDelta: .25, minDte: 21, maxDte: 21});
+  assert.deepEqual([equal.minDelta, equal.maxDelta, equal.minDte, equal.maxDte], [.25, .25, 21, 21]);
+});
+
+function storage(t: {after: (fn: () => void) => void}, value: object) {
+  Object.defineProperty(globalThis, 'ccTestStore', {configurable: true, value});
+  t.after(() => { Reflect.deleteProperty(globalThis, 'ccTestStore'); });
+}
+test('dailyTickers starts empty when the stored JSON is malformed', t => {
+  storage(t, {getItem: () => '{broken', setItem() {}});
+  assert.equal(dailyTickers('x', () => now, 'ccTestStore').size, 0);
+});
+test('dailyTickers keeps an in-page list when storage cannot be read or written', t => {
+  const refuse = () => { throw new Error('storage blocked'); };
+  storage(t, {getItem: refuse, setItem: refuse});
+  const list = dailyTickers('x', () => now, 'ccTestStore');
+  list.add('NVDA');
+  assert.equal(list.has('NVDA'), true);
+});
+test('dailyTickers holds a ticker once, clears, and rolls over at New York midnight', t => {
+  const memory = new Map<string, string>();
+  let clock = Date.parse('2026-12-17T04:59:59Z'); // 23:59:59 ET on the 16th
+  storage(t, {getItem: (key: string) => memory.get(key) ?? null, setItem: (key: string, value: string) => { memory.set(key, value); }});
+  const list = dailyTickers('x', () => clock, 'ccTestStore');
+  list.add('NVDA'); list.add('NVDA');
+  assert.equal(list.size, 1);
+  list.clear();
+  assert.equal(list.has('NVDA'), false);
+  list.add('NVDA');
+  clock += 1000;
+  assert.equal(list.has('NVDA'), false);
+});
