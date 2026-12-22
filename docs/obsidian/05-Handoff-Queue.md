@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none · released by Claude 2026-12-21 after `e83b069` (Live Market QA & Release Checklist).
+**Code owner:** Claude Opus 5.6 — 6.3 Full Revamp, started 2026-12-21. Plan: [[6.3-Revamp-Master-Plan]].
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
