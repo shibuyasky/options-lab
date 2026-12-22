@@ -2,7 +2,7 @@ import {historyBound, ivHistory} from './ivHistory.ts';
 import {SCREENER_RANKS,screenStocks,type ScreenerRank} from './marketScreener.ts';
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {ValidationError} from '../security.ts';
-import {blackScholes, normalCdf} from './blackScholes.ts';
+import {blackScholes, normalCdf, riskFreeRate} from './blackScholes.ts';
 import {chainDte, expirationKind, marketState, simulatedExpirations, tapeSession} from './marketCalendar.ts';
 import type {MarketState} from './marketCalendar.ts';
 import {CHAIN_TTL, createMarketFeeds, liveTime, marketDataFeeds, MarketCache, nonnegative, positive, withinDeadline} from './marketDataFeeds.ts';
@@ -12,7 +12,7 @@ import {createAlpacaMarketData, usesAlpaca, AlpacaDataError} from './alpacaMarke
 
 const defaults = ['SPY', 'QQQ', 'NVDA', 'AAPL', 'TSLA', 'COIN', 'AMD', 'MSFT', 'META', 'IWM'];
 const ticker = /^[A-Z][A-Z0-9.\-]{0,14}$/;
-export const riskFreeRate = 0.04;
+export {riskFreeRate};
 const sparklineSize = 30;
 const expectedMoveDays = 30;
 const cents = (value: number) => Math.round(value * 100) / 100;

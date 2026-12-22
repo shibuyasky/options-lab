@@ -10,6 +10,9 @@ The Paper workspace delegates settlement to `public/paperLedger.js`. It stores c
 The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, alerts and the journal. `paperWorkspace.js` accounts for cash, reserved collateral and share lots. Practice uses `chainData.js` with a shared per-symbol spot, source, asOf and retrievedAt. The session optionQuotes flag enables live option polling. Provider attempts log timing, outcome, cache hits and retries without symbols or account data. The optional reported source reads authorized chains through the existing GET path and rejects simulated fallback. Paper fills never call an order API. Rescan to evaluate local alerts. Leaving the workspace resets the session.
 [[00-Home]] · [[02-Auth-and-Preview]] · [[03-Wheel-Invariants]] · details in `docs/ARCHITECTURE.md`
 
+## Wheel engine workspace
+The Node app imports the TypeScript source in packages/wheel-engine through the existing service entry points. The workspace emits ESM and declarations for consumers. Broker normalization, account separation, journal writes and database access stay in the app. Browser session rules remain standalone, with an automated parity test. See [the package API](../../packages/wheel-engine/README.md).
+
 ## Request flow
 `public/` (Vanilla ES modules, no bundler) → `fetch('/api/…')` → `api/[...route].ts` → `src/api-input.ts` (validation) + `src/rate-limit.ts` → `src/services/*` → Neon Postgres
 

@@ -12,6 +12,10 @@ tags: [options-lab, changelog]
 - Migrations 014, 015 and 017 ran on Neon. 014 then failed the health check of every release and closed Live: its two extra policies were never tested against that check. Fixed in `014` and `src/health.ts`, with a test.
 - The two policies were dropped from Neon the same day and Production Live is open again. Do not run an older copy of `014` on Neon: it adds them back.
 - Open: Weekly picks keep 6.3 scores until the default branch has 6.4, because the GitHub job writes them. Member ranked orders need a timed quote source. Score cut-offs are not backtested. Dividends and splits in Ranked Paper need manual care. The daily job uses a lease row, not an advisory lock, because of Neon pooling.
+## 2026-12-22 · Codex · OSS readiness (PR #1, `30ffa41`)
+- Added contributor files, CI, Scorecard, ten ticket drafts and the shared wheel engine.
+- Typecheck and build passed. 547 tests passed with six database skips. Packed ESM and types verified.
+- Browser checks were blocked by Playwright spawn EPERM at the time. GitHub CI and Scorecard now run and pass; the npm package is not published.
 ## 2026-12-22 · Claude · Phone ladder and payoff above the fold
 - On phones, picking Strike Ladder or Payoff & Compare scrolls the results to the top, and the ladder fills the screen. The Gemini brief fails if fewer than 3 strike rows or only part of the chart shows.
 - Evidence: 534 tests pass, 6 PostgreSQL skips; both audits, paper agent and `qa:full` 0 errors; Gemini brief 18/18 on Preview.

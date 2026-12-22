@@ -1,0 +1,46 @@
+{
+  "name": "options-wheel-engine",
+  "version": "0.1.0",
+  "description": "Deterministic options wheel replay, US trading sessions and bounded option marks for Node.js",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./dist/index.d.ts",
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "license": "MIT",
+  "author": "Kevin Montoya",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shibuyasky/options-lab.git",
+    "directory": "packages/wheel-engine"
+  },
+  "keywords": [
+    "options",
+    "wheel-strategy",
+    "covered-call",
+    "cash-secured-put",
+    "market-calendar",
+    "delta-gamma"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node test/engine.test.mjs",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.30",
+    "typescript": "5.8.3"
+  }
+}
