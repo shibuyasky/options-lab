@@ -268,3 +268,27 @@ test('disposable Postgres settles a tracked week and refuses to replace it',{ski
     if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;
   }
 });
+
+test('only a capture whose delayed quotes are from the session freezes entry marks',async()=>{
+  for(const [at,frozen] of [['14:29',false],['14:44',false],['14:45',true],['20:59',true],['21:00',false],['22:16',false]] as const)
+    await scratch(async file=>{
+      const time=Date.parse('2026-12-14T'+at+'Z'), {entry_mark:_,...r}=opened('csp',90,friday);
+      await saveSnapshots([{...head,refreshed_at:new Date(time).toISOString(),total_contracts:1,rows:[{...r,rank_index:1}]}],time,file);
+      assert.equal((await load(file))[0].rows.length,frozen?2:1,at);
+    });
+});
+
+test('the workflow keeps off-peak triggers inside the session in both EST and EDT',async()=>{
+  const yml=await readFile('.github/workflows/leaderboard-refresh.yml','utf8');
+  const times=[...yml.matchAll(/cron: '(\d+) (\d+) \* \* 1-5'/g)].map(m=>[+m[2],+m[1]]);
+  assert.ok(times.every(([,minute])=>minute%30!==0),'never on :00 or :30');
+  // 09:45 ET is 14:45 UTC in winter; the 16:00 close is 20:00 UTC in summer.
+  assert.ok(times.filter(([h,m])=>h*60+m>=885 && h*60+m<1200).length>=4);
+});
+
+test('estimated marks have no path to the archive',async()=>{
+  const text=(name:string)=>readFile('src/services/'+name+'.ts','utf8');
+  for(const writer of ['leaderboardRefresh','leaderboardStore','leaderboardSettlement'])
+    assert.doesNotMatch(await text(writer),/from '\.\/(liveOptionEstimator|leaderboardLive|marketDataRouter)/,writer);
+  assert.doesNotMatch(await text('leaderboardLive'),/save(Snapshots|Settled)/);
+});

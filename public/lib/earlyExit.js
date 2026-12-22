@@ -3,6 +3,8 @@ const DAY = 86400000;
 const finite = v => typeof v === 'number' && Number.isFinite(v);
 const days = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// Penny quotes land exactly on a threshold, where floating point would read 34.99999999999999%.
+const tidy = v => Math.round(v * 1e9) / 1e9;
 const usd = v => '$' + Math.round(v).toLocaleString('en-US');
 
 /**
@@ -14,11 +16,11 @@ export function earlyExit(trade, {profitTakeTargetPct = 50, shockWindowDays = 7}
   if (!finite(entry) || entry <= 0 || !finite(buyback) || buyback <= 0 || !finite(riskBasis) || riskBasis <= 0 || !expiration || !today) return null;
   const remainingDte = Math.max(0, days(today, expiration));
   if (!Number.isFinite(remainingDte)) return null;
-  const profitCapturedPct = (entry - buyback) / entry * 100;
+  const profitCapturedPct = tidy((entry - buyback) / entry * 100);
   const remainingPace30d = buyback / riskBasis * 30 / Math.max(remainingDte, 1) * 100;
   const out = {profitCapturedPct, profitUsd: (entry - buyback) * 100 * contracts, remainingDte, remainingPace30d,
     rawDaysHeld: null, daysHeld: null, originalDte: null, timeElapsedPct: null, velocityRatio: null, entryPace30d: null,
-    oneDayOptionDropPct: finite(trade.priorMark) && trade.priorMark > 0 ? (trade.priorMark - buyback) / trade.priorMark * 100 : null,
+    oneDayOptionDropPct: finite(trade.priorMark) && trade.priorMark > 0 ? tidy((trade.priorMark - buyback) / trade.priorMark * 100) : null,
     signal: null, rules: [], recommendation: null, reason: ''};
   const held = trade.opened ? days(trade.opened, today) : NaN;
   // Brokers send no open date, so velocity stays unknown (shown as —) rather than guessed.
@@ -27,7 +29,7 @@ export function earlyExit(trade, {profitTakeTargetPct = 50, shockWindowDays = 7}
   out.daysHeld = Math.max(1, held);
   out.originalDte = Math.max(1, days(trade.opened, expiration));
   out.timeElapsedPct = clamp(out.daysHeld / out.originalDte * 100, 1, 100);
-  out.velocityRatio = profitCapturedPct / out.timeElapsedPct;
+  out.velocityRatio = tidy(profitCapturedPct / out.timeElapsedPct);
   out.entryPace30d = entry / riskBasis * 30 / out.originalDte * 100;
   // Under 4 DTE the expiration and assignment alerts own the contract.
   if (remainingDte < 4 || profitCapturedPct <= 0) return out;
@@ -36,7 +38,7 @@ export function earlyExit(trade, {profitTakeTargetPct = 50, shockWindowDays = 7}
   if (long && out.daysHeld <= shockWindowDays && p >= profitTakeTargetPct) out.rules.push(profitTakeTargetPct + '% in ' + shockWindowDays + ' days');
   if (drop !== null && drop >= 35 && p >= 40) out.rules.push('one-day drop ' + drop.toFixed(0) + '%');
   if (out.rules.length) out.signal = 'PRICE_SHOCK_EXIT';
-  else if (p >= 60 && out.velocityRatio >= 1.75 && remainingPace30d <= out.entryPace30d * .55) {
+  else if (p >= 60 && out.velocityRatio >= 1.75 && tidy(remainingPace30d) <= tidy(out.entryPace30d * .55)) {
     out.signal = 'EARLY_VELOCITY_EXIT';
     out.rules.push('60%+ at ' + out.velocityRatio.toFixed(1) + '× pace');
   }

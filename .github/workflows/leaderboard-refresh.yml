@@ -2,9 +2,14 @@ name: Weekly market leaderboard
 on:
   workflow_dispatch:
   schedule:
-    # 10:00 and 14:30 ET in winter. The first run freezes the week's entry marks, so it waits out the 15-minute quote delay.
-    - cron: '0 15 * * 1-5'
-    - cron: '30 19 * * 1-5'
+    # The first run inside the session (09:45 ET or later) freezes the week's entry marks; runs outside it freeze nothing.
+    # GitHub has started runs 7 hours late, so there are several. The 11:17 one is early on purpose: late, it lands in session.
+    # The rest are 09:47 to 14:17 ET in winter (EST) and 10:47 to 15:17 in summer (EDT).
+    - cron: '17 11 * * 1-5'
+    - cron: '47 14 * * 1-5'
+    - cron: '17 16 * * 1-5'
+    - cron: '47 17 * * 1-5'
+    - cron: '17 19 * * 1-5'
     # After the close. Thursday covers weeks whose Friday is a holiday. The script does nothing until the week is over.
     - cron: '30 21 * * 4,5'
 permissions:

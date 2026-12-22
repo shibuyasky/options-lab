@@ -1,5 +1,6 @@
 import {refreshLeaderboard,sampleSnapshots} from '../src/services/leaderboardRefresh.ts';
 import {saveSnapshots,settlementStatus} from '../src/services/leaderboardStore.ts';
+import {marketState} from '../src/services/marketCalendar.ts';
 
 if(!process.env.DATABASE_URL && process.env.GITHUB_ACTIONS){
   console.log('::warning::Leaderboard skipped. No archive database configured (GitHub secret DATABASE_URL).');
@@ -10,6 +11,9 @@ if(!process.env.DATABASE_URL && process.env.GITHUB_ACTIONS){
     else if(!process.env.DATABASE_URL){
       await saveSnapshots(sampleSnapshots());
       console.log('No new provider snapshot. Existing real cache preserved. Sample Snapshot available for empty weeks.');
+    } else if(marketState(Date.now())!=='open'){
+      // A pre-open or late run can find no usable quotes. That is expected, not a failed job.
+      console.log('::warning::No new provider snapshot outside the regular session. Permanent archive unchanged.');
     } else {
       console.error('No new provider snapshot. Permanent archive unchanged.');
       process.exitCode=1;

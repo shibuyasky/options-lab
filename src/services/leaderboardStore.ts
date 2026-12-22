@@ -96,7 +96,9 @@ export function snapshots(entries:Entry[], pulse:Pulse, time:number, partial=fal
 // The week's first in-session capture is frozen above this rank, beside the live ranking. Settlement scores those rows,
 // so picks that later fall out of the ranking still count and the win rate has no survivorship bias.
 const OPENING = 1000;
-const opening = (s:Snapshot):Row[] => marketState(Date.parse(s.refreshed_at))!=='open' ? [] : s.rows.map(r=>({...r,
+// Feeds can lag 15 minutes, so a capture just after the open still holds pre-open quotes and is not frozen.
+const quotesLive = (at:number) => marketState(at)==='open' && marketState(at-15*60_000)==='open';
+const opening = (s:Snapshot):Row[] => !quotesLive(Date.parse(s.refreshed_at)) ? [] : s.rows.map(r=>({...r,
   rank_index:OPENING+r.rank_index,entry_mark:r.mark_price,entry_stock_price:r.stock_price,entry_at:s.refreshed_at}));
 const cache = join(process.env.VERCEL ? tmpdir() : 'data','leaderboard-snapshots.json');
 // The worker connects as the owner. The deployed app only has its restricted role.

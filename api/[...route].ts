@@ -24,6 +24,7 @@ import {readWheelLedger,refreshWheelLedger,syncWithJournal,updateWheelTracking} 
 import {tradeProposals} from '../src/services/tradeProposals.ts';
 import {DatabaseUnavailable,databaseConnectionString,tenant} from '../src/db.ts';
 import {authConfig,oidcConfigurationError,identity,login,logout,InvalidExchange} from '../src/auth.ts';
+import {userInsights} from '../src/services/userPerformanceStats.ts';
 import {leaderboardPage,refreshLeaderboard} from '../src/services/leaderboardRefresh.ts';
 import {settleFinishedWeeks} from '../src/services/leaderboardSettlement.ts';
 import {LIVE_ROW_LIMIT,repriceRows} from '../src/services/leaderboardLive.ts';
@@ -239,6 +240,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if (account.role !== 'owner') return send(403,{error:'Owner access required',code:'owner_required'});
    await tenantLimit(account.id);
    if (path === 'admin/users') return send(200,await listAccounts(url.searchParams));
+   if (route === 'admin/users/:id/trades') return send(200,await userInsights(accountSecret, adminUserId!));
    const {status} = schema ? await readApiBody(req, route, schema) as {status?: 'active' | 'disabled'} : {};
    await manageAccount(account, adminUserId!, status);
    return send(200,{ok:true});

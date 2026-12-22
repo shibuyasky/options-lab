@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {evaluateContract,queryEntries,sorts,weekStart} from '../src/services/leaderboardEngine.ts';
+import {evaluateContract,queryEntries,settledSorts,sorts,weekStart} from '../src/services/leaderboardEngine.ts';
 import {sampleSnapshots,scanMarket} from '../src/services/leaderboardRefresh.ts';
 import {pageFrom,readSnapshots,saveSnapshots} from '../src/services/leaderboardStore.ts';
 import type {Snapshot} from '../src/services/leaderboardStore.ts';
@@ -146,5 +146,15 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
   } finally {
     if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;
     if(appBefore) process.env.APP_DATABASE_URL=appBefore; else delete process.env.APP_DATABASE_URL;
+  }
+});
+
+test('every sort key the page offers is one the server sorts',async()=>{
+  const view=await readFile('public/components/leaderboardView.js','utf8');
+  for(const [name,allowed] of [['fields',sorts],['outcomeFields',settledSorts]] as const){
+    const block=view.match(new RegExp('const '+name+'\\s*=\\s*\\{([\\s\\S]*?)\\};'))![1];
+    const keys=[...block.matchAll(/(\w+):'/g)].map(m=>m[1]);
+    assert.ok(keys.length>10,name);
+    assert.deepEqual(keys.filter(k=>!(allowed as readonly string[]).includes(k)),[],name);
   }
 });
