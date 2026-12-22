@@ -138,6 +138,21 @@ In **Alerts Center**, add a ticker and expiration, then choose an expiration win
 
 In **Strategy Backtester**, paste or upload daily `date,open,high,low,close,volume` CSV data for one underlying. Premiums and strikes are modeled with Black–Scholes and volatility from the latest 20 close-to-close returns, with 25% annual volatility during warm-up. The model uses the first supplied close on or after the target expiration date for settlement, and marks remaining positions at the final close. It assumes one contract, zero interest and dividends, and no transaction costs, slippage, or early exercise. Win rate uses settled trades and includes share P&L for covered calls. The Sharpe-style ratio annualizes daily equity returns with a zero benchmark and 252 sessions per year.
 
+This made-up example shows the format. It is not real market data. Paste it into **Daily OHLCV CSV** or save it as a CSV file:
+
+```csv
+date,open,high,low,close,volume
+2026-01-05,100.00,102.50,99.00,101.25,1200000
+2026-01-06,101.25,103.00,100.50,102.75,950000
+2026-01-07,102.75,103.25,100.00,100.50,1430000
+```
+
+- The header is optional. Keep the columns in this order.
+- Provide 2 to 5,000 rows with one row per date. An uploaded file can be up to 1 MiB.
+- Prices run from 0.01 to 1,000,000. The high is the largest and the low the smallest price of its row. Volume is a whole number, zero or more.
+
+If the second row said `2026-01-06,101.25,102.00,100.50,102.75,950000`, its high of 102.00 would be below its close of 102.75. The backtest would stop with "High and low must bracket open and close on 2026-01-06." Change the high to at least 102.75 and run it again. A missing or non-numeric cell is reported as "Invalid OHLCV data row 2", counted without the header.
+
 | Method | Path | Purpose |
 |---|---|---|
 | GET / POST | `/api/alerts` | List rules and recent history, or create a rule with `ticker`, `expiration`, and either `kind: "expiration"` with `daysBefore` or `kind: "itm"` with `optionType` (`CALL` or `PUT`), `strike`, and optional `thresholdPercent` |
