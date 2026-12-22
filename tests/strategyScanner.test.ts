@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import {analyzePortfolio,rankCandidates,scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import type {ScannerAccount} from '../src/services/strategyScanner.ts';
 import type {OptionChain,OptionContract} from '../src/services/optionChainProvider.ts';
+import {TRADE_LIMITS} from '../src/services/tradeGuardrails.ts';
 const now=Date.UTC(2026,0,1);
+const asOf=new Date(now).toISOString();
+const dataFreshness={positionsAsOf:asOf,balancesAsOf:asOf};
+const synced={synced_at:asOf,account:{dataFreshness},balances:[{currency:'USD',cash:'0'}]};
 test('coverage stays within each account and flags expiring short calls',()=>{
- const result=analyzePortfolio([{account_id:'a',account:{},positions:[
- {kind:'stock',ticker:'ABC',quantity:'250'},
- {kind:'option',ticker:'ABC',quantity:'-1',putCall:'CALL',strike:'100',expiration:'2026-01-08'}
- ]},{account_id:'b',account:{},positions:[{kind:'stock',ticker:'ABC',quantity:'50'}]}],{ABC:101},now);
+ const result=analyzePortfolio([{account_id:'a',...synced,positions:[
+ {kind:'stock',ticker:'ABC',currency:'USD',quantity:'250'},
+ {kind:'option',ticker:'ABC',quantity:'-1',currency:'USD',multiplier:100,putCall:'CALL',strike:'100',expiration:'2026-01-08'}
+ ]},{account_id:'b',...synced,positions:[{kind:'stock',ticker:'ABC',currency:'USD',quantity:'50'}]}],{ABC:101},now);
  assert.equal(result[0].coverage[0].availableContracts,1);
  assert.equal(result[0].coverage[0].coveredShares,100);
  assert.equal(result[1].coverage[0].availableContracts,0);
@@ -17,7 +21,7 @@ test('coverage stays within each account and flags expiring short calls',()=>{
  assert.equal(analyzePortfolio([{account_id:'a',account:{},positions:[{kind:'option',ticker:'ABC',quantity:'-1',expiration:'2026-01-08'}]}],{},now)[0].risks[0].inTheMoney,null);
 });
 test('ranking rejects missing prices, protects cost basis and is deterministic',()=>{
- const c={symbol:'C',kind:'CALL' as const,strike:110,expiration:'2026-01-20',bid:1,ask:1.05,openInterest:100};
+ const c={symbol:'C',contractSize:100,kind:'CALL' as const,strike:110,expiration:'2026-01-20',bid:1,ask:1.05,openInterest:100};
  const result=rankCandidates([c],100,'time-efficiency',now,105);
  assert.equal(result.length,1);assert(result[0].annualizedYield>0);
  assert.deepEqual(rankCandidates([c],100,'portfolio-recovery',now,105),rankCandidates([c],100,'capital-protection',now,105));
@@ -38,16 +42,16 @@ const chain:OptionChain={available:true,symbol:'ABC',source:'market',sourceLabel
   contract('put-low-interest','PUT',92,{openInterest:3}),contract('put-too-wide','PUT',91,{ask:1.5}),
   contract('call-adjusted','CALL',110,{contractSize:150})]};
 const accounts:ScannerAccount[]=[
- {account_id:'funded',account:{name:'Funded'},balances:[{currency:'USD',cash:'14500'}],positions:[
-  {kind:'stock',ticker:'ABC',quantity:'250',averageCost:'106'},
-  {kind:'stock',ticker:'abc',quantity:'50',averageCost:'112'},
-  {kind:'option',ticker:'ABC',quantity:'-1',putCall:'call',expiration:'2026-01-16'},
-  {kind:'option',ticker:'XYZ',quantity:'-1',putCall:'PUT',expiration:'2026-01-16',strike:'45'},
+ {account_id:'funded',synced_at:asOf,account:{name:'Funded',dataFreshness},balances:[{currency:'USD',cash:'14500',buyingPower:'14500'}],positions:[
+  {kind:'stock',ticker:'ABC',currency:'USD',quantity:'250',averageCost:'106'},
+  {kind:'stock',ticker:'abc',currency:'USD',quantity:'50',averageCost:'112'},
+  {kind:'option',ticker:'ABC',quantity:'-1',currency:'USD',multiplier:100,putCall:'call',expiration:'2026-01-16'},
+  {kind:'option',ticker:'XYZ',quantity:'-1',currency:'USD',multiplier:100,putCall:'PUT',expiration:'2026-01-16',strike:'45'},
  ]},
  {account_id:'small',account:{name:'Small'},balances:[{currency:'USD',cash:'1000'},{currency:'CAD',cash:'50000'}],
   positions:[{kind:'stock',ticker:'ABC',quantity:'75',averageCost:'90'}]},
  {account_id:'obligation-unknown',account:{},balances:[{currency:'USD',cash:'50000'}],positions:[
-  {kind:'option',ticker:'XYZ',quantity:'-1',putCall:'PUT',expiration:'2026-01-16',strike:null},
+  {kind:'option',ticker:'XYZ',quantity:'-1',currency:'USD',multiplier:100,putCall:'PUT',expiration:'2026-01-16',strike:null},
  ]},
 ];
 
@@ -81,6 +85,47 @@ test('cash is reserved using the existing position multiplier and never combined
  assert.deepEqual(scanPortfolio(chain,split,'maximum-income','PUT',now).candidates,[]);
 });
 
+test('CSP and call capacity fail closed on incomplete, stale and unreadable holdings',()=>{
+ const [base]=accounts;
+ const scan=(account:ScannerAccount)=>scanPortfolio(chain,[account],'wheel','all',now);
+ const stale=new Date(now-TRADE_LIMITS.snapshotMaxAgeMs-1).toISOString();
+ for(const account of [{...base,synced_at:stale},{...base,synced_at:undefined},
+  {...base,account:{dataFreshness:{...dataFreshness,balancesAsOf:null}}},
+  {...base,account:{dataFreshness:{...dataFreshness,positionsAsOf:stale}}},
+  ...[{ticker:123},{putCall:123},{kind:123}].map(patch=>({...base,
+   positions:[...base.positions,{...base.positions[2],...patch}]} as unknown as ScannerAccount)),
+  ...[undefined,null,{},[null],[...base.positions,null]].map(positions=>({...base,positions} as unknown as ScannerAccount)),
+  ...[undefined,null,{},[null],[...base.balances!,null]].map(balances=>({...base,balances} as unknown as ScannerAccount)),
+  ...[0,2,3].flatMap(i=>[null,'unreadable'].map(quantity=>({...base,positions:base.positions.map((p,j)=>i===j?{...p,quantity}:p)}))),
+  ...[2,3].flatMap(i=>[{multiplier:null},{putCall:null},{multiplier:0}].map(patch=>({...base,
+   positions:base.positions.map((p,j)=>i===j?{...p,...patch}:p)})))]){
+  assert.deepEqual(scan(account).candidates,[]);
+  assert.equal(scan(account).analysis[0].coverage[0]?.availableContracts??null,null);
+ }
+ const noPower=scan({...base,balances:[{currency:'USD',cash:'14500'}]});
+ assert.deepEqual(noPower.candidates.map(c=>c.kind),['CALL']);
+ const boundary=scan({...base,synced_at:new Date(now-TRADE_LIMITS.snapshotMaxAgeMs)});
+ assert(boundary.candidates.some(c=>c.kind==='PUT'));
+ const large=scan({...base,positions:base.positions.map(p=>p.kind==='option'?{...p,multiplier:150}:p)});
+ assert.deepEqual(large.candidates.map(c=>[c.kind,c.maxContracts]),[['CALL',1]]);
+ assert.equal(large.analysis[0].coverage[0].coveredShares,150);
+});
+
+test('ranking uses New York calendar days, rejects holidays, 0 DTE and adjusted contracts',()=>{
+ const at=Date.parse('2026-12-23T20:30:00Z');
+ const put=contract('P','PUT',95,{expiration:'2026-12-24'});
+ for(const template of scannerTemplates){
+  for(const expiration of ['2026-12-23','2026-12-25','2026-12-26'])
+   assert.deepEqual(rankCandidates([{...put,expiration}],100,template,at),[]);
+  for(const contractSize of [null,150])assert.deepEqual(rankCandidates([{...put,contractSize}],100,template,at),[]);
+  for(const time of [at,Date.parse('2026-12-24T03:00:00Z')]){
+   const [candidate]=rankCandidates([put],100,template,time);
+   assert.equal(candidate.dte,1);
+   assert.equal(candidate.annualizedYield,1/95*365);
+  }
+ }
+});
+
 test('estimated premiums are ranked explicitly with market quote and liquidity fields unset',()=>{
  const estimated=contract('estimate','PUT',95,{bid:null,ask:null,volume:null,openInterest:null,estimatedPrice:1.25});
  const modeled={...chain,source:'theoretical' as const,contracts:[estimated]};
@@ -109,8 +154,8 @@ test('the estimator can use a price from legacy synced market values',()=>{
 test('reported positions keep collateral reserved after expiration and buying power caps new puts',()=>{
  const [funded]=accounts;
  const positions:ScannerAccount['positions']=[...funded.positions,
-  {kind:'option',ticker:'XYZ',quantity:'-1',putCall:'PUT',expiration:'2025-12-19',strike:'100'},
-  {kind:'option',ticker:'ABC',quantity:'-2',putCall:'CALL',expiration:'2025-12-19',strike:'100'}];
+  {kind:'option',ticker:'XYZ',quantity:'-1',currency:'USD',multiplier:100,putCall:'PUT',expiration:'2025-12-19',strike:'100'},
+  {kind:'option',ticker:'ABC',quantity:'-2',currency:'USD',multiplier:100,putCall:'CALL',expiration:'2025-12-19',strike:'100'}];
  const result=scanPortfolio(chain,[{...funded,positions}],'wheel','all',now);
  assert.deepEqual(result.candidates,[]);
  assert.equal(result.analysis[0].coverage[0].availableContracts,0);

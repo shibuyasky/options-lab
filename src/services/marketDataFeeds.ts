@@ -134,6 +134,7 @@ const array = <T>(value: T | T[] | null | undefined): T[] =>
   value == null ? [] : Array.isArray(value) ? value : [value];
 
 export interface FeedQuote {
+  quoteAt?: string | null;
   price: number;
   bid: number | null;
   ask: number | null;
@@ -183,7 +184,7 @@ type CboeQuote = {
 };
 type TradierQuote = {
   last?: number; prevclose?: number; change?: number; change_percentage?: number;
-  bid?: number; ask?: number; high?: number; low?: number; volume?: number; trade_date?: number;
+  bid?: number; ask?: number; high?: number; low?: number; volume?: number; trade_date?: number; bid_date?: number; ask_date?: number;
 };
 type NasdaqQuote = {
   primaryData?: {lastSalePrice?: string; netChange?: string; percentageChange?: string; volume?: string;
@@ -318,10 +319,13 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       const price = positive(quote?.last);
       if (!quote || price === null) return null;
       const tradeDate = positive(quote.trade_date);
+      const bidTime = positive(quote.bid_date), askTime = positive(quote.ask_date);
+      const quoteAt = bidTime && askTime && Math.max(epochMs(bidTime),epochMs(askTime)) <= now + 5000
+        ? iso(Math.min(epochMs(bidTime),epochMs(askTime))) : null;
       const time = tradeDate === null ? NaN : epochMs(tradeDate);
       return {price, bid: positive(quote.bid), ask: positive(quote.ask), previousClose: positive(quote.prevclose),
         netChange: finite(quote.change), pctChange: finite(quote.change_percentage), dayHigh: positive(quote.high),
-        dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: iso(time),
+        dayLow: positive(quote.low), volume: nonnegative(quote.volume), asOf: iso(time), quoteAt,
         dataSource: !sandbox && liveTime(now, time) ? 'live' : 'delayed', provider: 'Tradier'};
     },
     async tradierDates(symbol: string) {

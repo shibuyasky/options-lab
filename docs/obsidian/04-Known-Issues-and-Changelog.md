@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-22 · Claude (finishing Astra) · Phase 4 accuracy fixes
+- Fixed: assignment value, overlapping puts counted as rolls, scanner capacity, broker corrections, calendar DTE, partial closes, repair-call roll floor, multi-lot call floor, quote freshness, estimator limits, stale Leaderboard metrics, earnings date, saved-state scope. Claude added the unmigrated-database fallbacks, gated migration 016, and fixed the later migration that would have revoked its grants.
+- Evidence: 538 tests pass, 0 fail, 2 skipped (both pass on their own local PostgreSQL); both audits 0 errors; `qa:full` 0 errors at six widths + 475 account checks; paper agent at 1440/390/360 after its Live badge fixture was corrected (it used a ranking from another day).
+- Open: migrations 014 and 015 on the app database; 016 only after Production runs this code. SnapTrade may not send a roll link, so real rolls can show as separate trades. Autopilot and portfolio totals still round fractional days.
 ## 2026-12-22 · Claude · 6.3 revamp, Phases 2 to 5 `3169a15` `63f2f98` `9571a50`
 - Added: one Paper strip, Leaderboard Auto-Sync and Sync Now, owner Trades drawer, migration 014, five weekday Leaderboard runs. Fixed: a ticker button could drop a picked expiry; one 5xx stopped Auto-Sync; owner stats missed rolled-then-assigned losses and share sales; short or pre-open scans could freeze or block a week.
 - Evidence: 519 tests, both audits, paper agent, `qa:full` 0 errors + 475 account checks, UX scout, Gemini brief 18/18 on Preview `options-1ztbpntry`. `qa:full` timed out once on Sign Out at 1440 beside another suite; it passed alone and the cause is not confirmed.

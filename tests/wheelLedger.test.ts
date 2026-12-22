@@ -85,11 +85,41 @@ test('put assignment creates shares, call expiration keeps them and call assignm
   assert.equal(wheelMetrics(state(6),Date.parse('2026-12-10')).annualizedYield,400/5000*365/80);
 });
 
+test('independent puts overlap, while explicitly linked rolls release only matched principal',()=>{
+  const first=event('first','2026-09-01','open',put,200);
+  const second=event('second','2026-09-14T14:00:00Z','open',{...put,strike:45},100);
+  const close=event('close','2026-09-14T19:00:00Z','close',put,-250);
+  for(const date of [second.date,'2026-09-14T00:00:00.000Z']) {
+    const [cycle]=reconcileWheelCycles([first,{...close,date:date===second.date?close.date:date},{...second,date}]);
+    assert.equal(cycle.capital,9500);
+    assert.equal(cycle.rolledContracts,0);
+    assert.deepEqual(cycle.openOptions,[{...second.contract,contracts:1}]);
+  }
+  for(const reversed of [true,false]) {
+    const [cycle]=reconcileWheelCycles([first,{...close,comboId:'r',date:reversed?close.date:second.date},
+      {...second,comboId:'r',date:reversed?second.date:close.date}]);
+    assert.equal(cycle.capital,5000);
+    assert.equal(cycle.netPremium,50);
+    assert.equal(cycle.rolledContracts,1);
+  }
+  const [generic]=reconcileWheelCycles([first,{...second,action:'sell',comboId:'r'},{...close,action:'buy',comboId:'r'}]);
+  assert.equal(generic.capital,5000);
+  assert.equal(generic.rolledContracts,1);
+  const [unknownClose]=reconcileWheelCycles([first,second,{...close,date:'2026-09-14T00:00:00.000Z'}]);
+  assert.equal(unknownClose.capital,9500);
+  const sequential=reconcileWheelCycles([first,{...close,date:second.date},{...second,date:close.date}]);
+  assert.deepEqual(sequential.map(c=>[c.capital,c.rolledContracts]),[[5000,0],[4500,0]]);
+  const [partial]=reconcileWheelCycles([{...first,contracts:2},{...second,comboId:'r'},{...close,comboId:'r'}]);
+  assert.equal(partial.capital,10000);
+  assert.equal(partial.rolledContracts,1);
+  assert.deepEqual(partial.openOptions.map(o=>[o.strike,o.contracts]),[[50,1],[45,1]]);
+});
+
 test('a put roll keeps one cycle and nets the buyback debit against both sale credits',()=>{
   const replacement={...put,strike:48,expiration:'2026-10-16'};
   const open=event('first','2026-09-01','open',put,200);
-  const close=event('buyback','2026-09-14T18:02:00.000Z','close',put,-250);
-  const roll=event('replacement','2026-09-14T18:01:00.000Z','open',replacement,125);
+  const close={...event('buyback','2026-09-14T18:02:00.000Z','close',put,-250),comboId:'roll'};
+  const roll={...event('replacement','2026-09-14T18:01:00.000Z','open',replacement,125),comboId:'roll'};
   const [cycle,...others]=reconcileWheelCycles([roll,close,open,roll]);
   assert.equal(others.length,0);
   assert.equal(cycle.netPremium,75);
@@ -103,8 +133,8 @@ test('a covered call roll releases coverage when its replacement is reported fir
     event('put','2026-09-01','open',put,150),
     event('assigned','2026-09-18','assign'),
     event('call','2026-09-20','open',call,75),
-    event('replacement','2026-10-12T14:01:00.000Z','open',nextCall,100),
-    event('buyback','2026-10-12T14:02:00.000Z','close',call,-130),
+    {...event('replacement','2026-10-12T14:01:00.000Z','open',nextCall,100),comboId:'roll'},
+    {...event('buyback','2026-10-12T14:02:00.000Z','close',call,-130),comboId:'roll'},
   ]);
   assert.equal(cycle.status,'call_open');
   assert.equal(cycle.netPremium,195);
@@ -146,6 +176,9 @@ test('SnapTrade normalization charges fees once and retains identical fills with
     priced_in:{kind:'cash',code:'USD'},
   } as Activity;
   const close={...data,transaction_id:'close',type:'BUY_TO_CLOSE',units:'1',price:null,amount:'-13'};
+  const [linked,unlinked]=normalizeWheelTransactions([{...data,combo_id:'r1'},{...close,order_id:'ordinary'}]);
+  assert.equal(linked.comboId,'r1');
+  assert.equal(unlinked.comboId,undefined);
   const trades=normalizeWheelTransactions([data,data,close,close]);
   assert.equal(trades.length,3);
   assert.deepEqual(trades.map(trade=>trade.netPremium),[28,28,-13]);
@@ -167,8 +200,8 @@ test('SnapTrade transaction import follows pagination for the entire account',as
 test('a replacement and buyback across UTC midnight still form one New York roll',()=>{
   const [cycle,...extra]=reconcileWheelCycles([
     event('open','2026-09-01','open',put,200),
-    event('replacement','2026-09-14T23:59:00Z','open',{...put,strike:48},100),
-    event('close','2026-09-15T00:01:00Z','close',put,-25),
+    {...event('replacement','2026-09-14T23:59:00Z','open',{...put,strike:48},100),comboId:'roll'},
+    {...event('close','2026-09-15T00:01:00Z','close',put,-25),comboId:'roll'},
   ]);
   assert.deepEqual(extra,[]);
   assert.equal(cycle.rolledContracts,1);
@@ -200,8 +233,8 @@ test('each closed put cycle books its profit once, on the fill that closed it',(
     event('n','2026-09-18','open',{...put,expiration:'2026-10-16'},90)]),[['ax',200]]);
   // A timed roll keeps the cycle open, so the buyback books nothing.
   const next={...put,expiration:'2026-10-16'};
-  assert.deepEqual(total([event('a','2026-09-01','open',put,200),event('c','2026-09-10T15:00:00.000Z','close',put,-300),
-    event('r','2026-09-10T15:00:01.000Z','open',next,350),event('rx','2026-10-16','expire',next)]),[['rx',250]]);
+  assert.deepEqual(total([event('a','2026-09-01','open',put,200),{...event('c','2026-09-10T15:00:00.000Z','close',put,-300),comboId:'roll'},
+    {...event('r','2026-09-10T15:00:01.000Z','open',next,350),comboId:'roll'},event('rx','2026-10-16','expire',next)]),[['rx',250]]);
 });
 
 test('a cycle opened and closed the same day has no annualized yield (MATH-14)',()=>{

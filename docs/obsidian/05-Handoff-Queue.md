@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-21
+updated: 2026-12-22
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none. Claude released the 6.3 revamp lock on 2026-12-22. Another agent had uncommitted `src/`, `public/` and `database/` edits in the tree at that time: claim this line before continuing.
+**Code owner:** Claude Opus 5.6, exclusive since 2026-12-22 (Astra stopped at 00:55 ET). Finishing Phase 4 items 1 to 13.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -24,7 +24,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
 - [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
-- [ ] Mig-014 · Run `npm run db:migrate` with the direct owner connection. Adds last-seen times and owner Live totals; it only adds · `database/014_user_insights.sql` · **Acceptance:** Users (Owner) shows Live totals.
+- [ ] Mig-014 · Run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.
+- [ ] Mig-016 · After Production runs the Phase 4 code, run `npm run db:migrate -- --state-rls`. Earlier, Production members would see empty Paper accounts · `database/016_user_state_rls.sql` · **Acceptance:** `tests/state-rls.test.ts` passes on a copy and a member's Paper trades still load.
 - [x] Prod-strikes · 2026-12-20: `966ce46` on Production `options-t7vh1ma1s` (owner said DEPLOY; undo `options-hm8fkyec1`) and Preview `options-d01jr16l3`. Production checked in a browser at 1440 and 390. Preview browser checks need a fresh `VERCEL_OIDC_TOKEN` (`.env.local` one expired 2026-12-11).
 - [ ] WAF-rate · Add the one Hobby WAF rate-limit rule on `/api/*` keyed by IP (about 300 per 60 s) in the Vercel Firewall. Covers SEC-04/05/06 at the edge · [[research/claude-swarm/01-security-hobby-audit]] · **Acceptance:** rule visible in the Firewall log.
 - [ ] Snap-key · Copy a valid `SNAPTRADE_CLIENT_ID` and `SNAPTRADE_CONSUMER_KEY` pair into Vercel **Production** and redeploy. Preview's pair works; production's client id is refused · [[02-Auth-and-Preview]] · **Connect Broker** on the public site opens the SnapTrade portal

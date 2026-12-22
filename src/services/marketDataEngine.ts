@@ -169,7 +169,7 @@ export function contractDetails(contract: FeedContract, spot: number, years: num
 function simulatedContracts(symbol: string, expiration: string, state: MarketState, now: number,
     tape: ReturnType<typeof simulatedTape>): FeedContract[] {
   const spot = tape.quote.price;
-  const years = chainDte(expiration, now) / 365;
+  const years = chainDte(expiration, now, symbol) / 365;
   const center = tape.center;
   const increment = center < 60 ? .5 : center < 200 ? 1 : center < 400 ? 2.5 : 5;
   const atmStrike = Math.round(center / increment) * increment;
@@ -302,12 +302,12 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     const symbol = symbolParam?.trim().toUpperCase() ?? '';
     const time = now(), state = marketState(time), today = Date.parse(marketDate(time));
     if (!ticker.test(symbol)) throw new ValidationError('Provide a valid ticker symbol.');
-    if (requested !== null && !(chainDte(requested, time) > 0)) {
+    if (requested !== null && !(chainDte(requested, time, symbol) > 0)) {
       throw new ValidationError('Provide a valid future expiration in YYYY-MM-DD format.');
     }
-    const available = (dates: string[]) => [...new Set(dates)].filter(date => chainDte(date, time) > 0).sort();
+    const available = (dates: string[]) => [...new Set(dates)].filter(date => chainDte(date, time, symbol) > 0).sort();
     const format = (quote: OverviewQuote, expirations: string[], expiration: string, contracts: FeedContract[]) => {
-      const years = chainDte(expiration, time) / 365;
+      const years = chainDte(expiration, time, symbol) / 365;
       const ordered = contracts.sort((a, b) => a.strike - b.strike || a.symbol.localeCompare(b.symbol));
       const calls: ReturnType<typeof contractDetails>[] = [], puts: ReturnType<typeof contractDetails>[] = [];
       for (const contract of ordered) {

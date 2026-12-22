@@ -40,7 +40,12 @@ export function appPool() {
   return pool ??= createDatabasePool('APP_DATABASE_URL', connectionString);
 }
 export async function tenant<T>(sessionHash: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
-  const client = await appPool().connect();
+  return withSession(appPool(), sessionHash, fn);
+}
+
+// Both pools need the same transaction-local scope and rollback/discard guarantees.
+export async function withSession<T>(pool: pg.Pool, sessionHash: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
   let discard = false;
   try {
     await client.query('BEGIN');

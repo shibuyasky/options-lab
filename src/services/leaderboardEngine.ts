@@ -25,8 +25,8 @@ export const daysUntil = (date:string, now:number) => (Date.parse(date)-Date.par
 const fraction = (x:number) => Math.max(0, Math.min(1,x));
 
 // Snapshot research uses the midpoint. Strict Wheel picks and execution still use the quoted bid.
-export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'previousClose'|'pctChange'>,
-    c:FeedContract, er:string|null, now:number, source:Source) {
+export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'previousClose'|'pctChange'|'quoteAt'> & Partial<Pick<FeedQuote,'dataSource'>>,
+    c:FeedContract, er:string|null, now:number, source:Source, retrievedAt:string|null=null) {
   const {strike,bid,ask,expiration,kind} = c;
   const spot = quote.price, dte = daysUntil(expiration,now);
   if (bid == null || ask == null || ![bid,ask,spot,strike,dte].every(Number.isFinite) ||
@@ -50,14 +50,23 @@ export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'pr
   const reason = [risk>.4 ? 'High assignment risk' : otm.toFixed(1)+'% cushion',
     liquidity>=15 ? 'Liquid market' : 'Check liquidity',
     funds.has(ticker) ? 'ETF' : days_to_er===null ? 'Earnings unverified' : earnings_safe ? 'Expires before earnings' : 'Crosses earnings'];
-  return {rank_index:0,ticker,company_name:universe[ticker],strategy,strike,expiration_date:expiration,dte,
+  const reported = source === 'Tradier' || source === 'Alpaca';
+  return {spot_quote_at:quote.quoteAt ?? null,option_quote_at:c.quoteAt ?? null,retrieved_at:retrievedAt,
+    realtime_feed:reported && quote.dataSource === 'live',
+    gamma:reported && Number.isFinite(c.gamma) ? c.gamma : null,
+    theta:reported && Number.isFinite(c.theta) ? c.theta : null,
+    greeks_source:reported && (Number.isFinite(c.gamma) || Number.isFinite(c.theta)) ? source : null,
+    rank_index:0,ticker,company_name:universe[ticker],strategy,strike,expiration_date:expiration,dte,
     mark_price:mark,bid,ask,spread_pct:spread,stock_price:spot,
     day_change_pct:quote.pctChange ?? (quote.previousClose ? (spot/quote.previousClose-1)*100 : null),
     roc_pct:roc,annualized_yield_pct:annual,days_to_er,otm_pct:otm,iv_pct:c.iv==null?null:c.iv*100,delta,
     delta_source:deltaSource==='reported' ? 'broker' as const : 'estimated_bs' as const,
     open_interest:c.openInterest,volume:c.volume,wheel_score:score,earnings_safe,reason_summary:reason.join(' · '),source};
 }
-export type Entry = NonNullable<ReturnType<typeof evaluateContract>>;
+type Evaluated = NonNullable<ReturnType<typeof evaluateContract>>;
+// Pre-provenance archives are still readable, but cannot earn a live badge.
+type Provenance = Pick<Evaluated,'spot_quote_at'|'option_quote_at'|'retrieved_at'|'gamma'|'theta'|'greeks_source'|'realtime_feed'>;
+export type Entry = Omit<Evaluated,keyof Provenance> & Partial<Provenance>;
 export type Outcome = {
   entry_mark:number; entry_stock_price:number; entry_at:string;
   exit_mark:number|null; exit_stock_price:number|null; decay_pct:number|null; realized_profit_per_contract:number|null;

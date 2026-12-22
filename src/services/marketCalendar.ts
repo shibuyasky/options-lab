@@ -1,4 +1,4 @@
-import {sessionHours, weekday, nthDay} from '../../public/components/sessionHours.js';
+import {optionClose, sessionHours, weekday, nthDay} from '../../public/components/sessionHours.js';
 export {optionClose} from '../../public/components/sessionHours.js';
 import {DAY_MS, marketDate, optionDte} from '../market-date.ts';
 
@@ -20,10 +20,12 @@ export function marketState(now: number): MarketState {
   return minutes < session.close * 60 ? 'open' : 'after';
 }
 
-export function chainDte(expiration: string, now: number) {
+export function chainDte(expiration: string, now: number, symbol = '') {
   const dte = optionDte(expiration, now);
   const session = Number.isFinite(dte) ? sessionHours(Date.parse(expiration)) : null;
-  return session ? dte - (16 - session.close) / 24 : NaN;
+  if (!session) return NaN;
+  const remaining = Math.round(dte * DAY_MS) - (16 - session.close) * 3_600_000;
+  return optionClose(symbol.toUpperCase(), remaining) / DAY_MS;
 }
 
 export function tapeSession(now: number) {
@@ -67,5 +69,5 @@ export function simulatedExpirations(symbol: string, now: number) {
   const year = new Date(today).getUTCFullYear(), month = new Date(today).getUTCMonth();
   for (let m = 0; m <= 12; m++) dates.add(listedFriday(nthDay(year, month + m, 5, 3)));
   for (let y = 1; y <= 3; y++) dates.add(listedFriday(nthDay(year + y, 0, 5, 3)));
-  return [...dates].sort((a, b) => a - b).map(dateString).filter(date => chainDte(date, now) > 0);
+  return [...dates].sort((a, b) => a - b).map(dateString).filter(date => chainDte(date, now, symbol) > 0);
 }

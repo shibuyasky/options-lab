@@ -151,7 +151,7 @@ export async function checkMarketOpen(ctx) {
   const {open,close}=fullSession(), week=sampleSnapshots();
   const page=await ctx.newPage();
   page.setDefaultTimeout(6000);
-  let now=open-60000, polls=0;
+  let now=open-60000, polls=0, capturedAt=open-86400000;
   await page.clock.install({time:new Date(now)});
   await page.route(preview+'/api/**',route=>{
     const url=new URL(route.request().url()), path=url.pathname;
@@ -159,7 +159,7 @@ export async function checkMarketOpen(ctx) {
       polls++;
       const data=pageFrom(week,url.searchParams), rows=data.rows.slice(0,25);
       const spots=new Map(rows.map(r=>[r.ticker,{symbol:r.ticker,price:r.stock_price,asOf:new Date(now).toISOString(),provider:'Fixture',isRealtime:true,previousClose:r.stock_price}]));
-      return route.fulfill({json:repriceRows(data.snapshot,data.marketContext,rows,spots,now)});
+      return route.fulfill({json:repriceRows({...data.snapshot,refreshed_at:new Date(capturedAt).toISOString()},data.marketContext,rows,spots,now)});
     }
     return route.fulfill({json:path==='/api/leaderboard'?pageFrom(week,url.searchParams):path==='/api/leaderboard/weeks'?pageFrom(week,url.searchParams).availableWeeks:
       path==='/api/market/tape'?{dataSource:'delayed',quotes:[]}:{authenticated:false,mode:'demo',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:false}}});
@@ -178,9 +178,11 @@ export async function checkMarketOpen(ctx) {
     assert.equal(polls,1,'closed market is not polled every 15 seconds');
     await advance(100000);
     await polled(2);
-    await badge.filter({hasText:/^● Live/}).waitFor();
+    await badge.filter({hasText:/^Delayed/}).waitFor(); // A chain from an earlier session never prices live.
+    capturedAt=now;
     await advance(15000);
     await polled(3);
+    await badge.filter({hasText:/^● Live/}).waitFor();
     await advance(close-now);
     await polled(4);
     await badge.filter({hasText:/^Market Closed/}).waitFor();

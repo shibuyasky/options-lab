@@ -255,10 +255,11 @@ export function proposalJournalEntry(proposal: ProposalForJournal, now: number):
 
 export interface BrokerJournalEvent {
   id: string; ticker: string; currency: string; date: string; action: string;
-  contract: {kind: 'PUT' | 'CALL'; strike: number; expiration: string; multiplier: number}; contracts: number; netPremium: number;
+  contract: {kind: 'PUT' | 'CALL'; strike: number; expiration: string; multiplier: number}; contracts: number; netPremium: number; voided?: boolean;
 }
 export interface BrokerJournalCycle {
   netPremium: number; adjustedCostBasis: number | null;
+  remainingContracts?: number; shares?: number; status?: string; entryCredit?: number;
 }
 /** Short-option lifecycle fills that get a journal row. Long options and share trades are not Wheel decisions. */
 export const JOURNALED_ACTIONS = new Set(['open', 'close', 'expire', 'assign']);
@@ -274,8 +275,19 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
   const basis = cycle?.adjustedCostBasis ?? null;
   const label = {open: 'Sold to open', close: 'Bought to close', expire: 'Expired', assign: side === 'PUT' ? 'Assigned' : 'Called away'}[
     event.action as 'open' | 'close' | 'expire' | 'assign'];
+  const remaining = cycle?.remainingContracts ?? 0;
+  const held = cycle?.shares ?? 0;
+  const active = ['call_open', 'shares_held', 'put_open'].includes(cycle?.status ?? '');
+  const outstanding = remaining ? [`${remaining} contract${remaining === 1 ? ' remains' : 's remain'} open.`] : [];
+  const allocated = cycle?.entryCredit ? [`Entry credit for these contracts: ${usd(cycle.entryCredit)}.`] : [];
   let advice: Advice;
-  if (event.action === 'open' && side === 'PUT') {
+  if (event.voided) {
+    advice = {verdict: 'Broker voided this fill', tone: 'info', warnings: [], takeaways: [],
+      nextStep: 'This fill is excluded from Wheel totals.'};
+  } else if (!cycle && event.action !== 'open') {
+    advice = {verdict: 'Unmatched broker event', tone: 'info', warnings: [],
+      takeaways: [], nextStep: 'Review the broker history for the original opening fill.'};
+  } else if (event.action === 'open' && side === 'PUT') {
     advice = {verdict: 'Short put opened', tone: 'info', warnings: [], takeaways: [
       `Collected ${usd(event.netPremium)} for ${event.contracts} contract${event.contracts === 1 ? '' : 's'}.`,
       `Break-even ${usd(strike - (price ?? 0))}; assignment would buy ${shares} shares at ${usd(strike)}.`],
@@ -290,30 +302,35 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
           'Adjusted cost basis was not available for this cycle.'],
       nextStep: 'Take profit near 50% of the credit; if the stock runs toward the strike, roll up and out for a net credit.'};
   } else if (event.action === 'close') {
-    advice = {verdict: 'Position closed', tone: 'info', warnings: [], takeaways: [
-      `Bought back for ${usd(Math.abs(event.netPremium))}.`,
+    advice = {verdict: remaining ? 'Partially closed' : 'Position closed', tone: 'info', warnings: [], takeaways: [
+      `Bought back for ${usd(Math.abs(event.netPremium))}.`, ...allocated,
+      ...outstanding,
       ...(cycle ? [`Cycle net premium so far: ${usd(cycle.netPremium)}.`] : [])],
-      nextStep: `Re-enter only on a setup that fits ${WHEEL_RULES}.`};
+      nextStep: active ? 'Review the remaining Wheel exposure.' : `Re-enter only on a setup that fits ${WHEEL_RULES}.`};
   } else if (event.action === 'expire') {
     advice = {verdict: 'Expired worthless: full credit kept', tone: 'good', warnings: [], takeaways: [
-      `${event.contracts} ${side.toLowerCase()} contract${event.contracts === 1 ? '' : 's'} at ${usd(strike)} expired.`],
-      nextStep: side === 'PUT' ? 'Sell the next put to keep the Wheel turning.' :
+      `${event.contracts} ${side.toLowerCase()} contract${event.contracts === 1 ? '' : 's'} at ${usd(strike)} expired.`, ...allocated, ...outstanding],
+      nextStep: remaining ? 'Review the remaining contracts.' : side === 'PUT' ? 'Sell the next put to keep the Wheel turning.' :
         basis === null ? 'You still hold the shares; sell the next call at or above your adjusted basis.' :
           `You still hold the shares; sell the next call at or above ${usd(basis)}.`};
   } else if (side === 'PUT') {
-    advice = {verdict: 'Assigned: now holding shares', tone: 'info', warnings: [], takeaways: [
-      `Bought ${shares} shares at ${usd(strike)}.`,
+    advice = {verdict: remaining ? 'Partially assigned: now holding shares' : 'Assigned: now holding shares',
+      tone: 'info', warnings: [], takeaways: [
+      `Bought ${shares} shares at ${usd(strike)}.`, ...allocated, ...outstanding,
       ...(basis === null ? [] : [`Adjusted cost basis after premiums: ${usd(basis)}.`])],
-      nextStep: basis === null ? 'Sell a covered call at or above your adjusted basis.' : `Sell a covered call at or above ${usd(basis)}.`};
+      nextStep: remaining ? 'Review remaining put collateral and assigned shares.' :
+        basis === null ? 'Sell a covered call at or above your adjusted basis.' : `Sell a covered call at or above ${usd(basis)}.`};
   } else {
-    advice = {verdict: 'Called away: cycle complete', tone: 'good', warnings: [], takeaways: [
-      `Sold ${shares} shares at ${usd(strike)}.`, ...(cycle ? [`Cycle net premium: ${usd(cycle.netPremium)}.`] : [])],
-      nextStep: 'Restart the Wheel with a cash-secured put when a setup fits.'};
+    advice = {verdict: active ? 'Called away: cycle still open' : 'Called away: cycle complete', tone: active ? 'info' : 'good',
+      warnings: [], takeaways: [`Sold ${shares} shares at ${usd(strike)}.`, ...allocated, ...outstanding,
+        ...(active ? [`${held} shares remain in this cycle.`] : []),
+        ...(cycle ? [`Cycle net premium: ${usd(cycle.netPremium)}.`] : [])],
+      nextStep: active ? 'Review remaining shares and open contracts.' : 'Restart the Wheel with a cash-secured put when a setup fits.'};
   }
   return {
     source: 'broker', sourceRef: `broker:${accountId}:${event.id}`, tradedOn,
-    trade: {ticker: event.ticker, strategy: strategyName(side), side, action: label, strike, expiration,
-      contracts: event.contracts, price, credit: event.action === 'open' ? cents(event.netPremium) : null, delta: null,
+    trade: {ticker: event.ticker, strategy: strategyName(side), side, action: event.voided ? 'Voided' : label, strike, expiration,
+      contracts: event.voided ? null : event.contracts, price: event.voided ? null : price, credit: !event.voided && event.action === 'open' ? cents(event.netPremium) : null, delta: null,
       monthlyYieldPct: null, realizedPnl: realizedPnl === null ? null : cents(realizedPnl), quoteAt: null, currency: event.currency},
     advice,
   };
@@ -322,12 +339,20 @@ export function brokerJournalEntry(accountId: string, event: BrokerJournalEvent,
 export interface ShareJournalEvent {
   id: string; ticker: string; currency: string; date: string; action: 'share_buy' | 'share_sell'; shares: number; price: number | null; amount: number | null;
   /** Share backfill version this fill was stored under (see SHARE_BACKFILL in wheelLedger.ts). */
-  backfill?: number;
+  backfill?: number; voided?: boolean;
 }
 const shareWord = (n: number) => n === 1 ? 'share' : 'shares';
 
 /** A share fill (e.g. BUY 300 GEMI). Shares are journaled for the record; they do not change Wheel cycle math. */
 export function shareJournalEntry(accountId: string, event: ShareJournalEvent, tradedOn: string): AutoJournalEntry {
+  if (event.voided) return {
+    source: 'broker', sourceRef: `broker:${accountId}:${event.id}`, tradedOn,
+    trade: {ticker: event.ticker, strategy: 'Shares', side: 'SHARES', action: 'Voided', strike: null,
+      expiration: null, contracts: null, shares: null, price: null, credit: null, delta: null,
+      monthlyYieldPct: null, realizedPnl: null, quoteAt: null, currency: event.currency},
+    advice: {verdict: 'Broker voided this fill', tone: 'info', warnings: [], takeaways: [],
+      nextStep: 'Review the corrected broker history.'},
+  };
   const bought = event.action === 'share_buy';
   const total = event.price !== null ? cents(event.price * event.shares) : event.amount !== null ? cents(Math.abs(event.amount)) : null;
   return {
@@ -422,6 +447,7 @@ export async function upsertAutoJournal(c: PoolClient, userId: string, entry: Au
     VALUES ($1, $2, $3, $4, $9, $5, $6, $7, $8)
     ON CONFLICT (user_id, source_ref) WHERE source_ref IS NOT NULL
     DO UPDATE SET trade_snapshot=EXCLUDED.trade_snapshot, advice=EXCLUDED.advice,
+      ticker=EXCLUDED.ticker, strategy=EXCLUDED.strategy, traded_on=EXCLUDED.traded_on,
       note=CASE WHEN journal.note = '' THEN EXCLUDED.note ELSE journal.note END`,
   [userId, entry.trade.ticker, entry.trade.strategy, entry.tradedOn, entry.source, entry.sourceRef,
     JSON.stringify(entry.trade), JSON.stringify(entry.advice), note]);

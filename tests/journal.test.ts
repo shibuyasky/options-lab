@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {PoolClient} from 'pg';
-import {brokerJournalEntry, journalEntryRoute, monthlyYield, proposalJournalEntry, tradeJournal} from '../src/services/journal.ts';
+import {brokerJournalEntry, type BrokerJournalCycle, journalEntryRoute, monthlyYield, proposalJournalEntry, tradeJournal} from '../src/services/journal.ts';
 import {seal} from '../src/security.ts';
-import {refreshWheelLedger} from '../src/services/wheelLedger.ts';
+import {refreshWheelLedger, reconcileWheelCycles, type WheelEvent} from '../src/services/wheelLedger.ts';
 import type {snaptradeClient} from '../src/services/snaptrade.ts';
 import {ValidationError} from '../src/security.ts';
 
@@ -132,6 +132,36 @@ test('advice is deterministic, honest about missing data, and never scales 0-DTE
   assert.equal(expired?.trade.strategy, 'Cash-secured put');
 });
 
+test('partial buybacks and call assignments retain FIFO credit and remaining exposure', () => {
+  const put: WheelEvent = {id: 'p', date: '2026-09-01', ticker: 'ABC', currency: 'USD', action: 'open',
+    contract: {kind: 'PUT', strike: 50, expiration: '2026-09-18', multiplier: 100}, netPremium: 600, contracts: 3};
+  const close: WheelEvent = {...put, id: 'close', date: '2026-09-02', action: 'close', contracts: 1, netPremium: -40};
+  const assign: WheelEvent = {...put, id: 'assign', date: '2026-09-18', action: 'assign', contracts: 2, netPremium: 0};
+  const call: WheelEvent = {...put, id: 'c', date: '2026-09-21', contracts: 2, netPremium: 300,
+    contract: {...put.contract, kind: 'CALL', expiration: '2026-10-16'}};
+  const away: WheelEvent = {...call, id: 'away', date: '2026-10-16', contracts: 1, action: 'assign', netPremium: 0};
+  const snapshots = new Map<string, BrokerJournalCycle>();
+  reconcileWheelCycles([put, close, assign, call, away], false, snapshots);
+  const entry = (e: WheelEvent) => brokerJournalEntry('acct', e, snapshots.get(e.id)!, e.date)!;
+  assert.equal(snapshots.get('close')!.status, 'put_open');
+  assert.equal(snapshots.get('close')!.remainingContracts, 2);
+  assert.equal(snapshots.get('close')!.entryCredit, 200);
+  assert.match(entry(close).advice.verdict, /Partially closed/);
+  assert.match(entry(close).advice.takeaways.join(' '), /2 contracts remain/);
+  assert.equal(snapshots.get('away')!.shares, 100);
+  assert.equal(snapshots.get('away')!.status, 'call_open');
+  assert.equal(snapshots.get('away')!.entryCredit, 150);
+  assert.doesNotMatch(entry(away).advice.verdict, /cycle complete/);
+  assert.match(entry(away).advice.takeaways.join(' '), /100 shares remain/);
+  const partial = {...assign, contracts: 1};
+  snapshots.clear();
+  reconcileWheelCycles([put, partial], false, snapshots);
+  assert.equal(snapshots.get('assign')!.shares, 100);
+  assert.equal(snapshots.get('assign')!.remainingContracts, 2);
+  assert.match(entry(partial).advice.verdict, /Partially assigned/);
+  assert.match(entry(partial).advice.takeaways.join(' '), /\$200\.00.*2 contracts remain/);
+});
+
 test('brokerage sync journals new fills going forward, idempotently, without touching user notes', async t => {
   t.mock.method(console, 'error', () => {});
   const previous = process.env.BROKER_ENCRYPTION_KEY;
@@ -140,11 +170,17 @@ test('brokerage sync journals new fills going forward, idempotently, without tou
   const transactions = new Map<string, unknown>();
   const journal = new Map<string, {note: string; trade: unknown; advice: unknown}>();
   let inserts = 0;
+  let ledger: {netPremium: number}[] = [];
   const c = {async query(sql: string, values: unknown[] = []) {
     if (sql.includes('FROM broker_portfolios')) return {rows: [{account_id: 'acct', account: {}, balances: [], positions: []}]};
     if (sql.startsWith('SELECT user_id,secret')) return {rows: [{user_id: 'ol_x',
       secret: seal('secret', tenant, 'snaptrade', '1', Buffer.from('ab'.repeat(32), 'hex'))}]};
-    if (sql.startsWith('SELECT source_id')) return {rows: [...transactions.keys()].map(source_id => ({source_id}))};
+    if (sql.startsWith('SELECT source_id')) return {rows: [...transactions].map(([source_id, event]) => ({source_id, event}))};
+    if (sql.startsWith('SELECT source_ref FROM journal')) {
+      assert.equal(values[0], tenant);
+      return {rows: (values[1] as string[]).filter(ref => journal.has(ref)).map(source_ref => ({source_ref}))};
+    }
+    if (sql.startsWith('INSERT INTO wheel_ledger')) ledger = JSON.parse(String(values[2]));
     if (sql.startsWith('INSERT INTO wheel_transactions')) {
       for (const event of JSON.parse(String(values[2]))) transactions.set(event.id, event);
       return {rows: []};
@@ -165,7 +201,7 @@ test('brokerage sync journals new fills going forward, idempotently, without tou
     price: '1.50', amount: null, fee: '0', priced_in: {kind: 'cash', code: 'USD'}, ...extra,
     instrument: {kind: 'option', option_type: 'PUT', strike_price: '50', expiration_date: expiration, multiplier: '100',
       underlying: {symbol: 'ABC', currency: 'USD'}}});
-  let activities = [fill('old', 'SELL_TO_OPEN', iso(40 * day)), fill('recent', 'SELL_TO_OPEN', iso(2 * day))];
+  let activities: unknown[] = [fill('old', 'SELL_TO_OPEN', iso(40 * day)), fill('recent', 'SELL_TO_OPEN', iso(2 * day))];
   const sdk = {accountInformation: {getAccountTransactions: async () =>
     ({data: {data: activities, pagination: {total: activities.length}}})}} as unknown as ReturnType<typeof snaptradeClient>;
   try {
@@ -178,7 +214,46 @@ test('brokerage sync journals new fills going forward, idempotently, without tou
     assert.deepEqual([...journal.keys()], ['broker:acct:tx:recent', 'broker:acct:tx:closed']);
     assert.equal(inserts, 2, 're-syncs never duplicate');
     assert.equal(journal.get('broker:acct:tx:recent')!.note, 'My thesis');
-    assert.match(String(journal.get('broker:acct:tx:closed')!.advice), /Position closed/);
+    assert.match(String(journal.get('broker:acct:tx:closed')!.advice), /Partially closed/);
+    activities.push(fill('final', 'BUY_TO_CLOSE', iso(day / 48), {units: '1', price: '0.45'}));
+    await refreshWheelLedger(c, tenant, sdk);
+    assert.match(String(journal.get('broker:acct:tx:final')!.advice), /Position closed/);
+
+    transactions.clear();
+    journal.clear();
+    inserts = 0;
+    const open = fill('tx_1', 'SELL_TO_OPEN', iso(2 * day), {price: '2.10'});
+    const expire = fill('tx_2', 'OPTIONEXPIRATION', iso(day));
+    activities = [open, expire];
+    await refreshWheelLedger(c, tenant, sdk);
+    const trade = (id: string) => JSON.parse(String(journal.get('broker:acct:tx:' + id)!.trade));
+    journal.get('broker:acct:tx:tx_1')!.note = 'Keep my thesis';
+    assert.equal(trade('tx_2').realizedPnl, 210);
+    activities = [{...open, price: '1.95', fee: '0.65'}];
+    await refreshWheelLedger(c, tenant, sdk);
+    await refreshWheelLedger(c, tenant, sdk);
+    assert.equal(ledger[0].netPremium, 194.35);
+    assert.equal(trade('tx_1').credit, 194.35);
+    assert.equal(trade('tx_1').realizedPnl, null);
+    assert.equal(trade('tx_2').realizedPnl, 194.35, 'omitted expiry still settles corrected credit');
+    assert.equal(inserts, 2);
+    activities = [{...open, type: 'VOID'}];
+    await refreshWheelLedger(c, tenant, sdk);
+    assert.equal(ledger.length, 0);
+    assert.equal(trade('tx_1').action, 'Voided');
+    assert.equal(trade('tx_2').realizedPnl, null);
+    assert.equal(journal.get('broker:acct:tx:tx_1')!.note, 'Keep my thesis');
+    assert.equal(inserts, 2);
+
+    activities = [{...open, transaction_id: 'stock', type: 'BUY', units: '100',
+      instrument: {kind: 'stock', symbol: 'ABC', currency: 'USD'}}];
+    await refreshWheelLedger(c, tenant, sdk);
+    assert.equal(trade('stock').shares, 100);
+    activities = [{transaction_id: 'stock', status: 'VOIDED'}];
+    await refreshWheelLedger(c, tenant, sdk);
+    assert.equal(trade('stock').action, 'Voided');
+    assert.equal(trade('stock').shares, null);
+    assert.equal(inserts, 3);
   } finally {
     if (previous === undefined) delete process.env.BROKER_ENCRYPTION_KEY; else process.env.BROKER_ENCRYPTION_KEY = previous;
   }

@@ -6,7 +6,8 @@ const proceeds = t => cents(t.strike) * units(t);
 const credit = t => cents(t.bid * units(t));
 
 import {allocate} from './profitAllocator.js';
-import {quotesFresh,calendarDays} from './components/optionMath.js';
+import {sessionHours} from './components/sessionHours.js';
+import {quotesFresh,calendarDays,expiryDays} from './components/optionMath.js';
 
 // Vertical prices and risk limits use integer cents for the whole position.
 export function vertical(draft,now=Date.now()) {
@@ -49,7 +50,10 @@ export function createPaperLedger(start = 100000, saved) {
   function markMarket({symbol,ticker,spot,dataSource,source,asOf,retrievedAt}) {
     const key = symbol ?? ticker;
     if (!key || !(spot > 0 && Number.isFinite(spot)) || ![asOf,retrievedAt].every(t=>Number.isFinite(Date.parse(t)))) return;
-    if (Date.parse(market.get(key)?.retrievedAt) > Date.parse(retrievedAt)) return;
+    const previous = market.get(key);
+    if (Date.parse(previous?.asOf) > Date.parse(asOf)) return;
+    if (Date.parse(previous?.asOf) === Date.parse(asOf) && source !== 'settlement' &&
+        Date.parse(previous.retrievedAt) > Date.parse(retrievedAt)) return;
     market.set(key,{spot,source:dataSource ?? source,asOf,retrievedAt});
   }
   function snapshot() {
@@ -64,12 +68,11 @@ export function createPaperLedger(start = 100000, saved) {
       h.lockedShares += locked;
       h.available += remaining - locked;
       h.cost += basis * remaining;
-      if (remaining > locked) h.coverBasis = Math.min(h.coverBasis ?? Infinity, dollars(basis));
       positions.set(ticker,h);
     }
     const holdings = [...positions.values()].map(({cost,...h}) => {
       value += cents(h.price) * h.shares;
-      return {...h,available:Math.floor(h.available/100),basis:dollars(cost / h.shares)};
+      return {...h,coverBasis:eligibleStrikeFloor(h.ticker,1),available:Math.floor(h.available/100),basis:dollars(cost / h.shares)};
     });
     const missingBeta = new Set(positions.keys());
     for (const trade of trades) {
@@ -89,7 +92,19 @@ export function createPaperLedger(start = 100000, saved) {
     return {stockFills:[...stockFills],spreads:[...spreads],cash:dollars(cash), power:dollars(cash-reserved), reserved:dollars(reserved), value:dollars(value),
       optionPnl:dollars(optionPnl), net:dollars(cash+value-liability), liability:dollars(liability), realized:dollars(realized), distributed:dollars(distributed), sweep:dollars(Math.max(0,Math.min(realized,closed)-distributed)),
       pnl:dollars(cash+value-liability-cents(start)), delta:0, theta, missingBeta:[...missingBeta],
-      holdings, trades, journal:[...journal], market, markMarket, coverLots};
+      holdings, trades, journal:[...journal], market, markMarket, coverLots, eligibleStrikeFloor};
+  }
+
+  // Find the cheapest qualifying strike without changing FIFO settlement order.
+  function eligibleStrikeFloor(ticker, contracts) {
+    if (!Number.isSafeInteger(contracts) || contracts < 1) return null;
+    let needed = contracts * 100;
+    const free = lots.filter(l => l.ticker === ticker && l.remaining > l.locked);
+    for (const lot of free.sort((a,b) => a.basis - b.basis)) {
+      needed -= lot.remaining - lot.locked;
+      if (needed <= 0) return dollars(lot.basis);
+    }
+    return null;
   }
 
   function coverLots(ticker, strike, contracts) {
@@ -144,7 +159,7 @@ export function createPaperLedger(start = 100000, saved) {
           (r.contracts ?? old.contracts) !== old.contracts || (r.multiplier ?? 100) !== 100 ||
           !price(r.strike) || !price(r.bid) || !price(r.ask) || r.ask < r.bid ||
           !(Date.parse(r.expiration) > Date.parse(old.expiration)) ||
-          (r.kind === 'CALL' ? r.strike < old.strike : r.bid >= r.strike) ||
+          (r.kind === 'CALL' ? !validCallRoll(old,r.strike) : r.bid >= r.strike) ||
           journal.some(t => t.id === r.id || (!t.settlement && t.ticker === r.ticker && t.kind === r.kind &&
             t.strike === r.strike && t.expiration === r.expiration))) return false;
       next = {...r,contracts:old.contracts,opened:date,mark:r.ask,markAt:r.quoteAt,
@@ -181,7 +196,16 @@ export function createPaperLedger(start = 100000, saved) {
   function settle(id, price, date) {
     const t = journal.find(entry => entry.id === id && !entry.settlement);
     if (!t || !(price > 0 && Number.isFinite(price)) || date <= t.expiration) return false;
-    return (t.kind === 'PUT' ? price < t.strike : price > t.strike) ? assign(id, date) : close(id, 0, date);
+    if (t.kind === 'CALL') return price > t.strike ? assign(id,date) : close(id,0,date);
+    if (price >= t.strike) return close(id,0,date);
+    // The input is an equity close, even when options trade another 15 minutes.
+    const day = Date.parse(t.expiration);
+    const session = sessionHours(day);
+    if (!session) return false;
+    const closeAt = new Date(Math.round(expiryDays(t.expiration,0) * 86_400_000)).toISOString();
+    const event = assign(id,date);
+    if (event) markMarket({ticker:t.ticker,spot:price,source:'settlement',asOf:closeAt,retrievedAt:closeAt});
+    return event;
   }
   /** Same for a long option or vertical spread, which settles at its intrinsic value. */
   function settleSpread(p, price, date) {
@@ -309,5 +333,9 @@ export function createPaperLedger(start = 100000, saved) {
     spreads.push(quote);
     return true;
   }
-  return {record,assign,snapshot,coverLots,close,stock,spread,settle,settleSpread,save};
+  return {record,assign,snapshot,coverLots,eligibleStrikeFloor,close,stock,spread,settle,settleSpread,save};
+}
+
+export function validCallRoll(trade, strike) {
+  return strike >= trade.strike && trade.cover.every(({lot}) => cents(strike) >= lot.entry);
 }

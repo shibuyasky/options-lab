@@ -1,4 +1,5 @@
-import {optionDte} from '../market-date.ts';
+import {calendarDte} from '../market-date.ts';
+import {validPositionRows, verifiedCapacity} from './tradeGuardrails.ts';
 import {SCANNER_MAX_DTE} from './optionChainProvider.ts';
 import type {OptionChain, UnderlyingQuote} from './optionChainProvider.ts';
 
@@ -13,7 +14,7 @@ export interface ScannerAccount {
 }
 export interface Candidate {
  symbol:string;kind:'CALL'|'PUT';strike:number;expiration:string;bid:number|null;ask:number|null;
- volume?:number|null;openInterest?:number|null;estimatedPrice?:number|null;
+ volume?:number|null;openInterest?:number|null;estimatedPrice?:number|null;contractSize?:number|null;
 }
 export const scannerTemplates=['time-efficiency','capital-protection','maximum-income','wheel','portfolio-recovery'] as const;
 export type ScannerTemplate=typeof scannerTemplates[number];
@@ -26,16 +27,20 @@ export const isUsdEquity = (position:Pick<Position,'kind'|'currency'>) =>
  (!position.currency || position.currency.toUpperCase()==='USD');
 
 const tickerOf = (position:Position) => position.ticker?.trim().toUpperCase();
-const multiplierOf = (position:Position) => Number.isFinite(position.multiplier) && position.multiplier!>0 ? position.multiplier! : 100;
+const multiplierOf = (position:Position) => position.multiplier!; // Short sizes validated by verifiedCapacity.
 const reportedShort = (position:Position,kind:'CALL'|'PUT') =>
  position.kind==='option' && position.putCall?.toUpperCase()===kind && (numeric(position.quantity)??0)<0;
 
-export function analyzePortfolio(accounts:ScannerAccount[],quotes:Record<string,number>,now:number) {
- return accounts.map(account=>{
-  const tickers=[...new Set(account.positions.map(tickerOf).filter(Boolean))].sort();
+export function analyzePortfolio(accounts:ScannerAccount[],quotes:Record<string,number>,now:number,symbol?:string) {
+ return accounts.filter(Boolean).map(account=>{
+  const positions=(validPositionRows(account.positions)?account.positions:[]).filter(p=>!symbol||tickerOf(p)===symbol);
+  const tickers=[...new Set(positions.map(tickerOf).filter(Boolean))].sort();
   const coverage=tickers.map(ticker=>{
-   const shares=account.positions.filter(p=>isUsdEquity(p)&&tickerOf(p)===ticker).reduce((n,p)=>n+(numeric(p.quantity)??0),0);
-   const calls=account.positions.filter(p=>tickerOf(p)===ticker&&reportedShort(p,'CALL'));
+   const available=verifiedCapacity(account,ticker,now).shares;
+   if(available===null)return {ticker,shares:null,shortCalls:null,coveredShares:null,uncoveredShares:null,
+    availableContracts:null,uncoveredShortCalls:null};
+   const shares=positions.filter(p=>isUsdEquity(p)&&tickerOf(p)===ticker).reduce((n,p)=>n+Number(p.quantity),0);
+   const calls=positions.filter(p=>tickerOf(p)===ticker&&reportedShort(p,'CALL'));
    const shortCalls=calls.reduce((n,p)=>n-Number(p.quantity),0);
    const reservedShares=calls.reduce((n,p)=>n-Number(p.quantity)*multiplierOf(p),0);
    const coveredShares=Math.min(Math.max(0,shares),reservedShares);
@@ -46,12 +51,12 @@ export function analyzePortfolio(accounts:ScannerAccount[],quotes:Record<string,
     remainingShares-=covered*size;
     contractsCovered+=covered;
    }
-   return {ticker,shares,shortCalls,coveredShares,uncoveredShares:Math.max(0,shares-coveredShares),
-    availableContracts:Math.floor(Math.max(0,shares-coveredShares)/100),uncoveredShortCalls:Math.max(0,shortCalls-contractsCovered)};
+   return {ticker,shares,shortCalls,coveredShares,uncoveredShares:available,
+    availableContracts:Math.floor(available/100),uncoveredShortCalls:Math.max(0,shortCalls-contractsCovered)};
   });
-  const risks=account.positions.filter(p=>p.kind==='option'&&(numeric(p.quantity)??0)<0).map(p=>{
-   const days=p.expiration?optionDte(p.expiration,now):NaN;
-   const dte=Number.isFinite(days)?Math.ceil(days):null;
+  const risks=positions.filter(p=>p.kind==='option'&&(numeric(p.quantity)??0)<0).map(p=>{
+   const days=p.expiration?calendarDte(p.expiration,now):NaN;
+   const dte=Number.isFinite(days)?days:null;
    const spot=numeric(quotes[tickerOf(p)]),strike=numeric(p.strike),kind=p.putCall?.toUpperCase();
    const itm=spot!==null&&spot>0&&strike!==null&&strike>0&&(kind==='CALL'||kind==='PUT')?(kind==='CALL'?spot>strike:spot<strike):null;
    return {...p,dte,nearExpiration:days>=0&&days<=14,inTheMoney:itm,
@@ -66,9 +71,9 @@ export function rankCandidates<T extends Candidate>(candidates:T[],spot:number,t
  const dtes=new Map<string,number>();
  const protective=template==='capital-protection'||template==='portfolio-recovery';
  return candidates.flatMap(c=>{
-  const dte=dtes.get(c.expiration)??optionDte(c.expiration,now);
+  const dte=dtes.get(c.expiration)??calendarDte(c.expiration,now);
   dtes.set(c.expiration,dte);
-  if(!Number.isFinite(dte)||dte<=0||dte>SCANNER_MAX_DTE||!Number.isFinite(c.strike)||c.strike<=0)return [];
+  if(c.contractSize!==100||!Number.isFinite(dte)||dte<=0||dte>SCANNER_MAX_DTE||!Number.isFinite(c.strike)||c.strike<=0)return [];
   const premium=source==='theoretical'?c.estimatedPrice:c.bid;
   if(premium==null||!Number.isFinite(premium)||premium<=0)return [];
   let spread:number|null=null;
@@ -106,37 +111,18 @@ function callCostBasis(positions:Position[]) {
  return Number.isFinite(basis)?basis:null;
 }
 
-function unreservedCash(account:ScannerAccount) {
- const balance=account.balances?.find(balance=>balance.currency?.toUpperCase()==='USD');
- const cash=numeric(balance?.cash)??0;
- const buyingPower=numeric(balance?.buyingPower)??Infinity;
- const puts=account.positions.filter(position=>reportedShort(position,'PUT')&&
-  (!position.currency||position.currency.toUpperCase()==='USD'));
- let reserved=0;
- for(const put of puts){
-  const strike=numeric(put.strike);
-  if(strike===null||strike<=0)return 0;
-  reserved-=Number(put.quantity)*strike*multiplierOf(put);
- }
- return Math.max(0,Math.min(cash-reserved,buyingPower));
-}
-
 export function scanPortfolio(chain:OptionChain,accounts:ScannerAccount[],template:ScannerTemplate,kind:ScannerKind,now:number) {
  const spot=chain.underlying?.price;
- const analysis=analyzePortfolio(accounts.map(account=>({...account,
-  positions:account.positions.filter(position=>tickerOf(position)===chain.symbol),
- })),spot===undefined?{}:{[chain.symbol]:spot},now);
+ const analysis=analyzePortfolio(accounts,spot===undefined?{}:{[chain.symbol]:spot},now,chain.symbol);
  const contracts=chain.contracts.filter(contract=>contract.contractSize===100&&(kind==='all'||contract.kind===kind));
- const candidates=chain.available&&spot!==undefined?accounts.flatMap((account,index)=>{
-  const freshness=account.account.dataFreshness;
-  if(freshness && !freshness.positionsAsOf)return [];
-  const coverage=analysis[index].coverage[0];
-  const availableCalls=coverage?.availableContracts??0;
+ const candidates=chain.available&&spot!==undefined?accounts.flatMap(account=>{
+  const {shares,cash}=verifiedCapacity(account,chain.symbol,now);
+  if(shares===null&&cash===null)return [];
+  const availableCalls=Math.floor((shares??0)/100);
   const positions=account.positions.filter(position=>isUsdEquity(position)&&tickerOf(position)===chain.symbol);
   const basis=callCostBasis(positions);
-  const availableCash=freshness && !freshness.balancesAsOf?0:unreservedCash(account);
   return rankCandidates(contracts,spot,template,now,basis,chain.source).flatMap(contract=>{
-   const maxContracts=contract.kind==='CALL'?availableCalls:Math.floor(availableCash/(contract.strike*100));
+   const maxContracts=contract.kind==='CALL'?availableCalls:Math.floor((cash??0)/Math.round(contract.strike*100));
    if(!Number.isFinite(maxContracts)||maxContracts<1)return [];
    return [{...contract,accountId:account.account_id,account:account.account,maxContracts}];
   });
@@ -147,9 +133,10 @@ export function scanPortfolio(chain:OptionChain,accounts:ScannerAccount[],templa
 export function syncedUnderlyingQuote(accounts:ScannerAccount[],symbol:string):UnderlyingQuote|null {
  let latest:UnderlyingQuote|null=null;
  for(const account of accounts){
-  const reported=account.account.dataFreshness?.positionsAsOf;
+  if(!account || !validPositionRows(account.positions))continue;
+  const reported=account.account?.dataFreshness?.positionsAsOf;
   const synced=new Date(reported??account.synced_at??NaN).getTime();
-  if(account.account.dataFreshness && !reported)continue;
+  if(account.account?.dataFreshness && !reported)continue;
   for(const position of account.positions){
    if(!isUsdEquity(position)||tickerOf(position)!==symbol)continue;
    const quantity=numeric(position.quantity),value=numeric(position.marketValue);

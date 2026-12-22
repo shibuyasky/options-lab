@@ -136,29 +136,33 @@ function cell(key,r){
   else if(key==='dte'||key==='days_to_er') text=Math.round(value)+'d';
   else if(key==='delta') text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
   else if(key==='open_interest') text=value.toLocaleString('en-US');
-  if(key==='wheel_score') cls='score '+(value>=80?'up':value>=65?'cool':'muted');
+  if(key==='wheel_score' && value!=null) cls='score '+(value>=80?'up':value>=65?'cool':'muted');
   if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
   return [text,cls];
 }
 export const contractKey=r=>[r.ticker,r.strategy,r.strike,r.expiration_date].join('|');
 // Live ticks rewrite numbers in place, so the table never re-renders, scrolls or loses focus.
-function applyTick(tr,r,update){
+export function applyTick(tr,r,update){
   const before={...r};
-  Object.assign(r,update);
+  // Null explicitly clears a metric when a contract is no longer eligible.
+  for (const key of Object.keys(update)) r[key]=update[key];
   for(const el of tr.querySelectorAll('[data-field]')){
     const key=el.dataset.field;
     if(!(key in update) || key==='ticker') continue;
     const [text,cls]=cell(key,r);
-    if(el.textContent===text) continue;
+    if(key==='wheel_score') el.title=r.reason_summary || '';
+    if(key==='days_to_er') el.title=r.days_to_er==null?'No verified earnings date':'';
+    if(key==='otm_pct') el.title=r.otm_pct<0?'In the money':'';
+    if(el.textContent===text && el.className===cls) continue;
     el.textContent=text;
     el.className=cls;
     // data-value stays the snapshot sort key: rows keep their ranked order (no jumps); data-live is the ticked value.
     el.dataset.live=r[key]??'';
     const dir=Math.sign((r[key]??0)-(before[key]??0));
-    if(dir){el.classList.add(dir>0?'tick-up':'tick-down');setTimeout(()=>el.classList.remove('tick-up','tick-down'),900);}
+    if(dir && r[key]!=null){el.classList.add(dir>0?'tick-up':'tick-down');setTimeout(()=>el.classList.remove('tick-up','tick-down'),900);}
   }
   const mark=tr.querySelector('[data-field=mark_price]');
-  if(mark) mark.title=(r.isEstimated?'Live Est. · ':'')+'Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
+  if(mark) mark.title=r.spread_pct==null?'':(r.isEstimated?'Live Est. · ':'')+'Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
 }
 function row(r,account,stage){
   const tr=node('tr');
@@ -494,7 +498,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     showBadge(...data.marketSession!=='open'?['Market Closed · Last Close','',' Live ticks resume at the next open.']:
       !autoSync?paused:
       data.pricingMode==='live'?['● Live '+(data.chainProvider==='Alpaca'?'OPRA':'Broker'),'up','Real-time option quotes.']:
-      data.pricingMode==='live_estimated'?['● Live Est. · Delayed Chain','cool','Live stock price via '+data.spotProvider+' + Delta/Gamma mark estimate anchored to '+time+' ET chain. Snaps automatically to real quotes on chain sync or live feed.']:
+      data.pricingMode==='live_estimated'?['● Live Est. · Delayed Chain','cool','Live stock price via '+data.spotProvider+' + option estimate anchored to '+time+' ET chain. Snaps automatically to real quotes on chain sync or live feed.']:
       ['Delayed','','No live stock price available right now.']);
   }
   // Every 15 s while This Week is on screen, the tab is visible and the market is open. Failures keep the last numbers.

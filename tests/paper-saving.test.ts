@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 // @ts-ignore Browser module
-import {createPaperLedger} from '../public/paperLedger.js';
+import {createPaperLedger,validCallRoll} from '../public/paperLedger.js';
 
 const at = '2026-12-01T15:00:00.000Z';
 const trade = (id: string, kind: string, strike: number, bid: number) => ({id, ticker: 'ABC', kind, strike, bid, ask: bid, mark: bid, spot: 100, contracts: 1,
@@ -68,4 +68,47 @@ test('damaged saved trades are refused instead of opened', () => {
   for (const bad of [{...saved, cash: null}, {...saved, v: 2}, {...saved, journal: [{...trade('P-1', 'CALL', 95, 2), cover: [{lot: 4, count: 100}]}]}]) {
     assert.throws(() => createPaperLedger(100_000, bad));
   }
+});
+
+test('expired puts mark the equity close and never displace a later quote', () => {
+  for (const newerFirst of [false,true]) {
+    const book = createPaperLedger();
+    assert.ok(book.record({...trade('p','PUT',100,2),spot:105}));
+    const newer = {ticker:'ABC',spot:74,asOf:'2026-12-21T14:31:00Z',retrievedAt:'2026-12-21T14:32:00Z'};
+    if (newerFirst) book.snapshot().markMarket(newer);
+    else book.snapshot().market.get('ABC').asOf = null;
+    assert.ok(book.settle('p',70,'2026-12-21'));
+    const saved = reload(book);
+    assert.equal(saved.snapshot().net,newerFirst ? 97600 : 97200);
+    assert.equal(saved.save().lots[0].entry,10000);
+    if (!newerFirst) assert.equal(saved.snapshot().market.get('ABC').asOf,'2026-12-18T21:00:00.000Z');
+    saved.snapshot().markMarket(newer);
+    assert.equal(saved.snapshot().net,97600);
+  }
+});
+
+test('call floor requires the full quantity and keeps weighted basis separate', () => {
+  const book = createPaperLedger();
+  book.stock('ABC',50,10);
+  book.stock('ABC',50,20);
+  const [h] = book.snapshot().holdings;
+  assert.deepEqual([h.coverBasis,h.basis,book.eligibleStrikeFloor('ABC',2)],[20,15,null]);
+  assert.equal(book.coverLots('ABC',19,1),null);
+  assert.equal(book.coverLots('ABC',20,1).length,2);
+});
+
+test('repair entry is allowed but replacement must protect all original entries', () => {
+  const book = createPaperLedger();
+  for (const k of [98,100]) {
+    book.record(trade(String(k),'PUT',k,k-94));
+    book.assign(String(k),'2026-12-18');
+  }
+  const initial = {...trade('c','CALL',96,1),contracts:2,expiration:'2027-01-15'};
+  assert.ok(book.record(initial));
+  const current=book.snapshot().trades[0];
+  const roll=(strike:number)=>book.close('c',1,'2026-12-21',{...initial,strike,id:'r',expiration:'2027-02-19'});
+  assert.equal(validCallRoll(current,99),false);
+  assert.equal(roll(99),false);
+  assert.equal(validCallRoll(current,100),true);
+  assert.ok(roll(100));
 });

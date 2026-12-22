@@ -93,3 +93,71 @@ test('live repricing estimates This Week rows without touching frozen entry or s
   const many = Array.from({length: 40}, (_, i) => ({...pick, strike: 60 + i})) as Row[];
   assert.ok(Object.keys(repriceRows({refreshed_at: refreshed}, null, many, spot(100), open).updatesByContractKey).length <= LIVE_ROW_LIMIT);
 });
+
+import {evaluateContract,daysUntil} from '../src/services/leaderboardEngine.ts';
+// @ts-ignore Browser module
+import {applyTick} from '../public/components/leaderboardView.js';
+
+const stamp = (offset = 0) => new Date(open + offset).toISOString();
+const observed = evaluateContract('SPY',{price:105,quoteAt:stamp(),dataSource:'live'},{
+  symbol:'SPY',kind:'PUT',strike:100,expiration:'2027-01-15',multiplier:100,
+  bid:1.48,ask:1.52,last:null,iv:.3,delta:-.25,gamma:.04,theta:-.24,vega:null,rho:null,
+  quoteAt:stamp(),volume:500,openInterest:900
+},'2026-12-24',open,'Alpaca',stamp())!;
+const ticks = (row:Row, price=103) => repriceRows({refreshed_at:stamp()},null,[row],spot(price),open);
+const tick = (row:Row, price=103) => ticks(row,price).updatesByContractKey[contractKey(row)];
+
+test('live badge requires every quote and retrieval timestamp within the inclusive skew window', () => {
+  assert.equal(ticks(observed).pricingMode,'live');
+  for(const key of ['option_quote_at','spot_quote_at','retrieved_at'] as const) {
+    for(const value of [null,stamp(-180000),stamp(10000),'invalid']) {
+      assert.notEqual(ticks({...observed,[key]:value}).pricingMode,'live');
+    }
+    for(const value of [stamp(-120000),stamp(5000)]) {
+      assert.equal(ticks({...observed,[key]:value}).pricingMode,'live');
+    }
+  }
+  assert.notEqual(ticks({...observed,spot_quote_at:null,option_quote_at:null,retrieved_at:null}).pricingMode,'live');
+});
+
+test('reported gamma and signed daily theta reach live repricing only in the anchor session', () => {
+  const row = {...observed,realtime_feed:false};
+  assert.equal(row.greeks_source,'Alpaca');
+  const update=tick(row);
+  assert.deepEqual([update.mark_price,update.delta],[2.08,-.33]);
+  assert.equal(tick({...row,option_quote_at:stamp(-3600000)}).mark_price,2.07);
+  assert.equal(tick({...row,option_quote_at:stamp(-86400000)}),undefined);
+  assert.equal(tick({...row,expiration_date:'2026-12-22'}),undefined);
+  assert.equal(tick({...row,bid:0}).bid,0);
+  assert.equal(tick({...row,bid:.10,ask:2}),undefined);
+  assert.ok(Number(tick(row,60).mark_price)>=40);
+});
+
+test('ITM tick clears previous score, yield, spread and cushion tooltip', () => {
+  const current={...observed,wheel_score:84,reason_summary:'5% cushion'};
+  const update=JSON.parse(JSON.stringify(tick(current,96)));
+  const cells=['wheel_score','roc_pct','annualized_yield_pct','spread_pct'].map(field=>({
+    dataset:{field,live:'84'},textContent:'84',className:'up',title:field==='wheel_score'?'5% cushion':''
+  }));
+  const mark={title:'Old quote'};
+  applyTick({querySelectorAll:()=>cells,querySelector:()=>mark},current,update);
+  for(const cell of cells) {
+    assert.equal(update[cell.dataset.field],null);
+    assert.equal(cell.textContent,'\u2014');
+    assert.equal(cell.className,'muted');
+    assert.equal(cell.dataset.live,'');
+    assert.equal(cell.title,'');
+  }
+  assert.equal(mark.title,'');
+  assert.equal(current.reason_summary,null);
+});
+
+test('earnings offset is an Eastern calendar day count, including across UTC midnight', () => {
+  const at='2026-12-21T16:00:00Z', now=Date.parse(at);
+  const row={...pick,days_to_er:3};
+  assert.equal(daysUntil('2026-12-24',now),3);
+  const quotes=spot(102);
+  quotes.get('SPY')!.asOf=at;
+  const out=repriceRows({refreshed_at:at},null,[row],quotes,now);
+  assert.equal(out.updatesByContractKey[contractKey(row)].days_to_er,3);
+});

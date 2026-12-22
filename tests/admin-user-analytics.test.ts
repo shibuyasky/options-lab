@@ -5,7 +5,7 @@ import {test} from 'node:test';
 import handler from '../api/[...route].ts';
 import {resolveApiRoute} from '../src/api-input.ts';
 import {token} from '../src/security.ts';
-import {AccountError,listAccounts,readAccount,register,writeState} from '../src/services/userAuthStore.ts';
+import {AccountError,listAccounts,readAccount,readState,register,writeState,signOut} from '../src/services/userAuthStore.ts';
 import {paperStats,paperTrades,userInsights} from '../src/services/userPerformanceStats.ts';
 // @ts-expect-error plain browser module
 import {createPaperLedger} from '../public/paperLedger.js';
@@ -91,17 +91,32 @@ test('insights: contract shape, no hash, 404, and last seen is written at most e
   await readAccount(secret);
   assert.equal((await seen()).lastSeenAt, '2026-03-01T12:05:01.000Z');
 
-  const empty = await userInsights(secret, user.id);
+  const oldNames = process.env.OWNER_USERNAMES, oldCode = process.env.OWNER_SIGNUP_CODE;
+  const ownerCode = token();
+  process.env.OWNER_USERNAMES = 'insightsowner';
+  process.env.OWNER_SIGNUP_CODE = ownerCode;
+  t.after(() => {
+    if (oldNames === undefined) delete process.env.OWNER_USERNAMES; else process.env.OWNER_USERNAMES = oldNames;
+    if (oldCode === undefined) delete process.env.OWNER_SIGNUP_CODE; else process.env.OWNER_SIGNUP_CODE = oldCode;
+  });
+  const owner = await register({displayName:'Insights owner', username:'insightsowner', password:token(), ownerCode});
+  await assert.rejects(userInsights(secret,user.id), (error: AccountError) => error.status === 403);
+  const empty = await userInsights(owner.secret, user.id);
   assert.deepEqual([empty.paper, empty.trades], [null, []]);
-  await writeState(user.id, {paper: fixture()}, 0);
-  const full = await userInsights(secret, user.id);
+  await writeState(user.id, {paper: fixture(),watchlist:['private']}, 0, secret);
+  assert.deepEqual(await readState(user.id,owner.secret),{revision:0});
+  await assert.rejects(writeState(user.id,{},1,owner.secret), (error: AccountError) => error.status === 403);
+  const full = await userInsights(owner.secret, user.id);
+  assert.ok(!JSON.stringify(full).includes('private'));
   assert.deepEqual(Object.keys(full.user), ['id', 'username', 'displayName', 'role', 'status', 'createdAt', 'lastSeenAt', 'leaderboardOptIn']);
   assert.equal(full.paper!.savedAt, '2026-03-01T12:05:01.000Z');
   assert.deepEqual(full.live, {connected: false, lastSyncedAt: null, closedCycles: 0, openCycles: 0, wins: 0, netPremium: 0,
     realizedStock: 0, winRatePct: null});
   assert.doesNotMatch(JSON.stringify([full, await listAccounts(new URLSearchParams())]), /scrypt\$|password|token_hash/i);
-  await assert.rejects(userInsights(secret, '00000000-0000-0000-0000-000000000000'),
+  await assert.rejects(userInsights(owner.secret, '00000000-0000-0000-0000-000000000000'),
     (error: AccountError) => error.status === 404 && error.code === 'account_missing');
+  await signOut(owner.secret);
+  await assert.rejects(userInsights(owner.secret,user.id), (error: AccountError) => error.status === 403);
 });
 
 test('the trades route: exact path only, 401 signed out, 403 for a member', async t => {

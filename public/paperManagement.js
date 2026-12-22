@@ -1,3 +1,4 @@
+import {validCallRoll} from './paperLedger.js';
 import {strategyLine} from './components/strategyHeader.js';
 import {createTradeStats, rollMetrics} from './components/tradeStatsDrawer.js';
 import {rollCredit} from './components/spreadNegotiator.js';
@@ -158,7 +159,7 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
     const diff = quoteDiff(alert,current,t);
     let reviewed = !diff;
     const valid = () => dialog.open && paper.snapshot().market.get(t.ticker)?.spot === current.spot && has(t) && current.ask === t.mark && current.strike === t.strike && current.expiration === t.expiration &&
-      usable(t,current) && (!next || (usable(t,next) && next.spot === current.spot && next.bid > 0 && !next.researchOnly && (t.kind==='PUT' ? next.strike<=t.strike : next.strike>=t.strike && t.cover.every(({lot})=>next.strike*100>=lot.basis)) && calendarDays(next.expiration,Date.now()) <= 45));
+      usable(t,current) && (!next || (usable(t,next) && next.spot === current.spot && next.bid > 0 && !next.researchOnly && (t.kind==='PUT' ? next.strike<=t.strike : validCallRoll(t,next.strike)) && calendarDays(next.expiration,Date.now()) <= 45));
     const confirm = action(next ? 'Confirm paper roll' : 'Confirm paper close',()=>{
       if (!reviewed || !valid()) return expire();
       const event = paper.close(t.id,current.ask,marketDay(Date.now()),next && {...next,id:'P-'+(paper.snapshot().journal.length+1)});
@@ -257,7 +258,7 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       if (signal.aborted || !has(t)) return;
       const rows = rate(chains).filter(r=>r.spot === current.spot && usable(t,r));
       const netTarget = r => rollCredit(current,r)?.target ?? r.bid-current.ask;
-      const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length && t.cover.every(({lot})=>i.row.strike*100>=lot.basis)).map(i=>i.row) :
+      const choices = (t.kind === 'CALL' ? rollCandidates(current,rows).candidates.filter(i=>!i.issues.length && validCallRoll(t,i.row.strike)).map(i=>i.row) :
         rows.filter(r=>r.expiration > t.expiration && r.strike <= t.strike && !r.reasons.length && r.bid > 0))
           .sort((a,b)=>netTarget(b)-netTarget(a) || Math.abs(a.dte-30)-Math.abs(b.dte-30) || Math.abs(a.strike-t.strike)-Math.abs(b.strike-t.strike));
       status.textContent = (choices.length ? 'Buyback ask '+money(current.ask)+' · Later expirations through 45 DTE' :

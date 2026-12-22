@@ -1,9 +1,10 @@
+import {isDeepStrictEqual} from 'node:util';
 import type {PoolClient} from 'pg';
 import type {Activity} from 'snaptrade-typescript-sdk';
 import {hash,ValidationError} from '../security.ts';
 import {BrokerUnavailable,credentials,lockBrokerSync,logBrokerError,readAccountTransactions,readPortfolio,snaptradeClient,syncBroker} from './snaptrade.ts';
 import {DAY_MS,marketDate} from '../market-date.ts';
-import {brokerJournalEntry,JOURNALED_ACTIONS,settleProvisional,shareJournalEntry,upsertAutoJournal,type ShareJournalEvent} from './journal.ts';
+import {brokerJournalEntry,JOURNALED_ACTIONS,settleProvisional,shareJournalEntry,upsertAutoJournal,type ShareJournalEvent,type BrokerJournalCycle} from './journal.ts';
 
 const tickerPattern=/^[A-Z][A-Z0-9.-]{0,14}$/;
 const currencyPattern=/^[A-Z]{3}$/;
@@ -17,7 +18,7 @@ const actions={
 interface Contract { kind:'PUT'|'CALL'; strike:number; expiration:string; multiplier:number }
 export interface WheelEvent {
   id:string; ticker:string; currency:string; date:string; action:typeof actions[keyof typeof actions];
-  contract:Contract; contracts:number; netPremium:number;
+  contract:Contract; contracts:number; netPremium:number; comboId?:string; voided?:boolean;
 }
 interface OpenOption extends Contract { contracts:number }
 type ClosedStatus='put_expired'|'put_closed'|'called_away';
@@ -33,7 +34,7 @@ interface CyclePremium { date:string; netPremium:number }
 type BuildingCycle=Omit<Cycle,'status'|'openOptions'> & {
   closingStatus:ClosedStatus|null; legs:Map<string,OpenOption>; premiumEvents?:CyclePremium[];
 };
-interface ShortLot { cycle:BuildingCycle|null; contracts:number }
+interface ShortLot { cycle:BuildingCycle|null; contracts:number; creditPerContract:number }
 
 function numeric(value:unknown) {
   if(typeof value!=='number' && (typeof value!=='string'||!value.trim())) return null;
@@ -53,6 +54,17 @@ const groupKey=(ticker:string,currency:string)=>JSON.stringify([ticker,currency]
 // SnapTrade can represent a date-only brokerage record as midnight UTC.
 export const tradeDate=(date:string)=>/^\d{4}-\d{2}-\d{2}(?:T00:00:00\.000Z)?$/.test(date)
   ? date.slice(0,10) : marketDate(Date.parse(date));
+
+// Activity permits broker extensions. A transaction id identifies a fill, never a combo.
+function comboLink(activity:Activity) {
+  const link=activity.combo_id??activity.roll_id??(activity.is_combo===true?activity.order_id:null);
+  return typeof link==='string'&&link.trim()?link.trim():undefined;
+}
+
+function explicitVoid(activity:Activity) {
+  return activity.voided===true||activity.is_void===true||activity.status==='VOIDED'||activity.status==='VOID'||
+    activity.type==='VOID'||activity.type==='VOIDED';
+}
 
 /** Normalize brokerage fills and lifecycle events, retaining distinct fills even without a provider ID. */
 export function normalizeWheelTransactions(activities:readonly Activity[]):WheelEvent[] {
@@ -76,7 +88,8 @@ export function normalizeWheelTransactions(activities:readonly Activity[]):Wheel
     const fee=Math.abs(numeric(activity.fee)??0);
     const price=numeric(activity.price);
     const amount=numeric(activity.amount);
-    let netPremium=-fee;
+    // Normalize negative zero so repeated zero-fee expirations match their JSONB history.
+    let netPremium=fee?-fee:0;
     if(action==='open'||action==='sell'||action==='close'||action==='buy') {
       const credit=action==='open'||action==='sell';
       if(price!==null&&price>=0) netPremium+=(credit?1:-1)*price*units*option.multiplier;
@@ -93,7 +106,8 @@ export function normalizeWheelTransactions(activities:readonly Activity[]):Wheel
       occurrences.set(fingerprint,occurrence);
       id='fill:'+fingerprint+':'+occurrence;
     }
-    events.set(id,{id,...event});
+    const comboId=comboLink(activity);
+    events.set(id,{id,...event,...(comboId?{comboId}:{}),...(explicitVoid(activity)?{voided:true}:{})});
   }
   return [...events.values()];
 }
@@ -129,27 +143,12 @@ export function normalizeShareTransactions(activities:readonly Activity[]):Share
       id='share:'+fingerprint+':'+occurrence;
     }
     // The backfill marker is added after the fingerprint, so it never changes a fill's id.
-    events.set(id,{id,...event,backfill:SHARE_BACKFILL});
+    events.set(id,{id,...event,backfill:SHARE_BACKFILL,...(explicitVoid(activity)?{voided:true}:{})});
   }
   return [...events.values()];
 }
 type LedgerEvent=WheelEvent|ShareJournalEvent;
 const optionFill=(event:LedgerEvent):event is WheelEvent=>'contract' in event;
-
-interface RollFill { cycle:BuildingCycle; key:string; kind:Contract['kind']; contracts:number }
-
-function matchRolls(openings:RollFill[],buybacks:RollFill[]) {
-  for(const closing of buybacks) {
-    for(const opening of openings) {
-      if(opening.cycle!==closing.cycle||opening.kind!==closing.kind||opening.key===closing.key) continue;
-      const matched=Math.min(opening.contracts,closing.contracts);
-      opening.contracts-=matched;
-      closing.contracts-=matched;
-      opening.cycle.rolledContracts+=matched;
-      if(!closing.contracts) break;
-    }
-  }
-}
 
 function committedCapital(cycle:BuildingCycle) {
   let capital=cycle.shareCost;
@@ -157,29 +156,48 @@ function committedCapital(cycle:BuildingCycle) {
   return capital;
 }
 
-// Date-only feeds frequently timestamp assignment and the next call at midnight.
-function eventOrder(e:WheelEvent) {
-  if(e.action==='long_open') return 0;
-  if(e.action==='open'||e.action==='sell') return e.contract.kind==='PUT'?1:4;
-  const priority=e.contract.kind==='PUT'?2:5;
-  return e.action==='expire'?priority+1:priority;
-}
-
-function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>) {
-  const openings=history.filter(e=>e.action==='open'||e.action==='sell');
-  return history.map(event=>{
-    const key=contractKey(event.contract);
-    const carried=shorts.get(key)?.some(lot=>lot.cycle);
-    // Inputs can list a replacement before its buyback. Release the old leg's
-    // collateral first when it was already short coming into the trade date.
-    const replacement=carried&&(event.action==='close'||event.action==='buy')
-      ? openings.find(e=>e.date<=event.date&&e.contract.kind===event.contract.kind&&contractKey(e.contract)!==key)
-      : undefined;
-    const releasesCollateral=replacement||(carried&&(event.action==='expire'||event.action==='assign'));
-    const priority=releasesCollateral?(event.action==='expire'?-1:-2):eventOrder(event);
-    return {event,date:replacement?.date??event.date,priority};
-  }).sort((a,b)=>a.date.localeCompare(b.date)||a.priority-b.priority||a.event.id.localeCompare(b.event.id))
-    .map(({event})=>event);
+// Only explicit same-session linked short legs may release collateral together.
+// Split unequal quantities so unmatched fills keep their actual execution time.
+function orderDay(history:WheelEvent[],shorts:Map<string,ShortLot[]>,longs:Map<string,number>) {
+  const rows=history.map(event=>{
+    // Midnight UTC is the broker's date-only sentinel. A buyback with no execution
+    // clock cannot safely release existing collateral before a timed opening.
+    const dateOnly=/^\d{4}-\d{2}-\d{2}(?:T00:00:00\.000Z)?$/.test(event.date);
+    const time=dateOnly&&(event.action==='close'||event.action==='buy')?Number.MAX_SAFE_INTEGER:Date.parse(event.date);
+    return {event,time,left:event.contracts};
+  })
+    .sort((a,b)=>a.time-b.time||a.event.id.localeCompare(b.event.id));
+  const batches:{time:number;priority:number;events:WheelEvent[];roll:boolean}[]=[];
+  const slice=(event:WheelEvent,contracts:number)=>({...event,contracts,netPremium:event.netPremium*contracts/event.contracts});
+  for(const close of rows) {
+    const c=close.event;
+    if(!c.comboId||(c.action!=='close'&&c.action!=='buy')) continue;
+    // Generic broker BUY/SELL can also be long trades. Only pair a carried short.
+    if(c.action==='buy'&&!shorts.get(contractKey(c.contract))?.some(lot=>lot.cycle)) continue;
+    for(const open of rows) {
+      const o=open.event;
+      if(!close.left) break;
+      if(!open.left||(o.action!=='open'&&o.action!=='sell')||o.comboId!==c.comboId||o.contract.kind!==c.contract.kind||
+        (o.action==='sell'&&longs.get(contractKey(o.contract)))||
+        o.contract.multiplier!==c.contract.multiplier||contractKey(o.contract)===contractKey(c.contract)) continue;
+      const qty=Math.min(close.left,open.left);
+      close.left-=qty;
+      open.left-=qty;
+      batches.push({time:Math.min(close.time,open.time),priority:2,roll:true,events:[slice(c,qty),slice(o,qty)]});
+    }
+  }
+  for(const {event,time,left} of rows) {
+    if(!left) continue;
+    // Carried assignments/expiries precede new positions on date-only feeds.
+    // Otherwise count ambiguous sells before buybacks to avoid understating exposure.
+    const carried=shorts.get(contractKey(event.contract))?.some(lot=>lot.cycle);
+    const lifecycle=event.action==='assign'||event.action==='expire';
+    const priority=carried&&lifecycle?-1:event.action==='long_open'?0:
+      (event.action==='open'||event.action==='sell'?1:2)+(event.contract.kind==='CALL'?3:0);
+    batches.push({time,priority,roll:false,events:[left===event.contracts?event:slice(event,left)]});
+  }
+  return batches.sort((a,b)=>a.time-b.time||a.priority-b.priority)
+    .flatMap(({events,roll})=>events.map(event=>({event,roll})));
 }
 
 function recordPremium(cycle:BuildingCycle,event:WheelEvent,contracts:number) {
@@ -188,7 +206,16 @@ function recordPremium(cycle:BuildingCycle,event:WheelEvent,contracts:number) {
   if(netPremium) cycle.premiumEvents?.push({date:tradeDate(event.date),netPremium});
 }
 
-function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
+function snapshot(advice:Map<string,BrokerJournalCycle>|undefined,event:WheelEvent,cycle:BuildingCycle,credit=0) {
+  if(!advice) return;
+  const remainingContracts=cycle.legs.get(contractKey(event.contract))?.contracts??0;
+  const status=cycle.closingStatus??([...cycle.legs.values()].some(leg=>leg.kind==='CALL')?'call_open':
+    cycle.shares?'shares_held':'put_open');
+  advice.set(event.id,{netPremium:cycle.netPremium,adjustedCostBasis:wheelMetrics(cycle).adjustedCostBasis,
+    remainingContracts,shares:cycle.shares,status,entryCredit:(advice.get(event.id)?.entryCredit??0)+credit});
+}
+
+function replayGroup(history:WheelEvent[],includePremiumEvents:boolean,advice?:Map<string,BrokerJournalCycle>) {
   const byDay=new Map<string,WheelEvent[]>();
   for(const event of history) {
     const date=tradeDate(event.date);
@@ -201,9 +228,9 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
 
   for(const [,day] of [...byDay].sort(([a],[b])=>a.localeCompare(b))) {
     if(active?.closedAt) active=null;
-    const openings:RollFill[]=[], buybacks:RollFill[]=[];
-    const touched=new Set<BuildingCycle>();
-    for(const event of orderDay(day,shorts)) {
+    let matched=0;
+    for(const {event,roll} of orderDay(day,shorts,longs)) {
+      if(!roll||event.action==='close'||event.action==='buy') matched=0;
       const {contract:option}=event, key=contractKey(option);
       const lots=shorts.get(key)??[];
       let remaining=event.contracts;
@@ -215,20 +242,13 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
       if(event.action==='open'||event.action==='sell') {
         if(!remaining) continue;
         if(option.kind==='PUT'&&(!active||active.closedAt)) {
-          const previous=active;
-          if(previous?.closingStatus==='put_closed'&&buybacks.some(fill=>fill.cycle===previous&&fill.kind==='PUT'&&fill.key!==key)) {
-            previous.closedAt=null;
-            delete previous.closedBy;
-            previous.closingStatus=null;
-          } else {
-            active={
-              id:hash(event.id),ticker:event.ticker,currency:event.currency,startedAt:event.date,closedAt:null,
-              closingStatus:null,shares:0,shareCost:0,realizedStock:0,capital:option.strike*option.multiplier*remaining,
-              netPremium:0,rolledContracts:0,legs:new Map(),
-              ...(includePremiumEvents?{premiumEvents:[]}:{}),
-            };
-            cycles.push(active);
-          }
+          active={
+            id:hash(event.id),ticker:event.ticker,currency:event.currency,startedAt:event.date,closedAt:null,
+            closingStatus:null,shares:0,shareCost:0,realizedStock:0,capital:option.strike*option.multiplier*remaining,
+            netPremium:0,rolledContracts:0,legs:new Map(),
+            ...(includePremiumEvents?{premiumEvents:[]}:{}),
+          };
+          cycles.push(active);
         }
         const cycle=active?.closedAt?null:active;
         let tracked=cycle?remaining:0;
@@ -243,12 +263,12 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
           cycle.legs.set(key,leg);
           recordPremium(cycle,event,tracked);
           cycle.capital=Math.max(cycle.capital,committedCapital(cycle));
-          touched.add(cycle);
-          lots.push({cycle,contracts:tracked});
-          openings.push({cycle,key,kind:option.kind,contracts:tracked});
+          lots.push({cycle,contracts:tracked,creditPerContract:event.netPremium/event.contracts});
+          if(roll) cycle.rolledContracts+=Math.min(matched,tracked);
+          snapshot(advice,event,cycle);
           remaining-=tracked;
         }
-        if(remaining) lots.push({cycle:null,contracts:remaining});
+        if(remaining) lots.push({cycle:null,contracts:remaining,creditPerContract:0});
         shorts.set(key,lots);
         continue;
       }
@@ -266,12 +286,12 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
         if(!lot.contracts) lots.shift();
         const cycle=lot.cycle;
         if(!cycle) continue;
-        touched.add(cycle);
+        if(roll) matched+=closed;
         const leg=cycle.legs.get(key)!;
         leg.contracts-=closed;
         if(!leg.contracts) cycle.legs.delete(key);
         recordPremium(cycle,event,closed);
-        if(event.action==='close'||event.action==='buy') buybacks.push({cycle,key,kind:option.kind,contracts:closed});
+
         if(event.action==='assign') {
           const shares=closed*option.multiplier;
           if(option.kind==='PUT') {
@@ -285,17 +305,17 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
             cycle.shares=remainingShares;
           }
         }
-        if(!cycle.legs.size&&!cycle.shares) {
-          cycle.closedAt=event.date;
+        if(!roll&&!cycle.legs.size&&!cycle.shares) {
+          // A date-only buyback may follow a timed opening on the same session.
+          cycle.closedAt=Date.parse(event.date)<Date.parse(cycle.startedAt)?cycle.startedAt:event.date;
           cycle.closedBy=event.id;
           cycle.closingStatus=option.kind==='CALL'?'called_away':event.action==='expire'?'put_expired':'put_closed';
         }
+        snapshot(advice,event,cycle,lot.creditPerContract*closed);
       }
       if(event.action==='buy'&&remaining) longs.set(key,(longs.get(key)??0)+remaining);
       if(event.action==='expire'&&remaining) longs.set(key,Math.max(0,(longs.get(key)??0)-remaining));
     }
-    matchRolls(openings,buybacks);
-    for(const cycle of touched) cycle.capital=Math.max(cycle.capital,committedCapital(cycle));
   }
   return cycles.map(({legs,closingStatus,...cycle})=>{
     const openOptions=[...legs.values()];
@@ -304,15 +324,16 @@ function replayGroup(history:WheelEvent[],includePremiumEvents:boolean) {
   });
 }
 
-export function reconcileWheelCycles(events:readonly WheelEvent[],includePremiumEvents=false) {
+export function reconcileWheelCycles(events:readonly WheelEvent[],includePremiumEvents=false,advice?:Map<string,BrokerJournalCycle>) {
   const groups=new Map<string,WheelEvent[]>();
   for(const event of new Map(events.map(event=>[event.id,event])).values()) {
+    if(event.voided) continue;
     const key=groupKey(event.ticker,event.currency);
     const group=groups.get(key)??[];
     group.push(event);
     groups.set(key,group);
   }
-  return [...groups.values()].flatMap(history=>replayGroup(history,includePremiumEvents));
+  return [...groups.values()].flatMap(history=>replayGroup(history,includePremiumEvents,advice));
 }
 
 /** Realized P&L by fill: each closed put-only cycle is booked once, on the fill that closed it. */
@@ -418,10 +439,38 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
 // On an account's first import only trades from the last week are journaled, so history does not flood the journal.
 const FIRST_IMPORT_JOURNAL_MS=7*DAY_MS;
 async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,events:LedgerEvent[],now=Date.now(),
-  held:ReadonlySet<string>=new Set()) {
+  held:ReadonlySet<string>=new Set(),voidIds:ReadonlySet<string>=new Set()) {
   const stored=(await c.query<{source_id:string;event?:LedgerEvent}>(
     'SELECT source_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2',[tenantId,accountId])).rows;
-  const known=new Set(stored.map(row=>row.source_id));
+  const known=new Map(stored.map(row=>[row.source_id,row.event] as const));
+  // Explicit tombstones can omit the instrument and price. A missing history row is never a void.
+  const incoming=new Map(events.map(event=>[event.id,event] as const));
+  for(const id of voidIds) {
+    const prior=known.get(id)??incoming.get(id);
+    if(prior) incoming.set(id,{...prior,voided:true});
+  }
+  events=[...incoming.values()];
+  const affected=new Set<string>(), correctedShares=new Set<string>();
+  for(const event of events) {
+    const previous=known.get(event.id);
+    if(!previous||isDeepStrictEqual(previous,event)) continue;
+    if(!optionFill(previous)&&!optionFill(event)) {
+      correctedShares.add(event.id);
+      continue;
+    }
+    affected.add(groupKey(previous.ticker,previous.currency));
+    affected.add(groupKey(event.ticker,event.currency));
+  }
+  // Rebuild existing auto rows only. Preserve first-import windows, user notes and manual entries.
+  const ref=(event:LedgerEvent)=>`broker:${accountId}:${event.id}`;
+  const targets=stored.flatMap(({event})=>{
+    if(!event) return [];
+    const changed=optionFill(event)?affected.has(groupKey(event.ticker,event.currency)):correctedShares.has(event.id);
+    return changed?[ref(event)]:[];
+  });
+  const refresh=new Set(targets.length?(await c.query<{source_ref:string}>(
+    "SELECT source_ref FROM journal WHERE user_id=$1 AND source='broker' AND source_ref=ANY($2::text[])",
+    [tenantId,targets])).rows.map(row=>row.source_ref):[]);
   // Shares arrived later than options: an account's first share import also journals only the last week.
   // Backfilled already: some share fill was stored under the current backfill version.
   const sharesKnown=stored.some(row=>row.event&&!optionFill(row.event)&&(row.event as ShareJournalEvent).backfill===SHARE_BACKFILL);
@@ -431,7 +480,9 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
     WHERE wheel_transactions.event IS DISTINCT FROM EXCLUDED.event`,[tenantId,accountId,JSON.stringify(events)]);
   const {rows}=await c.query<{event:WheelEvent}>(
     "SELECT event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=$2 AND event ? 'contract'",[tenantId,accountId]);
-  const cycles=reconcileWheelCycles(rows.map(row=>row.event).filter(optionFill));
+  const history=rows.map(row=>row.event).filter(optionFill);
+  const advice=new Map<string,BrokerJournalCycle>();
+  const cycles=reconcileWheelCycles(history,false,advice);
   await c.query(`UPDATE wheel_ledger SET reconciled=false
     WHERE tenant_id=$1 AND account_id=$2 AND reconciled AND NOT (cycle_id=ANY($3::text[]))`,
     [tenantId,accountId,cycles.map(cycle=>cycle.id)]);
@@ -451,24 +502,21 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
   const recent=(event:LedgerEvent,seen:boolean)=>!known.has(event.id)&&(seen||now-Date.parse(event.date)<=FIRST_IMPORT_JOURNAL_MS);
   // Backfill journals by window, not by "already stored", so fills imported before the wider window are picked up.
   // Re-journaling a fill only refreshes its own row (same source_ref); notes are kept.
-  const shareDue=(event:ShareJournalEvent)=>sharesKnown ? !known.has(event.id) :
-    held.has(event.ticker)||now-Date.parse(event.date)<=SHARE_BACKFILL_MS;
+  const shareDue=(event:ShareJournalEvent)=>refresh.has(ref(event))||(!event.voided&&(sharesKnown ? !known.has(event.id) :
+    held.has(event.ticker)||now-Date.parse(event.date)<=SHARE_BACKFILL_MS));
   for(const event of (events.filter(event=>!optionFill(event)) as ShareJournalEvent[]).filter(shareDue)) {
     const tradedOn=tradeDate(event.date);
     await upsertAutoJournal(c,tenantId,shareJournalEntry(accountId,event,tradedOn),
-      await settleProvisional(c,tenantId,accountId,event.ticker,tradedOn));
+      refresh.has(ref(event))?'':await settleProvisional(c,tenantId,accountId,event.ticker,tradedOn));
   }
-  const fresh=events.filter(optionFill).filter(event=>recent(event,stored.some(row=>!row.event||optionFill(row.event)))&&JOURNALED_ACTIONS.has(event.action));
-  const history=rows.map(row=>row.event).filter(optionFill), results=putCycleResults(cycles);
-  for(const event of fresh) {
-    // Advice reflects the cycle as it stood right after this fill: replay fills up to its date plus this one, so a
-    // later premium never leaks in. Same-date fills are included because SnapTrade often stamps them all midnight UTC.
-    const at=Date.parse(event.date);
-    const cycle=reconcileWheelCycles([...history.filter(other=>other.ticker===event.ticker&&other.currency===event.currency&&
-      Date.parse(other.date)<=at&&other.id!==event.id),event]).sort((a,b)=>b.startedAt.localeCompare(a.startedAt))[0];
-    const entry=brokerJournalEntry(accountId,event,cycle?{netPremium:cycle.netPremium,
-      adjustedCostBasis:wheelMetrics(cycle,now).adjustedCostBasis}:null,tradeDate(event.date),results.get(event.id)??null);
-    if(entry) await upsertAutoJournal(c,tenantId,entry,await settleProvisional(c,tenantId,accountId,event.ticker,tradeDate(event.date)));
+  const seen=stored.some(row=>!row.event||optionFill(row.event));
+  const results=putCycleResults(cycles);
+  for(const event of history) {
+    const updating=refresh.has(ref(event));
+    if(!updating&&(event.voided||!recent(event,seen))) continue;
+    if(!JOURNALED_ACTIONS.has(event.action)) continue;
+    const entry=brokerJournalEntry(accountId,event,advice.get(event.id)??null,tradeDate(event.date),results.get(event.id)??null);
+    if(entry) await upsertAutoJournal(c,tenantId,entry,updating?'':await settleProvisional(c,tenantId,accountId,event.ticker,tradeDate(event.date)));
   }
 }
 
@@ -486,7 +534,8 @@ export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:Re
     catch { throw new BrokerUnavailable('Could not import SnapTrade transaction history'); }
     // Tickers still held as shares: their buys are journaled whatever their age.
     const held=new Set((positions??[]).filter(p=>p.kind!=='option'&&Number(p.quantity)>0).map(p=>String(p.ticker??'').toUpperCase()));
-    await saveAccountCycles(c,tenantId,account_id,[...normalizeWheelTransactions(activities),...normalizeShareTransactions(activities)],Date.now(),held);
+    const voidIds=new Set(activities.flatMap(a=>a?.transaction_id&&explicitVoid(a)?['tx:'+a.transaction_id]:[]));
+    await saveAccountCycles(c,tenantId,account_id,[...normalizeWheelTransactions(activities),...normalizeShareTransactions(activities)],Date.now(),held,voidIds);
   }
   return readWheelLedger(c,tenantId);
 }

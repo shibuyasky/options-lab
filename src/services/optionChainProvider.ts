@@ -1,9 +1,14 @@
 import {blackScholes} from './blackScholes.ts';
-import {DAY_MS as day, marketDate, optionDte} from '../market-date.ts';
+import {DAY_MS as day, marketDate, calendarDte} from '../market-date.ts';
+import {chainDte, listedFriday} from './marketCalendar.ts';
 import {createAlpacaMarketData, usesAlpaca} from './alpacaMarketData.ts';
-import {epochMs, liveTime, tradierKey} from './marketDataFeeds.ts';
+import {epochMs, liveTime, sameRoot, tradierKey} from './marketDataFeeds.ts';
 
-export {optionDte} from '../market-date.ts';
+export {chainDte as optionDte};
+
+function inScanWindow(expiration: string, now: number, symbol: string) {
+  return calendarDte(expiration, now) <= SCANNER_MAX_DTE && chainDte(expiration, now, symbol) > 0;
+}
 export const THEORETICAL_CHAIN_LABEL = 'Theoretical / Estimated Chain (No Live Chain API Key)';
 export const SCANNER_MAX_DTE = 60;
 
@@ -72,13 +77,13 @@ class TheoreticalOptionChainProvider implements OptionChainProvider {
 
     const date = new Date(marketDate(now));
     const friday = date.getTime() + ((5 - date.getUTCDay() + 7) % 7) * day;
-    const firstFriday = optionDte(new Date(friday).toISOString().slice(0, 10), now) > 0 ? friday : friday + 7 * day;
-    const expirations = Array.from({length: 8}, (_, week) =>
-      new Date(firstFriday + week * 7 * day).toISOString().slice(0, 10));
+    const expirations = Array.from({length: 9}, (_, week) =>
+      new Date(listedFriday(friday + week * 7 * day)).toISOString().slice(0, 10))
+      .filter(date => inScanWindow(date, now, symbol)).slice(0, 8);
     const strikes = [...new Set(Array.from({length: 17}, (_, i) =>
       Math.round(underlying.price * (0.8 + i * 0.025) * 100) / 100))].filter(strike => Number.isFinite(strike) && strike > 0);
     const contracts = expirations.flatMap(expiration => {
-      const years = optionDte(expiration, now) / 365;
+      const years = chainDte(expiration, now, symbol) / 365;
       return strikes.flatMap(strike => (['CALL', 'PUT'] as const).map(kind => {
         const {price, ...greeks} = blackScholes(kind, {spot: underlying.price, strike, years, ...theoreticalAssumptions});
         return {symbol: `${symbol} ${expiration} ${kind} ${strike}`, kind, strike, expiration, contractSize: 100,
@@ -96,13 +101,13 @@ const asArray = <T>(value: T | T[] | null | undefined): T[] =>
   value == null ? [] : Array.isArray(value) ? value : [value];
 
 type TradierOption = {
-  symbol?: string; option_type?: string; strike?: number; contract_size?: number;
+  symbol?: string; root_symbol?: string; option_type?: string; strike?: number; contract_size?: number;
   bid?: number; ask?: number; volume?: number; open_interest?: number;
   greeks?: Partial<Greeks> & {mid_iv?: number};
 };
 type TradierQuote = {last?: number; bid?: number; ask?: number; trade_date?: number};
 
-function tradierContracts(options: TradierOption[], expiration: string): OptionContract[] {
+function tradierContracts(options: TradierOption[], expiration: string, symbol: string): OptionContract[] {
   return options.flatMap(option => {
     const kind = option.option_type === 'call' ? 'CALL' : option.option_type === 'put' ? 'PUT' : null;
     const strike = numberOrNull(option.strike);
@@ -110,7 +115,7 @@ function tradierContracts(options: TradierOption[], expiration: string): OptionC
     const g = option.greeks;
     const greeks = g ? {delta: numberOrNull(g.delta), gamma: numberOrNull(g.gamma), theta: numberOrNull(g.theta),
       vega: numberOrNull(g.vega), rho: numberOrNull(g.rho)} : null;
-    return [{symbol: option.symbol, kind, strike, expiration, contractSize: numberOrNull(option.contract_size),
+    return [{symbol: option.symbol, kind, strike, expiration, contractSize: sameRoot(option.root_symbol, symbol) ? numberOrNull(option.contract_size) : null,
       bid: numberOrNull(option.bid), ask: numberOrNull(option.ask), volume: numberOrNull(option.volume),
       openInterest: numberOrNull(option.open_interest), greeks, impliedVolatility: numberOrNull(g?.mid_iv),
       estimatedPrice: null}];
@@ -166,14 +171,11 @@ class TradierOptionChainProvider implements OptionChainProvider {
     const underlying = {price, bid: numberOrNull(quote?.bid), ask: numberOrNull(quote?.ask), source: sourceLabel,
       asOf: Number.isFinite(timestamp.getTime()) ? timestamp.toISOString() : null};
     const dates = asArray(expirationResponse?.expirations?.date);
-    const expirations = [...new Set(dates)].filter(date => {
-      const dte = optionDte(date, now);
-      return dte > 0 && dte <= SCANNER_MAX_DTE;
-    }).sort();
+    const expirations = [...new Set(dates)].filter(date => inScanWindow(date, now, symbol)).sort();
     const chains = await Promise.all(expirations.map(async expiration => {
       const chain = await this.get<{options?: {option?: TradierOption | TradierOption[]}}>('options/chains',
         {symbol: upstreamSymbol, expiration, greeks: 'true'});
-      return tradierContracts(asArray(chain?.options?.option), expiration);
+      return tradierContracts(asArray(chain?.options?.option), expiration, symbol);
     }));
     return {...metadata, available: true, underlying, expirations, contracts: chains.flat()};
   }
@@ -185,10 +187,12 @@ export function createOptionChainProvider(env = process.env, {
   if(usesAlpaca(env)){
     const feed=createAlpacaMarketData(env,fetcher);
     return {async getChain(symbol,now){
-      const {quote,contracts}=await feed.chain(symbol,now);
+      const {quote,contracts:rows}=await feed.chain(symbol,now);
+      const dates=new Set(rows.map(c=>c.expiration).filter(date=>inScanWindow(date,now,symbol)));
+      const contracts=rows.filter(c=>dates.has(c.expiration));
       return {available:contracts.length>0,symbol,source:'market',sourceLabel:'Alpaca OPRA · real-time quotes',
         underlying:{price:quote.price,bid:quote.bid,ask:quote.ask,asOf:quote.asOf,source:'Alpaca SIP'},
-        expirations:[...new Set(contracts.map(c=>c.expiration))].sort(),contracts:contracts.map(c=>({
+        expirations:[...dates].sort(),contracts:contracts.map(c=>({
           symbol:c.symbol,kind:c.kind,strike:c.strike,expiration:c.expiration,contractSize:c.multiplier??null,
           bid:c.quoteAt&&liveTime(now,Date.parse(c.quoteAt))?c.bid:null,
           ask:c.quoteAt&&liveTime(now,Date.parse(c.quoteAt))?c.ask:null,

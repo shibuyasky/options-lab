@@ -57,7 +57,14 @@ ALTER TABLE weekly_leaderboard_entries
  ADD COLUMN IF NOT EXISTS is_winner boolean NOT NULL DEFAULT false,
  ADD COLUMN IF NOT EXISTS settled_in_week date,
  ADD COLUMN IF NOT EXISTS week_high_price numeric,
- ADD COLUMN IF NOT EXISTS week_low_price numeric;
+ ADD COLUMN IF NOT EXISTS week_low_price numeric,
+ ADD COLUMN IF NOT EXISTS spot_quote_at timestamptz,
+ ADD COLUMN IF NOT EXISTS option_quote_at timestamptz,
+ ADD COLUMN IF NOT EXISTS retrieved_at timestamptz,
+ ADD COLUMN IF NOT EXISTS gamma double precision,
+ ADD COLUMN IF NOT EXISTS theta double precision,
+ ADD COLUMN IF NOT EXISTS greeks_source text,
+ ADD COLUMN IF NOT EXISTS realtime_feed boolean;
 -- A separate statement: within one ALTER, Postgres adds constraints before it drops them.
 ALTER TABLE weekly_leaderboard_entries DROP CONSTRAINT IF EXISTS weekly_leaderboard_entries_outcome_status_check,
  ADD CONSTRAINT weekly_leaderboard_entries_outcome_status_check
@@ -107,8 +114,15 @@ let pool:pg.Pool|undefined, schema:Promise<unknown>|undefined;
 // The app role may not CREATE, and Postgres checks that before IF NOT EXISTS, so migrate only when the newest column is missing.
 async function migrate(db:pg.Pool){
   const {rows}=await db.query(`SELECT EXISTS(SELECT FROM pg_attribute WHERE attrelid=to_regclass('weekly_leaderboard_entries')
-    AND attname='week_low_price') AS ready`);
-  if(!rows[0].ready) await db.query(migration);
+    AND attname='realtime_feed' AND NOT attisdropped) AS ready`);
+  if(rows[0].ready) return;
+  try { await db.query(migration); }
+  catch(e) {
+    // 42501: the app role cannot ALTER. An archive that lacks only the quote-provenance columns still reads and saves.
+    if((e as {code?:string}).code!=='42501' || !(await db.query(`SELECT EXISTS(SELECT FROM pg_attribute WHERE
+      attrelid=to_regclass('weekly_leaderboard_entries') AND attname='week_low_price') AS usable`)).rows[0].usable) throw e;
+    entryColumns=entryColumns.filter(c=>!provenance.includes(c));
+  }
 }
 async function database(){
   if(!pool){
@@ -147,11 +161,12 @@ async function transaction(run:(db:pg.PoolClient)=>Promise<void>) {
 }
 const snapshotColumns=['week_start','week_label','strategy','refreshed_at','market_context_json','universe_count','total_contracts',
   'data_source','status','week_end','snapshot_mode','settlement_source','settled_at','summary_stats_json'];
-const entryColumns=['rank_index','ticker','company_name','strategy','strike','expiration_date','dte','mark_price','bid','ask','spread_pct',
+const provenance=['spot_quote_at','option_quote_at','retrieved_at','gamma','theta','greeks_source','realtime_feed'];
+let entryColumns=['rank_index','ticker','company_name','strategy','strike','expiration_date','dte','mark_price','bid','ask','spread_pct',
   'stock_price','day_change_pct','roc_pct','annualized_yield_pct','days_to_er','otm_pct','iv_pct','delta','delta_source','open_interest',
   'volume','wheel_score','earnings_safe','reason_summary','source','entry_mark','entry_stock_price','entry_at','exit_mark',
   'exit_stock_price','decay_pct','realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct','settled_in_week',
-  'week_high_price','week_low_price'];
+  'week_high_price','week_low_price',...provenance];
 function checkSource(s:Snapshot) {
   if(s.status==='sample' || s.rows.some(r=>r.source==='Sample Snapshot')) throw Error('Sample rows cannot enter the permanent archive');
 }

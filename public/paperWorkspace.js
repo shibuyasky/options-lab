@@ -89,6 +89,7 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
     },
     changed,
     snapshot() { return ledger.snapshot(); },
+    eligibleStrikeFloor(ticker, contracts) { return ledger.eligibleStrikeFloor(ticker, contracts); },
     coverLots(ticker, strike, contracts) { return ledger.coverLots(ticker, strike, contracts); },
     spread(draft,preset) {
       if (!ledger.spread(draft,preset)) return false;

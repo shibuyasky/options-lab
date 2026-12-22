@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {ValidationError} from '../src/security.ts';
-import {evaluateTrade, issueTradeConfirmation, parseTradeTicket, TRADE_LIMITS, validTradeConfirmation} from '../src/services/tradeGuardrails.ts';
+import {evaluateTrade, issueTradeConfirmation, parseTradeTicket, TRADE_LIMITS, validTradeConfirmation, verifiedCapacity} from '../src/services/tradeGuardrails.ts';
 import type {TradeRiskReview} from '../src/services/tradeGuardrails.ts';
 import type {BrokerPortfolio, BrokerPosition} from '../src/services/portfolioAnalytics.ts';
 
@@ -125,6 +125,47 @@ test('expiration switches at New York market close and invalid time never approv
   assert.equal(check(evaluateTrade(ticket, account, marketClose - 1), 'expiration'), 'warning');
   assert.equal(check(evaluateTrade(ticket, account, marketClose), 'expiration'), 'blocked');
   assert.equal(evaluateTrade(ticket, account, NaN).canApprove, false);
+});
+
+test('missing and malformed position or balance lists cannot bypass ticket review', () => {
+  for (const position of [{...shortCall,ticker:123},{...shortCall,putCall:123},{...shortCall,kind:123}]) {
+    const malformed = {...account,positions:[equity,position]} as unknown as BrokerPortfolio;
+    assert.equal(evaluateTrade(call,malformed,now).canApprove,false);
+  }
+  for (const key of ['positions','balances'] as const) {
+    for (const invalid of [undefined,null,{},[null],[...account[key]!,null],[{...equity,currency:123}]]) {
+      const malformed = {...account,[key]:invalid} as BrokerPortfolio;
+      for (const ticket of [call,put]) {
+        const result = evaluateTrade(ticket,malformed,now);
+        assert.equal(check(result,'account_snapshot'),'blocked');
+        assert.equal(result.canApprove,false);
+      }
+    }
+  }
+});
+
+test('a held adjusted put reserves its real multiplier', () => {
+  const held = {...account, positions: [equity, {...shortPut, strike: 100, multiplier: 150}],
+    balances: [{currency: 'USD', cash: '20000', buyingPower: '20000'}]};
+  assert.equal(verifiedCapacity(held, 'ABC', now).cash, 5000);
+});
+
+test('review shares scanner capacity requirements and expiry cutoffs', () => {
+  for (const position of [{...equity, quantity: null}, {...shortCall, multiplier: null},
+    {...shortPut, quantity: null}, {...shortCall, putCall: null}]) {
+    for (const ticket of [call, put]) {
+      const result = evaluateTrade(ticket, {...account, positions: [equity, position]}, now);
+      assert.equal(check(result, ticket === call ? 'share_coverage' : 'buying_power'), 'blocked');
+    }
+  }
+  const expiry = Date.parse('2026-12-24T18:00:00Z');
+  for (const ticker of ['ABC', 'SPY']) {
+    const ticket = {...call, ticker, expiration: '2026-12-24'};
+    const close = expiry + (ticker === 'SPY' ? 900000 : 0);
+    assert.equal(check(evaluateTrade(ticket, account, close - 1), 'expiration'), 'warning');
+    assert.equal(check(evaluateTrade(ticket, account, close), 'expiration'), 'blocked');
+    assert.equal(check(evaluateTrade({...ticket, expiration:'2026-12-25'}, account, now), 'expiration'), 'blocked');
+  }
 });
 
 test('confirmation checks reject missing, malformed, forged, wrong-session, and expired tokens', () => {

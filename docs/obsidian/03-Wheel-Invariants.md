@@ -1,6 +1,6 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-19
+updated: 2026-12-22
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
@@ -49,6 +49,14 @@ Paper previews and fills must cover the full quantity in FIFO order. Recheck cha
 `coveredCallPlaybook.js` supplies ceilings and rolls. Roll tools live in one accordion, "Already holding a short call? Compare roll options". It is collapsed unless the user holds a short call on the ticker (synced brokerage or open paper call). The default is that call, else the highest strike at or below spot. It opens with a one-sentence takeaway and has 5 columns (New Call, Net Credit / Cost, New Strike Change, Max Profit Price = strike + premium, Status); bid/ask, upside and annualized are behind "Show advanced numbers". The red guardrail badge appears only for the selected call; other ITM rows get one info tip, never a per-row warning. `wheelLadder.js` shows basis. `tradePlan.js` exports Markdown. Keep browser and server Wheel scoring in parity. Server feed clock-skew handling remains a separate review.
 
 Options Scanner and Research use `cspWorkspace.js` and keep the 5–10% "Best target match" as a research ranking (not a Wheel pick). Preserve stock, retrieval and option times in `chainContract` from `csp.js`. Rerank on expiry, including when idle. Show broker snapshot time next to account capacity.
+
+## Ledger and capacity rules (2026-12-22)
+- **Rolls:** only legs the broker links (`combo_id`, `roll_id`, or a combo order) count as a roll and share collateral. Unlinked fills keep their session order; date-only fills count the sale before the buyback. `wheelLedger.ts` `orderDay`.
+- **Corrections:** a changed fill under the same broker id, or an explicit void, rebuilds its own automatic journal rows and keeps notes. A fill missing from an import is never a void.
+- **Capacity:** scanner and ticket share `verifiedCapacity` (`tradeGuardrails.ts`). Missing cash, buying power, holdings, multiplier or a snapshot over 30 minutes old means unavailable, never zero or unlimited.
+- **DTE:** rank on whole New York calendar days (`calendarDte`), price on time to the real close (`chainDte`: early closes, 16:15 ETFs).
+- **Paper:** a roll must clear the highest original entry of its locked lots (`validCallRoll`). An assigned put is valued at the expiration close, stamped at that close, unless a newer quote exists.
+- **Live badge:** stock, option and retrieval times must all be ≤ 120 s old and ≤ 5 s ahead. Estimates stop across sessions, under 1 calendar day, and above a 20% spread.
 
 ## Weekly Leaderboard research
 

@@ -1,6 +1,6 @@
 import {randomBytes,randomUUID,scryptSync,timingSafeEqual} from 'node:crypto';
 import {authPool} from '../auth.ts';
-import {databaseConnectionString} from '../db.ts';
+import {databaseConnectionString,withSession} from '../db.ts';
 import {hash,token} from '../security.ts';
 import type {Identity} from '../types.ts';
 
@@ -99,13 +99,21 @@ const postgres = {
   async status(id: string, status: Row['status']) {
     return (await authPool().query('UPDATE app_users SET status=$2 WHERE id=$1 RETURNING id', [id, status])).rows.length > 0;
   },
-  async state(id: string): Promise<Saved | undefined> {
-    return (await authPool().query('SELECT data,revision,updated_at FROM app_user_state WHERE user_id=$1', [id])).rows[0];
+  async state(id: string, sessionHash: string, ownerRead = false): Promise<Saved | undefined> {
+    const read = (source: string) => withSession(authPool(), sessionHash,
+      async c => (await c.query<Saved>('SELECT data,revision,updated_at FROM ' + source, [id])).rows[0]);
+    const own = 'public.app_user_state WHERE user_id=$1';
+    if (!ownerRead) return read(own);
+    // 42883: migration 016 has not run here, so row security is off and the owner check in accountSources is the gate.
+    return read('auth_api.owner_paper_state($1)').catch(error => {
+      if ((error as {code?: string}).code === '42883') return read(own);
+      throw error;
+    });
   },
-  async saveState(id: string, data: object, revision: number): Promise<number | undefined> {
-    return (await authPool().query(`INSERT INTO app_user_state AS s(user_id,data,revision) VALUES($1,$2,1)
+  async saveState(id: string, data: object, revision: number, sessionHash: string): Promise<number | undefined> {
+    return withSession(authPool(), sessionHash, async c => (await c.query<{revision:number}>(`INSERT INTO public.app_user_state AS s(user_id,data,revision) VALUES($1,$2,1)
       ON CONFLICT(user_id) DO UPDATE SET data=excluded.data,revision=s.revision+1,updated_at=now()
-      WHERE s.revision=$3 RETURNING revision`, [id, JSON.stringify(data), revision])).rows[0]?.revision;
+      WHERE s.revision=$3 RETURNING revision`, [id, JSON.stringify(data), revision])).rows[0]?.revision);
   },
   // shortcut: reads every account, page and aggregate in SQL past a few thousand.
   async all(): Promise<Listed[]> {
@@ -159,8 +167,13 @@ const memory: typeof postgres = {
     if (user) user.status = status;
     return !!user;
   },
-  async state(id) { return states.get(id); },
-  async saveState(id, data, revision) {
+  async state(id, sessionHash, ownerRead) {
+    const actor = await memory.read(sessionHash);
+    if (!actor || (ownerRead ? roleOf(actor) !== 'owner' : actor.id !== id)) return undefined;
+    return states.get(id);
+  },
+  async saveState(id, data, revision, sessionHash) {
+    if ((await memory.read(sessionHash))?.id !== id) throw new AccountError(403, 'forbidden', 'Forbidden');
     const current = states.get(id)?.revision ?? 0;
     if (current && current !== revision) return undefined;
     states.set(id, {data, revision: current + 1, updated_at: new Date()});
@@ -222,9 +235,12 @@ const activity = (row: Row) => ({lastSeenAt: iso(row.last_seen_at ?? null), lead
 
 /** Everything the owner drill-down reads. The caller checks the owner role; the database function checks it again. */
 export async function accountSources(ownerSecret: string, id: string) {
+  const ownerHash = hash(ownerSecret);
+  const actor = await store().read(ownerHash);
+  if (!actor || roleOf(actor) !== 'owner') throw new AccountError(403, 'owner_required', 'Owner access required');
   const row = await store().byId(id);
   if (!row) throw new AccountError(404, 'account_missing', 'Account not found.');
-  const [saved, live] = await Promise.all([store().state(id), store().live(hash(ownerSecret), id).catch(error => {
+  const [saved, live] = await Promise.all([store().state(id, ownerHash, true), store().live(ownerHash, id).catch(error => {
     // 42883: migration 014 has not run here. Paper results still work; Live totals read as unavailable.
     if ((error as {code?: string}).code === '42883') return null;
     throw error;
@@ -241,13 +257,13 @@ export async function accountSources(ownerSecret: string, id: string) {
 }
 /** The account's own brokerage workspace. Its id is the account id, never another tenant's. */
 export const accountWorkspace = async (secret: string): Promise<Identity | null> => await store().workspace(hash(secret)) ?? null;
-export const readState = async (id: string) => {
-  const saved = await store().state(id);
+export const readState = async (id: string, secret: string) => {
+  const saved = await store().state(id, hash(secret));
   return {...saved?.data, revision: saved?.revision ?? 0};
 };
 /** `revision` is the one the browser loaded, so an old tab cannot overwrite newer trades. */
-export async function writeState(id: string, data: object, revision: number) {
-  const next = await store().saveState(id, data, revision);
+export async function writeState(id: string, data: object, revision: number, secret: string) {
+  const next = await store().saveState(id, data, revision, hash(secret));
   if (next === undefined) throw new AccountError(409, 'state_conflict', 'Newer changes were saved from another tab or device. Reload to see them.');
   return next;
 }

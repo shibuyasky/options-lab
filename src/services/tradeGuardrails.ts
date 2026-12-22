@@ -1,6 +1,7 @@
 import {timingSafeEqual} from 'node:crypto';
 import {calendarDay, hash, token, ValidationError} from '../security.ts';
-import {marketDate, optionDte} from '../market-date.ts';
+import {marketDate, calendarDte} from '../market-date.ts';
+import {chainDte} from './marketCalendar.ts';
 import type {BrokerPortfolio, BrokerPosition} from './portfolioAnalytics.ts';
 
 export const TRADE_LIMITS = {
@@ -145,13 +146,21 @@ function concentrationExposure(positions: BrokerPosition[]): number | null {
   return Number.isFinite(exposure) ? exposure : null;
 }
 
+export function validPositionRows(positions: BrokerPosition[]) {
+  return Array.isArray(positions) && positions.every(p => p && typeof p.kind === 'string' && p.kind.trim() &&
+    typeof p.ticker === 'string' && (p.currency == null || typeof p.currency === 'string') &&
+    (p.putCall == null || typeof p.putCall === 'string') && (p.expiration == null || typeof p.expiration === 'string'));
+}
+
 export function accountSnapshot(account: BrokerPortfolio | null, now: number) {
   const freshness = account?.account?.dataFreshness;
   const timestamps = [account?.synced_at, freshness?.balancesAsOf, freshness?.positionsAsOf]
     .map(value => new Date(value ?? NaN).getTime());
   const snapshotMs = Math.min(...timestamps);
   const snapshotAt = Number.isFinite(snapshotMs) ? new Date(snapshotMs).toISOString() : null;
-  const fresh = account !== null && snapshotAt !== null && Math.max(...timestamps) <= now &&
+  const fresh = !!account && validPositionRows(account.positions) && Array.isArray(account.balances) &&
+    account.balances.every(b => b && typeof b === 'object' && !Array.isArray(b) &&
+      (b.currency == null || typeof b.currency === 'string')) && snapshotAt !== null && Math.max(...timestamps) <= now &&
     now - snapshotMs <= TRADE_LIMITS.snapshotMaxAgeMs;
   const check: Check = {code: 'account_snapshot', status: fresh ? 'pass' : 'blocked',
     message: fresh ? 'Broker-reported balances and positions are within 30 minutes.' :
@@ -159,8 +168,29 @@ export function accountSnapshot(account: BrokerPortfolio | null, now: number) {
   return {snapshotAt, check};
 }
 
+/** One fail-closed capacity check for scanner results and ticket review. */
+export function verifiedCapacity(account: BrokerPortfolio | null, ticker: string, now: number) {
+  const snapshot = accountSnapshot(account, now);
+  const unknown = {...snapshot, shares: null, cash: null};
+  if (!account || snapshot.check.status !== 'pass' || !Array.isArray(account.positions) ||
+      !Array.isArray(account.balances) || account.balances.filter(b => usd(b.currency)).length !== 1) return unknown;
+  for (const position of account.positions) {
+    const units = numeric(position.quantity);
+    if (units === 0) continue;
+    if (!tickerPattern.test(tickerOf(position))) return unknown;
+    if (equityKinds.has(position.kind) && (units === null || !position.currency)) return unknown;
+    if (position.kind !== 'option' || (units !== null && units > 0)) continue;
+    const kind = position.putCall?.toUpperCase();
+    if (units === null || !Number.isSafeInteger(units) || !position.currency ||
+        (kind !== 'CALL' && kind !== 'PUT') || !Number.isSafeInteger(position.multiplier) ||
+        !(position.multiplier! > 0) || (kind === 'PUT' && putCollateral(position) === null)) return unknown;
+  }
+  const positions = account.positions.filter(position => tickerOf(position) === ticker);
+  return {...snapshot, shares: sharesAvailable(positions), cash: verifiedCash(account)};
+}
+
 export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | null, now: number): TradeRiskReview {
-  const {snapshotAt, check} = accountSnapshot(account, now);
+  const {snapshotAt, check, shares, cash: available} = verifiedCapacity(account, ticket.ticker, now);
   const checks = [check];
 
   if (account && check.status === 'pass') {
@@ -169,12 +199,10 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
     const requiredShares = ticket.contracts * contractShares;
     const requiredCash = Math.round(ticket.strike * 100) * ticket.contracts;
     if (ticket.strategy === 'covered-call') {
-      const shares = unidentified ? null : sharesAvailable(positions);
       checks.push({code: 'share_coverage', status: shares !== null && shares >= requiredShares ? 'pass' : 'blocked',
         message: shares === null ? 'Existing positions do not establish reserved shares.' :
           `${shares} unreserved USD shares available; ${requiredShares} required for coverage.`});
     } else {
-      const available = verifiedCash(account);
       checks.push({code: 'buying_power', status: available !== null && available >= requiredCash ? 'pass' : 'blocked',
         message: available === null ? 'USD cash, buying power, or existing put collateral could not be verified.' :
           `${money.format(available)} in verified buying power and unreserved cash; ${money.format(requiredCash)} required.`});
@@ -191,9 +219,9 @@ export function evaluateTrade(ticket: TradeTicket, account: BrokerPortfolio | nu
         `Projected ${ticket.ticker} concentration is ${concentration.toFixed(2)}% against a ${TRADE_LIMITS.concentrationPct}% cap.`});
   }
 
-  const dte = optionDte(ticket.expiration, now);
+  const dte = chainDte(ticket.expiration, now, ticket.ticker);
   const expired = !Number.isFinite(dte) || dte <= 0;
-  const nearExpiration = dte <= TRADE_LIMITS.nearExpirationDays;
+  const nearExpiration = calendarDte(ticket.expiration, now) <= TRADE_LIMITS.nearExpirationDays;
   checks.push({code: 'expiration', status: expired ? 'blocked' : nearExpiration ? 'warning' : 'pass',
     message: expired ? 'The option expiration has passed.' : nearExpiration ?
       'Expiration is within 7 days.' : 'Expiration is more than 7 days away.'});

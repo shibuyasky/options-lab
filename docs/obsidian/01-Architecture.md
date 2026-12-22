@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-21
+updated: 2026-12-22
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -70,6 +70,7 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 ## Database (Neon Postgres)
 - **Schema:** `database/migrate_all.sql`. It is idempotent and applied with `npm run db:migrate` using the owner role and the direct (non-pooler) URL.
 - **Member workspaces:** `012_member_brokers.sql` makes `auth_api.current_tenant()` accept a live username session. The workspace id is the `app_users` id. `account_workspace()` creates it on first use. Sign-out, expiry and disabling close it at once. Rerun 012 after `runtime-role.sql` or `migrate_all.sql` (`npm run db:migrate` does), or members lose access.
+- **Saved Paper state:** `userAuthStore.ts` binds the session through `withSession` (`src/db.ts`) on every read and write. `016_user_state_rls.sql` adds forced RLS and runs only with `npm run db:migrate -- --state-rls`, after **every** deployment on that database (Production too) has this code; older ones would show empty Paper accounts. Once on, each later migration reapplies it. The app works before and after 014, 015 and 016.
 - **RLS:** a transaction-local `app.session_hash` scopes every tenant row. The runtime role is `options_lab_runtime` (`database/runtime-role.sql`).
 - **`alert_dispatch_log`** has one row per New York day, ticker and channel. Only the runtime role can read, insert or delete. A failed claim on a configured database stops dispatch. Without a database, deduplication lasts for one server instance.
 - **Constraints:** `journal_source_shape` has been validated (2026-12-12).

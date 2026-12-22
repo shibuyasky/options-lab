@@ -1,3 +1,4 @@
+import pg from 'pg';
 import {test} from 'node:test';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -143,6 +144,25 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
     const runtime=await import(fresh) as typeof import('../src/services/leaderboardStore.ts');
     assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,150);
     await runtime.saveSnapshots(data);
+    // Before migration 015 that role cannot add the provenance columns, and the page must still work. Own schema: other tests share this database.
+    const owner=new pg.Client({connectionString:process.env.LEADERBOARD_TEST_DATABASE_URL});
+    await owner.connect();
+    try {
+      await owner.query('DROP SCHEMA IF EXISTS before_015 CASCADE; CREATE SCHEMA before_015; GRANT USAGE ON SCHEMA before_015 TO options_lab_runtime');
+      const scoped=(href:string)=>{const u=new URL(href);u.searchParams.set('options','-csearch_path=before_015');return u.href;};
+      const load=(tag:string)=>import('../src/services/leaderboardStore.ts?'+tag) as Promise<typeof import('../src/services/leaderboardStore.ts')>;
+      process.env.APP_DATABASE_URL=scoped(process.env.LEADERBOARD_TEST_DATABASE_URL!);
+      await (await load('create-015')).saveSnapshots(data);
+      await owner.query(`ALTER TABLE before_015.weekly_leaderboard_entries DROP spot_quote_at,DROP option_quote_at,DROP retrieved_at,DROP gamma,
+        DROP theta,DROP greeks_source,DROP realtime_feed`);
+      process.env.APP_DATABASE_URL=scoped(url.href);
+      const unmigrated=await load('before-015');
+      await unmigrated.saveSnapshots(data);
+      assert.equal((await unmigrated.readSnapshots(new URLSearchParams()))[0].rows.length,150);
+    } finally {
+      await owner.query('DROP SCHEMA IF EXISTS before_015 CASCADE');
+      await owner.end();
+    }
   } finally {
     if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;
     if(appBefore) process.env.APP_DATABASE_URL=appBefore; else delete process.env.APP_DATABASE_URL;

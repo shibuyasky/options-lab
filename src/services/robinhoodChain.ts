@@ -38,7 +38,7 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
     (!c.cash_component||Number(c.cash_component)===0)&&Array.isArray(c.underlying_instruments)&&c.underlying_instruments.length===1&&
     [symbol,''].includes(c.underlying_instruments[0]?.symbol)&&typeof c.id==='string'&&c.id&&Array.isArray(c.expiration_dates));
   const today=Date.parse(marketDate(now));
-  const dates=[...new Set<string>(chains.flatMap(c=>c.expiration_dates))].filter(date=>chainDte(date,now)>0&&(Date.parse(date)-today)/DAY_MS<=365).sort();
+  const dates=[...new Set<string>(chains.flatMap(c=>c.expiration_dates))].filter(date=>chainDte(date,now,symbol)>0&&(Date.parse(date)-today)/DAY_MS<=365).sort();
   const expiration=requested??dates[0];
   if(!dates.includes(expiration)) throw new QuoteConnectionError('No standard equity expiration in the requested 0–365 day window.');
   const calls:ReturnType<typeof contractDetails>[]=[],puts:typeof calls=[];
@@ -64,7 +64,7 @@ export async function robinhoodChain(call:QuoteTool,raw:string|null,requested:st
           const row=contractDetails({symbol:occ,expiration,kind,strike,multiplier:100,quoteAt:quote.updated_at,bid:numeric(quote.bid_price),
             ask:numeric(quote.ask_price),last:null,volume:numeric(quote.volume),openInterest:numeric(quote.open_interest),
             iv:numeric(quote.implied_volatility)||null,delta:numeric(quote.delta),gamma:numeric(quote.gamma),theta:numeric(quote.theta),
-            vega:numeric(quote.vega),rho:numeric(quote.rho)},spot,chainDte(expiration,now)/365);
+            vega:numeric(quote.vega),rho:numeric(quote.rho)},spot,chainDte(expiration,now,symbol)/365);
           (kind==='PUT'?puts:calls).push(row);
         }
       }

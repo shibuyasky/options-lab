@@ -59,3 +59,14 @@ test('a connected broker comes first and concurrent callers share one request', 
   assert.equal(b.get('QQQ')!.price, 50);
   assert.equal(calls.length, 1);
 });
+
+test('a current trade cannot hide a stale or future quote on either side', async () => {
+  const {fetcher} = fake({tradier: () => ok({quotes:{quote:[
+    {symbol:'AAA',last:10,trade_date:now,bid_date:now,ask_date:now+10_000},
+    {symbol:'BBB',last:10,trade_date:now,bid_date:now-180_000,ask_date:now},
+    {symbol:'CCC',last:10,trade_date:now,bid_date:now-120_000,ask_date:now+5_000},
+  ]}})});
+  const router = createMarketDataRouter({env:{TRADIER_API_TOKEN:'fixture'},fetcher,now:()=>now});
+  const quotes = await router.getLiveSpotQuotes(['AAA','BBB','CCC']);
+  assert.deepEqual([...quotes.values()].map(q=>q.isRealtime),[false,false,true]);
+});

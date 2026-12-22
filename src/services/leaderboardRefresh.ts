@@ -64,9 +64,10 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     let er=event && daysUntil(event,time)>=0 ? event : null;
     const rows=(source:Source,quote:FeedQuote|null,contracts:FeedContract[])=>{
       if(!quote) return null;
+      const retrievedAt=new Date().toISOString();
       const picks=contracts.flatMap(c=>{
         if(daysUntil(c.expiration,time)>45) return [];
-        const r=evaluateContract(ticker,quote,c,er,time,source);
+        const r=evaluateContract(ticker,quote,c,er,time,source,retrievedAt);
         return r?[r]:[];
       });
       return picks.length?picks:null;

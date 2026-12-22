@@ -1,4 +1,4 @@
-import {withinDeadline} from './marketDataFeeds.ts';
+import {epochMs,liveTime,withinDeadline} from './marketDataFeeds.ts';
 import {tradierKey} from './marketDataFeeds.ts';
 
 // Live stock prices by role: connected broker, then Alpaca, Finnhub, Tradier and Yahoo, each used only when configured.
@@ -9,7 +9,7 @@ export interface SpotQuote {symbol: string; price: number; asOf: string; provide
 type Fetch = typeof fetch;
 type Source = {name: SpotProvider; ready: boolean; load: (symbols: string[]) => Promise<SpotQuote[]>};
 
-const SPOT_TTL = 8_000, REALTIME_MS = 120_000, TIMEOUT = 4_000;
+const SPOT_TTL = 8_000, TIMEOUT = 4_000;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const iso = (ms: number) => Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null;
 class Limited extends Error {}
@@ -23,9 +23,9 @@ export function createMarketDataRouter({env = process.env, fetcher = fetch as Fe
   // The free Basic plan streams IEX; paid plans set ALPACA_STOCK_FEED=sip (the existing ALPACA_MARKET_DATA_* keys imply SIP).
   const alpacaFeed = env.ALPACA_STOCK_FEED?.trim() || (env.ALPACA_API_KEY?.trim() ? 'iex' : 'sip');
   const finnhub = env.FINNHUB_API_KEY?.trim(), tradier = tradierKey(env);
-  const quote = (symbol: string, price: unknown, ms: number, provider: SpotProvider, previous?: unknown): SpotQuote[] => {
-    const asOf = iso(ms);
-    return positive(price) && asOf ? [{symbol, price, asOf, provider, isRealtime: Math.abs(now() - ms) <= REALTIME_MS, previousClose: positive(previous) ? previous : null}] : [];
+  const quote = (symbol: string, price: unknown, ms: number, provider: SpotProvider, previous?: unknown, nbbo: number[] = []): SpotQuote[] => {
+    const asOf = iso(ms), at = now();
+    return positive(price) && asOf ? [{symbol, price, asOf, provider, isRealtime: [ms,...nbbo].every(t => liveTime(at,t)), previousClose: positive(previous) ? previous : null}] : [];
   };
   async function json<T>(url: string, headers: Record<string, string> = {}): Promise<T> {
     return withinDeadline(TIMEOUT, async signal => {
@@ -38,10 +38,11 @@ export function createMarketDataRouter({env = process.env, fetcher = fetch as Fe
 
   const sources: Source[] = [
     {name: 'Alpaca', ready: Boolean(alpacaKey && alpacaSecret), async load(symbols) {
-      type Snap = {latestTrade?: {p?: number; t?: string}; prevDailyBar?: {c?: number}};
+      type Snap = {latestQuote?: {t?: string}; latestTrade?: {p?: number; t?: string}; prevDailyBar?: {c?: number}};
       const data = await json<Record<string, Snap>>('https://data.alpaca.markets/v2/stocks/snapshots?' + new URLSearchParams({symbols: symbols.join(','), feed: alpacaFeed}),
         {'APCA-API-KEY-ID': alpacaKey!, 'APCA-API-SECRET-KEY': alpacaSecret!});
-      return symbols.flatMap(s => quote(s, data?.[s]?.latestTrade?.p, Date.parse(data?.[s]?.latestTrade?.t ?? ''), 'Alpaca', data?.[s]?.prevDailyBar?.c));
+      return symbols.flatMap(s => quote(s, data?.[s]?.latestTrade?.p, Date.parse(data?.[s]?.latestTrade?.t ?? ''), 'Alpaca', data?.[s]?.prevDailyBar?.c,
+        data?.[s]?.latestQuote ? [Date.parse(data[s].latestQuote?.t ?? '')] : []));
     }},
     // Finnhub's free tier allows 60 calls a minute, one symbol per call.
     {name: 'Finnhub', ready: Boolean(finnhub), async load(symbols) {
@@ -53,11 +54,15 @@ export function createMarketDataRouter({env = process.env, fetcher = fetch as Fe
       return rows.flat();
     }},
     {name: 'Tradier', ready: Boolean(tradier), async load(symbols) {
-      type Q = {symbol?: string; last?: number; trade_date?: number; prevclose?: number};
+      type Q = {symbol?: string; last?: number; trade_date?: number; bid_date?: number; ask_date?: number; prevclose?: number};
       const data = await json<{quotes?: {quote?: Q | Q[]}}>('https://api.tradier.com/v1/markets/quotes?symbols=' + encodeURIComponent(symbols.join(',')),
         {Authorization: 'Bearer ' + tradier});
       const list = [data?.quotes?.quote ?? []].flat();
-      return symbols.flatMap(s => { const q = list.find(item => item?.symbol === s); return quote(s, q?.last, q?.trade_date ?? NaN, 'Tradier', q?.prevclose); });
+      return symbols.flatMap(s => {
+        const q = list.find(item => item?.symbol === s);
+        const nbbo = q?.bid_date != null || q?.ask_date != null ? [epochMs(q.bid_date ?? NaN), epochMs(q.ask_date ?? NaN)] : [];
+        return quote(s, q?.last, epochMs(q?.trade_date ?? NaN), 'Tradier', q?.prevclose, nbbo);
+      });
     }},
     {name: 'Yahoo', ready: true, async load(symbols) {
       const rows = await Promise.all(symbols.map(async s => {

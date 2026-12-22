@@ -248,9 +248,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if (path === 'account/state') {
    if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
    await tenantLimit(account.id);
-   if (!schema) return send(200,await readState(account.id));
+   if (!schema) return send(200,await readState(account.id, accountSecret));
    const {revision, ...data} = await readApiBody(req, route, schema);
-   return send(200,{revision:await writeState(account.id, data, revision as number)});
+   return send(200,{revision:await writeState(account.id, data, revision as number, accountSecret)});
   }
   // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
   // A member's workspace hangs on their own account session, so it can never resolve to the owner's Auth0 workspace.
