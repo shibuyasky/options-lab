@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-hfu092opr` (`80a50ab`). 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-cb6731grb` (`4d582f9`). 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -24,7 +24,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.
-- [ ] Live-policy · Drop policy `owner_summary` on `wheel_ledger` and `user_broker_connections` on Neon. Production's older health check fails while they exist, which closes Live. Neon's owner bypasses row security, so nothing uses them · `database/014_user_insights.sql` · **Acceptance:** Production `/api/health` says `rls: ok`.
+- [x] Live-policy · Done 2026-12-22 with the owner's approval; Production and Preview say `rls: ok`. Was: drop policy `owner_summary` on `wheel_ledger` and `user_broker_connections` on Neon. Production's older health check fails while they exist, which closes Live. Neon's owner bypasses row security, so nothing uses them · `database/014_user_insights.sql` · **Acceptance:** Production `/api/health` says `rls: ok`.
 - [ ] Ranked-quotes · May members' ranked orders use the owner's Tradier quotes? Check Tradier's terms first. Until then every member order is refused, and the owner needs `TRADIER_API_TOKEN` on Preview · `api/[...route].ts` · **Acceptance:** a member order fills in market hours.
 - [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
 - [x] Mig-014 · Done 2026-12-22 with Mig-017. Was: run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.

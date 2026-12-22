@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `options-hfu092opr` (`80a50ab`) on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migrations 014, 015 and 017 ran on Neon on 2026-12-22** with the owner's approval; 016 did not. **Side effect:** 014 added two `owner_summary` policies, and the health check in 6.3 and earlier then reports `rls: failed` and closes Live. No data was exposed. See Live-policy in [[05-Handoff-Queue]]. The previous report is in git history at `c235c62`.
+**Status:** Preview only: `options-cb6731grb` (`4d582f9`) on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migrations 014, 015 and 017 ran on Neon on 2026-12-22** with the owner's approval; 016 did not. **Side effect:** 014 added two `owner_summary` policies, and the health check in 6.3 and earlier then reports `rls: failed` and closes Live. No data was exposed. Both policies were dropped the same day and Live is open again. The previous report is in git history at `c235c62`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
