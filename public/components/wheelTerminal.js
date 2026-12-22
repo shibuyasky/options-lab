@@ -667,15 +667,20 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     drawStrikes();
     root.dispatchEvent(new Event('viewchange'));
   }
+  /** A tab the user picked. On phones the filters fill the screen, so the ladder and the chart scroll into view. */
+  function pick(name) {
+    show(name);
+    if (name !== 'picks' && matchMedia('(max-width: 767px)').matches) tabs[0].parentElement.scrollIntoView({block: 'start', behavior: 'instant'});
+  }
   for (const [i, tab] of tabs.entries()) {
-    tab.onclick = () => show(tab.dataset.view);
+    tab.onclick = () => pick(tab.dataset.view);
     tab.onkeydown = event => {
       const next = {ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1}[event.key];
       if (next === undefined) return;
       event.preventDefault();
       const target = tabs[(next + tabs.length) % tabs.length];
-      show(target.dataset.view);
-      target.focus();
+      pick(target.dataset.view);
+      target.focus({preventScroll: true});
     };
   }
   // Only the open tab draws its table: SPY can list thousands of contracts.

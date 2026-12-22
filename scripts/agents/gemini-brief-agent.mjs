@@ -186,9 +186,21 @@ const tour = {
       await p.locator('#wheel-tab-ladder').click().catch(() => {});
       await p.waitForTimeout(400);
       const active = await p.locator('#option-lab .strike-count [aria-pressed=true], #option-lab .strike-count .active').first().textContent().catch(() => null);
-      return {ready: '#wheel-strikes', [active?.trim() === '10' ? 'notes' : 'warn']: ['Mobile strike default: ' + (active?.trim() ?? 'not shown') + (active?.trim() === '10' ? '' : ' (expected 10)')]};
+      const ten = active?.trim() === '10', seen = await aboveDock(p, '#wheel-strikes tbody tr:has(button)', 30);
+      return {ready: '#wheel-strikes', notes: [...(ten ? ['Mobile strike default: 10'] : []), ...(seen >= 3 ? [seen + ' strike rows show above the tab bar'] : [])],
+        warn: ten ? [] : ['Mobile strike default: ' + (active?.trim() ?? 'not shown') + ' (expected 10)'],
+        fail: seen >= 3 ? [] : ['Only ' + seen + ' strike rows show above the tab bar']};
     }],
-    ['Mobile Payoff & Compare', '#finder', async p => { await p.locator('#wheel-tab-payoff').click().catch(() => {}); await p.waitForTimeout(500); return {ready: '#option-lab'}; }],
+    ['Mobile Payoff & Compare', '#finder', async p => { 
+      await p.locator('#wheel-tab-payoff').click().catch(() => {});
+      await p.locator('#wheel-compare svg').first().waitFor({timeout: 8000}).catch(() => {});
+      await p.waitForTimeout(500);
+      const whole = await p.evaluate(() => {
+        const chart = [...document.querySelectorAll('#wheel-compare svg')].map(e => e.getBoundingClientRect()).sort((a, b) => b.height - a.height)[0];
+        return Boolean(chart?.height) && chart.top >= 0 && chart.bottom <= document.querySelector('#stack-tabs').getBoundingClientRect().top;
+      });
+      return {ready: '#option-lab', [whole ? 'notes' : 'fail']: [whole ? 'The whole payoff chart shows above the tab bar' : 'The payoff chart is cut off or below the tab bar']};
+    }],
     ['Mobile Leaderboard', '#leaderboard', async p => {
       await p.locator('#stack-leaderboard tbody tr').first().waitFor({timeout: 8000}).catch(() => {});
       await p.waitForTimeout(600);
@@ -203,7 +215,13 @@ const tour = {
 /** How many matching elements show at least `px` of height between the top of the screen and the fixed tab bar. */
 const aboveDock = (p, sel, px) => p.evaluate(([sel, px]) => {
   const dock = document.querySelector('#stack-tabs').getBoundingClientRect().top;
-  return [...document.querySelectorAll(sel)].filter(e => { const r = e.getBoundingClientRect(); return r.height && Math.min(r.bottom, dock) - Math.max(r.top, 0) >= Math.min(px, r.height); }).length;
+  return [...document.querySelectorAll(sel)].filter(e => {
+    const r = e.getBoundingClientRect();
+    let top = Math.max(r.top, 0), bottom = Math.min(r.bottom, dock);
+    // Rows scrolled out of their own table box do not count.
+    for (let n = e.parentElement; n; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflowY)) { const b = n.getBoundingClientRect(); top = Math.max(top, b.top); bottom = Math.min(bottom, b.bottom); }
+    return r.height && bottom - top >= Math.min(px, r.height);
+  }).length;
 }, [sel, px]);
 
 async function reviewTicket(p, isMobile) {
