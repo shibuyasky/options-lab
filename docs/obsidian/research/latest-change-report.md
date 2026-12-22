@@ -4,79 +4,46 @@ updated: 2026-12-21
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# Hybrid live stock router + Live Est. option repricing · 2026-12-21
+# Live Market QA & Release Checklist · 2026-12-21
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[01-Architecture]] · branch `feat/astra-6-3-revamp`
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · branch `feat/astra-6-3-revamp`
 
-**Status:** Preview only. `options-k5j7gkpo8` (`13631cf`) is on https://optionslab-preview.vercel.app. Production is unchanged.
+**Status:** Preview only. `options-m4ft93thv` (`e83b069`) is on https://optionslab-preview.vercel.app. Production is unchanged (`options-t7vh1ma1s`).
 
-**Live check on Preview, 2026-12-21 3:50 PM ET:**
-- `POST /api/leaderboard/live-quotes?strategy=csp` returned `pricingMode: live_estimated` with stock prices from Yahoo and the chain from Yahoo Delayed.
-- It returned 20 row updates. For example, MU $700 put: stock $791.17, mark $16.00 (bid $15.90 / ask $16.10), day change -1.89%, Wheel Score 100.
-- `isStale: true`: the chain anchor is the Dec 20 snapshot.
+**Why Production stopped:** `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` are not set in Vercel Production, so the owner's Live workspace can't open there. The Production SnapTrade variables have not been replaced since SnapTrade refused the client ID on 2026-12-20. That refusal was not retested.
 
-The previous report (Codex takeover + Early Exit Advisor) is in git history at `36ce322`.
+The previous report (hybrid live stock router) is in git history at `2805423`.
 
 ## 1. What Moved & Where to Find It
 
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Live stock prices | Yahoo or Tradier inside each feature | `src/services/marketDataRouter.ts` | Tries the connected broker, then Alpaca (free IEX or SIP), Finnhub, Tradier and Yahoo. Each is used only when configured. Shared 8 s cache, one upstream call per ticker, 30 s rest after a 429, never throws. |
-| Option mark between chain refreshes | Fixed at snapshot time | `src/services/liveOptionEstimator.ts` | Real-time chain: passed through untouched. Move ≤ 2.5% with delta and gamma: delta-gamma estimate. Otherwise: Black-Scholes at the snapshot's implied volatility. Clamped to intrinsic value and the maximum, rounded to the option tick, bid ≤ mark ≤ ask. |
-| Live ticks endpoint | — | `POST /api/leaderboard/live-quotes` (same query as the page) | Up to 25 visible This Week rows, with ROC, yield, OTM, delta, Wheel Score and day change recomputed. **Read-only:** never writes a snapshot, so Monday entry marks and settlement can't receive an estimate. |
-| Leaderboard This Week | Static snapshot | Same table, ticking | Polls every 15 s while the market is open and the tab is visible (every 5 min when closed). Changed numbers flash green or red in place. Rows keep the snapshot ranking order, so nothing jumps or scrolls. |
-| Price-source badge | "Last refreshed … ET" only | Next to the refresh time | **● Live OPRA / ● Live Broker** (real-time chain), **● Live Est. · Delayed Chain** (the tooltip names the stock-price source and the chain's capture time), or **Market Closed · Last Close**. |
-| Review Ticket (from Leaderboard) | "Snapshot quote · …" | Same line | Says "Live Est. · stock live, option estimated from the snapshot chain", "Live quote" or "Snapshot quote". Paper staging still re-checks the current quote first (**Check quote & stage Paper order**). |
+| Needs Attention alerts | Paper Workspace, after Available cash and Realized P&L | Paper Workspace, before them | Open alerts take a full-width row above the account figures. With no alerts it is still one line. |
+| Paper agent checks | `npm run agent:paper-trade -- --local` | Same command | Adds alert position, market-open polling, last-close fills, the roll drawer on a held Paper call and four ways to close Market Snapshot. `--width=390` runs one screen size. |
+| Radar → chain → Paper check | `npm run audit:site`, `npm run audit:mobile` | Same commands | Also locks the side, quote badge and liquidity rating. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. During market hours, open https://optionslab-preview.vercel.app/#paper and sign in to Vercel if asked.
-2. Click **Leaderboard**. On **This Week · Live Picks**, within about 1 second a cyan **● Live Est. · Delayed Chain** badge appears next to "Last refreshed".
-3. Hover the badge. It says "Live stock price via Yahoo + Delta/Gamma mark estimate anchored to … ET chain".
-4. Watch the Stock Price and Mark columns. Every 15 s, changed numbers flash briefly green or red. Rows stay in place.
-5. Click a ticker. The Review Ticket's info line starts with **Live Est.** **Check quote & stage Paper order** still checks a fresh Paper quote before staging anything.
-6. Open a finished week. No badge, no ticks, settled numbers only.
-7. After 4 PM ET, the badge reads **Market Closed · Last Close** and the numbers stop changing.
+1. Open https://optionslab-preview.vercel.app/#paper. **Needs Attention · 0** is on the left, before Available cash.
+2. Click **Market Scanner**, scan, open a put and click **Confirm paper trade**. Wait a little over 2 minutes. A **Stale quote** alert appears above Available cash.
+3. Click **Compare rolls**, then **Review paper roll**, then **Confirm paper roll**. If asked, click **Review updated quote** first. In **Trade Journal**, the old trade shows `→ P-2` and the new one shows `P-2 ← P-1`.
+4. With an open Paper covered call, open **Strategy Builder**, enter that ticker, choose covered calls and open the payoff tab. The roll section is already open on your call.
+5. Click a watchlist ticker to open Market Snapshot. Close it with **×**, the same ticker, a double-click on its heading, and **Esc**.
+6. **At market open:** sign in, open Live and click **Sync now**. Compare net value, cash and position times with your broker statement.
 
 ## 3. AI Agent Trading Verification
-- PASS `npm run typecheck` and `npm run build`.
-- PASS `npm test`: 503 passed, 0 failed. New tests:
-  - `tests/live-option-estimator.test.ts`:
-    - puts and calls at +1% and -1.5% track Black-Scholes within 2¢;
-    - a -8% CSP shock switches to the Black-Scholes path and stays at or above intrinsic;
-    - real-time pass-through is exact;
-    - bid ≤ mark ≤ ask on valid ticks with no NaN, and bad anchors return null;
-    - the endpoint's repricing never returns `entry_mark`, `exit_mark`, `settlement_source` or `entry_at` and never changes the input rows;
-    - a closed market returns no estimates;
-    - at most 25 rows.
-  - `tests/market-data-router.test.ts`:
-    - Yahoo works with no keys;
-    - Alpaca 429 → Finnhub → Tradier → Yahoo fallback with no throws;
-    - the broker goes first;
-    - concurrent callers share one request.
-- PASS `npm run audit:site` and `npm run audit:mobile`. The Leaderboard step checks that the badge is visible with an allowed label, the row count is unchanged and there is no sideways scroll. The fixture runs the real repricer.
+- PASS `npm run typecheck`, `npm run build`.
+- PASS `npm test`: 503 passed, 0 failed, 5 skipped (they need a PostgreSQL test database).
+- PASS `npm run audit:site`, `npm run audit:mobile`: 0 errors at 1440, 390 and 360.
 - PASS `npm run qa:full`: 0 errors at 1920, 1440, 1280, 1024, 390 and 360, plus 475 account checks.
-  - One earlier run failed once at "1440px trades and watchlist return after signing in again".
-  - That path doesn't touch anything changed here, and the rerun passed.
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360, 0 Critical or High findings.
-- PASS `npm run agent:gemini-brief:local`: 18 steps, 0 FAIL, 0 WARN. It ran locally because Preview sits behind Vercel's login and needs a bypass secret.
-- **Not covered:**
-  - a browser test of an actual green/red flash;
-  - a real Alpaca, Finnhub or Tradier key on Preview (all unset; Yahoo answered);
-  - a real-time (Live OPRA) chain.
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360. At each width:
+  - a put was sold and assigned, then a call was sold and called away;
+  - one put and one call were each rolled as a linked two-leg trade, then bought to close;
+  - cash, collateral, realized P&L and journal links matched to the cent.
+- The alert-position check was also run on the old layout, where it fails as it should.
+- **Not covered:** a signed-in broker account, real option quotes in market hours, and a physical phone. Browser checks use fixture prices. Every fill is simulated.
 
 ## 4. Data Source / Sign-In Requirements
-- **Signed out:** the Leaderboard and its live ticks are public, using the same rate limit as the Leaderboard.
-- **Stock prices:** Yahoo by default. Optional free keys to add in Vercel → Project → Settings → Environment Variables (Preview), then redeploy:
-  - **Finnhub (free, 60 calls a minute):** `FINNHUB_API_KEY`
-  - **Alpaca (free Basic, IEX feed):** `ALPACA_API_KEY` + `ALPACA_API_SECRET` (`ALPACA_STOCK_FEED=sip` only on a paid plan)
-  - Tradier also works through the existing `TRADIER_API_TOKEN` or `OPTION_CHAIN_API_KEY`.
-- **Option prices:**
-  - Estimated from the stored snapshot chain unless that chain is from a real-time feed (Tradier or Alpaca) captured within 2 minutes.
-  - "Live Est." is an estimate, never a quote or a fill.
-  - Paper orders still use a fresh quote check.
-  - Live mode never sends broker orders.
-- **Known limits:**
-  - When the snapshot is over 20 minutes old during market hours, it's only flagged (`isStale`) and not re-anchored automatically.
-  - Live OPRA option quotes aren't fetched yet.
-  - The Options Scanner has no Live Est. badge.
-  - Health reports the leaderboard Monday freeze as missing for 2026-12-21; that's unrelated to this change.
+- **Signed out:** Paper, Strategy Builder practice chains, Market Snapshot and Leaderboard. Paper trades reset on reload.
+- **Signed in:** reported option chains, last-close fills and saved Paper trades. Sign in only on `optionslab-preview.vercel.app`; the older phase2 address opens the app but can't complete sign-in.
+- **Live brokerage:** needs a SnapTrade link and is read-only. The broker sync runs every 10 minutes at all hours. Live quote polling on the Leaderboard follows New York market hours: every 15 seconds when open, every 5 minutes when closed.
+- No simulated fill is a broker order.

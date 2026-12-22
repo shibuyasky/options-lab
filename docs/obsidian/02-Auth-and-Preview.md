@@ -1,6 +1,6 @@
 ---
 title: 02-Auth-and-Preview
-updated: 2026-12-17
+updated: 2026-12-21
 owner: shared
 tags: [options-lab, auth, deploy, snaptrade]
 ---
@@ -30,7 +30,7 @@ Before promoting to main, update Vercel `APP_DATABASE_URL` and `AUTH_DATABASE_UR
 ## Deploy
 1. Push the feature branch.
 2. Deploy to Preview with `vercel --yes`. The global CLI and the project devDependency (`npx vercel`, `npm run dev:vercel`) are both 69.1.0. Vercel refuses CLIs older than 47.2.2.
-3. Point the alias at the ready deployment: `vercel alias set <deployment-url> options-lab-phase2-kevinmontoya459-5762.vercel.app`.
+3. Point the alias at the ready deployment: `vercel alias set <deployment-url> optionslab-preview.vercel.app`. The older `options-lab-phase2-kevinmontoya459-5762.vercel.app` alias still opens the app, but sign-in works only on the fixed one.
 
 This sprint authorizes Preview only. Never merge `main`. Market-hours quote refresh, production origins, callbacks and migration status need independent verification.
 

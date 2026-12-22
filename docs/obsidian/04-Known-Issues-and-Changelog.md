@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-21 · Claude · Live Market QA & release checklist `e83b069`
+- Fixed: Paper alerts rendered below the account summary; they now take their own row above it. Added checks: market-open and close polling, last-close Paper fill (QA-12), held Paper call roll drawer, four snapshot dismissals with real clicks, phone Practice badge, and side, badge and liquidity through Radar → chain → Paper.
+- Evidence: 503 tests, 0 failed, 5 PostgreSQL skips; both audits, `qa:full` 0 errors at six widths + 475 account checks, paper agent at 1440/390/360. The new order check fails on the old layout. Preview `options-m4ft93thv`; Production not deployed.
+- Audit triage, P0/P1: **Fixed** MATH-01–09, 11, 15; SEC-01, 03; PERF-01–05; QA-01–12; BUG-1, 2; both High findings in the 14 December intraday audit. SEC-02 is **mitigated** (members can't reach the owner's alert channels). **Deferred**, all P2: MATH-13 (labelled an estimate), SEC-04 (needs the WAF rule or a shared request cap), SEC-15 (read-only manual workflow), PERF-06–11 and QA-13, 15–18 (no wrong figures or lost trades).
 ## 2026-12-21 · Claude · Hybrid live stock router + Live Est. repricing
 - `bdb5acb`/`13631cf`: `marketDataRouter.ts`, `liveOptionEstimator.ts`, `POST /api/leaderboard/live-quotes` (read-only, ≤ 25 rows). Leaderboard This Week polls every 15 s while open and visible, ticks numbers in place (rows keep snapshot order), badges Live / Live Est. · Delayed Chain / Market Closed, and the Review Ticket names the quote source.
 - 503 tests (estimator, router fallbacks, read-only repricing), both audits, qa:full 0 errors at six widths + 475 account checks (one flaky sign-in-again run, passed on rerun), paper agent, Gemini brief 18/18 local. Preview `options-k5j7gkpo8`: live_estimated via Yahoo, 20 rows.

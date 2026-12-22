@@ -8,15 +8,15 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none · released by Claude 2026-12-21 after `13631cf` (hybrid live stock router + Live Est. repricing).
+**Code owner:** none · released by Claude 2026-12-21 after `e83b069` (Live Market QA & Release Checklist).
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps. Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-hm8fkyec1` (`28da9a2`, includes Codex `8900a96`). Undo target `options-5t12yrm46`. Kevin requested these deployments on 2026-12-20.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-k5j7gkpo8` (`13631cf`), health ok and live-quotes `live_estimated` 2026-12-21.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) and the older phase2 alias point to `options-m4ft93thv` (`e83b069`), health ok 2026-12-21. Sign in only on the fixed alias.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -29,7 +29,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
-- [ ] Plan-rest · Remaining audit items: QA-12 (last-close fill in the browser), QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11, MATH-13 (N(d2) probability) · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
+- [ ] LB-freeze · The week of 2026-12-21 has 0 frozen Monday rows. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
+- [ ] Plan-rest · Remaining audit items: QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11, MATH-13 (N(d2) probability) · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
 - [ ] Test-db · `user-auth` and `multi-tenant-broker` share `AUDIT_AUTH_DATABASE_URL`; run in parallel, user-auth gets 409 on sign-up. Give each its own database or run them serially · `tests/user-auth.test.ts` · **Acceptance:** full gated run 477/477.
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
 - [ ] Fill-quote · Save the bid and ask when a sync first sees a new fill, so execution edge uses the quote near the fill · `wheelLedger.ts`, `tradeStatsDrawer.js`
@@ -45,12 +46,12 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] TV-live · Wire Live journal and Wheel ledger fills as chart markers (Paper only today) · `tradingChart.js` `trades`, `app.js`
 - [ ] Verify authenticated partial account coverage and OPRA availability on Preview. Follow [[02-Auth-and-Preview]] before main.
 - [ ] J-qa · Signed in on Preview: Sync, then open Journal. Expect a provisional "Bought 300 shares (synced holdings)" for same-day GEMI changes, replaced next day by "Bought shares" with the note kept. Check the header note when a crypto sub-account exists · `wheelLedger.ts` `syncWithJournal`, `journal.ts`
-- [ ] Review QA · Verify reported and last-close contracts on Preview with authorized quotes. Compare ticker, expiry, strike, side and source from Radar through Full chain, then confirm in Paper. Check the bottom sheet on a real phone.
+- [ ] Review QA · Automated with fixtures 2026-12-21: ticker, side, strike, expiry, price, quote badge and liquidity stay locked from Radar through Full chain to the Paper fill (`audit:site`, `audit:mobile`). Remaining: one signed-in check with real quotes in market hours, and the bottom sheet on a real phone.
 - [x] Finder · Move Radar and expiration controls above the cards. Keep 45 days by default, offer custom horizons through 365 days, and scope both verdicts to a single week. See [[03-Wheel-Invariants]].
 - [x] M-qa · Automated in `audit:site`/`audit:mobile` (×, active ticker, double-click, Esc) at 1440×900 and 390×844 emulation; a physical phone is still untested · Market Snapshot on a real device: the card opens from a ticker; it closes with ×, a tap on the active ticker, a double-click, and Esc (Esc must not fire while the command palette or a ticker suggestion list is open) · `public/app.js` `hideMarket`
 - [ ] T-qa · Click through the 4 tabs on Preview, signed out and signed in: hash restore on refresh (#paper/#leaderboard/#finder/#chain), Option Chain to #chain, Inspect payoff to #chain, Review paper trade to #paper, keyboard arrows on the tab bar · `public/app.js`, `public/styles.css`
-- [ ] C-live · Signed in, after hours: confirm a Tradier/public chain shows "Market Closed · Last Close" and can fill a Paper Put Ticket. Only fixture-tested so far · `wheelSearch.js` `closingComparison`
-- [ ] R-qa · Roll tools with a real held short call (synced or paper) on one ticker: the accordion opens and the dropdown defaults to that call · `wheelTerminal.js` `defaultRollSource`
+- [ ] C-live · The last-close label and Paper fill are now browser-tested with a fixture (QA-12). Remaining: signed in after hours, one real Tradier or public closing chain · `wheelSearch.js` `closingComparison`
+- [x] R-qa · 2026-12-21: the roll drawer opens by itself on the held call, for a synced call (`audit:site`) and an open Paper call (`agent:paper-trade -- --local`).
 - [x] R5 · ITM short calls compare remaining time value with an upcoming per-share dividend. Missing inputs show a reminder. The roll drawer accepts manual scenarios.
 - [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
 
@@ -58,9 +59,10 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
-- [ ] **Vault Audit:** Verify automatic live refresh during market hours on Preview. Compare USD net value, balance and position times to a signed-in broker account. See [[04-Known-Issues-and-Changelog]].
+- [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-20 · Claude · LB-cc-rate resolved (Kevin): covered calls scored by the position's realized ROC. Backfill rerun (backup of 662 rows kept locally); production `options-hm8fkyec1`.
 - [x] 2026-12-20 · Codex · Rapid clicks `8900a96` · 465 tests, both audits, five widths, 337 account checks and four paper fills passed. Production browser burst had zero errors. [[research/latest-change-report]]
 - [x] 2026-12-20 · Claude · LB-refresh: GitHub secret `DATABASE_URL` set (Kevin approved). Manual run 50686027158 passed: settle and refresh reached Neon, `[leaderboard] week=2026-12-21 frozen_rows=0 status=ok`. Check `/api/health` after Mon 16:30 UTC for `frozenMondayRows` > 0.
