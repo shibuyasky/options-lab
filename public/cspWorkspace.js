@@ -30,7 +30,8 @@ function capacitySource(accounts) {
 }
 const columns = ['ticker','expiration','strike','bid','ask','multiplier','quoteAt','spot','volume','openInterest','delta'];
 const tickerRE = /^[A-Z][A-Z0-9.-]{0,14}$/;
-function parseRows(text) {
+const realDay = text => /^\d{4}-\d{2}-\d{2}$/.test(text) && Number.isFinite(Date.parse(text)) && new Date(text).toISOString().slice(0,10)===text;
+export function parseRows(text) {
   const lines = text.trim().split(/\r?\n/);
   if (lines.length > 2000) throw Error('Import up to 2,000 rows.');
   return lines.map((line,i)=>{
@@ -40,13 +41,14 @@ function parseRows(text) {
     for (const key of ['strike','bid','ask','multiplier','spot','volume','openInterest']) {
       row[key]=row[key] ? Number(row[key]) : null;
       if (row[key] !== null && !(Number.isFinite(row[key]) && row[key]>=0)) throw Error('Invalid '+key+' on row '+(i+1));
+      if ((key==='volume' || key==='openInterest') && row[key] !== null && !Number.isSafeInteger(row[key])) throw Error('Enter a whole number of contracts for '+key+' on row '+(i+1));
     }
     row.delta = row.delta ? Number(row.delta) : null;
     if (row.delta !== null && (!Number.isFinite(row.delta) || row.delta < -1 || row.delta > 0)) throw Error('Enter a signed put delta from -1 to 0 on row '+(i+1));
     if ((cells.length!==columns.length && cells.length!==columns.length-1) || !tickerRE.test(row.ticker) || !(row.strike>0) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(row.expiration) || !Number.isFinite(Date.parse(row.expiration)) ||
-      new Date(row.expiration).toISOString().slice(0,10)!==row.expiration ||
-      !/(Z|[+-]\d\d:\d\d)$/i.test(row.quoteAt) || !Number.isFinite(Date.parse(row.quoteAt))) throw Error('Check row '+(i+1)+' and include a snapshot timezone.');
+      // Date.parse turns February 30 into March 2, so the written day is checked before its offset applies.
+      !realDay(row.expiration) || !realDay(row.quoteAt.slice(0,10)) ||
+      !/[T ].*(Z|[+-]\d\d:\d\d)$/i.test(row.quoteAt) || !Number.isFinite(Date.parse(row.quoteAt))) throw Error('Check row '+(i+1)+' and include a snapshot timezone.');
     return {...row,source:'manual',provider:'Reviewed manual snapshot'};
   });
 }

@@ -9,6 +9,8 @@ import {accountOption,accountSummary,maxContracts,portfolioPlan,position} from '
 // @ts-ignore Browser ES module
 import {liquidity,statusPill,takeaway} from '../public/scannerReview.js';
 // @ts-ignore Browser ES module
+import {parseRows} from '../public/cspWorkspace.js';
+// @ts-ignore Browser ES module
 import {normalizeTicker,parseTickers,readTickers} from '../public/tickerChips.js';
 // @ts-ignore Browser ES module
 import {suggestMatches} from '../public/tickerSuggest.js';
@@ -350,4 +352,24 @@ test('Yahoo research uses the fetched snapshot despite an old strike trade and r
     const late=builderComparison([snapshot],side,now+21*60000,null,{},builder);
     assert.equal(late.match??late.closest,undefined);
   }
+});
+
+const manualRow=(over:Record<string,string>={})=>{
+  const row={ticker:'SPY',expiration:'2026-12-18',strike:'500',bid:'1.25',ask:'1.35',multiplier:'100',quoteAt:'2026-12-14T15:00:00Z',spot:'510.5',volume:'10',openInterest:'200',delta:'-0.2',...over};
+  return Object.values(row).join(',');
+};
+test('manual rows take whole contract counts only',()=>{
+  for(const key of ['volume','openInterest']){
+    for(const [text,value] of [['0',0],['12',12],['',null]] as const)assert.equal(parseRows(manualRow({[key]:text}))[0][key],value,key+' '+text);
+    for(const text of ['-1','1.5','0.2'])
+      assert.throws(()=>parseRows(manualRow()+'\n'+manualRow({[key]:text})),new RegExp(key+' on row 2'),key+' '+text);
+  }
+  assert.deepEqual([parseRows(manualRow())[0].bid,parseRows(manualRow())[0].spot],[1.25,510.5],'prices stay decimal');
+});
+test('manual rows reject dates that do not exist and times without a zone',()=>{
+  for(const quoteAt of ['2026-02-30T15:00:00Z','2026-02-29T15:00:00Z','2026-02-30T23:30:00-05:00','2026-12-14T15:00:00','2026-12-14'])
+    assert.throws(()=>parseRows(manualRow({quoteAt})),/Check row 1/,quoteAt);
+  // The second time is already March 1 in UTC.
+  for(const quoteAt of ['2028-02-29T15:00:00Z','2028-02-29T23:30:00-05:00','2026-12-14T00:30:00+05:30'])
+    assert.equal(parseRows(manualRow({quoteAt}))[0].quoteAt,quoteAt);
 });
