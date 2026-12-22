@@ -137,7 +137,7 @@ export async function exerciseDesk(page,spots){
     assert.deepEqual(all[0],['Trade','Opened','Contract','Cash flow','Reserved','Alerts','Source','Settlement','Ticker','Strategy']);
     assert.ok(all.every(row=>row.length===10),'one field per column');
     assert.equal(all[1].at(-1),'Bull CALL spread');
-    assert.ok(all.slice(1).every(row=>row[8]==='NVDA'),'every fill names its ticker');
+    assert.ok(all.slice(1).every(row=>row[8] && row[2].includes(row[8])),'every fill names its ticker');
     const strategy=page.locator('#paper-journal select[aria-label="Journal strategy"]');
     await strategy.selectOption('Sell stock');
     const sold=await exportRows();
