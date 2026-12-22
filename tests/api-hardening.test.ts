@@ -224,7 +224,10 @@ test('API validates JSON, enforces session tenant boundaries, and correlates san
   await otherTenant.text();
 
   const logged = logs.map(line => JSON.parse(line));
-  assert.equal(new Set(logged.map(entry => entry.requestId)).size, logged.length);
+  // Feed attempts carry no request id, and how many run depends on the network.
+  const requests = logged.filter(entry => entry.event !== 'market_attempt');
+  assert.ok(requests.every(entry => entry.requestId));
+  assert.equal(new Set(requests.map(entry => entry.requestId)).size, requests.length);
   assert.ok(logged.some(entry => entry.requestId === unavailable.headers.get('x-request-id') &&
     entry.route === 'journal/:id' && entry.status === 503 && entry.event === 'api_request_failed'));
   assert.ok(logged.some(entry => entry.route === 'risk/status' && entry.rateLimitStore === 'memory' &&
