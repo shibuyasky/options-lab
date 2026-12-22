@@ -254,13 +254,30 @@ type YahooOption = {contractSymbol?: string; strike?: number; bid?: number; ask?
 type YahooOptions = {optionChain?: {result?: {expirationDates?: number[];
   quote?: {regularMarketPrice?: number; regularMarketTime?: number; regularMarketPreviousClose?: number; earningsTimestampStart?: number; earningsTimestampEnd?: number; bid?: number; ask?: number};
   options?: {expirationDate?: number; calls?: YahooOption[]; puts?: YahooOption[]}[]}[]}};
+type YahooChart = {chart?: {result?: {meta?: {symbol?: string; regularMarketPrice?: number}; timestamp?: number[];
+  indicators?: {quote?: {close?: (number | null)[]}[]}}[]}};
 const YAHOO_TIMEOUT = 6_000;
+const IV_TTL = 10 * 60_000;
+
+/**
+ * 30-day at-the-money IV: the call and put at the strike nearest the stock, averaged so rates and dividends cancel.
+ * shortcut: uses the one expiration nearest 30 days (20 to 45); interpolate two if thin names jump between expirations.
+ */
+export function atmIv(contracts: readonly FeedContract[], spot: number) {
+  const quoted = (kind: OptionKind) => new Map(contracts.filter(c => c.kind === kind && c.iv !== null && (c.bid ?? 0) > 0 && (c.ask ?? 0) >= c.bid!)
+    .map(c => [c.strike, c.iv!]));
+  const calls = quoted('CALL'), puts = quoted('PUT');
+  const [strike] = [...calls.keys()].filter(k => puts.has(k) && Math.abs(k / spot - 1) <= .05)
+    .sort((a, b) => Math.abs(a - spot) - Math.abs(b - spot));
+  return strike === undefined ? null : (calls.get(strike)! + puts.get(strike)!) / 2;
+}
 
 export type TradierSecurity = {symbol?: string; exchange?: string; type?: string; description?: string};
 
 export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof marketDataFeeds>, fetcher: typeof fetch = fetch, now = Date.now) {
   const yahooSend = yahooFetch(fetcher, now);
   let tradierOutcome = 'unused', yahooOutcome = 'unused';
+  const volatility = new MarketCache<{iv30: number; asOf: string | null}>(256, now);
   const key = tradierKey(env);
   const configured = (env.OPTION_CHAIN_PROVIDER?.trim().toLowerCase() || 'tradier') === 'tradier';
   const environment = env.OPTION_CHAIN_ENVIRONMENT?.trim().toLowerCase() || 'production';
@@ -286,8 +303,26 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
       dataSource: 'delayed', provider: 'Cboe'};
   };
 
+  const yahooChart = async (symbol: string, query: string, ttl: number) => {
+    const remote = symbol.replaceAll('.', '-');
+    const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(remote)}`);
+    url.search = query;
+    const data = await get<YahooChart>(url, ttl, {'User-Agent': 'Mozilla/5.0 (compatible; OptionsLab/1.0)'});
+    const result = data?.chart?.result?.[0];
+    return result?.meta?.symbol === remote ? result : null;
+  };
+
+  // Cboe's public feed has answered 403 since December 2026, so Yahoo fills in whatever it leaves empty.
   async function dailyCloses(symbol: string): Promise<DailyClose[]> {
     const result = await cboe<CboeBar[]>('charts/historical', symbol, 60 * 60_000);
+    if (!array(result?.data).length) {
+      const chart = await yahooChart(symbol, 'interval=1d&range=1y', 60 * 60_000);
+      const closes = array(chart?.indicators?.quote)[0]?.close;
+      return array(chart?.timestamp).flatMap((seconds, i) => {
+        const time = iso(seconds * 1000), close = positive(closes?.[i]);
+        return time && close !== null ? [{date: marketDate(seconds * 1000), close}] : [];
+      });
+    }
     return array(result?.data).flatMap(bar => {
       const date = (bar?.datetime ?? bar?.date)?.slice(0, 10);
       const close = positive(bar?.price?.close ?? bar?.close);
@@ -299,7 +334,47 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
   const securities = (data: {securities?: {security?: TradierSecurity | TradierSecurity[]} | null} | null) =>
     data === null ? null : array(data?.securities?.security ?? undefined);
 
+  /** Delayed chain for one expiration (the nearest when none is given). Yahoo sends no greeks and no time per option quote: both stay null. */
+  async function yahooChain(symbol: string, expiration: string | null) {
+    const url = new URL(`https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol.replaceAll('.', '-'))}`);
+    if (expiration) url.searchParams.set('date', String(Date.parse(expiration) / 1000));
+    const data = await get<YahooOptions>(url, CHAIN_TTL, {}, true, false,
+      {send: yahooSend, timeout: YAHOO_TIMEOUT, onOutcome: outcome => { yahooOutcome = outcome; }});
+    const result = data?.optionChain?.result?.[0];
+    const isoDate = (seconds: number | undefined) => iso((seconds ?? NaN) * 1000)?.slice(0, 10) ?? '';
+    const price = positive(result?.quote?.regularMarketPrice);
+    const quote: FeedQuote | null = price === null ? null : {price, bid: positive(result?.quote?.bid), ask: positive(result?.quote?.ask),
+      previousClose: positive(result?.quote?.regularMarketPreviousClose), asOf: iso((result?.quote?.regularMarketTime ?? NaN) * 1000),
+      dataSource: 'delayed', provider: 'Yahoo'};
+    const contracts = array(result?.options).flatMap(group => (['CALL', 'PUT'] as const).flatMap(kind =>
+      array(kind === 'CALL' ? group?.calls : group?.puts).flatMap((option): FeedContract[] => {
+        const strike = positive(option?.strike);
+        if (typeof option?.contractSymbol !== 'string' || strike === null) return [];
+        // Yahoo reports a near-zero IV when a contract has no usable quote.
+        const iv = (positive(option.impliedVolatility) ?? 0) > .01 ? option.impliedVolatility : null;
+        const root = option.contractSymbol.slice(0, -15);
+        return [{symbol: option.contractSymbol, expiration: isoDate(group.expirationDate), kind, strike, quoteAt: null,
+          multiplier: option.contractSize === 'REGULAR' && sameRoot(root, symbol) ? 100 : null,
+          ...prices({bid: option.bid, ask: option.ask, volume: option.volume, open_interest: option.openInterest}, undefined, iv, option.lastPrice)}];
+      })));
+    // Only use a single dated event. Do not pick an arbitrary day from an earnings window.
+    const start=positive(result?.quote?.earningsTimestampStart);
+    const earningsDate=start && start===result?.quote?.earningsTimestampEnd && iso(start*1000) ? marketDate(start*1000) : null;
+    return {answered: Boolean(result), quote, earningsDate, expirations: array(result?.expirationDates).map(isoDate).filter(Boolean), contracts};
+  }
+  const yahooIv30 = (symbol: string) => volatility.get(symbol, IV_TTL, async () => {
+    const days = (date: string) => (Date.parse(date) - now()) / 86_400_000;
+    const nearest = await yahooChain(symbol, null);
+    const [expiration] = nearest.expirations.filter(date => days(date) >= 20 && days(date) <= 45)
+      .sort((a, b) => Math.abs(days(a) - 30) - Math.abs(days(b) - 30));
+    const spot = nearest.quote?.price;
+    if (!expiration || !spot) return null;
+    const iv30 = atmIv((await yahooChain(symbol, expiration)).contracts, spot);
+    return iv30 === null ? null : {iv30, asOf: nearest.quote!.asOf ?? null};
+  });
+
   return {
+    yahooChain,
     tradierConfigured: () => Boolean(key && configured && (sandbox || environment === 'production')),
     /** Company-name and symbol search, ordered by Tradier by average volume. */
     async tradierSearch(query: string) {
@@ -360,45 +435,12 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
     async publicQuote(symbol: string) {
       const {data} = await cboe<CboeQuote>('quotes', symbol, QUOTE_TTL) ?? {};
       const iv = positive(data?.iv30);
-      return {quote: cboeQuote(data), iv30: iv === null ? null : iv / 100};
+      const quote = cboeQuote(data), estimate = iv === null ? await yahooIv30(symbol) : null;
+      return {quote, iv30: iv === null ? estimate?.iv30 ?? null : iv / 100, ivAsOf: iv === null ? estimate?.asOf ?? null : quote?.asOf ?? null};
     },
     /** Last delayed price from Yahoo, only to anchor a fallback simulation to the real level. */
     async yahooSpot(symbol: string) {
-      const remote = symbol.replaceAll('.', '-');
-      const url = new URL(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(remote)}`);
-      url.search = 'interval=1d&range=1d';
-      const result = await get<{chart?: {result?: {meta?: {symbol?: string; regularMarketPrice?: number}}[]}}>(url, QUOTE_TTL,
-        {'User-Agent': 'Mozilla/5.0 (compatible; OptionsLab/1.0)'});
-      const meta = result?.chart?.result?.[0]?.meta;
-      return meta?.symbol === remote ? positive(meta.regularMarketPrice) : null;
-    },
-    /** Delayed chain for one expiration (the nearest when none is given). Yahoo sends no greeks and no time per option quote: both stay null. */
-    async yahooChain(symbol: string, expiration: string | null) {
-      const url = new URL(`https://query2.finance.yahoo.com/v7/finance/options/${encodeURIComponent(symbol.replaceAll('.', '-'))}`);
-      if (expiration) url.searchParams.set('date', String(Date.parse(expiration) / 1000));
-      const data = await get<YahooOptions>(url, CHAIN_TTL, {}, true, false,
-        {send: yahooSend, timeout: YAHOO_TIMEOUT, onOutcome: outcome => { yahooOutcome = outcome; }});
-      const result = data?.optionChain?.result?.[0];
-      const isoDate = (seconds: number | undefined) => iso((seconds ?? NaN) * 1000)?.slice(0, 10) ?? '';
-      const price = positive(result?.quote?.regularMarketPrice);
-      const quote: FeedQuote | null = price === null ? null : {price, bid: positive(result?.quote?.bid), ask: positive(result?.quote?.ask),
-        previousClose: positive(result?.quote?.regularMarketPreviousClose), asOf: iso((result?.quote?.regularMarketTime ?? NaN) * 1000),
-        dataSource: 'delayed', provider: 'Yahoo'};
-      const contracts = array(result?.options).flatMap(group => (['CALL', 'PUT'] as const).flatMap(kind =>
-        array(kind === 'CALL' ? group?.calls : group?.puts).flatMap((option): FeedContract[] => {
-          const strike = positive(option?.strike);
-          if (typeof option?.contractSymbol !== 'string' || strike === null) return [];
-          // Yahoo reports a near-zero IV when a contract has no usable quote.
-          const iv = (positive(option.impliedVolatility) ?? 0) > .01 ? option.impliedVolatility : null;
-          const root = option.contractSymbol.slice(0, -15);
-          return [{symbol: option.contractSymbol, expiration: isoDate(group.expirationDate), kind, strike, quoteAt: null,
-            multiplier: option.contractSize === 'REGULAR' && sameRoot(root, symbol) ? 100 : null,
-            ...prices({bid: option.bid, ask: option.ask, volume: option.volume, open_interest: option.openInterest}, undefined, iv, option.lastPrice)}];
-        })));
-      // Only use a single dated event. Do not pick an arbitrary day from an earnings window.
-      const start=positive(result?.quote?.earningsTimestampStart);
-      const earningsDate=start && start===result?.quote?.earningsTimestampEnd && iso(start*1000) ? marketDate(start*1000) : null;
-      return {answered: Boolean(result), quote, earningsDate, expirations: array(result?.expirationDates).map(isoDate).filter(Boolean), contracts};
+      return positive((await yahooChart(symbol, 'interval=1d&range=1d', QUOTE_TTL))?.meta?.regularMarketPrice);
     },
     /** Why the last option requests failed, in words a user can act on. */
     feedProblems() {
@@ -437,6 +479,10 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
     },
     async intraday(symbol: string) {
       const result = await cboe<CboeBar[]>('charts/intraday', symbol, QUOTE_TTL);
+      if (!array(result?.data).length) {
+        const chart = await yahooChart(symbol, 'interval=5m&range=1d', CHAIN_TTL);
+        return array(array(chart?.indicators?.quote)[0]?.close).flatMap(close => positive(close) ?? []);
+      }
       return array(result?.data).filter(bar => bar && typeof bar.datetime === 'string')
         .sort((a, b) => a.datetime!.localeCompare(b.datetime!))
         .flatMap(bar => positive(bar.price?.close) ?? []);

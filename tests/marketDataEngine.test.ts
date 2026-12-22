@@ -346,3 +346,36 @@ test('IV history batches across cold engines, overwrites today and never records
   const second=(await warm.overview('AAPL')).quotes[0];
   assert.deepEqual([second.ivHistoryDays,second.ivRank],[1,null]);
 });
+
+test('with Cboe refusing, Yahoo supplies IV30, HV30, the sparkline and portfolio volatility', async () => {
+  const expirations = ['2026-10-23', '2026-11-20', '2027-01-15'], asked: string[] = [];
+  const option = (kind: string, strike: number, iv: number, bid = 3) =>
+    ({contractSymbol: 'BRKB261120' + kind + String(strike * 1000).padStart(8, '0'), strike, bid, ask: 3.2, impliedVolatility: iv, contractSize: 'REGULAR'});
+  const engine = createMarketDataEngine({env: {}, now: () => open, fetcher: async input => {
+    const url = new URL(String(input));
+    if (url.hostname === 'fc.yahoo.com') return new Response('', {status: 404, headers: {'Set-Cookie': 'A3=test; Path=/'}});
+    if (url.pathname === '/v1/test/getcrumb') return new Response('test-crumb');
+    if (url.pathname === '/v7/finance/options/BRK-B') {
+      const date = url.searchParams.get('date'), day = date ? new Date(Number(date) * 1000).toISOString().slice(0, 10) : expirations[0];
+      asked.push(day);
+      return json({optionChain: {result: [{expirationDates: expirations.map(value => Date.parse(value) / 1000),
+        quote: {regularMarketPrice: 500, regularMarketTime: open / 1000},
+        // The strike at the money has no call bid, so the next one out is used.
+        options: [{expirationDate: Date.parse(day) / 1000, calls: [option('C', 500, .9, 0), option('C', 505, .22)], puts: [option('P', 500, .9), option('P', 505, .18)]}]}]}});
+    }
+    if (url.pathname === '/v8/finance/chart/BRK-B') return json({chart: {result: [{meta: {symbol: 'BRK-B', regularMarketPrice: 500},
+      timestamp: Array.from({length: 30}, (_, i) => (open - (29 - i) * 86_400_000) / 1000),
+      indicators: {quote: [{close: Array.from({length: 30}, (_, i) => i === 3 ? null : i % 2 ? 505 : 500)}]}}]}});
+    if (url.hostname === 'api.nasdaq.com' && url.pathname.endsWith('/info')) return json({data: {primaryData: {lastSalePrice: '$500.00', lastTradeTimestamp: 'Oct 19, 2026 11:00 AM ET'}}});
+    return new Response(null, {status: 403});
+  }});
+  const {quotes: [row]} = await engine.overview('BRK.B');
+  assert.equal(row.iv30, 20);
+  assert.ok(row.hv30! > 15 && row.hv30! < 17, 'daily moves of about 1% are about 16% a year');
+  assert.deepEqual(asked, ['2026-10-23', '2026-11-20'], 'the expiration nearest 30 days');
+  const {quotes, closes, volatilities} = await engine.portfolioMarketData(['BRK.B']);
+  assert.equal(quotes.get('BRK.B'), 505);
+  assert.equal(volatilities.get('BRK.B'), .2);
+  assert.deepEqual([closes.get('BRK.B')!.length, closes.get('BRK.B')!.at(-1)!.date], [29, '2026-10-19'], 'a day without a close is skipped');
+  assert.equal(asked.length, 2, 'IV is read once every ten minutes');
+});

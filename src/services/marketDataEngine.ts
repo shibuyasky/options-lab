@@ -245,12 +245,12 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
         [null, null, null, [], [], null, null] as const :
         await Promise.all([feeds.tradierQuote(symbol, time), feeds.publicQuote(symbol), feeds.nasdaq(symbol, etf, time),
           feeds.intraday(symbol), feeds.daily(symbol), feeds.ivRange(symbol), fromBrokerage]);
-      const asOf = cboe?.quote?.asOf;
+      const asOf = cboe?.ivAsOf;
       const iv = asOf && marketDate(Date.parse(asOf)) === date ? cboe?.iv30 ?? null : null;
       return {symbol,etf,tradier,cboe,nasdaq,intraday,daily,range,broker,iv};
     }));
-    const local = inputs.map(({symbol,iv,cboe}) => observeIv(symbol,date,iv,cboe?.quote?.asOf));
-    const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs.map(({symbol,iv,cboe})=>({symbol,iv,asOf:cboe?.quote?.asOf ?? null}))) : null;
+    const local = inputs.map(({symbol,iv,cboe}) => observeIv(symbol,date,iv,cboe?.ivAsOf));
+    const histories = inputs.some(input=>input.cboe?.iv30 != null) ? await ivHistory(env,date,inputs.map(({symbol,iv,cboe})=>({symbol,iv,asOf:cboe?.ivAsOf ?? null}))) : null;
     const primaryOf = ({symbol,tradier,cboe,nasdaq,broker}: typeof inputs[number]) => tradier ?? broker?.find(item => item.symbol === symbol) ??
       (nasdaq?.quote?.dataSource === 'live' ? nasdaq.quote : cboe?.quote ?? nasdaq?.quote);
     // Unlisted in the seed profiles and no feed answered: anchor the simulation to Yahoo's delayed price, or report nothing.
@@ -381,7 +381,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
       const quote = tape.quote && (!tape.quote.asOf || tape.quote.asOf.slice(0, 10) >= cutoff) ? tape.quote : null;
       const spot = quote?.price ?? (latest && latest.date >= cutoff ? latest.close : null);
       if (spot !== null) quotes.set(ticker, spot);
-      if (quote && tape.iv30 !== null) volatilities.set(ticker, tape.iv30);
+      if (tape.iv30 !== null && (quote || tape.ivAsOf && tape.ivAsOf.slice(0, 10) >= cutoff)) volatilities.set(ticker, tape.iv30);
       if (history.length) closes.set(ticker, history);
       if (sector) sectors.set(ticker, sector);
     }));
