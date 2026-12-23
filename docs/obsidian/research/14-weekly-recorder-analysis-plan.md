@@ -107,14 +107,45 @@ Report **both**:
    - The commit changes with every release, not only with the formula. To find a formula change, compare the commits of two weeks: `git diff <old> <new> -- public/lib/wheelScoreV2.js src/services/leaderboardEngine.ts src/services/wheelScore.ts`, and follow anything those files import.
    - A `local` row cannot be traced to a commit.
    - `quote_source` was not changed.
-2. **2026-12-23, before any sample was recorded.** This settles the three open points above. Claude chose these answers when the owner said to complete the steps; the owner has not yet reviewed them one by one. They may still be changed until the first Week 1 sample is stored, and not after. No threshold, boundary or look number changed.
-   - **Week 1 is the week of 28 December 2026**, the first the recorder can cover from its Monday. A sample from the week of 21 December is a test of the recorder: check that it was stored and settled, but never use its results.
-   - **When a result is booked.** All of a put's profit or loss belongs to the week it was sold. So `r_m,t` in section 2 is the return of the cohort that enters in week `t`. It is already a return above T-bills, because the collateral earns the same T-bill rate for every method.
-   - **Sharpe ratio.** The four cohorts together return `y_m,t`, the mean of `r_m` over weeks `t-3` to `t`. `SR(m) = sqrt(13) * mean(y_m) / sd(y_m)`, since a year holds 13 separate four-week periods. This is the method of [[research/13-v2-single-stock-real-quotes-plan]]. It counts the fact that neighbouring weeks hold puts at the same time.
-   - **Bootstrap.** The 8-week blocks are drawn from the `y` series, with the same weeks for v2 and the baselines. `SE_k` is the standard deviation of the 5,000 values of `Delta_SR`.
-   - **Puts that outlast 28 days** are held to expiration. The next cohort still enters on time with its own 25%, so for those days slightly more than 100% of capital is in use. Report how often this happens for each method. A secondary cut leaves out puts with more than 28 days to expiry. It never decides.
-   - **Missed weeks count.** Weeks are calendar weeks from Week 1, and a missed one has `r_m,t = 0` for every method. Look dates therefore never move. Report the number of missed weeks at every look, and a secondary result without them.
+2. **2026-12-23, final wording before Week 1, set by the owner after an outside review.** It settles the three open points and corrects the test. The first wording, with a four-week rolling mean and 8-week blocks, is in commit `9262b3f`. Sections 1 to 10 keep their text; where they differ, this amendment counts. The look dates, the error budget (`<= 5%` for both baselines together, spent the O'Brien-Fleming way) and the three-way decision are unchanged. **It is locked once the first Week 1 sample is stored.** No result had been read when it was written.
+
+   **Timing**
+   - **Week 1 is the week of 28 December 2026.** The sample from the week of 21 December only tests the recorder. Its results are never used.
+   - **When a result is booked.** All of a put's profit or loss belongs to the week it was sold, so `r_m,t` in section 2 is the return of the cohort that enters in week `t`. It is already a return above T-bills, because the collateral earns the same T-bill rate for every method.
+   - **Missed weeks count.** Weeks are calendar weeks from Week 1, and a missed one has `r_m,t = 0` for every method. Look dates never move. Report the number of missed weeks at every look, and a secondary result without them.
    - **When a look may happen.** Only after every put sold up to that week has settled, or has been given up 30 days after expiration.
+
+   **Sharpe ratio (clarifies section 1).** Taken from the raw weekly series, with no rolling mean:
+   - `SR(m) = sqrt(52) * mean(r_m) / sqrt(LRV_m)`
+   - `LRV_m = g_0 + 2 * sum over l = 1..8 of (1 - l/9) * g_l`, where `g_l` is the lag-`l` autocovariance of `r_m,t` with divisor `W`. This is the Newey-West long-run variance: Bartlett weights, `L = 8` weeks, enough for puts of up to 45 days.
+   - Report the weighted mean days to expiry of each method at every look.
+
+   **Standard error (replaces the 8-week blocks of section 3).** Moving-block bootstrap with **12-week blocks**, `B = 5,000`, drawn from the raw weekly series with the same weeks for all three methods. Each draw recomputes both Sharpe ratios as above. `SE_k` is the standard deviation of the 5,000 values of `Delta_SR`.
+
+   **Cutoffs (replace the normal ones where sections 5 and 8 apply them).** `z_k = Delta_SR / SE_k` is compared with a t-distribution, `df = floor(W / 12) - 1`, at the same tail probability that `c_k` has under the normal. The t-distribution was chosen over a studentized bootstrap because 5,000 draws cannot resolve a probability as small as 0.0001.
+
+| Look | Normal `c_k` | Two-sided probability | df | **Cutoff used** | Min Delta_SR | P(0.00) | P(+0.30) | P(+0.50) | P(+0.80) |
+|---|---|---|---|---|---|---|---|---|---|
+| 26 | 5.49 | 0.00000004 | 1 | about 16 million | none possible | 0.0% | 0.0% | 0.0% | 0.0% |
+| 52 | 3.88 | 0.0001 | 3 | **27.6** | 11.0 | 0.0% | 0.0% | 0.0% | 0.1% |
+| 104 | 2.75 | 0.006 | 7 | **3.892** | 1.10 | 0.3% | 2.6% | 7.9% | 26.2% |
+| 156 | 2.28 | 0.023 | 12 | **2.615** | 0.60 | 1.1% | 13.2% | 36.5% | 78.9% |
+
+   - The chances use section 4's assumed standard errors, are for one baseline, and replace section 4's. **In practice only Weeks 104 and 156 can give a verdict**, and `+2.28` in section 8 becomes `+2.615`.
+   - **Checked on made-up data only:** 4,000 simulated studies of overlapping, fat-tailed put returns with no true difference. Per baseline the budget is 2.5%. Normal cutoffs gave a false verdict in 3.1%, these cutoffs in 1.15%.
+
+   **Puts that outlast 28 days (clarifies section 3)**
+   - **Primary:** held to expiration, and the next cohort still enters on time with its own 25%. For those days more than 100% of capital is in use. Report the share of such puts for each method. In the test sample it was 13 of 25, so this is common.
+   - **Secondary, pro-rated collateral:** multiply each `r_i,t` by `28 / max(28, dte)`. No row is dropped and every weight stays.
+   - **Secondary, five cohorts:** entry every 35 days with 20% each. Report capital in use, overlap and return on equity. **Its Sharpe ratio is the same as the primary one by construction:** results are booked by entry week, so 20% instead of 25% scales mean and deviation alike. It is not a second confirmation.
+   - Neither secondary cut ever decides.
+
+   **What the sample can and cannot show**
+   - **The strata favour v2 slightly (clarifies section 2).** They are built from v2 only. The v2 top 20% is therefore exactly its fifth quintile, with a mean rank of about 90.0%. Old score and yield take about the top 5 of 25 sampled rows, a mean rank of about 88.5% if they are unrelated to v2. Part of a small v2 lead could come from this. State it next to every result.
+   - **The quotes are delayed (clarifies section 7).** The job has only had `Yahoo Delayed` quotes. That feed reports no delta, so delta is modelled from its implied volatility. `real_bid` is then a delayed bid, not a price known to be available. The doubled-spread table is the main check of realism.
+   - **If `source` changes during the study**, for example to `Tradier`, report the results for each source separately next to the primary one.
+
+   **Dates**
 
 | Look | Last entry week starts | Every row final by |
 |---|---|---|
@@ -122,3 +153,9 @@ Report **both**:
 | 52 | 20 December 2027 | 8 March 2028 |
 | 104 | 18 December 2028 | 7 March 2029 |
 | 156 | 17 December 2029 | 6 March 2030 |
+
+3. **2026-12-23, recorder changes before Week 1.** They correct statements above and change no rule.
+   - A run without a Git commit now stores nothing. The `local` label of amendment 1 is no longer written, and no stored row has it.
+   - Rows with the same v2 score are now split between the quintiles at random. Before, the order of the scan decided.
+   - A sample needs at least 95% of the tickers (59 of 62), not 80%. The job is scheduled five times every weekday, so there is no lower bar late in the week. Every logged scan that saved a ranking so far covered all 62.
+   - Two runs at the same time can no longer mix their rows in one week.

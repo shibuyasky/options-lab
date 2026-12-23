@@ -123,6 +123,10 @@ export function mayReplace(batch:Pick<Snapshot,'week_start'|'status'|'universe_c
   return !(batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count*(fast ? 1 : .8));
 }
 
+/** Whether a scan is complete enough to be the week's random sample. No lower bar late in the week: the job runs five times every
+ * weekday, and a missed week is a planned case, while a sample without the tickers that failed would be biased. */
+export const recordsSample=(tickers:number, fast:boolean)=>!fast && tickers>=Object.keys(universe).length*.95;
+
 let refreshing:Promise<ReturnType<typeof snapshots>>|undefined;
 export async function refreshLeaderboard(fast=false) {
   const scored:Entry[]=[];
@@ -133,8 +137,7 @@ export async function refreshLeaderboard(fast=false) {
       if(!mayReplace(batch,current,fast,activeWeek())) return [];
       // Only a full worker run may set the entry marks the week is scored on.
       await saveSnapshots(batch,undefined,undefined,!fast);
-      // A scan that missed a fifth of the tickers would not be a random draw; a later run of the week records it.
-      if(!fast && batch[0].universe_count>=Object.keys(universe).length*.8)
+      if(recordsSample(batch[0].universe_count,fast))
         await saveScoreSample(scored,batch[0].week_start,Date.parse(batch[0].refreshed_at))
           .then(rows=>console.log('[score sample] '+(rows===null ? 'skipped, migration 020 has not run' : rows+' rows recorded')))
           .catch(e=>console.log('::warning::[score sample] not recorded',(e as {code?:string}).code ?? ''));

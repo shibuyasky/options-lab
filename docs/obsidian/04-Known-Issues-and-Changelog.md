@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-23 · Claude · Score recorder and its plan hardened before Week 1
+- Fixed: a run without a commit no longer records, equal scores are split between the fifths at random, a sample needs 95% of the tickers, and two runs cannot mix one week. The plan's test now uses a long-run variance, 12-week blocks and t cutoffs ([[research/14-weekly-recorder-analysis-plan]], amendments 2 and 3).
+- Evidence: 696 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; typecheck and build pass. Without its fix, each of the tests for the commit, the ties and the lock fails. The browser audits were not run: nothing in `public/` changed.
+- Open: committed locally only. It must be pushed before Monday 28 December. See Recorder-harden in [[05-Handoff-Queue]].
 ## 2026-12-23 · Claude · Score samples record the code version
 - Added: `score_version` on every weekly score sample, the commit the job ran (`021_score_sample_version.sql`, `scoreSamples.ts`), and the locked analysis plan [[research/14-weekly-recorder-analysis-plan]].
 - Evidence: 693 tests on local PostgreSQL, 0 fail, 0 skipped; typecheck and build pass. 021 was rehearsed on an empty table, on one with rows (refused, nothing lost) and twice in a row. Both browser audits 0 errors.

@@ -151,12 +151,13 @@ function editFile(file:string, change:(all:Snapshot[])=>void) {
   pending=write.catch(()=>{});
   return write;
 }
-async function transaction(run:(db:pg.PoolClient)=>Promise<void>) {
+export async function transaction<T>(run:(db:pg.PoolClient)=>Promise<T>):Promise<T> {
   const db=await (await database()).connect();
   try {
     await db.query('BEGIN');
-    await run(db);
+    const result=await run(db);
     await db.query('COMMIT');
+    return result;
   } catch(e){await db.query('ROLLBACK');throw e;}
   finally {db.release();}
 }

@@ -3,7 +3,7 @@
 import {DAY_MS} from '../market-date.ts';
 import {closeTime,strategies} from './leaderboardEngine.ts';
 import type {Entry,Row} from './leaderboardEngine.ts';
-import {database,quotesLive} from './leaderboardStore.ts';
+import {database,quotesLive,transaction} from './leaderboardStore.ts';
 import {settleRow,weekBars} from './leaderboardSettlement.ts';
 import {return30dPct,wheelScore} from './wheelScore.ts';
 
@@ -11,7 +11,10 @@ const STRATA = 5, PER_STRATUM = 5;
 /** 25 puts and 25 calls, five from each fifth of the v2 scores. `weight` is how many scored contracts one row stands for. */
 export function drawSample(entries:Entry[], random:()=>number=Math.random) {
   return strategies.flatMap(strategy=>{
-    const all=entries.filter(e=>e.strategy===strategy).sort((a,b)=>a.wheel_score-b.wheel_score);
+    const all=entries.filter(e=>e.strategy===strategy);
+    // Shuffled first, because the sort keeps the order of equal scores: many rows tie at the cap of 44, and scan order must not pick their fifth.
+    for(let i=all.length-1;i>0;i--) { const j=Math.floor(random()*(i+1)); [all[i],all[j]]=[all[j],all[i]]; }
+    all.sort((a,b)=>a.wheel_score-b.wheel_score);
     return Array.from({length:STRATA},(_,i)=>all.slice(Math.floor(i*all.length/STRATA),Math.floor((i+1)*all.length/STRATA))).flatMap((pool,i)=>{
       const size=pool.length, picked=Array.from({length:Math.min(PER_STRATUM,size)},()=>pool.splice(Math.floor(random()*pool.length),1)[0]);
       return picked.map(row=>({row,stratum:i+1,weight:size/picked.length}));
@@ -24,20 +27,25 @@ const columns=['draw','strategy','stratum','weight','ticker','strike','expiratio
 /** Migration 020 has not run on this database. Nothing is recorded then, and nothing else may fail over it. */
 const missingTable=(e:unknown)=>{ if((e as {code?:string}).code==='42P01') return null; throw e; };
 
-/** The first full scan of a week inside a session records its sample. Returns the rows written, or null before migration 020. */
+/** The first full scan of a week inside a session records its sample. Returns the rows written, or null before migration 020.
+ * Only GitHub Actions sets the commit. A run by hand cannot be traced to one, and would take the week from the scheduled job. */
 export async function saveScoreSample(entries:Entry[], week:string, at:number, random?:()=>number):Promise<number|null> {
-  if(!process.env.DATABASE_URL || !quotesLive(at) || entries.some(e=>e.source==='Sample Snapshot')) return 0;
+  const sha=process.env.GITHUB_SHA?.trim();
+  if(!sha || !process.env.DATABASE_URL || !quotesLive(at) || entries.some(e=>e.source==='Sample Snapshot')) return 0;
   const rows=drawSample(entries,random).map(({row,stratum,weight},draw)=>{
     const collateral=row.strategy==='csp' ? row.strike : row.stock_price;
-    // GitHub Actions sets the commit. A run by hand has none and may hold uncommitted changes.
-    return {...row,draw,stratum,weight,score_version:process.env.GITHUB_SHA || 'local',entry_at:row.retrieved_at ?? new Date(at).toISOString(),
+    return {...row,draw,stratum,weight,score_version:sha,entry_at:row.retrieved_at ?? new Date(at).toISOString(),
       annualized_yield_pct:row.bid/collateral*100*365/row.dte,
       old_score:wheelScore({absDelta:Math.abs(row.delta),return30dPct:return30dPct(row.bid,collateral,row.dte),spreadPct:row.spread_pct,
         openInterest:row.open_interest,volume:row.volume}).score};
   });
-  return (await database()).query(`INSERT INTO score_samples (week_start,${columns}) SELECT $1,${columns}
-    FROM jsonb_populate_recordset(NULL::score_samples,$2::jsonb) WHERE NOT EXISTS (SELECT 1 FROM score_samples WHERE week_start=$1)
-    ON CONFLICT DO NOTHING`,[week,JSON.stringify(rows)]).then(r=>r.rowCount,missingTable);
+  return transaction(async db=>{
+    // Its own statement, so the insert after it sees what a run that held the lock has stored. 352001 is the migrations' lock.
+    await db.query('SELECT pg_advisory_xact_lock(352002,hashtext($1))',[week]);
+    return (await db.query(`INSERT INTO score_samples (week_start,${columns}) SELECT $1,${columns}
+      FROM jsonb_populate_recordset(NULL::score_samples,$2::jsonb) WHERE NOT EXISTS (SELECT 1 FROM score_samples WHERE week_start=$1)
+      ON CONFLICT DO NOTHING`,[week,JSON.stringify(rows)])).rowCount;
+  }).catch(missingTable);
 }
 
 type Open=Row & {week_start:string; draw:number; bid:number};
