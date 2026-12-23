@@ -8,6 +8,16 @@ import {settleRow,weekBars} from './leaderboardSettlement.ts';
 import {return30dPct,wheelScore} from './wheelScore.ts';
 
 const STRATA = 5, PER_STRATUM = 5;
+/** What the study draws from: each ticker's two expirations nearest 24 days, the earlier one on a tie. The site may scan more of them.
+ * Fixed for the study (research note 14, amendment 4): a wider pool would mix short-dated contracts into later weeks. */
+export function studyPool(entries:Entry[]) {
+  const dates=new Map<string,Map<string,number>>();
+  for(const e of entries) dates.set(e.ticker,(dates.get(e.ticker) ?? new Map()).set(e.expiration_date,e.dte));
+  const kept=new Map([...dates].map(([ticker,days])=>[ticker,
+    [...days].sort((a,b)=>Math.abs(a[1]-24)-Math.abs(b[1]-24) || a[1]-b[1]).slice(0,2).map(([date])=>date)]));
+  return entries.filter(e=>kept.get(e.ticker)!.includes(e.expiration_date));
+}
+
 /** 25 puts and 25 calls, five from each fifth of the v2 scores. `weight` is how many scored contracts one row stands for. */
 export function drawSample(entries:Entry[], random:()=>number=Math.random) {
   return strategies.flatMap(strategy=>{
@@ -32,7 +42,7 @@ const missingTable=(e:unknown)=>{ if((e as {code?:string}).code==='42P01') retur
 export async function saveScoreSample(entries:Entry[], week:string, at:number, random?:()=>number):Promise<number|null> {
   const sha=process.env.GITHUB_SHA?.trim();
   if(!sha || !process.env.DATABASE_URL || !quotesLive(at) || entries.some(e=>e.source==='Sample Snapshot')) return 0;
-  const rows=drawSample(entries,random).map(({row,stratum,weight},draw)=>{
+  const rows=drawSample(studyPool(entries),random).map(({row,stratum,weight},draw)=>{
     const collateral=row.strategy==='csp' ? row.strike : row.stock_price;
     return {...row,draw,stratum,weight,score_version:sha,entry_at:row.retrieved_at ?? new Date(at).toISOString(),
       annualized_yield_pct:row.bid/collateral*100*365/row.dte,

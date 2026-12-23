@@ -5,7 +5,7 @@ import type {Entry} from '../src/services/leaderboardEngine.ts';
 import {evaluateContract} from '../src/services/leaderboardEngine.ts';
 import {recordsSample} from '../src/services/leaderboardRefresh.ts';
 import {universe} from '../src/config/leaderboardUniverse.ts';
-import {drawSample,saveScoreSample} from '../src/services/scoreSamples.ts';
+import {drawSample,saveScoreSample,studyPool} from '../src/services/scoreSamples.ts';
 
 const at=Date.parse('2026-12-21T16:17:00Z'), week='2026-12-21';
 /** 400 scored contracts: 300 puts and 100 calls, of every quality. */
@@ -55,6 +55,15 @@ test('equal scores are split between the fifths at random, not in scan order',()
   // Untied scores still decide the fifth.
   const mixed=drawSample([...tied,...tied.map(e=>({...e,wheel_score:80}))],seeded(3));
   assert.ok(mixed.every(s=>s.stratum===3 || (s.row.wheel_score===80)===(s.stratum>3)));
+});
+
+test('the study keeps each ticker\'s two expirations nearest 24 days, however many the site scans',()=>{
+  const row=(ticker:string,dte:number)=>({...scored[0],ticker,dte,expiration_date:new Date(Date.parse('2026-12-28')+dte*864e5).toISOString().slice(0,10)});
+  const kept=(...rows:Entry[])=>studyPool(rows).map(e=>e.ticker+e.dte);
+  assert.deepEqual(kept(...[2,9,18,23,30,44].map(d=>row('AAPL',d)),row('AAPL',23),row('KO',4),row('KO',32),row('KO',39),row('F',11)),
+    ['AAPL18','AAPL23','AAPL23','KO32','KO39','F11'],'a tie keeps the earlier date, and a ticker with one date keeps it');
+  assert.equal(studyPool(scored).length,scored.length,'a scan of two dates loses nothing');
+  assert.deepEqual(studyPool([]),[]);
 });
 
 test('a run without a commit records nothing and never opens the database',async()=>{
