@@ -24,7 +24,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
-- [ ] Mig-020 · **User decision:** run `020_score_samples.sql` on Neon (`npm run db:migrate`; it only adds an empty table). Without it no Wheel Score evidence is collected. The weekly job runs the default branch, so 6.4 must be there too · **Acceptance:** 50 rows after the week's first in-session run.
+- [x] Mig-020 · 2026-12-22: `020_score_samples.sql` ran on Neon with the owner's approval. The table is empty and the site's roles cannot read it.
+- [ ] Samples-start · **User decision:** put 6.4 on the default branch (`feat/astra-6-3-revamp`), which the weekly GitHub job runs. Until then no score samples are collected and Weekly Picks keep 6.3 scores · **Acceptance:** 50 rows in `score_samples` after the week's first in-session run.
 - [ ] Job-role · **User decision:** code and `019_ul_job_role.sql` are ready and tested locally. On Neon: create `options_lab_job` in SQL, set `JOB_DATABASE_URL` in Vercel, deploy, then `npm run db:migrate -- --job-role`. In another order the daily ranking stops publishing · [[01-Architecture]] · **Acceptance:** the site's role cannot call `ul_publish_run`, and a board still appears.
 - [x] Ranked-pause · 2026-12-22: an uneven or reverse split settles the ticker in cash; no account is paused for good · `rankedPaper.ts`, `userLeaderboard.ts`
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.

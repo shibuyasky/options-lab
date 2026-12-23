@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `options-dea68a7th` (`7561531`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-99mbl7gnh` (`e5a6f98`), or 6.3 `dcb5474`. **Migrations 014, 015, 017 and 018 are on Neon; 016, 019 and 020 are not.** 019 and 020 need the owner's approval; the site works without them. 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
+**Status:** Preview only: `options-dea68a7th` (`7561531`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-99mbl7gnh` (`e5a6f98`), or 6.3 `dcb5474`. **Migrations 014, 015, 017, 018 and 020 are on Neon; 016 and 019 are not.** 019 needs the owner's approval; the site works without it. 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |

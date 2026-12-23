@@ -79,6 +79,6 @@ On 160 ordinary contracts the touch fix moved the score by at most one point, on
 - Roll optimizer: 40,000 random chains matched a separate enumeration after the 25% fix. Portfolio stress: 80,000 scenarios matched.
 
 ## What would settle it
-**Built 2026-12-22** (`scoreSamples.ts`, `020_score_samples.sql`). It starts once 020 is on Neon and 6.4 is on the default branch, which the weekly GitHub job runs. Weight each row by `weight`, and count rows that never settled (no close, or a split).
+**Built 2026-12-22** (`scoreSamples.ts`, `020_score_samples.sql`). 020 is on Neon. It starts once 6.4 is on the default branch, which the weekly GitHub job runs. Weight each row by `weight`, and count rows that never settled (no close, or a split).
 
 Store a random sample of **all** scored contracts each week with real bid, ask, IV, volume and open interest, not only the top 150, and settle all of them. At study A's noise, seeing a Sharpe gap of 0.3 needs about 130 weeks. Bought historical option quotes would be faster.
