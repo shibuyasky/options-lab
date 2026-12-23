@@ -8,7 +8,7 @@ import {activeWeek,daysUntil,evaluateContract,validDte} from './leaderboardEngin
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
 import type {Snapshot} from './leaderboardStore.ts';
-import {saveScoreSample} from './scoreSamples.ts';
+import {saveScoreSample,studyDates,studyPool} from './scoreSamples.ts';
 import {marketState} from './marketCalendar.ts';
 
 export function sampleSnapshots(now=Date.now()){
@@ -39,8 +39,8 @@ async function retry<T>(work:()=>Promise<T|null>,signal:AbortSignal) {
   return null;
 }
 
-/** `entries` receives every contract it scores, not only the ranked ones. */
-export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe),entries=[] as Entry[]}={}) {
+/** `entries` receives every contract it scores, not only the ranked ones. `study` receives the study dates of each ticker whose chains for them loaded. */
+export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe),entries=[] as Entry[],study=new Map<string,string[]>(),retryMs=6000}={}) {
   const time=Date.now(), signal=AbortSignal.timeout(fast?5500:15*60_000);
   const send:typeof fetch=(url,init)=>fetcher(url,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
   const request=marketDataFeeds(send,Date.now,fast?1700:5000);
@@ -74,21 +74,31 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
   const [sp,nd,vx]=await Promise.all(['^GSPC','^IXIC','^VIX'].map(s=>retry(()=>index(s),signal)));
   const pulse={sp500:sp?.price??null,sp500Pct:sp?.pct??null,nasdaq:nd?.price??null,nasdaqPct:nd?.pct??null,
     vix:vx?.price??null,vixPct:vx?.pct??null};
-  let partial=false;
-  async function allDates(all:string[], load:(date:string)=>Promise<FeedContract[]>) {
+  let partial=false, listed=0, missing=0;
+  const dte=(date:string)=>daysUntil(date,time);
+  async function allDates(ticker:string, all:string[], load:(date:string)=>Promise<FeedContract[]>) {
     const dates=[...new Set(all)].filter(date=>validDte(daysUntil(date,time))).sort();
-    const contracts:FeedContract[]=[];
+    const contracts:FeedContract[]=[], empty=new Set<string>();
+    study.delete(ticker);
     // Five symbols at once, four dates per symbol, below the shared host concurrency ceiling.
     for(let i=0;i<dates.length;i+=4) {
       if(signal.aborted) { partial=true; break; }
       const chains=await Promise.all(dates.slice(i,i+4).map(async date=>{
-        const chain=await load(date).catch(()=>[]);
-        const matching=chain.filter(c=>c.expiration===date);
-        if(!matching.length) partial=true;
+        const read=async()=>(await load(date).catch(()=>[])).filter(c=>c.expiration===date);
+        let matching=await read();
+        // The feed remembers a failure for five seconds.
+        if(!matching.length && !fast && !signal.aborted) {
+          await delay(retryMs,undefined,{signal}).catch(()=>{});
+          matching=await read();
+        }
+        listed++;
+        if(!matching.length) { partial=true; missing++; empty.add(date); }
         return matching;
       }));
       contracts.push(...chains.flat());
     }
+    const wanted=studyDates(dates,dte);
+    if(!signal.aborted && !wanted.some(date=>empty.has(date))) study.set(ticker,wanted);
     return contracts;
   }
 
@@ -108,7 +118,7 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
       const picks=await retry(async()=>{
         const quote=await feeds.tradierQuote(ticker,time);
         if(!quote) return null;
-        const contracts=await allDates(await feeds.tradierDates(ticker),d=>feeds.tradierChain(ticker,d));
+        const contracts=await allDates(ticker,await feeds.tradierDates(ticker),d=>feeds.tradierChain(ticker,d));
         return rows('Tradier',quote,contracts);
       },signal);
       if(picks) return picks;
@@ -116,6 +126,7 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     if(env.ALPACA_MARKET_DATA_KEY && env.ALPACA_MARKET_DATA_SECRET){
       const picks=await retry(async()=>{
         const data=await alpaca.chain(ticker,time);
+        study.set(ticker,studyDates([...new Set(data.contracts.map(c=>c.expiration))].filter(date=>validDte(dte(date))),dte));
         return rows('Alpaca',data.quote,data.contracts);
       },signal);
       if(picks) return picks;
@@ -123,7 +134,7 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     return retry(async()=>{
       const first=await feeds.yahooChain(ticker,null);
       if(!funds.has(ticker)) er ??= first.earningsDate;
-      const contracts=await allDates(first.expirations,async d=>first.contracts.some(c=>c.expiration===d)
+      const contracts=await allDates(ticker,first.expirations,async d=>first.contracts.some(c=>c.expiration===d)
         ? first.contracts : (await feeds.yahooChain(ticker,d)).contracts);
       return rows('Yahoo Delayed',first.quote,contracts);
     },signal);
@@ -132,6 +143,8 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     const batch=await Promise.all(symbols.slice(i,i+5).map(scan));
     for(const picks of batch) if(picks) entries.push(...picks);
   }
+  // Too many holes to rank fairly: publish nothing, and the next scheduled run tries again.
+  if(!fast && missing>listed*.2) return [];
   return snapshots(entries,pulse,time,partial || signal.aborted || new Set(entries.map(r=>r.ticker)).size<symbols.length);
 }
 
@@ -152,19 +165,25 @@ export function mayReplace(batch:Pick<Snapshot,'week_start'|'status'|'universe_c
  * weekday, and a missed week is a planned case, while a sample without the tickers that failed would be biased. */
 export const recordsSample=(tickers:number, fast:boolean)=>!fast && tickers>=Object.keys(universe).length*.95;
 
+/** Saves the week's sample from the study dates alone. Undefined when too few tickers have them. */
+export async function recordStudy(scored:Entry[], study:Map<string,string[]>, {week_start,refreshed_at}:Pick<Snapshot,'week_start'|'refreshed_at'>,
+    fast:boolean, save:(pool:Entry[],week:string,at:number)=>Promise<number|null>=saveScoreSample) {
+  const pool=studyPool(scored,study);
+  return recordsSample(new Set(pool.map(e=>e.ticker)).size,fast) ? save(pool,week_start,Date.parse(refreshed_at)) : undefined;
+}
+
 let refreshing:Promise<ReturnType<typeof snapshots>>|undefined;
 export async function refreshLeaderboard(fast=false) {
-  const scored:Entry[]=[];
-  refreshing ??= scanMarket({fast,entries:scored}).then(async batch=>{
+  const scored:Entry[]=[], study=new Map<string,string[]>();
+  refreshing ??= scanMarket({fast,entries:scored,study}).then(async batch=>{
     if(batch.length){
       const existing=await readSnapshots(new URLSearchParams());
       const current=existing.find(s=>s.week_start===activeWeek() && s.status!=='sample');
       if(!mayReplace(batch,current,fast,activeWeek())) return [];
       // Only a full worker run may set the entry marks the week is scored on.
       await saveSnapshots(batch,undefined,undefined,!fast);
-      if(recordsSample(batch[0].universe_count,fast))
-        await saveScoreSample(scored,batch[0].week_start,Date.parse(batch[0].refreshed_at))
-          .then(rows=>console.log('[score sample] '+(rows===null ? 'skipped, migration 020 has not run' : rows+' rows recorded')))
+      await recordStudy(scored,study,batch[0],fast)
+          .then(rows=>rows!==undefined && console.log('[score sample] '+(rows===null ? 'skipped, migration 020 has not run' : rows+' rows recorded')))
           .catch(e=>console.log('::warning::[score sample] not recorded',(e as {code?:string}).code ?? ''));
     }
     return batch;

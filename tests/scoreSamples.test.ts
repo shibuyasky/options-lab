@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import pg from 'pg';
 import type {Entry} from '../src/services/leaderboardEngine.ts';
 import {evaluateContract} from '../src/services/leaderboardEngine.ts';
-import {recordsSample} from '../src/services/leaderboardRefresh.ts';
+import {recordsSample,recordStudy,scanMarket} from '../src/services/leaderboardRefresh.ts';
 import {universe} from '../src/config/leaderboardUniverse.ts';
-import {drawSample,saveScoreSample,studyPool} from '../src/services/scoreSamples.ts';
+import {drawSample,saveScoreSample,studyDates} from '../src/services/scoreSamples.ts';
 
 const at=Date.parse('2026-12-21T16:17:00Z'), week='2026-12-21';
 /** 400 scored contracts: 300 puts and 100 calls, of every quality. */
@@ -58,12 +58,56 @@ test('equal scores are split between the fifths at random, not in scan order',()
 });
 
 test('the study keeps each ticker\'s two expirations nearest 24 days, however many the site scans',()=>{
-  const row=(ticker:string,dte:number)=>({...scored[0],ticker,dte,expiration_date:new Date(Date.parse('2026-12-28')+dte*864e5).toISOString().slice(0,10)});
-  const kept=(...rows:Entry[])=>studyPool(rows).map(e=>e.ticker+e.dte);
-  assert.deepEqual(kept(...[2,9,18,23,30,44].map(d=>row('AAPL',d)),row('AAPL',23),row('KO',4),row('KO',32),row('KO',39),row('F',11)),
-    ['AAPL18','AAPL23','AAPL23','KO32','KO39','F11'],'a tie keeps the earlier date, and a ticker with one date keeps it');
-  assert.equal(studyPool(scored).length,scored.length,'a scan of two dates loses nothing');
-  assert.deepEqual(studyPool([]),[]);
+  const kept=(...days:number[])=>studyDates(days.map(String),Number);
+  assert.deepEqual([kept(2,9,18,23,30,44),kept(4,32,39),kept(11),kept()],[['23','18'],['32','39'],['11'],[]],'a tie keeps the earlier date');
+});
+
+test('a sample needs the study dates of 95% of the tickers, and takes nothing else',async()=>{
+  const tickers=Object.keys(universe), least=Math.ceil(tickers.length*.95), dates=['2027-01-14','2027-01-22'];
+  const rows=tickers.flatMap(ticker=>[...dates,'2027-01-29'].map(expiration_date=>({...scored[0],ticker,expiration_date})));
+  const head={week_start:week,refreshed_at:new Date(at).toISOString()};
+  const run=async(n:number,fast=false)=>{
+    let pool:Entry[]|undefined;
+    await recordStudy(rows,new Map(tickers.slice(0,n).map(t=>[t,dates])),head,fast,async p=>{pool=p;return p.length;});
+    return pool;
+  };
+  assert.equal(await run(least-1),undefined,'every ticker has rows, but too few have their study dates');
+  assert.equal(await run(tickers.length,true),undefined);
+  const pool=await run(least);
+  assert.equal(pool?.length,least*2);
+  assert.ok(pool!.every(e=>dates.includes(e.expiration_date)));
+});
+
+test('a study date that fails to load is retried, then leaves its ticker out instead of moving to another date',async t=>{
+  let now=Date.parse('2026-12-28T16:17:00Z');
+  const start=now;
+  t.mock.method(Date,'now',()=>now);
+  const day=(d:number)=>new Date(start+d*864e5).toISOString().slice(0,10);
+  const scan=async(fails:number[],down?:number)=>{
+    const study=new Map<string,string[]>(), asked:Record<string,number>={};
+    const batch=await scanMarket({study,retryMs:40,symbols:['SPY'],env:{TRADIER_API_TOKEN:'fixture'},fetcher:async input=>{
+      const {pathname,searchParams}=new URL(String(input));
+      if(pathname.endsWith('quotes')) return Response.json({quotes:{quote:{last:100,prevclose:98}}});
+      if(pathname.endsWith('expirations')) return Response.json({expirations:{date:[4,11,18,25,32,39].map(day)}});
+      if(pathname.endsWith('chains')){
+        const date=searchParams.get('expiration')!;
+        asked[date]=(asked[date] ?? 0)+1;
+        // An outage: the clock moves past the feed's five-second memory of it.
+        if(down!==undefined && date===day(down) && asked[date]===1){ setTimeout(()=>{now+=6000;},5); return new Response('',{status:404}); }
+        return Response.json({options:{option:fails.map(day).includes(date) ? [] : {symbol:'SPY',root_symbol:'SPY',contract_size:100,option_type:'put',
+          strike:90,bid:1.5,ask:1.55,open_interest:600,volume:80,greeks:{delta:-.25,mid_iv:.3}}}});
+      }
+      return Response.json({chart:{result:[{meta:{regularMarketPrice:20},indicators:{quote:[{close:[19,20]}]}}]}});
+    }});
+    return {study:study.get('SPY'),status:batch[0]?.status,asked};
+  };
+  assert.deepEqual((await scan([])).study,[day(25),day(18)]);
+  const once=await scan([],25);
+  assert.deepEqual([once.study,once.asked[day(25)]],[[day(25),day(18)],2],'one outage is retried');
+  const other=await scan([4]);
+  assert.deepEqual([other.study,other.status?.startsWith('partial')],[[day(25),day(18)],true],'a hole elsewhere does not touch the study');
+  assert.equal((await scan([25])).study,undefined);
+  assert.equal((await scan([4,11])).status,undefined,'a scan missing a third of its dates publishes nothing');
 });
 
 test('a run without a commit records nothing and never opens the database',async()=>{

@@ -571,7 +571,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .holding-account { justify-content:space-between; padding:.8rem 1rem }
 .holding-legs > * + *, .holding-small .holding-account { border-top:1px solid var(--line) }
 .holding-small summary { padding:1rem 0; color:var(--muted) }
-.holdings-panel .pos-unmoved-hidden { display:none }
+.holdings-panel .pos-unmoved-hidden, .holding-group:has(> .pos-unmoved-hidden) { display:none }
 @container (max-width: 800px) {
   .holding-line { grid-template-columns:repeat(4,minmax(0,1fr)); gap:.65rem }
   .holding-identity, .holding-contract-label { grid-column:1/4 }

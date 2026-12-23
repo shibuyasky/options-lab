@@ -214,7 +214,7 @@ function contractRow(p, onAction, movedOnly) {
   const stats = actions.querySelector('[aria-label^="Stats "]');
   if (stats) {
     row.classList.add('inspectable');
-    row.onclick = e => { if (!e.target.closest('button,a,input,select,summary')) stats.click(); };
+    row.onclick = e => { if (!e.target.closest('button,a,input,select,summary,[popover]')) stats.click(); };
   }
   trackHolding(row, [p], movedOnly);
   return row;

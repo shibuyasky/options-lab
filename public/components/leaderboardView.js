@@ -346,7 +346,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     choice.dataset.maxDte=max;
     horizons.append(choice);
   }
-  const expiry=select('Expiration date',[],date=>update({expiry:date}));
+  const expiry=select('Expiration date',[],date=>update({expiry:date,minDte:'',maxDte:''}));
   horizons.append(expiry);
   const pills=box('lb-line');
   for(const [name,min,max] of [['All','',''],['Under $50','','49.99'],['$50–$150','50','150'],['$150+','150','']]){
