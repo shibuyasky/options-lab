@@ -103,4 +103,7 @@ Report **both**:
 - Section 4 replaces the "about 130 weeks" for a 0.3 gap in [[research/09-wheel-score-v2-validation]] and [[research/13-v2-single-stock-real-quotes-results]]. That was too hopeful.
 
 ## Amendments
-None.
+1. **2026-12-23, before Week 1, approved by the owner.** The recorder now stores `score_version`, so section 9's "Missing" describes the state before this change. It holds the Git commit the weekly job ran (`GITHUB_SHA`), or `local` for a run by hand. `021_score_sample_version.sql` makes it required. **It is not on Neon yet.** No rule, look date, boundary or threshold changed.
+   - The commit changes with every release, not only with the formula. To find a formula change, compare the commits of two weeks: `git diff <old> <new> -- public/lib/wheelScoreV2.js src/services/leaderboardEngine.ts src/services/wheelScore.ts`, and follow anything those files import.
+   - A `local` row cannot be traced to a commit.
+   - `quote_source` was not changed.

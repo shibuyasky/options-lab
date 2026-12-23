@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-22
+updated: 2026-12-23
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -28,7 +28,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] IVR-stocks · Test IV Rank on single stocks once their option history is available. DoltHub has it from February 2019 but needs a full local copy · [[research/10-real-quote-calibration-results]]
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
 - [x] Mig-020 · 2026-12-22: `020_score_samples.sql` ran on Neon with the owner's approval. The table is empty and the site's roles cannot read it.
-- [ ] Samples-start · **User decision:** put 6.4 on the default branch (`feat/astra-6-3-revamp`), which the weekly GitHub job runs. Until then no score samples are collected and Weekly Picks keep 6.3 scores · **Acceptance:** 50 rows in `score_samples` after the week's first in-session run.
+- [ ] Mig-021 · **User decision:** run `021_score_sample_version.sql` on Neon **before** Samples-start. It adds the required `score_version` to the empty `score_samples`. Without it the new recorder stores nothing · [[research/14-weekly-recorder-analysis-plan]] · **Acceptance:** the column exists and the table is still empty.
+- [ ] Samples-start · **User decision:** after Mig-021, put 6.4 on the default branch (`feat/astra-6-3-revamp`), which the weekly GitHub job runs. Until then no score samples are collected and Weekly Picks keep 6.3 scores · **Acceptance:** 50 rows in `score_samples` after the week's first in-session run.
 - [ ] Job-role · **User decision:** code and `019_ul_job_role.sql` are ready and tested locally. On Neon: create `options_lab_job` in SQL, set `JOB_DATABASE_URL` in Vercel, deploy, then `npm run db:migrate -- --job-role`. In another order the daily ranking stops publishing · [[01-Architecture]] · **Acceptance:** the site's role cannot call `ul_publish_run`, and a board still appears.
 - [x] Ranked-pause · 2026-12-22: an uneven or reverse split settles the ticker in cash; no account is paused for good · `rankedPaper.ts`, `userLeaderboard.ts`
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.

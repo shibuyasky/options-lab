@@ -20,7 +20,7 @@ export function drawSample(entries:Entry[], random:()=>number=Math.random) {
 }
 
 const columns=['draw','strategy','stratum','weight','ticker','strike','expiration_date','dte','bid','ask','stock_price','delta','delta_source','iv_pct',
-  'volume','open_interest','days_to_er','wheel_score','old_score','annualized_yield_pct','source','entry_at'];
+  'volume','open_interest','days_to_er','wheel_score','old_score','annualized_yield_pct','source','score_version','entry_at'];
 /** Migration 020 has not run on this database. Nothing is recorded then, and nothing else may fail over it. */
 const missingTable=(e:unknown)=>{ if((e as {code?:string}).code==='42P01') return null; throw e; };
 
@@ -29,7 +29,8 @@ export async function saveScoreSample(entries:Entry[], week:string, at:number, r
   if(!process.env.DATABASE_URL || !quotesLive(at) || entries.some(e=>e.source==='Sample Snapshot')) return 0;
   const rows=drawSample(entries,random).map(({row,stratum,weight},draw)=>{
     const collateral=row.strategy==='csp' ? row.strike : row.stock_price;
-    return {...row,draw,stratum,weight,entry_at:row.retrieved_at ?? new Date(at).toISOString(),
+    // GitHub Actions sets the commit. A run by hand has none and may hold uncommitted changes.
+    return {...row,draw,stratum,weight,score_version:process.env.GITHUB_SHA || 'local',entry_at:row.retrieved_at ?? new Date(at).toISOString(),
       annualized_yield_pct:row.bid/collateral*100*365/row.dte,
       old_score:wheelScore({absDelta:Math.abs(row.delta),return30dPct:return30dPct(row.bid,collateral,row.dte),spreadPct:row.spread_pct,
         openInterest:row.open_interest,volume:row.volume}).score};

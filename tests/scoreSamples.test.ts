@@ -36,11 +36,13 @@ test('the sample takes five from each fifth of the scores, for puts and calls, a
 });
 
 test('PostgreSQL keeps one sample a week, settles it at the bid and shows the site nothing',{skip:!process.env.LEADERBOARD_TEST_DATABASE_URL},async t=>{
-  const before=process.env.DATABASE_URL;
+  const before=process.env.DATABASE_URL, commit=process.env.GITHUB_SHA;
+  process.env.GITHUB_SHA='abc123';
   process.env.DATABASE_URL=process.env.LEADERBOARD_TEST_DATABASE_URL;
   const db=new pg.Client({connectionString:process.env.DATABASE_URL});
   await db.connect();
-  t.after(async()=>{ await db.query('TRUNCATE score_samples'); await db.end(); if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL; });
+  t.after(async()=>{ await db.query('TRUNCATE score_samples'); await db.end(); if(before) process.env.DATABASE_URL=before; else delete process.env.DATABASE_URL;
+    if(commit) process.env.GITHUB_SHA=commit; else delete process.env.GITHUB_SHA; });
   const {saveScoreSample,settleScoreSamples}=await import('../src/services/scoreSamples.ts');
   await db.query('TRUNCATE score_samples');
   await (await import('../src/services/leaderboardStore.ts')).database(); // Creates the weekly tables, as the first refresh does.
@@ -53,6 +55,7 @@ test('PostgreSQL keeps one sample a week, settles it at the bid and shows the si
   assert.equal(await picks(),shown,'the public Picks are untouched');
   const {rows}=await db.query('SELECT to_jsonb(s) AS r FROM score_samples s ORDER BY draw');
   for(const {r} of rows) {
+    assert.equal(r.score_version,'abc123');
     assert.ok(r.bid>0 && r.ask>r.bid && r.iv_pct>0 && r.volume!==null && r.open_interest!==null && r.old_score>=0 && r.wheel_score>=0);
     assert.ok(Math.abs(r.annualized_yield_pct-r.bid/(r.strategy==='csp'?r.strike:100)*36500/r.dte)<1e-6);
   }
