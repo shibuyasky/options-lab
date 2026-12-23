@@ -131,7 +131,7 @@ Report **both**:
 | 104 | 2.75 | 0.006 | 7 | **3.892** | 1.10 | 0.3% | 2.6% | 7.9% | 26.2% |
 | 156 | 2.28 | 0.023 | 12 | **2.615** | 0.60 | 1.1% | 13.2% | 36.5% | 78.9% |
 
-   - The chances use section 4's assumed standard errors, are for one baseline, and replace section 4's. **In practice only Weeks 104 and 156 can give a verdict**, and `+2.28` in section 8 becomes `+2.615`.
+   - The chances use section 4's assumed standard errors, are for one baseline, and replace section 4's. **In practice only Weeks 104 and 156 can give a verdict**, and in section 8 `+2.28` becomes `+2.615` and `-2.28` becomes `-2.615`.
    - **Checked on made-up data only:** 4,000 simulated studies of overlapping, fat-tailed put returns with no true difference. Per baseline the budget is 2.5%. Normal cutoffs gave a false verdict in 3.1%, these cutoffs in 1.15%.
 
    **Puts that outlast 28 days (clarifies section 3)**
