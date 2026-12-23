@@ -64,4 +64,5 @@ About 6.9 years gives one basket's Sharpe ratio a standard error near 0.38. The 
 **The Step 2 gate needs a correlation of about 0.86 or more.** Two random sets of five Dow stocks may well fall short, so a stop there is a likely outcome.
 
 ## Amendments
-None.
+1. **During the download.** The week of 24 March 2025 failed after all retries and was fetched again. A check that had already started without it gave the same verdict and the same two counts.
+2. **Correction.** DoltHub publishes the quotes under CC BY-SA 4.0, so they may be shared with credit and under the same licence. Where they were first collected is still not documented. The raw files stay out of this repository.
