@@ -29,6 +29,7 @@ import {cspSymbol,cspTarget} from './csp.js';
 import {setupAutopilot} from './autopilot.js';
 import {setupPortfolioOverview} from './portfolioOverview.js';
 import {setupLiveMode} from './liveMode.js';
+import {liveFills} from './liveFills.js';
 import {tickerForm} from './tickerSuggest.js';
 import {parseTickers} from './tickerChips.js';
 import {createTradeStats, parseInspect, syncedTrade} from './components/tradeStatsDrawer.js';
@@ -261,7 +262,8 @@ function openPaper() {
   document.getElementById('paper-heading').focus();
 }
 
-async function renderSession(message, requestedView) {
+/** `known`: a session read moments ago, so opening Live asks for it once. */
+async function renderSession(message, requestedView, known) {
   resetWorkspace();
   const {signal} = brokerageSession;
   paperWorkspace.hidden = true;
@@ -276,9 +278,12 @@ async function renderSession(message, requestedView) {
   retry.hidden = true;
   let session;
   try {
-    const response = await api('session', {signal});
-    if (!response.ok) throw new Error();
-    session = await response.json();
+    if (known) session = known;
+    else {
+      const response = await api('session', {signal});
+      if (!response.ok) throw new Error();
+      session = await response.json();
+    }
     if (signal.aborted) return;
     if (typeof session?.capabilities?.snaptrade !== 'boolean') throw new Error();
     optionQuotes = session.mode === 'live' && session.authenticated && session.capabilities.optionQuotes === true;
@@ -691,7 +696,10 @@ function updateConnectionStatus(connected, syncedAt, balancesAsOf, positionsAsOf
   }
 }
 
+const fills = liveFills(brokerApi, () => terminal.redrawChart());
+
 function resetBrokerage() {
+  fills.clear();
   portfolioRequests.cancel();
   lastSyncAttemptMs = 0;
   liveSyncPaused = movedOnly = false;
@@ -733,6 +741,7 @@ async function loadBrokerage(snapshot) {
     portfolioConnected = portfolio.connected === true;
     portfolioSyncAvailable = portfolio.syncAvailable === true || portfolioConnected;
     updateSyncButton();
+    if (portfolioConnected) void fills.load();
     portfolio.accounts = normalizeAccounts(portfolio.accounts);
     syncedAccounts = portfolio.accounts;
     brokerUsd = portfolio.usd;
@@ -1410,9 +1419,9 @@ const optionLab = setupOptionStrategyLab(optionLabRoot, {
 strategyTab.addEventListener('click', () => optionLab.open());
 document.getElementById('open-option-lab').addEventListener('click', () => openOptionLab('chain'));
 document.getElementById('preview-option-lab').addEventListener('click', () => openOptionLab('chain'));
-// Confirmed Paper fills and settlements, and open strikes, for the price chart. Live journal markers are not wired yet.
-function paperChartTrades(ticker) {
-  if (paperWorkspace.hidden) return [];
+// Fills and settlements for the price chart: the broker's in Live, confirmed simulated ones in Paper.
+function chartTrades(ticker) {
+  if (paperWorkspace.hidden) return fills.markers(ticker);
   return paper.snapshot().journal.filter(t => t.ticker === ticker).flatMap(t => {
     const contract = t.kind + ' ' + t.expiration + ' ' + money(t.strike), s = t.settlement;
     const open = {confirmedAt: t.confirmedAt, tradedOn: t.opened, side: 'sell', label: 'Sell ' + t.kind, action: 'Sold to open', contract,
@@ -1431,7 +1440,7 @@ function paperChartStrikes(ticker) {
     ...(t.kind === 'PUT' ? [{price: t.strike - t.bid, title: 'BE'}] : [])]);
 }
 const terminal = setupTerminal({
-  showMarketHome, chartMove:optionLab.chartMove, chartTrades: paperChartTrades, chartStrikes: paperChartStrikes,
+  showMarketHome, chartMove:optionLab.chartMove, chartTrades, chartStrikes: paperChartStrikes,
   presets,
   commands(ticker,live) {
     const items = [];
@@ -1568,7 +1577,7 @@ const liveMode = setupLiveMode({
   },
   readHealth: () => brokerApi('health'),
   leaderboardActive: () => location.hash.split('?')[0] === '#leaderboard',
-  activate: () => renderSession(''),
+  activate: session => renderSession('', undefined, session),
   signIn: () => startLogin(true),
   async connect() {
     const {redirectUri} = await brokerApi('broker/connect', 'POST', brokerageSession.signal);

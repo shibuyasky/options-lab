@@ -135,7 +135,7 @@ test('Live broker fills become chart markers that never claim a time of day', as
   assert.match([...details.values()][0][0].confirmed, /^[A-Z][a-z]{2} \d+, \d{4} · time not recorded$/);
 
   let redraws = 0, fail = false;
-  const live = liveFills(async () => { if (fail) throw Error('offline'); return {entries}; }, () => redraws++);
+  const live = liveFills(async () => { if (fail) throw Error('offline'); return {data: {entries}}; }, () => redraws++);
   await live.load();
   fail = true;
   await live.load();

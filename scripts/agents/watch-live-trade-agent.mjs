@@ -179,7 +179,8 @@ try {
     const estimated = contract.deltaSource === 'estimated_bs';
     if (Number.isFinite(contract.delta)) {
       same('Delta', shown.delta, contract.delta, .03);
-      same('Est. probability OTM is 1 − |Δ|', shown.prob, 100 * (1 - Math.abs(number(shown.delta))), 1);
+      // From IV it differs from 1 − |Δ|: higher for a call, lower for a put.
+      check('Est. probability OTM is between 0 and 100', number(shown.prob) >= 0 && number(shown.prob) <= 100, shown.prob);
       check('Delta is labelled by its source', /Est\. Δ/.test(drawerText) === estimated, contract.deltaSource ?? 'no source');
     } else check('A missing delta stays unknown', shown.delta === '—');
     same('Term return', shown.term, term, .1);

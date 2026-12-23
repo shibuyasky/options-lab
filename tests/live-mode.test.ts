@@ -28,7 +28,7 @@ function harness(session: unknown, health: unknown) {
   const context = vm.createContext({document: {getElementById: element, createElement: () => new Element()},
     sessionStorage: {getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key)},
     options: {readSession: async () => session, readHealth: async () => health,
-      activate: async () => { calls.push('live'); }, signIn: async () => { calls.push('signIn'); },
+      activate: async (known: unknown) => { calls.push('live'); assert.equal(known, session, 'the session just read is handed over, not read again'); }, signIn: async () => { calls.push('signIn'); },
       connect: async () => { calls.push('connect'); }, paper: () => { calls.push('paper'); }}});
   const controller = vm.runInContext(source + '\nsetupLiveMode(options)', context);
   return {controller, calls, element};

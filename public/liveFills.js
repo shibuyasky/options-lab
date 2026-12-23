@@ -26,9 +26,9 @@ export function liveFills(api, changed) {
       const {signal} = pending = new AbortController();
       try {
         // shortcut: the newest 100 automatic entries; page through the journal if older markers are missed.
-        const page = await api('journal?source=auto&limit=100', 'GET', signal);
+        const {data} = await api('journal?source=auto&limit=100', 'GET', signal);
         if (signal.aborted) return;
-        entries = page.entries;
+        entries = data.entries;
         changed();
       } catch { /* The chart keeps the markers it has; the Trade Journal reports its own errors. */ }
     },

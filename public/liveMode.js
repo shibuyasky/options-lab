@@ -57,13 +57,13 @@ export function setupLiveMode({readSession, readHealth, activate, signIn, connec
       // Public rankings need no linked brokerage. The app still validates the Live session on activation.
       if (leaderboardActive?.() && session?.authenticated === true && session.mode === 'live') {
         if (drawer.open) drawer.close();
-        await activate();
+        await activate(session);
         return;
       }
       // Without a linked brokerage, the Overview asks for one and the other tools still work.
       if (liveReady(session, health)) {
         if (drawer.open) drawer.close();
-        await activate();
+        await activate(session);
         return;
       }
       show(health);

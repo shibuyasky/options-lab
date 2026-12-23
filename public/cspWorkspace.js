@@ -3,7 +3,7 @@ import {latestRequest,pause} from './lib/safeFetch.js';
 import {earningsRisk,eventGuard} from './eventGuard.js';
 import {researchSnapshot} from './components/wheelSearch.js';
 import {node,money,number,timeLabel,dateLabel} from './ui.js';
-import {calendarDays} from './components/optionMath.js';
+import {calendarDays, probOtm, PROB_OTM_NOTE} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
 import {liveLots} from './components/ccSignals.js';
 import {rowScoreButton,scoreRows} from './components/scoreBreakdown.js';
@@ -56,7 +56,6 @@ const keyOf = r => [r.ticker,r.kind ?? 'PUT',r.expiration,r.strike,r.symbol].joi
 const sideOf = r => r.kind==='CALL' ? 'call' : 'put';
 const contractName = r => dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · $'+number(r.strike)+(r.kind==='CALL'?'C':'P');
 const annualized = r => r.actual!==null && r.dte>0 ? r.actual*365/r.dte : null;
-const probOtm = r => Number.isFinite(r.delta) ? 100*(1-Math.abs(r.delta)) : null;
 
 const STRATEGIES=[['AUTO','Smart Wheel (Auto)'],['CALL','Covered Calls'],['PUT','Cash-Secured Puts']];
 const DELTAS=[[.2,'Conservative (≤ 0.20Δ)'],[.3,'Standard (≤ 0.30Δ)'],[.4,'Income (≤ 0.40Δ)']];
@@ -68,7 +67,7 @@ const TABLE=[
   ['Contract',r=>r.ticker+keyOf(r),r=>[contractTitle(r),dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · '+r.dte+'d']],
   ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.limit)+' / sh'+(r.limit>r.bid?' · bid '+dollars(r.bid):'')],'number','Cash collected at the price set by Pricing, before fees. A target is a limit to try, not a guaranteed fill.'],
   ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
-  ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Estimated chance the option expires worthless: 1 − |Δ|. It is not a guarantee.'],
+  ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Chance the option expires worthless. '+PROB_OTM_NOTE],
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
 /** guest() is true outside Live, where there is no synced account to size against. onReview(row, {accountId, contracts}) prefills a paper ticket; onChart(ticker) opens the price chart; watchlist() lists pinned tickers. */
@@ -297,7 +296,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
         count?metric('Est. total credit',dollars(r.premium*count),dollars(r.limit)+' × 100 × '+plural(count,'contract')+', before fees. '+priceNote(r)):
           metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.limit)+' × 100, before fees. '+priceNote(r)),
         metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
-        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%','1 − |Δ|'+(estimatedDelta(r)?'. Delta is modeled from the feed’s implied volatility.':'')),
+        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%',PROB_OTM_NOTE),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');
       tags.append(badgeOf(r),node('small','Bid '+dollars(r.bid)+' · Target '+dollars(targetPrice(r))+' est. · '+pct(100*(r.kind==='CALL'?1:-1)*(r.strike/r.spot-1))+' OTM · '+(estimatedDelta(r)?'Est. Δ ':'Δ ')+(r.delta?.toFixed(2) ?? '—'),'contract-facts'),eventGuard(r));
