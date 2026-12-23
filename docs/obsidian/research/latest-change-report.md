@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `options-cb6731grb` (`4d582f9`) on https://optionslab-preview.vercel.app. Production is unchanged, and `dcb5474` (6.3) is still the rollback. **Migrations 014, 015 and 017 ran on Neon on 2026-12-22** with the owner's approval; 016 did not. **Side effect:** 014 added two `owner_summary` policies, and the health check in 6.3 and earlier then reports `rls: failed` and closes Live. No data was exposed. Both policies were dropped the same day and Live is open again. The previous report is in git history at `c235c62`.
+**Status:** Preview only: `options-99mbl7gnh` (`e5a6f98`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-cb6731grb` (`4d582f9`), or 6.3 `dcb5474`. **Migrations 014, 015 and 017 are on Neon; 018 and 016 are not.** 018 waits for the owner's approval: until it runs, nobody can join Top 10 Traders. The previous report is in git history at `9735275`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
@@ -35,12 +35,13 @@ tags: [options-lab, handoff]
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - PASS `npm run typecheck`, `npm run build`
-- PASS `npm test` with a local PostgreSQL: 600 pass, 0 fail, 6 skipped. Those 6 pass on their own local databases.
-- PASS Preview: health ok, ranking said unavailable before 017 and 0 of 10 after, private routes 401, Gemini brief 18 steps, 0 failed, 1 warning (a label hidden on phones counts as tiny text)
-- PASS `npm run audit:site` 101 checks; `npm run audit:mobile` 103 at 390 and 103 at 360; 0 errors
-- PASS `npm run qa:full`: 0 errors at six widths, plus 475 account checks. The first run found a Live balance figure broken over two lines; fixed.
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, roll, winning close, spread, journal, CSV
-- PASS Ranked Paper in a browser on the real server code and a local database: join, leave, 7-day wait, refused order, filled order. The fill used a test quote.
+- PASS `npm test` with a local PostgreSQL: 668 pass, 0 fail, 6 skipped, plus 12 in the wheel engine. Those 6 pass on their own local databases.
+- PASS `npm run audit:site` 101 checks; `npm run audit:mobile` 206 at 390 and 360; 0 errors
+- PASS `npm run qa:full`: 616 checks at six widths and 475 account checks, 0 errors. The first run found two layout faults, at 1024 and 1280 px; fixed. Below 1100 px the Live tickers now use a second row, and the check allows it.
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, partial close, roll, winning close, spread, journal, CSV
+- PASS Preview: health ok, Top 10 says 0 of 10, private routes 401, Gemini brief 18 steps, 0 failed, 0 warnings
+- PASS Ranked Paper roll in a browser on the real server code and a local database, with test quotes
+- NOT TESTED: signed-in pages and joining on Preview itself, real broker data, Yahoo's data around a real split or special dividend, Safari and Firefox
 
 ## 4. Data Source & Sign-In Requirements
 - **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe. The This Week board no longer uses the owner's Tradier token for visitors, so it may show delayed prices.

@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude, backlog sweep on `feat/options-lab-6-4-overhaul` (2026-12-22). `feat/oss-readiness` is merged into the default branch and into 6.4.
+**Code owner:** Claude, backlog sweep on `claude/backlog-sweep`, to be rebased on `feat/options-lab-6-4-overhaul` (2026-12-22). `feat/oss-readiness` is merged into the default branch and into 6.4.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-cb6731grb` (`4d582f9`). 6.3 is `options-imxqaksyj` (`dcb5474`), the undo. Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-99mbl7gnh` (`e5a6f98`). Undo: `options-cb6731grb` (`4d582f9`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
