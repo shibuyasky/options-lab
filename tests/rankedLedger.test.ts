@@ -139,7 +139,7 @@ test('dividends in PostgreSQL', {skip:!configured}, async t => {
     const {data} = await call('ranked-paper/account',{secret:m.secret});
     assert.deepEqual([data.cash,data.netLiq], [90_235.1,99_210.1]);
     assert.deepEqual(data.recent.map((r:{type:string}) => r.type), ['ASSIGN','STO'], 'orders and settlements only, as before');
-    assert.deepEqual(data.corporateActions.map(({id:_,...a}:{id:string}) => a), [{type:'DIVIDEND',ticker:'ABC',date:'2026-12-14',shares:100,cash:25.75,ratio:null,strikeCut:null}]);
+    assert.deepEqual(data.corporateActions.map(({id:_,...a}:{id:string}) => a), [{type:'DIVIDEND',ticker:'ABC',date:'2026-12-14',shares:100,cash:25.75,ratio:null,strikeCut:null,settledAt:null}]);
   });
 
   await t.test('one listed a day late counts on the day it is seen, even when the shares have left', async () => {
@@ -227,17 +227,27 @@ test('splits in PostgreSQL', {skip:!configured}, async t => {
     assert.deepEqual([end.positions,end.cash,end.netLiq], [[],90_628.05,99_628.05]);
   });
 
-  await t.test('an uneven split, a reverse split and a spin-off pause the account on that day', async () => {
+  await t.test('a 3-for-2, a 1-for-10 and a spin-off settle the ticker in cash at the close before, and the account goes on', async () => {
     for (const ratio of [1.5,.1,1.253]) {
       const m = await holder();
-      const after = {closes:{...divided(closes,ratio),'2026-12-16':90/ratio},splits:[{date:'2026-12-16',ratio}]};
-      const run = await job('2026-12-16',{ABC:after});
-      assert.deepEqual([run.skipped,Object.keys(await navs(m.id)).at(-1),(await actions(m.id)).length], [1,'2026-12-15',0], String(ratio));
-      const {status,data} = await call('ranked-paper/account',{secret:m.secret});
-      assert.deepEqual([status,data.paused], [200,`ABC had a split or spin-off on 2026-12-16 after which its options no longer stand for 100 shares each. Ranked Paper cannot hold those, so this account cannot continue.`]);
-      await assert.rejects(place(m.id,Date.parse('2026-12-17T16:00:00Z'),{action:'BTC',ticker:'ABC',strike:80,expiration:'2026-12-18'}),
-        (e:unknown) => e instanceof AccountError && e.code === 'account_paused' && /cannot continue/.test(e.message) && !/try again/i.test(e.message));
-      assert.equal((await navs(m.id))['2026-12-14'], 99_209.35, 'the days before it are valued at what was quoted then');
+      const after = {closes:{...divided(closes,ratio),'2026-12-16':90/ratio,'2026-12-17':90/ratio},splits:[{date:'2026-12-16',ratio}]};
+      // An account that an older release paused over this continues by itself.
+      await owner.query("UPDATE ul_accounts SET paused='stopped' WHERE user_id=$1",[m.id]);
+      await assert.rejects(place(m.id,Date.parse('2026-12-16T16:00:00Z'),{ticker:'ABC',strike:80}), (e:unknown) => e instanceof AccountError && e.code === 'account_paused');
+      await Promise.all([job('2026-12-16',{ABC:after}),job('2026-12-16',{ABC:after})]);
+      assert.equal((await job('2026-12-17',{ABC:after})).skipped, 0);
+      assert.deepEqual(await actions(m.id), [{type:'SPLIT',contracts:1,price:9_000,date:'2026-12-16'}], String(ratio));
+      const {status,data} = await call('ranked-paper/account',{secret:m.secret}), nav = await navs(m.id);
+      assert.deepEqual([status,data.paused,data.positions,data.shares,data.reserved], [200,null,[],[],0]);
+      assert.equal(nav['2026-12-14'], 99_209.35, 'the days before it are valued at what was quoted then');
+      assert.deepEqual([nav['2026-12-16'],nav['2026-12-17'],data.cash], [nav['2026-12-15'],nav['2026-12-15'],nav['2026-12-15']], 'it neither earns nor costs anything');
+      assert.deepEqual(data.corporateActions.map(({id:_,...a}:{id:string}) => a), [{type:'SPLIT',ticker:'ABC',date:'2026-12-16',shares:null,cash:null,ratio:null,strikeCut:null,settledAt:90}]);
+      // The assigned shares are a loss, the 80 put a cycle of its own.
+      const cycles = (await owner.query('SELECT closed_on::text AS day,pnl_cents::int AS pnl,win FROM ul_closed_cycles WHERE user_id=$1 ORDER BY pnl_cents',[m.id])).rows;
+      assert.deepEqual(cycles.map(c => [c.day,c.win]).slice(0,1), [['2026-12-16',false]]);
+      assert.equal(cycles.length, 2);
+      assert.equal(cycles.reduce((sum,c) => sum+c.pnl,0), Math.round((data.cash-100_000)*100), 'every cent belongs to a cycle');
+      await place(m.id,Date.parse('2026-12-17T16:00:00Z'),{ticker:'ABC',strike:80});
       await owner.query('DELETE FROM app_users WHERE id=$1',[m.id]);
     }
   });
@@ -350,12 +360,15 @@ test('who gets a dividend, and when, in PostgreSQL', {skip:!configured}, async t
     await owner.query('DELETE FROM app_users WHERE id=$1',[m.id]);
   });
 
-  await t.test('a special dividend as large as a strike stops the account and says so', async () => {
+  await t.test('a special dividend as large as a strike settles the ticker in cash', async () => {
     const m = await assigned();
     await sellCall(m.id,8,82);
     const run = await job('2026-12-15',{ABC:{closes:next(80),dividends:[{date:'2026-12-15',amount:10}]}});
-    assert.deepEqual([run.skipped,await actions(m.id)], [1,[]]);
-    assert.match((await rankedAccount(m.id)).paused!, /special dividend on 2026-12-15 as large as one of this account's strikes.*cannot continue/);
+    // 9,000 for the shares at Monday's 90, which still held the dividend. The 8 call goes at its value there, and nothing is paid twice.
+    assert.deepEqual([run.skipped,await actions(m.id)], [0,[{type:'ADJUST',contracts:1,price:9_000,date:'2026-12-15'}]]);
+    const {cash,shares,positions,paused} = await rankedAccount(m.id), nav = await navs(m.id);
+    assert.deepEqual([shares,positions,paused,nav['2026-12-15']], [[],[],null,cash]);
+    assert.ok(Math.abs(cash-nav['2026-12-14']) < 100, `${nav['2026-12-14']} then ${cash}`);
     await owner.query('DELETE FROM app_users WHERE id=$1',[m.id]);
   });
 
@@ -395,9 +408,8 @@ test('who gets a dividend, and when, in PostgreSQL', {skip:!configured}, async t
     assert.deepEqual([run.settled,run.skipped,(await rankedAccount(m.id)).shares], [1,0,[{ticker:'ABC',shares:200,available:200,costBasis:50}]]);
   });
 
-  await t.test('a split listed after a settlement stops the account with a reason instead of failing every day', async t => {
+  await t.test('a split listed after a settlement settles in cash at the close before it, and the old settlement has no effect', async () => {
     await owner.query('TRUNCATE ul_accounts, ul_job_checkpoints CASCADE');
-    const warned = t.mock.method(console,'warn',() => {});
     const m = await assigned();
     // Wednesday was 2-for-1 at 45 from 60, too small a jump to notice, and Thursday's put was settled before the feed said so.
     const closes = {...week,'2026-12-14':62,'2026-12-15':60,'2026-12-16':45,'2026-12-17':45,'2026-12-18':45,'2026-12-21':45};
@@ -405,10 +417,15 @@ test('who gets a dividend, and when, in PostgreSQL', {skip:!configured}, async t
     await place(m.id,noon('2026-12-15'),{ticker:'ABC',strike:80,expiration:'2026-12-17'});
     assert.equal((await job('2026-12-18',{ABC:{closes}})).skipped, 0);
     const listed = {closes:{...divided(closes,2),'2026-12-16':45,'2026-12-17':45,'2026-12-18':45,'2026-12-21':45},splits:[{date:'2026-12-16',ratio:2}],dividends:[{date:'2026-12-21',amount:.1}]};
-    assert.equal((await job('2026-12-21',{ABC:listed})).skipped, 1);
-    assert.match((await rankedAccount(m.id)).paused!, /of ABC was reported after this account had closed or settled.*cannot continue/);
-    assert.ok(warned.mock.calls.some(c => /ranked_account_waiting.*"stuck":true/.test(String(c.arguments[0]))));
-    assert.deepEqual((await actions(m.id)), []);
+    const before = await rankedAccount(m.id);
+    assert.deepEqual([before.shares[0].shares,before.cash], [200,82_418.7]);
+    for (const day of ['2026-12-21','2026-12-21']) assert.equal((await job(day,{ABC:listed})).skipped, 0);
+    assert.deepEqual(await actions(m.id), [{type:'SPLIT',contracts:1,price:6_000,date:'2026-12-16'}]);
+    // The 80 put is bought back at no less than its 20 of value, and the assignment of the 17th and Monday's dividend never happen.
+    const {cash,shares,positions,paused} = await rankedAccount(m.id);
+    assert.deepEqual([shares,positions,paused], [[],[],null]);
+    assert.ok(cash <= 90_418.7+6_000-2_000 && cash > 90_418.7+6_000-2_300, String(cash));
+    assert.equal((await navs(m.id))['2026-12-21'], cash);
   });
 });
 

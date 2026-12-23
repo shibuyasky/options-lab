@@ -1,16 +1,18 @@
 import {z} from 'zod';
-import {optionDte} from '../market-date.ts';
+import {marketDate, optionDte} from '../market-date.ts';
 import {blackScholes, normalCdf} from './blackScholes.ts';
 import {marketDataEngine} from './marketDataEngine.ts';
 import {computePortfolioTelemetry, telemetryMarketTickers} from './portfolioAnalytics.ts';
 import type {BrokerPortfolio} from './portfolioAnalytics.ts';
 import {isUsdEquity} from './strategyScanner.ts';
-import {accountSnapshot, evaluateTrade, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
+import {accountSnapshot, concentrationExposure, evaluateTrade, possibleShort, putCollateral, TRADE_LIMITS, verifiedCash} from './tradeGuardrails.ts';
 import type {TradeRiskReview, TradeTicket} from './tradeGuardrails.ts';
 import {lastRegularClose, marketState, optionClose} from './marketCalendar.ts';
 import {liveTime} from './marketDataFeeds.ts';
 import {contractReturnPct, GOOD_SCORE, IVR_BAND, ivrInBand, return30dPct, spreadPct, wheelScore} from './wheelScore.ts';
 import type {WheelFlag} from './wheelScore.ts';
+import {scoreContract} from './wheelScoreV2.ts';
+import type {WheelScoreV2} from './wheelScoreV2.ts';
 
 const intents = ['idle', 'wheel', 'hedge', 'spread', 'calls', 'puts'] as const;
 const ticker = z.string().regex(/^[A-Z][A-Z0-9.\-]{0,14}$/);
@@ -50,7 +52,7 @@ type Proposal = {
   pop: number | null; roc: number | null; ev: number | null; capital: number | null;
   source: Chain['dataSource'] | 'broker'; provider: string; asOf: string | null; checks: Check[];
   ivRank?: number; deltaChange?: number; deltaTarget?: number; ticket?: TradeTicket; stageUntil?: string;
-  wheel?: {score: number; contractReturnPct: number | null; return30dPct: number | null; flags: WheelFlag[]};
+  wheel?: {score: number; contractReturnPct: number | null; return30dPct: number | null; flags: WheelFlag[]; v2: WheelScoreV2};
   hedge?: {
     method: HedgeMethod; label: string; score: number; rationale: string; shares: number; coverage: number;
     deltaReduction: number; netCost: number; shareChange: number;
@@ -196,8 +198,26 @@ export function wheelQuoteUsable(row: Pick<Contract, 'quoteAt'>, chain: Pick<Cha
   return now >= end && (end === close || at <= end) && liveTime(close, stock) && liveTime(end, at);
 }
 
+type Known = {hv30?: number | null; earnings?: {date: string | null; status: string}};
+/** Wheel Score v2 of one contract, with the same inputs as the scanner's. The synced account has no cost basis, so a call's floor is unknown. */
+function scoreV2(row: Contract, chain: Chain, account: BrokerPortfolio, now: number, ivRank: number | null, {hv30, earnings}: Known, coverable: boolean) {
+  const {spot, symbol, expiration} = chain, put = row.kind === 'PUT';
+  const listed = (put ? chain.puts : chain.calls).filter(c => c.iv !== null && c.iv > 0);
+  const ivs = listed.map(c => c.iv!).sort((a, b) => a - b), middle = ivs.length >> 1;
+  const atTheMoney = [...listed].sort((a, b) => Math.abs(a.strike - spot) - Math.abs(b.strike - spot))[0]?.iv;
+  const reserved = account.positions.filter(p => possibleShort(p, 'CALL')).map(putCollateral);
+  return scoreContract({kind: row.kind, strike: row.strike, spot, dte: Math.round((Date.parse(expiration) - Date.parse(marketDate(now))) / 86_400_000),
+    bid: row.bid, ask: row.ask, delta: row.delta, gamma: row.gamma, theta: row.theta, iv: row.iv, openInterest: row.openInterest, volume: row.volume,
+    ivRank, hv: hv30 ? hv30 / 100 : null, chainMedianIv: ivs.length % 2 ? ivs[middle] : (ivs[middle - 1] + ivs[middle]) / 2,
+    putSkew: put && atTheMoney ? row.iv! - atTheMoney : null, earningsDate: earnings?.status === 'simulated' ? null : earnings?.date,
+    earningsExempt: earnings?.status === 'not-applicable', today: marketDate(now),
+    portfolio: {equity: n(account.balances?.find(b => b.currency === 'USD')?.netValue), freeCash: verifiedCash(account),
+      tickerExposure: concentrationExposure(account.positions.filter(p => p.ticker?.trim().toUpperCase() === symbol)),
+      openPutCollateral: reserved.some(c => c === null) ? null : reserved.reduce<number>((sum, c) => sum + c!, 0), ...(put ? {} : {coverable})}});
+}
+
 function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], now: number, ivRank: number | null,
-    hedgeTarget: number | null): Proposal[] {
+    hedgeTarget: number | null, known: Known = {}): Proposal[] {
   const {symbol, spot, expiration, provider, dataSource: source, asOf} = chain;
   const dte = optionDte(expiration, now);
   if (dte <= 0 || !hasMarket(chain, now)) return [];
@@ -271,6 +291,7 @@ function openProposals(plan: Plan, chain: Chain, accounts: BrokerPortfolio[], no
           spreadPct: spreadPct(row.bid, row.ask), openInterest: row.openInterest, volume: row.volume});
         if (rated.score < GOOD_SCORE) continue;
         const wheel = {score: rated.score, flags: rated.flags,
+          v2: scoreV2(row, chain, account, now, ivRank, known, checks.some(c => c.code === 'share_coverage' && c.status === 'pass')),
           contractReturnPct: contractReturnPct(credit, collateral), return30dPct: return30dPct(credit, collateral, expirationDays)};
         checks.push(ivRank === null ? {code: 'iv_rank', status: 'warning', message: 'IV Rank unavailable (regime unverified).'} :
           check('iv_rank', true, `IV Rank ${ivRank} is within ${IVR_BAND.low}–${IVR_BAND.high}.`));
@@ -531,10 +552,10 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     const ivRank = quote?.ivRank ?? null;
     if (plan.intent !== 'hedge' && plan.intent !== 'spread' && ivRank !== null && !ivrInBand(ivRank))
       gated.push(outcome.value.symbol + ' (IV Rank ' + Math.round(ivRank) + ')');
-    return openProposals(plan, outcome.value, accounts, now, ivRank, hedgeTarget);
+    return openProposals(plan, outcome.value, accounts, now, ivRank, hedgeTarget, quote);
   });
   const byQuality = qualityIntents.has(plan.intent);
-  const ranked = candidates.sort((a, b) => (byQuality ? (b.wheel?.score ?? -1) - (a.wheel?.score ?? -1) : 0) ||
+  const ranked = candidates.sort((a, b) => (byQuality ? (b.wheel?.v2.wheelScore ?? -1) - (a.wheel?.v2.wheelScore ?? -1) : 0) ||
     (b.ev ?? -Infinity) - (a.ev ?? -Infinity));
   const eligible = ranked.filter(item => item.checks.every(guardrail => guardrail.status !== 'blocked'));
   const seen = new Set<string>();
@@ -555,7 +576,7 @@ export async function runAutopilot(input: Input, accounts: BrokerPortfolio[], en
     !proposals.length ? `No matching proposals across ${symbols.join(', ')}.${plan.intent === 'spread' ? ' Verified IV rank of 50 or higher and a liquid credit spread are required.' : ''}` :
     !eligible.length ? 'Guardrails blocked staging. Review the checks on each proposal.' :
     plan.intent === 'hedge' ? 'Ranked by modeled expected value for a 5% reduction in beta-weighted SPY delta.' :
-    byQuality ? `Ranked by Wheel quality score (delta band, 30-day return, liquidity) across ${symbols.join(', ')}.` :
+    byQuality ? `Contracts that pass the strict gate, highest Wheel Score first, across ${symbols.join(', ')}.` :
       `Ranked by modeled expected value across ${symbols.join(', ')}.`;
   return {proposals, source, message: message + (unavailable ? ` Market chains or expirations unavailable for ${unavailable} of ${symbols.length} symbols.` : '') +
     (gated.length ? ` No Wheel pick outside IV Rank ${IVR_BAND.low}–${IVR_BAND.high}: ${gated.join(', ')}.` : '')};

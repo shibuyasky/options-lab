@@ -159,7 +159,7 @@ MIN_PUBLIC_COHORT = 10
 - Ties: score, risk-adjusted value, TWR, lower drawdown, more closed cycles, earlier `enrolledAt`, id.
 - An assignment stays open until its shares are called away. It is never a win on its own.
 - **Only what follows joining counts:** sessions that open later and cycles opened later. The same contract opened twice on one market day is one cycle.
-- Joining, ranking, dividends and splits need `018_ranked_corporate_actions.sql`. With 017 only, joining answers 503, nothing is published, dividends wait and a split pauses the account.
+- Joining, ranking, dividends and splits need `018_ranked_corporate_actions.sql`. With 017 only, joining answers 503, nothing is published, dividends and splits wait. A split that leaves contracts of other than 100 shares settles the ticker in cash (`corporateActions[].settledAt`).
 - NAV date = last finished session: cash + shares at the official close − short options at a Black–Scholes mark whose volatility is fitted to the middle of the quote at the fill, flagged `estimated`. Reserved collateral is never subtracted again.
 - The job runs inside `GET cron/covered-call-watch` after `runCoveredCallWatch()` returns, in its own `try/catch` and time budget. The existing response fields stay; it adds `leaderboard: {status, ...counts}`. It must be safe to run every 30 minutes, because a GitHub Action calls the same route.
 

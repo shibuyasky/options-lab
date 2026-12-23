@@ -9,6 +9,7 @@ import {calendarDays, CLOCK_SKEW_MS, marketDay, QUOTE_MAX_AGE_MS} from './compon
 import {dividendGuardrail, rollCandidates} from './components/coveredCallPlaybook.js';
 import {loadChain} from './components/chainData.js';
 import {scanWheelDates, wheelDecision} from './components/wheelSearch.js';
+import {sessionHours} from './components/sessionHours.js';
 import {earlyExit} from './lib/earlyExit.js';
 import {rollCards} from './components/cockpit.js';
 
@@ -18,6 +19,9 @@ export const freshMark = (t,now=Date.now()) => markExpiry(t)>now && Number.isFin
 const label = r => [r.ticker,r.kind,money(r.strike),r.expiration].join(' · ');
 const target = t => money(Math.floor(t.bid*50+1e-8)/100);
 export function markTrade(t, row, chain) {
+  // The last ask seen on an earlier day is kept beside the new one, so a one-day drop can be measured.
+  const held = Number.isFinite(t.mark) && Number.isFinite(Date.parse(t.markAt)) ? marketDay(Date.parse(t.markAt)) : null;
+  if (held && held < marketDay(Date.parse(row.quoteAt))) t.prior = {mark:t.mark,day:held};
   t.mark = row.ask;
   t.markAt = row.quoteAt;
   t.markUntil = expiry({...chain,quoteAt:row.quoteAt});
@@ -34,8 +38,16 @@ export function markSpread(p, chain, now = Date.now()) {
   p.markAt = chain.retrievedAt;
 }
 
+/** The last ask of the session right before today's, or null: a drop since any other day is not a one-day drop. */
+export function priorMark(t, now = Date.now()) {
+  const today = Date.parse(marketDay(now));
+  let day = today;
+  do day -= 86400000; while (!sessionHours(day));
+  return t.prior && Date.parse(t.prior.day) === day && marketDay(Date.parse(t.markAt)) === marketDay(now) ? t.prior.mark : null;
+}
+
 /** Early-exit advice for an open Paper short, from the fresh ask only (a stale mark never fires). */
-export const paperExit = (t, now = Date.now()) => earlyExit({kind:t.kind,strike:t.strike,entry:t.bid,buyback:freshMark(t,now),opened:t.opened,
+export const paperExit = (t, now = Date.now()) => earlyExit({kind:t.kind,strike:t.strike,entry:t.bid,buyback:freshMark(t,now),priorMark:priorMark(t,now),opened:t.opened,
   expiration:t.expiration,today:marketDay(now),contracts:t.contracts,riskBasis:t.kind === 'PUT' ? t.strike : t.latest?.spot ?? t.spot});
 export const exitTitle = e => e.signal === 'PRICE_SHOCK_EXIT' ? 'Price Shock · ' + (e.recommendation === 'CLOSE' ? 'Close' : 'Close or Roll') :
   'Fast Profit · ' + (e.rawDaysHeld < 1 ? '<1d' : e.rawDaysHeld + 'd');
@@ -329,7 +341,7 @@ export function setupManagement(paper,api,active,render,changed,openChart,onRefr
     }
   }
   const stats = createTradeStats({
-    paper:{mark:freshMark,manage:(t,mode)=>{ if (has(t)) void manage(t,mode,alertQuote(t)); }},
+    paper:{mark:freshMark,prior:priorMark,manage:(t,mode)=>{ if (has(t)) void manage(t,mode,alertQuote(t)); }},
     openChart(ticker,lines) { openChart?.(ticker,lines); }
   });
   function inspect(t) {

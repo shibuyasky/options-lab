@@ -85,7 +85,7 @@ const numeric = (value: unknown): number | null =>
 const tickerOf = (position: BrokerPosition) => position.ticker?.trim().toUpperCase() ?? '';
 const usd = (currency?: string | null) => currency?.toUpperCase() === 'USD';
 
-function possibleShort(position: BrokerPosition, otherKind: 'CALL' | 'PUT') {
+export function possibleShort(position: BrokerPosition, otherKind: 'CALL' | 'PUT') {
   return position.kind === 'option' && position.putCall?.toUpperCase() !== otherKind &&
     (numeric(position.quantity) ?? -1) < 0;
 }
@@ -108,7 +108,7 @@ function sharesAvailable(positions: BrokerPosition[]): number | null {
   return Number.isFinite(available) ? Math.max(0, available) : null;
 }
 
-function putCollateral(position: BrokerPosition): number | null {
+export function putCollateral(position: BrokerPosition): number | null {
   const units = numeric(position.quantity);
   const strike = numeric(position.strike);
   const multiplier = numeric(position.multiplier);
@@ -134,7 +134,7 @@ export function verifiedCash(account: BrokerPortfolio) {
   return Math.max(0, Math.min(cash - reserved, buyingPower));
 }
 
-function concentrationExposure(positions: BrokerPosition[]): number | null {
+export function concentrationExposure(positions: BrokerPosition[]): number | null {
   let exposure = 0;
   for (const position of positions) {
     if (numeric(position.quantity) === 0) continue;

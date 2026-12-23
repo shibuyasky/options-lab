@@ -3,7 +3,8 @@ import type {PoolClient} from 'pg';
 import type {Activity} from 'snaptrade-typescript-sdk';
 import {hash,ValidationError} from '../security.ts';
 import {BrokerUnavailable,credentials,lockBrokerSync,logBrokerError,readAccountTransactions,readPortfolio,snaptradeClient,syncBroker} from './snaptrade.ts';
-import {DAY_MS} from '../market-date.ts';
+import {DAY_MS,marketDate} from '../market-date.ts';
+import {marketDataEngine} from './marketDataEngine.ts';
 import {brokerJournalEntry,JOURNALED_ACTIONS,settleProvisional,shareJournalEntry,upsertAutoJournal,type ShareJournalEvent,type BrokerJournalCycle} from './journal.ts';
 import {actions,contractKey,groupKey,tradeDate,reconcileWheelCycles,putCycleResults,cumulativeWheelPremium,
   wheelMetrics as metrics,type WheelEvent,type Contract,type Cycle,type OpenOption,type Status} from '../../packages/wheel-engine/src/ledger.ts';
@@ -147,6 +148,22 @@ function snapshotMatches(cycle:Cycle,account:SyncedAccount|undefined) {
   return cycle.openOptions.every(leg=>(options.get(contractKey(leg))??0)>=leg.contracts);
 }
 
+/** All open sales of one contract in one account. `bid` and `ask` are sums over the contracts sold until they are read. */
+type FillQuotes={accountId:string;ticker:string;kind:'PUT'|'CALL';strike:number;expiration:string;contracts:number;quoted:number;bid:number;ask:number;at:string};
+function addFillQuote(sold:Map<string,FillQuotes>,accountId:string,{ticker,contract:{kind,strike,expiration,multiplier},contracts,fillQuote}:WheelEvent) {
+  if(multiplier!==100) return;
+  const key=JSON.stringify([accountId,ticker,kind,strike,expiration]);
+  const total=sold.get(key)??{accountId,ticker,kind,strike,expiration,contracts:0,quoted:0,bid:0,ask:0,at:''};
+  total.contracts+=contracts;
+  if(fillQuote) {
+    total.quoted+=contracts;
+    total.bid+=fillQuote.bid*contracts;
+    total.ask+=fillQuote.ask*contracts;
+    if(fillQuote.at>total.at) total.at=fillQuote.at;
+  }
+  sold.set(key,total);
+}
+
 export async function readWheelLedger(c:PoolClient,tenantId:string) {
   const {accounts,connected}=await readPortfolio(c,tenantId);
   const byAccount=new Map(accounts.map(account=>[account.account_id,account]));
@@ -174,22 +191,25 @@ export async function readWheelLedger(c:PoolClient,tenantId:string) {
     ids.add(cycle.id);
     tracked.set(cycle.accountId,ids);
   }
-  const groups=new Map<string,WheelEvent[]>();
-  if(tracked.size) {
-    const {rows:transactions}=await c.query<{account_id:string;event:WheelEvent}>(`
-      SELECT account_id,event FROM wheel_transactions WHERE tenant_id=$1 AND account_id=ANY($2::text[]) AND event ? 'contract'`,
-      [tenantId,[...tracked.keys()]]);
-    for(const {account_id,event} of transactions) {
-      if(!optionFill(event)) continue;
-      const history=groups.get(account_id)??[];
-      history.push(event);
-      groups.set(account_id,history);
-    }
+  const groups=new Map<string,WheelEvent[]>(), fills=[], sold=new Map<string,FillQuotes>();
+  const {rows:transactions}=await c.query<{account_id:string;event:WheelEvent;journaled:boolean}>(`
+    SELECT account_id,event,EXISTS(SELECT 1 FROM journal j WHERE j.user_id=$1 AND j.source_ref='broker:'||w.account_id||':'||w.source_id) AS journaled
+    FROM wheel_transactions w WHERE tenant_id=$1 AND event ? 'contract'`,[tenantId]);
+  for(const {account_id,event,journaled} of transactions) {
+    if(!optionFill(event)) continue;
+    if(tracked.has(account_id)) groups.set(account_id,[...groups.get(account_id)??[],event]);
+    if(event.voided) continue;
+    // The chart reads the Trade Journal first. These are the fills it never received, such as those older than the first import's week.
+    const entry=journaled ? null : brokerJournalEntry(account_id,event,null,tradeDate(event.date));
+    if(entry) fills.push({source:entry.source,tradedOn:entry.tradedOn,at:Date.parse(event.date)%DAY_MS ? event.date : null,trade:entry.trade});
+    if(event.action==='open'&&event.contract.expiration>=marketDate(now)) addFillQuote(sold,account_id,event);
   }
   const premiumHistory=cumulativeWheelPremium([...groups].flatMap(([accountId,history])=>
     reconcileWheelCycles(history,true).filter(cycle=>tracked.get(accountId)?.has(cycle.id))
       .flatMap(cycle=>(cycle.premiumEvents??[]).map(event=>({...event,currency:cycle.currency})))));
-  return {connected,cycles,premiumHistory,premiumTotals:[...totals].map(([currency,netPremium])=>({currency,netPremium}))};
+  fills.sort((a,b)=>a.tradedOn<b.tradedOn ? 1 : -1);
+  return {connected,cycles,premiumHistory,fills:fills.slice(0,500),fillQuotes:[...sold.values()].filter(q=>q.quoted===q.contracts)
+    .map(({quoted:_,...q})=>({...q,bid:q.bid/q.contracts,ask:q.ask/q.contracts})),premiumTotals:[...totals].map(([currency,netPremium])=>({currency,netPremium}))};
 }
 
 // On an account's first import only trades from the last week are journaled, so history does not flood the journal.
@@ -205,7 +225,11 @@ async function saveAccountCycles(c:PoolClient,tenantId:string,accountId:string,e
     const prior=known.get(id)??incoming.get(id);
     if(prior) incoming.set(id,{...prior,voided:true});
   }
-  events=[...incoming.values()];
+  // The broker never sends the quote saved with a fill, so it must not look like a correction or be overwritten.
+  events=[...incoming.values()].map(event=>{
+    const prior=known.get(event.id);
+    return prior&&optionFill(prior)&&prior.fillQuote&&optionFill(event) ? {...event,fillQuote:prior.fillQuote} : event;
+  });
   const affected=new Set<string>(), correctedShares=new Set<string>();
   for(const event of events) {
     const previous=known.get(event.id);
@@ -297,13 +321,39 @@ export async function refreshWheelLedger(c:PoolClient,tenantId:string,client?:Re
 }
 
 /**
+ * Saves the bid and ask for options sold today, once each. Brokers send no quote with a fill, and one from another day says nothing about it.
+ * shortcut: a broker whose history arrives the next day gets none, keep the quote with the holdings change if that is common.
+ */
+async function saveFillQuotes(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<T>,tenantId:string,engine:Pick<typeof marketDataEngine,'chain'>) {
+  const now=Date.now(), today=marketDate(now);
+  const {rows}=await run(c=>c.query<{account_id:string;source_id:string;event:WheelEvent}>(`SELECT account_id,source_id,event FROM wheel_transactions
+    WHERE tenant_id=$1 AND event->>'action'='open' AND NOT event ? 'fillQuote' AND event->>'date'>=$2`,[tenantId,new Date(now-2*DAY_MS).toISOString()]));
+  const fresh=rows.filter(({event})=>!event.voided&&event.currency==='USD'&&event.contract.multiplier===100&&tradeDate(event.date)===today);
+  const expirations=[...new Set(fresh.map(({event})=>event.ticker+' '+event.contract.expiration))].slice(0,6);
+  const found=(await Promise.all(expirations.map(async key=>{
+    const [ticker,expiration]=key.split(' '), chain=await engine.chain(ticker,expiration,true).catch(()=>null);
+    if(!chain||chain.dataSource==='simulated') return [];
+    return fresh.filter(({event})=>event.ticker===ticker&&event.contract.expiration===expiration).flatMap(({account_id,source_id,event:{contract}})=>{
+      const row=(contract.kind==='PUT'?chain.puts:chain.calls).find(r=>r.strike===contract.strike&&r.expiration===expiration), at=Date.parse(row?.quoteAt??'');
+      return row&&row.bid!==null&&row.ask!==null&&row.bid>=0&&row.ask>0&&row.ask>=row.bid&&Number.isFinite(at)&&marketDate(at)===today ?
+        [{account_id,source_id,quote:{bid:row.bid,ask:row.ask,at:new Date(at).toISOString()}}] : [];
+    });
+  }))).flat();
+  if(found.length) await run(c=>c.query(`UPDATE wheel_transactions w SET event=w.event||jsonb_build_object('fillQuote',q.quote)
+    FROM jsonb_to_recordset($2::jsonb) AS q(account_id text,source_id text,quote jsonb)
+    WHERE w.tenant_id=$1 AND w.account_id=q.account_id AND w.source_id=q.source_id AND NOT w.event ? 'fillQuote'`,[tenantId,JSON.stringify(found)]));
+}
+
+/**
  * POST brokers/sync: holdings first, then a best-effort fill import so the Trade Journal fills itself.
  * Each step runs in its own transaction (`run`), so a transaction-history outage never undoes the holdings sync.
  */
-export async function syncWithJournal(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<T>,tenantId:string,client=snaptradeClient()) {
+export async function syncWithJournal(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<T>,tenantId:string,client=snaptradeClient(),
+    engine:Pick<typeof marketDataEngine,'chain'>=marketDataEngine) {
   const portfolio=await run(c=>syncBroker(c,tenantId,client));
   try {
     await run(c=>refreshWheelLedger(c,tenantId,client));
+    await saveFillQuotes(run,tenantId,engine).catch(error=>logBrokerError('sync.fillQuote',error));
     return {...portfolio,journal:{imported:true}};
   } catch(error) {
     logBrokerError('sync.journal',error);

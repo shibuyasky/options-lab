@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude, backlog sweep on `claude/backlog-sweep`, to be rebased on `feat/options-lab-6-4-overhaul` (2026-12-22). `feat/oss-readiness` is merged into the default branch and into 6.4.
+**Code owner:** free (2026-12-22). `claude/backlog-sweep` is merged into `feat/options-lab-6-4-overhaul`. `feat/oss-readiness` is merged into the default branch and into 6.4.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -24,8 +24,9 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
-- [ ] Ranked-pause · An uneven or reverse split ends a ranked account, because it has no reset. Way out: settle that ticker in cash at the last close before the split, and decide whether those cycles count · `src/services/userLeaderboard.ts` · **Acceptance:** a 3-for-2 split no longer ends an account.
-- [ ] Job-role · The site's database role can publish ranking results, so a leaked credential could forge one. Give the daily job its own role · `database/` · **Acceptance:** the site's role cannot call `ul_publish_run`.
+- [ ] Mig-020 · **User decision:** run `020_score_samples.sql` on Neon (`npm run db:migrate`; it only adds an empty table). Without it no Wheel Score evidence is collected. The weekly job runs the default branch, so 6.4 must be there too · **Acceptance:** 50 rows after the week's first in-session run.
+- [ ] Job-role · **User decision:** code and `019_ul_job_role.sql` are ready and tested locally. On Neon: create `options_lab_job` in SQL, set `JOB_DATABASE_URL` in Vercel, deploy, then `npm run db:migrate -- --job-role`. In another order the daily ranking stops publishing · [[01-Architecture]] · **Acceptance:** the site's role cannot call `ul_publish_run`, and a board still appears.
+- [x] Ranked-pause · 2026-12-22: an uneven or reverse split settles the ticker in cash; no account is paused for good · `rankedPaper.ts`, `userLeaderboard.ts`
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.
 - [x] Live-policy · Done 2026-12-22 with the owner's approval; Production and Preview say `rls: ok`. Was: drop policy `owner_summary` on `wheel_ledger` and `user_broker_connections` on Neon. Production's older health check fails while they exist, which closes Live. Neon's owner bypasses row security, so nothing uses them · `database/014_user_insights.sql` · **Acceptance:** Production `/api/health` says `rls: ok`.
 - [ ] Ranked-quotes · May members' ranked orders use the owner's Tradier quotes? Check Tradier's terms first. Until then every member order is refused, and the owner needs `TRADIER_API_TOKEN` on Preview · `api/[...route].ts` · **Acceptance:** a member order fills in market hours.
@@ -39,10 +40,10 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
-- [ ] Plan-rest · Remaining audit items: QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11, MATH-13 (N(d2) probability) · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
+- [ ] Plan-rest · Remaining audit items: QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11 · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
 - [ ] Test-db · `user-auth` and `multi-tenant-broker` share `AUDIT_AUTH_DATABASE_URL`; run in parallel, user-auth gets 409 on sign-up. Give each its own database or run them serially · `tests/user-auth.test.ts` · **Acceptance:** full gated run 477/477.
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
-- [ ] Fill-quote · Save the bid and ask when a sync first sees a new fill, so execution edge uses the quote near the fill · `wheelLedger.ts`, `tradeStatsDrawer.js`
+- [x] Fill-quote · 2026-12-22: a sync saves the bid and ask for a sale made the same day; Stats shows **Quote near your fill**. A broker whose history arrives the next day gets none · `wheelLedger.ts`, `tradeStatsDrawer.js`
 - [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].
 - [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://optionslab-preview.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
 - [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
@@ -52,7 +53,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] CC-live · During market hours sign in, compare the Live opportunity card against the broker, verify a real green-day toast and check that confirmation stays disabled. Check browser permission on a real device.
 - [ ] CC-hold · **User decision:** should the background job read synced holdings? It needs an owner-scoped database function, because RLS blocks jobs without a session · `ccOpportunityEngine.ts`
 - [ ] TV-qa · On Preview, signed out and signed in: Market Snapshot candles from Yahoo or Alpaca for SPY and BRK.B, all 9 intervals, pinch zoom and pan on a real phone, Shift+click measure, and a Paper fill marker with its confirmation time · `tradingChart.js`, `equityChart.ts`
-- [ ] TV-live · Wire Live journal and Wheel ledger fills as chart markers (Paper only today) · `tradingChart.js` `trades`, `app.js`
+- [x] TV-live · 2026-12-22: Live journal and Wheel ledger fills are chart markers; a fill without a time says so · `liveFills.js`, `app.js`
 - [ ] Verify authenticated partial account coverage and OPRA availability on Preview. Follow [[02-Auth-and-Preview]] before main.
 - [ ] J-qa · Signed in on Preview: Sync, then open Journal. Expect a provisional "Bought 300 shares (synced holdings)" for same-day GEMI changes, replaced next day by "Bought shares" with the note kept. Check the header note when a crypto sub-account exists · `wheelLedger.ts` `syncWithJournal`, `journal.ts`
 - [ ] Review QA · Automated with fixtures 2026-12-21: ticker, side, strike, expiry, price, quote badge and liquidity stay locked from Radar through Full chain to the Paper fill (`audit:site`, `audit:mobile`). Remaining: one signed-in check with real quotes in market hours, and the bottom sheet on a real phone.

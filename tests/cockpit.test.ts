@@ -157,5 +157,7 @@ test('ranked net liquidity says how old it is, and settlements show no price or 
   const event = {ticker: 'KO', date: '2026-12-01', shares: null, cash: null, ratio: null, strikeCut: null};
   assert.match(actionText({...event, type: 'DIVIDEND', shares: 100, cash: 51}).join(' | '), /^KO dividend \| 100 shares · \+\$51\.00 · Dec 1/);
   assert.match(actionText({...event, type: 'SPLIT', ratio: 10}).join(' | '), /^KO split 10 for 1 \| Dec 1/);
+  assert.match(actionText({...event, type: 'SPLIT', ratio: null, settledAt: 90}).join(' | '), /^KO settled in cash \| Split or spin-off on Dec 1.* closed at the \$90\.00 close before it$/);
+  assert.match(actionText({...event, type: 'ADJUST', strikeCut: null, settledAt: 90}).join(' | '), /Special dividend on Dec 1/);
   assert.match(actionText({...event, type: 'ADJUST', strikeCut: 10}).join(' | '), /^KO strikes lowered by \$10\.00 \| Special dividend · Dec 1/);
 });

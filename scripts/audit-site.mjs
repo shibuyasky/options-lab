@@ -11,6 +11,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {rapidClicks} from './agents/full-site-qa.mjs';
 import assert from 'node:assert/strict';
 import {optionValue} from '../public/components/optionMath.js';
+import {scoreContract} from '../public/lib/wheelScoreV2.js';
 
 const preview=process.env.AUDIT_PREVIEW_URL ? new URL(process.env.AUDIT_PREVIEW_URL) : null;
 const width=Number(process.env.QA_WIDTH);
@@ -29,7 +30,7 @@ const boardReads=[];
 // Top 10 Traders and Ranked Paper. The audit moves `traders` through the four statuses; `rankedOrders` keeps every order body sent.
 const traders={status:'cohort_building',me:{optedIn:false,pseudonym:null,cooldownUntil:null},failOrder:false,positions:[]}, rankedOrders=[];
 const rankedAccount=()=>({status:traders.positions.length || rankedOrders.length ? 'open' : 'not_opened',startingCash:100000,cash:100209.35,reserved:50000,buyingPower:50209.35,netLiq:99999.35,
-  positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[],paused:traders.paused??null,corporateActions:traders.paused?[{id:'a',type:'ADJUST',ticker:'AMD',date:'2026-12-01',shares:null,cash:null,ratio:null,strikeCut:10}]:[]});
+  positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[],paused:traders.paused??null,corporateActions:traders.paused?[{id:'a',type:'ADJUST',ticker:'AMD',date:'2026-12-01',shares:null,cash:null,ratio:null,strikeCut:10,settledAt:null},{id:'b',type:'SPLIT',ticker:'KO',date:'2026-12-02',shares:null,cash:null,ratio:null,strikeCut:null,settledAt:90}]:[]});
 function tradersApi(route,body){
   if(route==='leaderboard/users')return {mode:'paper',window:'weekly',status:traders.status,asOf:'2026-12-18T21:30:00Z',minCohort:10,eligibleCount:traders.status==='published'?12:4,
     rows:traders.status==='published'?Array.from({length:10},(_,i)=>({rank:i+1,pseudonym:i?'Trader '+(i+1):'<b>ThetaFox</b>',score:90-i,twrPct:3.1-i,maxDrawdownPct:1.2,winRatePct:71,closedCycles:9})):[]};
@@ -191,7 +192,16 @@ const api=(route,q)=>{
       }
       return {symbol:q.get('symbol'),provider:'Audit fixture',dataSource:'live',asOf:new Date(Date.now()-quoteAge).toISOString(),spot:55,expiration,expirations:dates.map((date,i)=>({date,dte:i?30:15})),retrievedAt:new Date().toISOString(),calls:[{symbol:'call'+expiration,kind:'CALL',delta:0.25,deltaSource:'reported',expiration,strike:60,bid:2.75,ask:2.8,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}],puts:[{symbol:'fixture'+expiration,kind:'PUT',delta:-0.25,deltaSource:'reported',expiration,strike:50,bid:2.5,ask:expiration===dates[0]?2.7:2.55,iv:.38,multiplier:100,volume:50,openInterest:100,quoteAt:new Date(Date.now()-(q.get('symbol')==='STALE'?300000:optionAge)).toISOString()}]};
     }
-    case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],cycles:[...(figr?.short?[{
+    case 'analysis/autopilot':{
+      const at=new Date().toISOString(),leg={kind:'PUT',strike:50,expiration:dates[0],side:'sell',limit:2.5,iv:.38};
+      const v2=scoreContract({kind:'PUT',strike:50,spot:55,dte:15,bid:2.5,ask:2.6,delta:-.25,iv:.38,openInterest:100,volume:50,today:at.slice(0,10),
+        portfolio:{equity:20000,freeCash:10000,tickerExposure:0,openPutCollateral:0}});
+      return {data:{source:'preset',message:'Contracts that pass the strict gate, highest Wheel Score first, across TEST.',proposals:[{ticker:'TEST',strategy:'cash-secured-put',accountId:'fixture',
+        account:{name:'Test USD'},spot:55,dte:15,lots:1,legs:[leg],stockShares:0,pop:75,roc:5.2,ev:12,capital:4750,source:'live',provider:'Audit fixture',asOf:at,
+        checks:[{code:'wheel_quality',status:'pass',message:'Passes.'}],wheel:{score:82,flags:[],contractReturnPct:5,return30dPct:10,v2}}]}};
+    }
+    case 'wheel':return {data:{connected:true,premiumHistory:[],premiumTotals:[],fills:[],
+      fillQuotes:figr?.short?[{accountId:'fixture',ticker:'FIGR',kind:'CALL',strike:29,expiration:dates[0],contracts:1,bid:1.1,ask:1.3,at:new Date().toISOString()}]:[],cycles:[...(figr?.short?[{
       id:'short',accountId:'fixture',account:{name:'Test USD',number:'****8855'},ticker:'FIGR',currency:'USD',status:'call_open',netPremium:120,capital:5000,
       shares:200,tracked:true,positionsMatch:true,rolledContracts:0,openOptions:[{kind:'CALL',strike:29,expiration:dates[0],multiplier:100,contracts:1}],startedAt:'2026-11-02T15:00:00Z',closedAt:null
     }]:[]),{
@@ -638,13 +648,14 @@ try{
         assert.equal(rankedOrders.length,5);
         assert.equal(keys[0],keys[2],'a retry reuses its key');
         assert.equal(new Set(keys).size,4,'every new order gets a new key');
-        // A paused account says why, lists the adjustment and takes no new order.
-        traders.paused='AMD had a split or spin-off on 2026-12-01 after which its options no longer stand for 100 shares each. Ranked Paper cannot hold those, so this account cannot continue.';
+        // A paused account says why, lists what splits and dividends did and takes no new order.
+        traders.paused='AMD had a split. Orders open again after the next daily update.';
         await pick('picks');await pick('traders');
         await book.getByText(/This account is paused\. AMD had a split/).waitFor();
         assert.equal(await send.isVisible(),false,'a paused account takes no new order');
-        await book.getByText('Dividends and splits (1)').click();
+        await book.getByText('Dividends and splits (2)').click();
         await book.getByText('AMD strikes lowered by $10.00').waitFor();
+        await book.getByText('KO settled in cash').waitFor();
         await renderCheck(step+' · paused account');
         traders.paused=null;
         assert.ok(rankedOrders.every(order=>!Object.keys(order).some(key=>/price|bid|ask|premium/i.test(key))),'no price is ever sent');
@@ -1139,6 +1150,18 @@ try{
   step='Autopilot routes a CSP request to the same winner';
   assert.equal(await evaluate("document.querySelectorAll('#panel-scanner :is(.autopilot,.manual-drawer,.scan-manual)').length"),0);
   await evaluate("document.querySelector('#tab-insights').click();document.querySelector('#insights-autopilot input').value='Find the best CSP on AAPL for my 5–10% monthly target';document.querySelector('#insights-autopilot form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");assert.equal(await evaluate(winnerText),winner);assert.ok(chainRequests>before);report.checks.push(step);
+  step='Autopilot shows Wheel Score v2 and its five factors beside the strict gate';
+  await evaluate("document.querySelector('#tab-insights').click();[...document.querySelectorAll('#insights-autopilot button')].find(b=>b.textContent==='Harvest 30-DTE Wheel Premium').click()");
+  const autopilotCard="document.querySelector('#insights-autopilot .proposal-card')";
+  await until(autopilotCard+"?.querySelector('.proposal-score button')!=null");
+  assert.match(await evaluate(autopilotCard+".innerText"),/Wheel Score\s+\d+[\s\S]*Strict gate\s+82 \(needs 65\)/i);
+  await renderCheck(step+' · card');
+  await evaluate(autopilotCard+".querySelector('.proposal-score button').click()");
+  await until("document.querySelectorAll('dialog.score-sheet[open] .score-factors li').length===5");
+  assert.match(await evaluate("document.querySelector('dialog.score-sheet[open]').innerText"),/TEST \$50\.00 put[\s\S]*Strict gate 82/i);
+  await renderCheck(step+' · factors');
+  await evaluate("document.querySelector('dialog.score-sheet[open]').close();document.querySelector('#tab-scanner').click()");
+  report.checks.push(step);
   step='Compare two tickers and inspect their contract tradeoff';
   await setTickers('#csp-workspace','aapl, msft');await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");
   await until("document.querySelectorAll('#csp-workspace tbody tr').length===4");
@@ -1721,6 +1744,8 @@ try{
   assert.match(await evaluate(statsDrawer+".querySelector('header').innerText"),/BUY TO CLOSE · CLOSE SHORT CALL/i);
   assert.match(statsText,/Synced position/);assert.match(statsText,/average cost of \$25\.00/);assert.match(statsText,/Est\. Δ/);
   assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=entry]').textContent"),'$120.00');
+  assert.match(statsText,/Quote near your fill\s+\$1\.10 – \$1\.30/);assert.match(statsText,/when a sync first saw this sale/);
+  assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=edge-bid]').textContent"),'+$10.00');
   assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=breakeven]').textContent"),'$23.80');
   assert.equal(await evaluate(statsDrawer+".querySelector('[data-stat=max-profit]').textContent"),'$520.00');
   assert.ok(await evaluate("[..."+statsDrawer+".querySelectorAll('.capture-scale span')].every(e=>e.offsetHeight<24)"),'scale labels stay on one line');

@@ -44,6 +44,13 @@ export function syncedTrade(accounts, {ticker, kind, strike, expiration, account
     trade: legs.length ? {contracts: legs.reduce((sum, p) => sum - Number(p.quantity), 0), account: holders.length > 1 ? holders.length + ' accounts' : accountLabel(holders[0].account), ...(entry ? {entry} : {})} : null};
 }
 
+/** The quote saved when a sync first saw today's sale, or {} unless it covers exactly the contracts held. */
+export function nearFill(quotes, {ticker, kind, strike, expiration, accountId, contracts}) {
+  const sales = (quotes ?? []).filter(q => q.ticker === ticker && q.kind === kind && q.strike === strike && q.expiration === expiration && (!accountId || q.accountId === accountId));
+  const total = sales.reduce((sum, q) => sum + q.contracts, 0), mean = side => sales.reduce((sum, q) => sum + q[side] * q.contracts, 0) / total;
+  return total > 0 && total === contracts ? {fillBid: mean('bid'), fillAsk: mean('ask'), fillAt: sales.map(q => q.at).sort().at(-1)} : {};
+}
+
 /**
  * trade: {kind, strike, expiration, contracts, entry per share, basis, fillBid, fillAsk}; quote: {bid, ask, spot, delta, deltaSource} or null.
  * Dollars cover all contracts. Anything that needs a missing input is null, never zero.
@@ -223,9 +230,9 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     }
     if (failure) pnl.append(node('p', failure, 'scan-warning'));
 
-    const e = s.edge, edge = card('Negotiation & Execution Edge', e ? [['Your fill', money(trade.entry) + ' / sh', 'fill'], [e.atFill ? 'Quote at your fill' : 'Quote now', money(e.bid) + ' – ' + money(e.ask), 'fill-quote'],
+    const e = s.edge, edge = card('Negotiation & Execution Edge', e ? [['Your fill', money(trade.entry) + ' / sh', 'fill'], [e.atFill ? trade.fillAt ? 'Quote near your fill' : 'Quote at your fill' : 'Quote now', money(e.bid) + ' – ' + money(e.ask), 'fill-quote'],
       ['Price improvement vs bid', signedMoney(e.vsBid), 'edge-bid', sign(e.vsBid)], ['Improvement %', pct(e.vsBidPct), 'edge-pct'], ['Versus midpoint', signedMoney(e.vsMid), 'edge-mid', sign(e.vsMid)]] : [['Your fill', finite(trade.entry) ? money(trade.entry) + ' / sh' : '—', 'fill']],
-    node('p', !e ? 'A quote and your fill price are needed to measure this.' : e.atFill ? 'Measured against the quote at the time you sold.' : 'Your broker does not send the quote from the moment you sold, so this compares your fill with the quote now. It also includes any price move since.'));
+    node('p', !e ? 'A quote and your fill price are needed to measure this.' : e.atFill ? trade.fillAt ? 'Measured against the quote of ' + new Date(trade.fillAt).toLocaleString('en-US', {timeZone: 'America/New_York', dateStyle: 'medium', timeStyle: 'short'}) + ' ET, when a sync first saw this sale. It includes any price move between the two.' : 'Measured against the quote at the time you sold.' : 'Your broker does not send the quote from the moment you sold, so this compares your fill with the quote now. It also includes any price move since.'));
 
     const safety = card('Safety, Greeks & Outcome', [['Stock price', money(quote?.spot), 'spot'], ['OTM cushion', s.cushion === null ? '—' : signedMoney(s.cushion) + ' (' + s.cushionPct.toFixed(1) + '%)', 'cushion', sign(s.cushion)],
       ['Days left', finite(s.dte) ? String(s.dte) : '—', 'dte'], [s.deltaEstimated ? 'Est. Δ' : 'Delta', s.delta === null ? '—' : s.delta.toFixed(2), 'delta', '', s.deltaEstimated ? 'The feed sends no Greeks. Black-Scholes from its implied volatility.' : ''],
@@ -237,7 +244,7 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     safety.append(eventGuard({...trade,spot:quote?.spot,bid:row?.bid,exDividend:chain?.exDividend}));
     // Paper reads its fresh ask; Live only a current market ask. Brokers send no open date, so Live velocity stays "—".
     const advice = earlyExit({kind:trade.kind,strike:trade.strike,entry:trade.entry,contracts:trade.contracts,expiration:trade.expiration,today:marketDay(Date.now()),
-      opened:paper ? trade.opened : null,buyback:row && (paper || currentMarket(chain,row,Date.now())) ? row.ask : null,riskBasis:call ? quote?.spot : trade.strike});
+      opened:paper ? trade.opened : null,priorMark:paper?.prior(trade.position),buyback:row && (paper || currentMarket(chain,row,Date.now())) ? row.ask : null,riskBasis:call ? quote?.spot : trade.strike});
     const velocity = card('Early Exit & Profit Velocity', [['Velocity pace', advice?.velocityRatio == null ? '—' : advice.velocityRatio.toFixed(1) + '×', 'velocity'],
       ['Remaining 30d yield', advice ? pct(advice.remainingPace30d) : '—', 'remaining-pace'], ['Entry 30d pace', pct(advice?.entryPace30d ?? null), 'entry-pace']],
       ...(advice?.signal ? [badge(advice.signal === 'PRICE_SHOCK_EXIT' ? 'Price Shock' : 'Fast Profit', 'positive'),
@@ -305,12 +312,14 @@ export function createTradeStats({api, account, paper, lookup = () => null, open
     }
     let chain = null, row = null, failure = '';
     try {
-      const [loaded, overview] = await Promise.all([
+      const [loaded, overview, ledger] = await Promise.all([
         loadChain({api, signal, mode:'live',symbol:trade.ticker,expiration:trade.expiration}),
-        api('market/overview?includeClosed=true&symbols='+encodeURIComponent(trade.ticker),'GET',signal).catch(()=>null)
+        api('market/overview?includeClosed=true&symbols='+encodeURIComponent(trade.ticker),'GET',signal).catch(()=>null),
+        known?.trade && trade.source === 'synced' ? api('wheel','GET',signal).catch(()=>null) : null
       ]);
       if (signal.aborted) return;
       chain = loaded;
+      Object.assign(trade, {fillBid:undefined,fillAsk:undefined,fillAt:undefined}, nearFill(ledger?.data?.fillQuotes, trade));
       trade.calendar = overview?.quotes?.[0]?.earnings;
       row = (trade.kind === 'CALL' ? chain.calls : chain.puts).find(r => r.strike === trade.strike) ?? null;
       if (!row) failure = 'The feed does not list this strike, so live values are unavailable.';

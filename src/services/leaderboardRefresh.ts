@@ -8,6 +8,7 @@ import {activeWeek,daysUntil,evaluateContract} from './leaderboardEngine.ts';
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
 import type {Snapshot} from './leaderboardStore.ts';
+import {saveScoreSample} from './scoreSamples.ts';
 import {marketState} from './marketCalendar.ts';
 
 export function sampleSnapshots(now=Date.now()){
@@ -38,7 +39,8 @@ async function retry<T>(work:()=>Promise<T|null>,signal:AbortSignal) {
   return null;
 }
 
-export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe)}={}) {
+/** `entries` receives every contract it scores, not only the ranked ones. */
+export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe),entries=[] as Entry[]}={}) {
   const time=Date.now(), signal=AbortSignal.timeout(fast?5500:15*60_000);
   const send:typeof fetch=(url,init)=>fetcher(url,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
   const get=marketDataFeeds(send,Date.now,fast?1700:5000);
@@ -55,7 +57,6 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
   const [sp,nd,vx]=await Promise.all(['^GSPC','^IXIC','^VIX'].map(s=>retry(()=>index(s),signal)));
   const pulse={sp500:sp?.price??null,sp500Pct:sp?.pct??null,nasdaq:nd?.price??null,nasdaqPct:nd?.pct??null,
     vix:vx?.price??null,vixPct:vx?.pct??null};
-  const entries:Entry[]=[];
   const dates=(all:string[])=>all.filter(d=>daysUntil(d,time)>=1 && daysUntil(d,time)<=45)
     .sort((a,b)=>Math.abs(daysUntil(a,time)-24)-Math.abs(daysUntil(b,time)-24)).slice(0,fast?1:2);
 
@@ -124,13 +125,19 @@ export function mayReplace(batch:Pick<Snapshot,'week_start'|'status'|'universe_c
 
 let refreshing:Promise<ReturnType<typeof snapshots>>|undefined;
 export async function refreshLeaderboard(fast=false) {
-  refreshing ??= scanMarket({fast}).then(async batch=>{
+  const scored:Entry[]=[];
+  refreshing ??= scanMarket({fast,entries:scored}).then(async batch=>{
     if(batch.length){
       const existing=await readSnapshots(new URLSearchParams());
       const current=existing.find(s=>s.week_start===activeWeek() && s.status!=='sample');
       if(!mayReplace(batch,current,fast,activeWeek())) return [];
       // Only a full worker run may set the entry marks the week is scored on.
       await saveSnapshots(batch,undefined,undefined,!fast);
+      // A scan that missed a fifth of the tickers would not be a random draw; a later run of the week records it.
+      if(!fast && batch[0].universe_count>=Object.keys(universe).length*.8)
+        await saveScoreSample(scored,batch[0].week_start,Date.parse(batch[0].refreshed_at))
+          .then(rows=>console.log('[score sample] '+(rows===null ? 'skipped, migration 020 has not run' : rows+' rows recorded')))
+          .catch(e=>console.log('::warning::[score sample] not recorded',(e as {code?:string}).code ?? ''));
     }
     return batch;
   }).finally(()=>{refreshing=undefined;});

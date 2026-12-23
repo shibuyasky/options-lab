@@ -96,3 +96,32 @@ test('every threshold fires at the line and not just under it', () => {
   assert.deepEqual(at(2, .2, 31, 35, 1), ['one-day drop 80%']);
   assert.deepEqual(at(2, .2, 32, 35, 1), []);
 });
+
+test('a Paper short remembers the last ask of the session before, and only that one makes a one-day drop', async () => {
+  // @ts-ignore Browser module
+  const {markTrade, paperExit, priorMark} = await import('../public/paperManagement.js');
+  const at = (day: string, time = '16:00') => Date.parse(day + 'T' + time + ':00Z');
+  const trade = () => ({kind:'PUT', strike:100, bid:2, contracts:1, opened:'2026-12-01', expiration:'2027-01-15'}) as Record<string, any>;
+  const mark = (t: object, ask: number, day: string, time?: string) => { const iso = new Date(at(day, time)).toISOString(); markTrade(t, {ask, bid:ask - .05, quoteAt:iso}, {spot:105, asOf:iso, retrievedAt:iso}); };
+
+  // Friday 1.70, then 1.80 later that day; Monday 1.10: down 39% in a session, 45% captured on day 13 of 45.
+  const t = trade();
+  mark(t, 1.7, '2026-12-11'); mark(t, 1.8, '2026-12-11', '20:30');
+  assert.equal(priorMark(t, at('2026-12-11', '20:31')), null, 'the same day is no comparison');
+  mark(t, 1.1, '2026-12-14');
+  assert.equal(priorMark(t, at('2026-12-14')), 1.8, 'over the weekend, Friday is the session before');
+  const e = paperExit(t, at('2026-12-14'));
+  assert.deepEqual([e.signal, e.rules], ['PRICE_SHOCK_EXIT', ['one-day drop 39%']]);
+  // It survives the save and a second quote the same day.
+  const saved = JSON.parse(JSON.stringify(t));
+  mark(saved, 1.05, '2026-12-14', '18:00');
+  assert.equal(priorMark(saved, at('2026-12-14', '18:00')), 1.8);
+  // Tuesday's comparison is Monday. Without a quote on Monday there is none.
+  mark(saved, 1, '2026-12-15');
+  assert.equal(priorMark(saved, at('2026-12-15')), 1.05);
+  const gap = trade();
+  mark(gap, 1.8, '2026-12-11'); mark(gap, 1.1, '2026-12-15');
+  assert.deepEqual([priorMark(gap, at('2026-12-15')), paperExit(gap, at('2026-12-15')).signal], [null, null]);
+  // An old mark that is not from today never fires.
+  assert.equal(priorMark(saved, at('2026-12-16')), null);
+});

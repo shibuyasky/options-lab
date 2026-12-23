@@ -2,7 +2,7 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 import {sessionHours} from '../../public/components/sessionHours.js';
-import {appPool, asUser, leaderboardMissing} from '../db.ts';
+import {appPool, asUser, jobPool, leaderboardMissing} from '../db.ts';
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {hash} from '../security.ts';
 import {blackScholes} from './blackScholes.ts';
@@ -223,8 +223,8 @@ export function optionMark(u: Marked, close: number, until: number, quote?: Fill
 const back = (date: string, sessions: number) => { for (let i = 0; i < sessions; i++) date = shiftSession(date, -1); return date; };
 const splitOn = (page: Page, date: string) => page.splits.reduce((ratio, s) => s.date === date ? ratio * s.ratio : ratio, 1);
 
-/** Why an account cannot be brought forward. `stuck` is for the member too: no later run will get past it on its own. */
-type Stop = {reason: string; stuck?: boolean};
+/** Why an account waits. A later run gets past it. */
+type Stop = {reason: string};
 /** Dividends of a date in one sum, as quoted then: a feed may list a regular and a special one apart. */
 function dividendsOf(page: Page) {
   const byDate = new Map<string, number>();
@@ -234,71 +234,86 @@ function dividendsOf(page: Page) {
 
 /**
  * Splits and cash dividends up to `day` that touch this ledger and are not in it yet, a few days late or not. An uneven or reverse split
- * and a spin-off leave contracts that no longer stand for 100 shares, so they stop the account.
+ * and a spin-off leave contracts that no longer stand for 100 shares, so the ticker is settled in cash at the last close before them. So is
+ * one listed after its old contracts were closed or settled. Its cycles close at that result, win or loss.
  */
 function corporateActions(events: LedgerEvent[], prices: Prices, day: string, session: string, recordable: boolean): NewEvent[] | Stop {
   const added: NewEvent[] = [];
-  try {
-    for (const ticker of new Set(events.map(e => e.ticker))) {
-      const page = prices.get(ticker);
-      if (!page) continue;
-      // Whoever holds at the opening bell of the effective date has held since the day before: nothing fills or settles in between.
-      const heldAt = (date: string) => {
-        const at = hoursOf(date).open, {units, lots, quotes} = replay([...events, ...added].filter(e => e.at.getTime() <= at));
-        return {quotes, units: units.filter(u => u.ticker === ticker), lots: lots.filter(l => l.ticker === ticker)};
-      };
-      // The feed may correct a date: the same one again within a week is not a new one. Weekly payers are 7 days apart.
-      const known = (type: LedgerEvent['type'], date: string, size: number, cycleId?: string) => [...events, ...added].some(e =>
-        e.type === type && e.ticker === ticker && e.evidence.cycleId === cycleId && (e.evidence.date === date ||
-          (type === 'SPLIT' ? e.contracts === size && !page.splits.some(s => s.date === e.evidence.date) : e.evidence.perLot === size) && Math.abs(Date.parse(e.evidence.date!) - Date.parse(date)) < 7 * DAY_MS));
-      const record = (type: 'DIVIDEND' | 'SPLIT' | 'ADJUST', date: string, strikeCents: number, contracts: number, priceCents: number, evidence: {ratio?: number; perLot?: number; eveClose?: number}, cycleId?: string) => {
-        const key = [type.toLowerCase(), ticker, date, ...(cycleId ? [cycleId] : [])].join(':');
-        if (known(type, date, evidence.ratio ?? evidence.perLot!, cycleId)) return;
-        added.push({ticker, kind: 'PUT', strikeCents: Math.round(strikeCents), expiration: date, id: randomUUID(), type, contracts, priceCents, feeCents: 0,
-          rollOf: null, evidence: {...evidence, date, ...(cycleId && {cycleId})}, at: new Date(hoursOf(date).open), key, requestHash: hash(key)});
-      };
-      for (const {date, ratio} of page.splits.filter(s => s.date <= day).sort((a, b) => a.date < b.date ? -1 : 1)) {
-        const {units, lots} = heldAt(date);
-        if ((!units.length && !lots.length) || known('SPLIT', date, ratio)) continue;
-        if (!Number.isInteger(ratio) || ratio < 2) return {stuck: true, reason: `${ticker} had a split or spin-off on ${date} after which its options no longer stand for 100 shares each. Ranked Paper cannot hold those, so this account cannot continue.`};
-        if (!recordable) return {reason: `${ticker} split on ${date}; migration 018 is needed to record it`};
+  for (const ticker of new Set(events.map(e => e.ticker))) {
+    const page = prices.get(ticker);
+    if (!page) continue;
+    // Whoever holds at the opening bell of the effective date has held since the day before: nothing fills or settles in between.
+    const heldAt = (date: string) => {
+      const at = hoursOf(date).open, {units, lots, quotes} = replay([...events, ...added].filter(e => e.at.getTime() <= at));
+      return {quotes, units: units.filter(u => u.ticker === ticker), lots: lots.filter(l => l.ticker === ticker)};
+    };
+    // The feed may correct a date: the same one again within a week is not a new one. Weekly payers are 7 days apart.
+    const known = (type: LedgerEvent['type'], date: string, size: number, cycleId?: string) => [...events, ...added].some(e =>
+      e.type === type && e.ticker === ticker && e.evidence.cycleId === cycleId && (e.evidence.date === date ||
+        (type === 'SPLIT' ? e.evidence.ratio === size && !page.splits.some(s => s.date === e.evidence.date) : e.evidence.perLot === size) && Math.abs(Date.parse(e.evidence.date!) - Date.parse(date)) < 7 * DAY_MS));
+    const record = (type: 'DIVIDEND' | 'SPLIT' | 'ADJUST', date: string, strikeCents: number, contracts: number, priceCents: number, evidence: {ratio?: number; perLot?: number; eveClose?: number; settled?: Record<string, number>}, cycleId?: string) => {
+      const key = [type.toLowerCase(), ticker, date, ...(cycleId ? [cycleId] : [])].join(':');
+      if (known(type, date, evidence.ratio ?? evidence.perLot!, cycleId)) return;
+      added.push({ticker, kind: 'PUT', strikeCents: Math.round(strikeCents), expiration: date, id: randomUUID(), type, contracts, priceCents, feeCents: 0,
+        rollOf: null, evidence: {...evidence, date, ...(cycleId && {cycleId})}, at: new Date(hoursOf(date).open), key, requestHash: hash(key)});
+    };
+    const works = () => { try { replay([...events, ...added]); return true; } catch { return false; } };
+    /** Closes everything held of the ticker, contracts at the value a recorded day gives them. False when no close is known. */
+    const settleInCash = (type: 'SPLIT' | 'ADJUST', date: string, evidence: {ratio?: number; perLot?: number}) => {
+      const {units, quotes} = heldAt(date);
+      let eve = shiftSession(date, -1), close = closeCents(prices, ticker, eve);
+      for (let i = 0; close === null && i < 5; i++) close = closeCents(prices, ticker, eve = shiftSession(eve, -1));
+      if (close === null) return false;
+      const price = Math.round(type === 'ADJUST' ? close / splitOn(page, date) : close);
+      record(type, date, price, 1, price, {...evidence, settled: Object.fromEntries(units.map(u => [contractKey(u), optionMark(u, price, closeOf(eve), quotes.get(contractKey(u)))]))});
+      return true;
+    };
+    for (const {date, ratio} of page.splits.filter(s => s.date <= day).sort((a, b) => a.date < b.date ? -1 : 1)) {
+      const {units, lots} = heldAt(date);
+      if ((!units.length && !lots.length) || known('SPLIT', date, ratio)) continue;
+      if (!recordable) return {reason: `${ticker} split on ${date}; migration 018 is needed to record it`};
+      if (Number.isInteger(ratio) && ratio >= 2) {
         record('SPLIT', date, units[0]?.strikeCents ?? lots[0].basisCents, ratio, 0, {ratio});
+        if (works()) continue;
+        added.pop();
       }
-      // Without migration 018 dividends wait here, and are credited once it has run.
-      for (const [date, perShare] of recordable ? dividendsOf(page) : []) {
-        if (date > day) continue;
-        const {units, lots, quotes} = heldAt(date), eve = shiftSession(date, -1), eveClose = closeCents(prices, ticker, eve);
-        if (!units.length && !lots.length) continue;
-        if (eveClose === null) return {reason: `no ${ticker} close for ${eve}, the day before its dividend`};
-        const cents = perShare * 100, perLot = Math.round(perShare * 10_000), before = eveClose / splitOn(page, date);
-        // The exchange lowers strikes by a special dividend. Over 5% of the price stands in for "special", which the feed does not say.
-        const special = cents > before * .05, cut = Math.round(cents);
-        if (special && units.length) {
-          if (units.some(u => u.strikeCents <= cut) && !known('ADJUST', date, perLot)) return {stuck: true, reason: `${ticker} paid a special dividend on ${date} as large as one of this account's strikes. Ranked Paper cannot adjust that contract, so this account cannot continue.`};
-          record('ADJUST', date, units[0].strikeCents, 1, cut, {perLot, eveClose: before / 100});
-        }
-        // R5: the holder of an in-the-money call with less time value than the dividend exercises the day before, and is paid instead.
-        // Time value is read from the bid: the middle of a wide market would show some where there is none.
-        const exercised = (u: typeof units[number]) => {
-          const fill = quotes.get(contractKey(u)), quote = fill && {...fill, mid: fill.bid}, inside = intrinsicCents(u, before);
-          return inside > 0 && (!quote || fittedVolatility(u, quote) === null || optionMark(u, before, closeOf(eve), quote) - inside < cents);
-        };
-        const lost = new Set(special ? [] : units.filter(u => u.lot && exercised(u)).map(u => u.lot)), paid = lots.filter(l => !lost.has(l));
-        for (const cycleId of new Set(paid.map(l => l.cycleId))) {
-          const mine = paid.filter(l => l.cycleId === cycleId);
-          if (perLot > 0) record('DIVIDEND', date, mine[0].basisCents, mine.length, perLot, {perLot}, cycleId);
+      if (!settleInCash('SPLIT', date, {ratio})) return {reason: `no ${ticker} close before its split on ${date}`};
+    }
+    // Without migration 018 dividends wait here, and are credited once it has run.
+    for (const [date, perShare] of recordable ? dividendsOf(page) : []) {
+      if (date > day) continue;
+      const {units, lots, quotes} = heldAt(date), eve = shiftSession(date, -1), eveClose = closeCents(prices, ticker, eve);
+      if (!units.length && !lots.length) continue;
+      if (eveClose === null) return {reason: `no ${ticker} close for ${eve}, the day before its dividend`};
+      const cents = perShare * 100, perLot = Math.round(perShare * 10_000), before = eveClose / splitOn(page, date);
+      // The exchange lowers strikes by a special dividend. Over 5% of the price stands in for "special", which the feed does not say.
+      const special = cents > before * .05, cut = Math.round(cents);
+      if (special && units.length) {
+        const size = added.length, fits = units.every(u => u.strikeCents > cut);
+        if (fits) record('ADJUST', date, units[0].strikeCents, 1, cut, {perLot, eveClose: before / 100});
+        if (!known('ADJUST', date, perLot) || (added.length > size && !works())) {
+          added.length = size;
+          // The price before the dividend already holds it, so nothing more is paid.
+          settleInCash('ADJUST', date, {perLot});
+          continue;
         }
       }
-      if (page.splits.some(s => s.date > session)) {
-        const {units, lots} = replay(events);
-        if ([...units, ...lots].some(h => h.ticker === ticker)) return {reason: `${ticker} has a split ahead, and its listed prices may or may not include it`};
+      // R5: the holder of an in-the-money call with less time value than the dividend exercises the day before, and is paid instead.
+      // Time value is read from the bid: the middle of a wide market would show some where there is none.
+      const exercised = (u: typeof units[number]) => {
+        const fill = quotes.get(contractKey(u)), quote = fill && {...fill, mid: fill.bid}, inside = intrinsicCents(u, before);
+        return inside > 0 && (!quote || fittedVolatility(u, quote) === null || optionMark(u, before, closeOf(eve), quote) - inside < cents);
+      };
+      const lost = new Set(special ? [] : units.filter(u => u.lot && exercised(u)).map(u => u.lot)), paid = lots.filter(l => !lost.has(l));
+      for (const cycleId of new Set(paid.map(l => l.cycleId))) {
+        const mine = paid.filter(l => l.cycleId === cycleId);
+        if (perLot > 0) record('DIVIDEND', date, mine[0].basisCents, mine.length, perLot, {perLot}, cycleId);
       }
     }
-    replay([...events, ...added]);
-  } catch (error) {
-    // Listed late, a split or special dividend can come before a settlement or a buy-back already made on the old terms.
-    if (!added.length) throw error;
-    return {stuck: true, reason: `A split or special dividend of ${[...new Set(added.map(e => e.ticker))].join(', ')} was reported after this account had closed or settled the old contracts. That cannot be undone, so this account cannot continue.`};
+    if (page.splits.some(s => s.date > session)) {
+      const {units, lots} = replay(events);
+      if ([...units, ...lots].some(h => h.ticker === ticker)) return {reason: `${ticker} has a split ahead, and its listed prices may or may not include it`};
+    }
   }
   return added;
 }
@@ -341,10 +356,9 @@ async function bringForward(c: PoolClient, userId: string, prices: Prices, sessi
   const account = await lockAccount(c, userId), events = await readEvents(c, account.id);
   const {rows: [{last}]} = await c.query('SELECT max(nav_date)::text AS last FROM public.ul_daily_nav WHERE account_id=$1', [account.id]);
   let navRows = 0, settled = 0;
-  /** `paused` came with migration 018. The member is told what it says; anything else is only waiting. */
   const pause = async (stop: Stop | null) => {
-    const paused = stop?.stuck ? stop.reason : null;
-    if (recordable && paused !== account.paused) await c.query('UPDATE public.ul_accounts SET paused=$2 WHERE id=$1', [account.id, paused]);
+    // Releases before cash settlement paused an account for good. Bringing it forward ends that.
+    if (!stop && account.paused) await c.query('UPDATE public.ul_accounts SET paused=NULL WHERE id=$1', [account.id]);
     if (stop) console.warn(JSON.stringify({event: 'ranked_account_waiting', accountId: account.id, ...stop}));
     return {navRows, settled, complete: !stop};
   };
@@ -416,7 +430,7 @@ async function publish(session: string, close: number) {
     const waiting = rows.filter(r => !r.valued && r.days.at(-1)?.date >= aWeekAgo && eligible(measure(r, r.days.at(-1).date)));
     if (cohort.length < MIN_PUBLIC_COHORT && cohort.length + waiting.length >= MIN_PUBLIC_COHORT) continue;
     const results = scoreCohort(cohort, window).map(({id, rank, score, twr, maxDrawdown, wins, closed}) => ({id, rank, score, twr, maxDrawdown, wins, closed}));
-    const {rows: [{done}]} = await appPool().query('SELECT auth_api.ul_publish_run($1,$2,$3,$4) AS done', ['paper', window, session, JSON.stringify(results)]);
+    const {rows: [{done}]} = await jobPool().query('SELECT auth_api.ul_publish_run($1,$2,$3,$4) AS done', ['paper', window, session, JSON.stringify(results)]);
     if (done) published++;
   }
   return published;

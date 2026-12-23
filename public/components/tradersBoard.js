@@ -31,7 +31,8 @@ export function fillText(f) {
   return [(done?.[0] ?? f.type) + ' ' + contractName(f), (done?.[1] ?? f.contracts + ' × ' + money(f.price) + ' · fee ' + money(f.fee)) + ' · ' + timeLabel(f.at)];
 }
 /** Title and detail of a dividend, a split or a strike lowered by a special dividend. */
-export const actionText = e => e.type === 'SPLIT' ? [e.ticker + ' split ' + e.ratio + ' for 1', dateLabel(e.date)] :
+export const actionText = e => e.settledAt != null ? [e.ticker + ' settled in cash', (e.type === 'SPLIT' ? 'Split or spin-off' : 'Special dividend') + ' on ' + dateLabel(e.date) + ' · shares and options closed at the ' + money(e.settledAt) + ' close before it'] :
+  e.type === 'SPLIT' ? [e.ticker + ' split ' + e.ratio + ' for 1', dateLabel(e.date)] :
   e.type === 'ADJUST' ? [e.ticker + ' strikes lowered by ' + money(e.strikeCut), 'Special dividend · ' + dateLabel(e.date)] :
   [e.ticker + ' dividend', e.shares + ' shares · +' + money(e.cash) + ' · ' + dateLabel(e.date)];
 

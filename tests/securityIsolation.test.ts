@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {readFile} from 'node:fs/promises';
+import pg from 'pg';
 import {authPool} from '../src/auth.ts';
-import {appPool,asUser,tenant,withSession} from '../src/db.ts';
+import {appPool,asUser,jobPool,tenant,withSession} from '../src/db.ts';
 import {createHealthCheck} from '../src/health.ts';
 import {hash,token} from '../src/security.ts';
 import {snaptradeClient} from '../src/services/snaptrade.ts';
+import {runUserLeaderboard} from '../src/services/userLeaderboard.ts';
 import {configured,leaderboardDatabase,place} from './leaderboardDatabase.ts';
 
 const open = Date.parse('2026-12-16T16:00:00Z');
@@ -215,4 +219,56 @@ test('the migrated database passes the health check that opens Live, and an extr
     await owner.query('CREATE POLICY everyone ON public.wheel_ledger FOR SELECT TO '+who+' USING (true)');
     try { assert.equal(await rls(), 'failed', who); } finally { await owner.query('DROP POLICY everyone ON public.wheel_ledger'); }
   }
+});
+
+test('after migration 019 the site can no longer publish a ranking, and the job still can', {skip:!configured}, async t => {
+  const {owner,member} = await leaderboardDatabase(t), ownerUrl = process.env.LEADERBOARD_OWNER_DATABASE_URL!;
+  const publish = "SELECT auth_api.ul_publish_run('paper','weekly','2026-12-11','[]') AS done", denied = {code:'42501'};
+  const migrate = (...flags:string[]) => spawnSync(process.execPath,['scripts/migrate.mjs',...flags],{encoding:'utf8',env:{...process.env,DATABASE_URL:ownerUrl}});
+  const run = (day:string) => runUserLeaderboard({now:() => Date.parse(day+'T22:00:00Z'),closes:async () => ({splits:[],closes:{[day]:510}})});
+  const boards = async () => (await owner.query('SELECT count(*)::int AS n FROM ul_runs')).rows[0].n;
+  await owner.query("DO $$ BEGIN CREATE ROLE options_lab_job LOGIN PASSWORD 'test-only'; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$");
+  const jobUrl = Object.assign(new URL(ownerUrl),{username:'options_lab_job',password:'test-only'}).href;
+  t.after(async () => {
+    delete process.env.JOB_DATABASE_URL;
+    const db = new pg.Client({connectionString:ownerUrl});
+    await db.connect();
+    // The other suites of this database run without 019.
+    await db.query('DROP OWNED BY options_lab_job');
+    await db.query('GRANT EXECUTE ON FUNCTION auth_api.ul_publish_run(text,text,date,jsonb) TO options_lab_runtime');
+    await db.end();
+  });
+
+  // Opt-in: without the flag the site's role keeps publishing, as every release before this one needs.
+  assert.equal(migrate().status, 0);
+  await asUser((await member()).id, c => c.query('SAVEPOINT s; '+publish+'; ROLLBACK TO s'));
+  // A role that could act for others is refused. Roles belong to the whole server, so this is undone before any other suite can see it.
+  const sql = (await readFile('database/019_ul_job_role.sql','utf8')).replace(/^(BEGIN|COMMIT);$/gm,'');
+  for (const wrong of ['ALTER ROLE options_lab_job CREATEDB','GRANT options_lab_runtime TO options_lab_job']) {
+    await owner.query('BEGIN');
+    try { await owner.query(wrong); await assert.rejects(owner.query(sql), /Provision options_lab_job as an unprivileged LOGIN role/, wrong); }
+    finally { await owner.query('ROLLBACK'); }
+  }
+
+  assert.equal(migrate('--job-role').status, 0);
+  // Later runs repeat it by themselves, although 017 grants the function back.
+  assert.equal(migrate().status, 0);
+  await assert.rejects(appPool().query(publish), denied);
+  await assert.rejects(authPool().query(publish), denied);
+  assert.equal((await createHealthCheck()()).checks.rls, 'ok');
+
+  const m = await member();
+  await place(m.id,Date.parse('2026-12-10T16:00:00Z'),{strike:300});
+  await owner.query("INSERT INTO ul_enrollments(user_id,mode,pseudonym,opted_in,enrolled_at) VALUES($1,'paper','Job Fox',true,'2026-12-01')",[m.id]);
+  await assert.rejects(run('2026-12-10'), denied, 'without JOB_DATABASE_URL the failure is loud');
+  assert.deepEqual([(await owner.query('SELECT count(*)::int AS n FROM ul_daily_nav')).rows[0].n,await boards()], [1,0], 'but the day is recorded');
+  process.env.JOB_DATABASE_URL = jobUrl;
+  const pool = jobPool();
+  try {
+    assert.equal((await run('2026-12-10')).published, 3);
+    assert.equal(await boards(), 3);
+    // It can do that and nothing else.
+    for (const sql of ['SELECT * FROM ul_events','SELECT * FROM ul_runs','SELECT * FROM app_users','SELECT * FROM sessions',
+      "SELECT * FROM auth_api.ul_job_members('paper','2026-12-10',now())","SELECT * FROM auth_api.read_session('x')"]) await assert.rejects(pool.query(sql), denied, sql);
+  } finally { await pool.end(); }
 });

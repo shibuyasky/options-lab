@@ -2,7 +2,7 @@ import pg from 'pg';
 import type {PoolClient} from 'pg';
 const {Pool}=pg;
 
-type DatabaseVariable = 'APP_DATABASE_URL' | 'AUTH_DATABASE_URL';
+type DatabaseVariable = 'APP_DATABASE_URL' | 'AUTH_DATABASE_URL' | 'JOB_DATABASE_URL';
 
 export class DatabaseUnavailable extends Error {
   constructor(database: DatabaseVariable) {
@@ -38,6 +38,12 @@ export function appPool() {
   const connectionString = databaseConnectionString('APP_DATABASE_URL');
   if (!connectionString) throw new DatabaseUnavailable('APP_DATABASE_URL');
   return pool ??= createDatabasePool('APP_DATABASE_URL', connectionString);
+}
+let job: pg.Pool | undefined;
+/** Publishes the user leaderboard. Its own role once migration 019 has run; until JOB_DATABASE_URL is set, the site's. */
+export function jobPool() {
+  const connectionString = databaseConnectionString('JOB_DATABASE_URL');
+  return connectionString ? job ??= createDatabasePool('JOB_DATABASE_URL', connectionString) : appPool();
 }
 export async function tenant<T>(sessionHash: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
   return withSession(appPool(), sessionHash, fn);

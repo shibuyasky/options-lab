@@ -16,6 +16,8 @@ export interface Contract { kind:'PUT'|'CALL'; strike:number; expiration:string;
 export interface WheelEvent {
   id:string; ticker:string; currency:string; date:string; action:typeof actions[keyof typeof actions];
   contract:Contract; contracts:number; netPremium:number; comboId?:string; voided?:boolean;
+  /** The market when a sync first saw this fill, later the same day. Not part of any calculation here. */
+  fillQuote?:{bid:number;ask:number;at:string};
 }
 export interface OpenOption extends Contract { contracts:number }
 type ClosedStatus='put_expired'|'put_closed'|'called_away';

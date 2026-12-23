@@ -15,11 +15,15 @@ if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) ||
     // Once row security is on, every run reapplies 016, because migrate_all.sql resets function grants.
     const {rows: [saved]} = await client.query("SELECT relrowsecurity FROM pg_class WHERE oid=to_regclass('public.app_user_state')");
     const stateRls = process.argv.includes('--state-rls') || saved?.relrowsecurity;
+    // The same for 019, because 017 lets the site's role publish again.
+    const {rows: [job]} = await client.query(`SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.rolname='options_lab_job'
+      WHERE p.proname='ul_publish_run' AND has_function_privilege(r.oid,p.oid,'EXECUTE')`);
+    const jobRole = process.argv.includes('--job-role') || job;
     // Send each file as one simple query. The SQL owns the transaction boundary.
     for (const file of ['migrate_all.sql', '010_user_accounts.sql', '011_user_state.sql', '012_member_brokers.sql', '013_wheel_realized_stock.sql', '014_user_insights.sql',
-      '015_leaderboard_provenance.sql', '017_user_leaderboard.sql', '018_ranked_corporate_actions.sql',
+      '015_leaderboard_provenance.sql', '017_user_leaderboard.sql', '018_ranked_corporate_actions.sql', '020_score_samples.sql',
       // Deployments older than 6.3 Phase 4 read saved Paper trades without a session and would see none.
-      ...(stateRls ? ['016_user_state_rls.sql'] : [])]) {
+      ...(stateRls ? ['016_user_state_rls.sql'] : []), ...(jobRole ? ['019_ul_job_role.sql'] : [])]) {
       await client.query(await readFile(new URL('../database/' + file, import.meta.url), 'utf8'));
     }
     console.log('Options Lab database schema and role grants are up to date.');

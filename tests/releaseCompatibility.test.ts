@@ -69,10 +69,11 @@ test('a database with every migration still serves the release on Production', {
   await server.connect();
   t.after(() => server.end());
   const on = (url:URL, database:string, username = url.username) => Object.assign(new URL(url),{pathname:'/'+database,username}).href;
+  await server.query("DO $$ BEGIN CREATE ROLE options_lab_job LOGIN PASSWORD 'test-only'; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$");
   let n = 0;
 
   for (const [owner,attributes,flags] of [['with BYPASSRLS, like Neon','BYPASSRLS',[]],['without BYPASSRLS','NOBYPASSRLS',[]],
-    ['with BYPASSRLS, and the optional 016','BYPASSRLS',['--state-rls']]] as const) {
+    ['with BYPASSRLS, and the optional 016','BYPASSRLS',['--state-rls']],['with BYPASSRLS, and the optional 019','BYPASSRLS',['--job-role']]] as const) {
     await t.test('migrated by an owner '+owner, async t => {
       const name = `sw_qa_rel_${process.pid}_${n++}`;
       await server.query(`CREATE ROLE ${name} LOGIN ${attributes} PASSWORD '${name}'`);
@@ -96,7 +97,7 @@ test('a database with every migration still serves the release on Production', {
         // Production's own query rejects any second policy, and an owner without BYPASSRLS needs one. Neon's owner has it.
         const closed = release === deployed && attributes === 'NOBYPASSRLS';
         assert.deepEqual([seen.database,seen.rls,seen.live], closed ? ['ok','failed',false] : ['ok','ok',true], release+' health');
-        if (release === deployed && flags.length) {
+        if (release === deployed && (flags as readonly string[]).includes('--state-rls')) {
           // 016 hides saved Paper trades from a release that does not name its session. If this fails, Production can take 016 now.
           assert.deepEqual([seen.answers['PUT account/state'],seen.watchlist], [503,undefined], '016 has to wait until Production is promoted');
           continue;

@@ -4,6 +4,7 @@ import {setupPayoffChart} from './components/payoffChart.js';
 import {analyzeStrategy} from './components/strategyAnalytics.js';
 import {isoDay, optionValue, rate} from './components/optionMath.js';
 import {GOOD_SCORE} from './components/wheelScore.js';
+import {scoreButton} from './components/scoreBreakdown.js';
 
 const presets = [
   ['idle', 'Put Idle Cash & Shares to Work'],
@@ -245,6 +246,13 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     if (proposal.hedge) card.append(hedgeSummary(proposal.hedge));
     else card.append(metricGrid([['EV', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
       ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
+    if (proposal.wheel) {
+      const {v2, score} = proposal.wheel, [leg] = proposal.legs, line = node('p', undefined, 'proposal-score');
+      line.append(node('span', 'Wheel Score'), scoreButton(v2.wheelScore, () => ({side: leg.kind, v2, gate: {score},
+        title: [proposal.ticker, money(leg.strike), leg.kind === 'PUT' ? 'put' : 'call', leg.expiration].join(' ')}),
+      {id: ['autopilot', proposal.accountId, proposal.ticker, leg.kind, leg.expiration, leg.strike].join('/')}));
+      card.append(line);
+    }
     if (proposal.wheel) card.append(metricGrid([['Strict gate', proposal.wheel.score + ' (needs ' + GOOD_SCORE + ')', proposal.wheel.score >= GOOD_SCORE ? 'positive' : 'warning'],
       ['Contract return', percent(proposal.wheel.contractReturnPct)], ['30-day return', percent(proposal.wheel.return30dPct)]]));
     if (proposal.ivRank !== undefined) card.append(node('p', 'IV rank ' + number(proposal.ivRank), 'proposal-meta'));

@@ -104,7 +104,7 @@ export function snapshots(entries:Entry[], pulse:Pulse, time:number, partial=fal
 // so picks that later fall out of the ranking still count and the win rate has no survivorship bias.
 const OPENING = 1000;
 // Feeds can lag 15 minutes, so a capture just after the open still holds pre-open quotes and is not frozen.
-const quotesLive = (at:number) => marketState(at)==='open' && marketState(at-15*60_000)==='open';
+export const quotesLive = (at:number) => marketState(at)==='open' && marketState(at-15*60_000)==='open';
 const opening = (s:Snapshot):Row[] => !quotesLive(Date.parse(s.refreshed_at)) ? [] : s.rows.map(r=>({...r,
   rank_index:OPENING+r.rank_index,entry_mark:r.mark_price,entry_stock_price:r.stock_price,entry_at:s.refreshed_at}));
 const cache = join(process.env.VERCEL ? tmpdir() : 'data','leaderboard-snapshots.json');
@@ -124,7 +124,7 @@ async function migrate(db:pg.Pool){
     entryColumns=entryColumns.filter(c=>!provenance.includes(c));
   }
 }
-async function database(){
+export async function database(){
   if(!pool){
     // A web request gives up quickly. The scheduled jobs wait for a database that is still waking up.
     pool=new pg.Pool({connectionString:archiveUrl(),max:3,connectionTimeoutMillis:process.env.VERCEL ? 3000 : 20_000,allowExitOnIdle:true});

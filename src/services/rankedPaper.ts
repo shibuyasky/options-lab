@@ -24,9 +24,10 @@ type Contract = {ticker: string; kind: Kind; strikeCents: number; expiration: st
  * DIVIDEND: `contracts` lots of 100 shares each received `priceCents`. SPLIT: every share became `contracts` shares. ADJUST: a special
  * dividend lowered every open strike of the ticker by `priceCents`. All carry their effective date in `evidence.date`, a dividend also its
  * `evidence.cycleId`; their contract fields only describe the holding.
+ * A SPLIT or ADJUST with `evidence.settled` closed the whole ticker in cash instead: shares at `priceCents`, each contract at its price there.
  */
-export type LedgerEvent = Contract & {id: string; type: CycleEvent['type']; contracts: number; priceCents: number; feeCents: number;
-  rollOf: string | null; evidence: {iv?: number | null; date?: string; cycleId?: string; [key: string]: unknown}; at: Date};
+export type LedgerEvent = Contract & {id: string; type: Exclude<CycleEvent['type'], 'CASHED'>; contracts: number; priceCents: number; feeCents: number;
+  rollOf: string | null; evidence: {iv?: number | null; date?: string; cycleId?: string; settled?: Record<string, number>; [key: string]: unknown}; at: Date};
 export type NewEvent = LedgerEvent & {key: string; requestHash: string};
 type Chain = Awaited<ReturnType<typeof marketDataEngine.chain>>;
 export type ChainSource = (ticker: string, expiration: string) => Promise<Pick<Chain, 'dataSource' | 'spot' | 'provider' | 'calls' | 'puts'>>;
@@ -46,11 +47,31 @@ export function replay(events: LedgerEvent[], cash = STARTING_CENTS) {
   let units: Unit[] = [], lots: Lot[] = [];
   const closedBy = new Map<string, Unit[]>(), cycles: CycleEvent[] = [], quotes = new Map<string, FillQuote>();
   const openedToday = new Map<string, string>();
+  // Listed late, a cash settlement comes before orders and expirations booked on contracts that were already gone. Those have no effect.
+  const cashed = new Set<string>();
   // By time, not by number: the job records Friday's settlement, or this morning's split, after orders that came later.
   for (const e of [...events].sort((a, b) => a.at.getTime() - b.at.getTime())) {
     if (e.type === 'DIVIDEND') {
       cash += e.priceCents * e.contracts;
       cycles.push({cycleId: e.evidence.cycleId!, type: e.type, contracts: e.contracts, cash: e.priceCents * e.contracts / 100});
+      continue;
+    }
+    if (e.evidence.settled) {
+      const mine = (h: {ticker: string}) => h.ticker === e.ticker, paid = new Map<string, number>();
+      const pay = (cycleId: string, cents: number) => paid.set(cycleId, (paid.get(cycleId) ?? 0) + cents);
+      for (const l of lots.filter(mine)) pay(l.cycleId, e.priceCents * 100);
+      for (const u of units.filter(mine)) {
+        const price = e.evidence.settled[contractKey(u)];
+        if (price === undefined) throw Error('Ranked ledger has no cash price for a contract it settles');
+        pay(u.cycleId, -price * 100);
+      }
+      lots = lots.filter(l => !mine(l));
+      units = units.filter(u => !mine(u));
+      cashed.add(e.ticker);
+      for (const [cycleId, cents] of paid) {
+        cash += cents;
+        cycles.push({cycleId, type: 'CASHED', contracts: 0, cash: cents / 100});
+      }
       continue;
     }
     if (e.type === 'SPLIT') {
@@ -80,7 +101,6 @@ export function replay(events: LedgerEvent[], cash = STARTING_CENTS) {
     }
     const perContract = (e.type === 'STO' ? e.priceCents : e.type === 'BTC' ? -e.priceCents :
       e.type === 'ASSIGN' ? -e.strikeCents : e.type === 'CALLED' ? e.strikeCents : 0) * 100 - e.feeCents / e.contracts;
-    cash += perContract * e.contracts;
     const {bid, ask, spot} = e.evidence;
     // A wide quote at a buy-back proves no new price, so the earlier one stays.
     if (typeof bid === 'number' && typeof ask === 'number' && typeof spot === 'number' && spreadOf(bid, ask) <= MAX_SPREAD) quotes.set(contractKey(e), {mid: (bid + ask) / 2, bid, spot, at: e.at.getTime()});
@@ -90,25 +110,29 @@ export function replay(events: LedgerEvent[], cash = STARTING_CENTS) {
       const rolled = e.rollOf ? closedBy.get(e.rollOf) : undefined;
       // One order or ten: puts opened in the same contract on the same market day are one cycle, so splitting an order wins nothing.
       const today = contractKey(e) + ' ' + marketDate(e.at.getTime());
-      if (!openedToday.has(today)) openedToday.set(today, rolled?.[0].cycleId ?? e.id);
-      touched = Array.from({length: e.contracts}, (_, i) => {
-        const lot = e.kind === 'CALL' ? rolled?.[i].lot ?? lots.find(l => l.ticker === e.ticker && !l.covered) : null;
-        if (lot === undefined) throw Error('Ranked ledger sold a call without shares');
+      if (!openedToday.has(today)) openedToday.set(today, rolled?.[0]?.cycleId ?? e.id);
+      touched = Array.from({length: e.contracts}).flatMap((_, i) => {
+        const lot = e.kind === 'CALL' ? rolled?.[i]?.lot ?? lots.find(l => l.ticker === e.ticker && !l.covered) : null;
+        if (lot === undefined) {
+          if (!cashed.has(e.ticker)) throw Error('Ranked ledger sold a call without shares');
+          return [];
+        }
         if (lot) lot.covered = true;
-        return {ticker: e.ticker, kind: e.kind, strikeCents: e.strikeCents, expiration: e.expiration, openId: e.id,
-          cycleId: rolled?.[i].cycleId ?? lot?.cycleId ?? openedToday.get(today)!, priceCents: e.priceCents, openedAt: e.at, lot};
+        return [{ticker: e.ticker, kind: e.kind, strikeCents: e.strikeCents, expiration: e.expiration, openId: e.id,
+          cycleId: rolled?.[i]?.cycleId ?? lot?.cycleId ?? openedToday.get(today)!, priceCents: e.priceCents, openedAt: e.at, lot}];
       });
       units.push(...touched);
     } else {
       touched = units.filter(u => contractKey(u) === contractKey(e)).slice(0, e.contracts);
-      if (touched.length < e.contracts) throw Error('Ranked ledger closed more contracts than it holds');
-      const gone = new Set(touched);
-      units = units.filter(u => !gone.has(u));
+      if (touched.length < e.contracts && !cashed.has(e.ticker)) throw Error('Ranked ledger closed more contracts than it holds');
+      const closed = new Set(touched);
+      units = units.filter(u => !closed.has(u));
       for (const u of touched) if (u.lot) u.lot.covered = false;
       if (e.type === 'CALLED') lots = lots.filter(l => !touched.some(u => u.lot === l));
       if (e.type === 'ASSIGN') lots.push(...touched.map(u => ({ticker: e.ticker, basisCents: e.strikeCents, cycleId: u.cycleId, acquiredAt: e.at, covered: false})));
       closedBy.set(e.id, touched);
     }
+    cash += perContract * touched.length;
     for (const cycleId of new Set(touched.map(u => u.cycleId))) {
       const contracts = touched.filter(u => u.cycleId === cycleId).length;
       cycles.push({cycleId, type: e.type, contracts, cash: perContract * contracts / 100});
@@ -173,7 +197,8 @@ function accountView(events: LedgerEvent[], {date, marks}: LastClose, paused: st
     recent: newest(events.filter(e => !isAction(e))).map(orderView),
     corporateActions: newest(events.filter(isAction)).map(e => ({id: e.id, type: e.type, ticker: e.ticker, date: e.evidence.date!,
       shares: e.type === 'DIVIDEND' ? e.contracts * 100 : null, cash: e.type === 'DIVIDEND' ? e.priceCents * e.contracts / 100 : null,
-      ratio: e.type === 'SPLIT' ? e.contracts : null, strikeCut: e.type === 'ADJUST' ? e.priceCents / 100 : null}))};
+      ratio: e.type === 'SPLIT' && !e.evidence.settled ? e.contracts : null, strikeCut: e.type === 'ADJUST' && !e.evidence.settled ? e.priceCents / 100 : null,
+      settledAt: e.evidence.settled ? e.priceCents / 100 : null}))};
 }
 
 /** The last recorded session, null before the first, and its prices in cents by ticker and by contract. */

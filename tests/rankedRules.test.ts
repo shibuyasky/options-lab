@@ -2,7 +2,7 @@
 import test from 'node:test';
 import type {TestContext} from 'node:test';
 import assert from 'node:assert/strict';
-import {placeRankedOrder,rankedAccount,replay} from '../src/services/rankedPaper.ts';
+import {placeRankedOrder,rankedAccount,replay,STARTING_CENTS} from '../src/services/rankedPaper.ts';
 import type {LedgerEvent,RankedOrder} from '../src/services/rankedPaper.ts';
 import {AccountError} from '../src/services/userAuthStore.ts';
 import {optionMark,runUserLeaderboard,windowMetrics} from '../src/services/userLeaderboard.ts';
@@ -55,6 +55,31 @@ test('puts opened in one contract on one market day are one cycle', () => {
   assert.equal(cycles([ten[0],event('BTC','2026-12-07T17:00:00Z'),event('STO','2026-12-07T18:00:00Z'),event('BTC','2026-12-07T19:00:00Z')]).length, 1);
   for (const other of [{at:new Date('2026-12-08T16:00:00Z')},{strikeCents:9_500},{expiration:'2026-12-24'},{ticker:'XYZ'}])
     assert.equal(cycles([ten[0],event('STO','2026-12-07T16:30:00Z',other)]).length, 2, JSON.stringify(other));
+});
+
+test('a cash settlement closes the ticker once, whatever was booked on it afterwards', () => {
+  let n = 0;
+  const event = (type:LedgerEvent['type'], when:string, change:Partial<LedgerEvent> = {}):LedgerEvent => ({id:'e'+n++,type,ticker:'ABC',kind:'PUT',
+    strikeCents:10_000,expiration:'2026-12-18',contracts:1,priceCents:200,feeCents:65*(change.contracts ?? 1),rollOf:null,evidence:{},at:new Date(when),...change});
+  const put = event('STO','2026-12-07T16:00:00Z'), assigned = event('ASSIGN','2026-12-11T21:00:00Z',{priceCents:0,feeCents:0});
+  const short = event('STO','2026-12-14T16:00:00Z',{strikeCents:8_000,contracts:3}), other = event('STO','2026-12-14T16:00:00Z',{ticker:'XYZ'});
+  const settled = event('SPLIT','2026-12-15T14:30:00Z',{priceCents:9_000,feeCents:0,evidence:{ratio:1.5,date:'2026-12-15',settled:{'ABC PUT 8000 2026-12-18':150}}});
+  const base = [put,assigned,short,other,settled], clean = replay(base);
+  // 200 - .65 - 10,000 + 9,000, then 600 - 1.95 - 450, then 200 - .65.
+  assert.equal(clean.cash, STARTING_CENTS+(200-.65-10_000+9_000+600-1.95-450+200-.65)*100);
+  assert.deepEqual([clean.lots,clean.units.map(u => u.ticker),clean.reserved], [[],['XYZ'],1_000_000]);
+  assert.deepEqual(aggregateCycles(clean.cycles).map(c => [c.id,c.status,c.pnl,c.win]), [[put.id,'closed',-800.65,false],[short.id,'closed',148.05,true],[other.id,'open',null,null]]);
+  // Traded before the split was listed: a buy-back, an expiration, and a call on the shares with its own assignment and roll.
+  const call = event('STO','2026-12-15T17:00:00Z',{kind:'CALL'}), back = event('BTC','2026-12-15T18:00:00Z',{kind:'CALL'});
+  const late = [event('BTC','2026-12-15T16:00:00Z',{strikeCents:8_000}),event('EXPIRE','2026-12-18T21:00:00Z',{strikeCents:8_000,contracts:2,feeCents:0}),
+    call,back,event('STO','2026-12-15T18:00:00Z',{kind:'CALL',expiration:'2026-12-24',rollOf:back.id}),event('CALLED','2026-12-24T18:00:00Z',{kind:'CALL',expiration:'2026-12-24',feeCents:0})];
+  const after = replay([...late,...base]);
+  assert.deepEqual([after.cash,after.lots,after.units.length,aggregateCycles(after.cycles)], [clean.cash,[],1,aggregateCycles(clean.cycles)]);
+  // A put opened after it on the new terms is a real one.
+  const fresh = replay([...late,...base,event('STO','2026-12-16T16:00:00Z',{strikeCents:6_000})]);
+  assert.deepEqual([fresh.units.map(u => u.strikeCents),fresh.cash-clean.cash], [[10_000,6_000],19_935]);
+  // Other tickers keep their guard.
+  assert.throws(() => replay([...base,event('BTC','2026-12-16T16:00:00Z',{ticker:'XYZ',contracts:2})]), /more contracts than it holds/);
 });
 
 test('a window counts only sessions and cycles that began after joining', () => {

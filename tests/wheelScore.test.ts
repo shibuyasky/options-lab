@@ -135,7 +135,7 @@ test('called-away covered-call outcome is measured against the original cost bas
   close(withBasis[2].pnl, flat[2].pnl);
 });
 
-test('Autopilot put scans rank by Wheel quality and carry both return figures', async () => {
+test('Autopilot put scans rank gate passers by Wheel Score v2 and carry both return figures', async () => {
   const asOf = new Date(now).toISOString();
   const account: BrokerPortfolio = {account_id: 'a', account: {dataFreshness: {balancesAsOf: asOf, positionsAsOf: asOf}}, synced_at: asOf,
     balances: [{currency: 'USD', cash: '50000', buyingPower: '50000', netValue: '150000'}], positions: []};
@@ -164,7 +164,17 @@ test('Autopilot put scans rank by Wheel quality and carry both return figures', 
   close(proposal.wheel!.contractReturnPct, server.contractReturnPct(510, 9500));
   close(proposal.wheel!.return30dPct, server.return30dPct(510, 9500, proposal.dte));
   assert.equal(proposal.checks.find(check => check.code === 'wheel_quality')?.status, 'pass');
-  assert.match(result.message, /Wheel quality score/);
+  assert.match(result.message, /pass the strict gate, highest Wheel Score first/);
+  // The five factors travel with the card, judged on this account: 9,500 of 150,000 and of 50,000 free cash.
+  const {v2} = proposal.wheel!, parts = Object.values(v2.factorBreakdown);
+  assert.equal(v2.version, 2);
+  assert.equal(parts.length, 5);
+  assert.ok(parts.every(part => part.weight > 0 && part.score >= 0 && part.score <= 100));
+  assert.equal(v2.wheelScore, Math.round(parts.reduce((sum, part) => sum + part.score * part.weight, 0)));
+  assert.deepEqual([v2.factorBreakdown.portfolioFit.score, v2.factorBreakdown.ivEdge.known, v2.disqualified], [100, true, []]);
+  const full = await runAutopilot(autopilotInput.parse({preset: 'puts', symbols: ['AAPL']}),
+    [{...account, positions: [{kind: 'stock', ticker: 'AAPL', quantity: 400, currency: 'USD', marketValue: 40000}]}], engine, now);
+  assert.ok(full.proposals[0].wheel!.v2.factorBreakdown.portfolioFit.score < 100, 'shares already held count');
 });
 
 // ---------------------------------------------------------------------------------------------

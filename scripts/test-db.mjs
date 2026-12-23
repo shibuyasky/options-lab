@@ -18,7 +18,7 @@ const url = (name, role) => {
 const databases = ['accounts', 'members', 'ranked', 'weekly', 'race'];
 await admin.connect();
 try {
-  for (const [role, rights] of [['options_lab_auth', ''], ['options_lab_runtime', ''], ['options_lab_owner', 'SUPERUSER']]) {
+  for (const [role, rights] of [['options_lab_auth', ''], ['options_lab_runtime', ''], ['options_lab_job', ''], ['options_lab_owner', 'SUPERUSER']]) {
     const {rowCount} = await admin.query('SELECT 1 FROM pg_roles WHERE rolname=$1', [role]);
     await admin.query(`${rowCount ? 'ALTER' : 'CREATE'} ROLE ${role} LOGIN ${rights} PASSWORD '${password}'`);
   }
