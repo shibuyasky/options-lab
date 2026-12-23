@@ -139,6 +139,7 @@ test('PostgreSQL keeps one sample a week, settles it at the bid and shows the si
   assert.deepEqual([await stored(),await locks(true)],[0,0]);
   assert.equal(await saveScoreSample(scored,other,later),50);
   assert.equal(await locks(true),0);
+  for(const version of ['local','  ']) await assert.rejects(db.query('UPDATE score_samples SET score_version=$1 WHERE week_start=$2',[version,other]),{code:'23514'});
 
   // The site's role reads nothing.
   await db.query('BEGIN; SET LOCAL ROLE options_lab_runtime');

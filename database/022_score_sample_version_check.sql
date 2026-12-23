@@ -1,4 +1,4 @@
--- DRAFT, not approved by the owner and not in scripts/migrate.mjs. Refuses a sample whose code version is blank or 'local'.
+-- Refuses a sample whose code version is blank or 'local'.
 -- The recorder already refuses to write one; this also stops any other writer.
 BEGIN;
 SELECT pg_advisory_xact_lock(352001, 10);
