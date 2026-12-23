@@ -80,4 +80,16 @@ Both use real bid, ask, IV and delta. As in the earlier study: earnings exempt, 
 1. Commit this plan. 2. Fetch into the cache. 3. Stage 1. 4. Stage 2 on 2012–2019, commit the winner. 5. Stage 2 on 2020–2026, once. 6. Report in `10-real-quote-calibration-results.md` and `data/real-quote-calibration.json`, failures included.
 
 ## Amendments
-None.
+### 1. Free data only (2026-12-22, before any premium error or return was computed)
+**Reason:** the owner chose not to pay for data. Seen before writing this: file hashes, column names and row counts, plus DoltHub's coverage and a few of its raw quotes (KO, one day). The marks do not change.
+
+- **Source:** six files from the GitHub release `lambdaclass/options_portfolio_backtester` `data-v1`, checked against the SHA-256 values that repository pins. End-of-day chains with bid, ask, IV, delta, volume and open interest, to the end of 2025. **Their origin is undocumented** and no time of day is stated, so they are for private research only and are never committed or shown in the app.
+- **Universe:** SPY, QQQ and IWM, the only names available. IWM was not in the locked list; all three are also reported separately.
+- **Stage 1 runs** with the locked rules and marks. The mark is judged on the three ETFs together, 2012 to 2025.
+- **Stage 2 does not run.** Three funds cannot fill a five-ticker basket. No PASS or DROP is issued for Wheel Score v2. That question stays open.
+- **Single stocks are not tested.** DoltHub `post-no-preference/options` has them from February 2019, without volume or open interest, but its public service timed out on most requests.
+- **Checks in place of the provider's stock price:** the file's own close must be within 1% of Yahoo's, and put-call parity at the strike nearest the stock price must give a stock price within 1% of Yahoo's. This catches stale or misdated chains.
+- An expiry on a non-trading day (Saturday monthlies before 2015) counts as the last session before it, also for DTE. A contract listed twice for one expiry and strike is dropped, as are rows whose contract name does not start with the ticker.
+- **Model A2** uses the coefficients stored in `data/score-v2-study.json`, not a new fit.
+- **Descriptive only, no mark:** model B prices at the fund's own volatility index (VIX, VXN, RVX) with the same skew. Model Q prices at the file's own IV and must land near the real mid; it checks our arithmetic and the file, not a model.
+- The interval resamples whole weeks, all funds together.
