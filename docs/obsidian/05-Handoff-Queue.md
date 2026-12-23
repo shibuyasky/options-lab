@@ -16,14 +16,15 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-dea68a7th` (`7561531`). Undo: `options-99mbl7gnh` (`e5a6f98`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-buwibqpca` (`b24c37a`). Undo: `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] IVR-warning · **User decision:** merge local branch `claude/ivr-warning` into `feat/options-lab-6-4-overhaul`, push and deploy to Preview. It turns the IV Rank block into a warning and adds the real-quote research · [[research/latest-change-report]] · **Acceptance:** on Preview, a ticker outside 30–70 shows a pick with the warning.
+- [x] IVR-warning · 2026-12-22: merged into 6.4 and deployed to Preview with the owner's approval. IV Rank outside 30–70 warns and no longer blocks a pick · [[research/latest-change-report]]
+- [x] Audit-marker · 2026-12-22: the trade-marker step failed CI on `02fe721` and `b24c37a`. After one missed click the chart label was stale, so every retry clicked empty space. The step now waits for the label first: 40 of 40 clicks hit on phones and 17 of 20 on desktop, where it tries up to six times · `scripts/audit-site.mjs`
 - [ ] IVR-stocks · Test IV Rank on single stocks once their option history is available. DoltHub has it from February 2019 but needs a full local copy · [[research/10-real-quote-calibration-results]]
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
 - [x] Mig-020 · 2026-12-22: `020_score_samples.sql` ran on Neon with the owner's approval. The table is empty and the site's roles cannot read it.

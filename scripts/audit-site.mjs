@@ -1919,12 +1919,19 @@ try{
   // Clicking the marker's bar, the newest one, shows the fill and its New York time.
   const fillDetail="document.querySelector('#market-card .tc-detail').textContent";
   const fillHud="document.querySelector('#market-card .tc-hud').textContent.includes('1 trade')";
-  await clickUntil(async()=>{
+  const lastBar=async()=>{
     const {left,right,y}=await chartBox();
     // Past the last bar the readout still shows that bar, so its left edge is where the trade disappears.
-    for(let x=right-30;x>left;x-=2){await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});if(!(await evaluate(fillHud)))return {x:x+2,y};}
+    // It must appear first: after a missed click the readout still shows the bar the mouse was on.
+    for(let x=right-30,seen=false;x>left;x--){
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});
+      const shown=await evaluate("new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done("+fillHud+"))))");
+      if(seen && !shown)return {x:x+2,y};
+      seen||=shown;
+    }
     throw Error('Every bar claims the fill');
-  },fillDetail+"!==''",0);
+  };
+  await clickUntil(lastBar,fillDetail+"!==''",0);
   assert.match(await evaluate(fillDetail),/[A-Z][a-z]{2} \d+, \d{4}, \d+:\d\d [AP]M ET.*Sold to open/s);
   await renderCheck(step);
   report.checks.push(step);
