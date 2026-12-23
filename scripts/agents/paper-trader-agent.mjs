@@ -1,4 +1,5 @@
 import {exerciseDesk} from './desk-flow.mjs';
+import {checkLifecycle,checkPartialClose,checkRollCards,checkScoreSheet,checkStress,checkTraders,staleLifecycle} from './cockpit-check.mjs';
 import {checkAutoSync,checkLastClose,checkMarketOpen,checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
 import {existsSync} from 'node:fs';
@@ -216,7 +217,7 @@ async function batch(page,result,canTrade) {
       assert.deepEqual(cells.slice(0,5),[contract,usd(r.bid)+' / '+usd(r.ask),usd(r.bid*100),reserve,String(days)]);
       assert.equal(cells[5].split(' / ')[1],pct.toFixed(2)+'%');
       assert.match(cells[6],new RegExp('^'+r.delta.toFixed(3).replace('.','\\.')+'\\s*modeled$'));
-      assert.equal(cells[7],String(r.score));
+      assert.equal(cells[7],String(r.v2.wheelScore));
     }
     // Source shows a compact ET time; the exact ISO provenance stays in data attributes.
     const source=await button.locator('xpath=ancestor::tr').locator('.ticket-source').evaluate(el=>({...el.dataset,text:el.innerText}));
@@ -497,6 +498,9 @@ async function manageQueue(page,result) {
   assert.equal(await lot(),0);
   await heldRoll(page,result,call.r);
   await tab(page,'paper');
+  await page.click('[data-paper=positions]');
+  await checkLifecycle(page,{lot:seed,call,put});
+  await checkStress(page,{lot:seed,call,put,cash:await paperCash(page)});
 
   await page.clock.fastForward('03:00');
   await queue.locator('h2').filter({hasText:/Needs Attention · 2$/}).waitFor();
@@ -504,6 +508,8 @@ async function manageQueue(page,result) {
   for (const text of await cards.allInnerTexts()) assert.match(text,/Stale quote/);
   const [alerts,summary] = [await queue.boundingBox(),await page.locator('#paper-summary').boundingBox()];
   assert.ok(alerts.y+alerts.height <= summary.y+1,'Needs Attention sits above the account summary');
+  const stale = await staleLifecycle(page);
+  if (stale.length) bug('Wheel Lifecycle','Unrealized P&L stays on screen after its quotes went stale: '+stale.join(', ')+'.','Redraw the cards when the quotes expire, as Needs Attention does.');
   await cards.filter({hasText:put.r.ticker+' · PUT · '}).getByRole('button',{name:'Hold',exact:true}).click();
   await queue.locator('h2').filter({hasText:/Needs Attention · 1$/}).waitFor();
   assert.match(await outcome.innerText(),new RegExp(put.id+' held'));
@@ -516,6 +522,7 @@ async function manageQueue(page,result) {
     await drawer.getByRole('button',{name:'Review paper roll'}).first().waitFor({timeout:15000});
     const choices = drawer.locator('article.paper-alert');
     const total = await choices.count();
+    result.rollCards.push(await checkRollCards(drawer,leg));
     assert.equal(await choices.evaluateAll(list => list.filter(a => !a.hidden).length),Math.min(total,10));
     if (total > 10) {
       await drawer.getByRole('button',{name:'Show all '+total+' rolls'}).click();
@@ -575,6 +582,9 @@ async function manageQueue(page,result) {
     assert.equal(to[3],usd(r.credit/100));
     assert.match(to[7],new RegExp('^Closed · .* · Debit '+usd(r.close/100).replace('$','\\$')));
   }
+  const power = await metric('Available cash');
+  await checkPartialClose(page,{ledger,expand,canFill:(r,contracts)=>r.strike*100*contracts<=power});
+  result.partial = true;
 }
 
 // Local only. A saved account whose $100 put expired on Friday 2026-12-18 is settled in the browser the next Monday.
@@ -669,7 +679,7 @@ async function inspectJournal(page,result) {
 }
 
 async function audit(browser,width) {
-  const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],dismissed:[],heldRoll:null,managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
+  const result={width,net:null,cash:null,radar:false,journal:false,queue:false,rolls:[],rollCards:[],dismissed:[],heldRoll:null,managed:0,fills:[],screens:[],logged:0,timings:[],runtime:0,errors:0};
   runs.push(result);
   const ctx=await browser.newContext({viewport:{width,height:width===390?844:width===360?800:900},locale:'en-US',
     timezoneId:'America/New_York',serviceWorkers:'block',acceptDownloads:local});
@@ -883,6 +893,12 @@ async function audit(browser,width) {
     await step('Paper Wheel lifecycle',()=>batch(page,result,()=>result.cash===start && Number.isFinite(result.net) &&
       !blocked.size && !result.errors && !result.runtime && ![...findings.values()].some(f=>f.level===0)));
     await step('Trade Journal',()=>inspectJournal(page,result));
+    if(local)await step('Wheel Score sheet',async()=>{
+      await tab(page,'finder');
+      await page.click('#wheel-tab-picks');
+      result.scoreSheet=await checkScoreSheet(page,page.locator('#stack-chain .score-open:visible, #wheel-best-card .score-open:visible').first());
+    });
+    if(local)await step('Top 10 Traders, signed out',async()=>{await checkTraders(ctx,preview);result.traders=true;});
     if(local)await step('Market Snapshot dismissal',()=>snapshotDismiss(page,result));
     if(local)await step('Needs Attention, atomic rolls and close',()=>manageQueue(page,result));
     await step('R5 dividend reminder',async()=>{
@@ -951,6 +967,9 @@ async function save(){
     const slow=r.timings.sort((a,b)=>b[1]-a[1]).slice(0,3);
     if(r.windows)lines.push('- '+r.width+' px · 45 / 90 / 180 / 365 DTE displayed '+r.windows.join(' / ')+' modeled expirations. First and last week filters and both reset controls passed.');
     for(const x of r.rolls)lines.push('- '+r.width+' px · Needs Attention showed both stale legs and Hold cleared only the held one · '+x.kind+' roll '+x.from+' → '+x.to+' ('+x.choices+' choices, top 10 shown) · debit '+usd(x.debit/100)+' · credit '+usd(x.credit/100)+' · closed for '+usd(x.close/100)+' · cash, reserve, realized and journal reconciled.');
+    if(r.rollCards.length)lines.push('- '+r.width+' px · Lifecycle, market drops and stale P&L recomputed from the fills · Roll cards '+r.rollCards.join(' and ')+' offered, each on the same terms as the full list.');
+    if(r.scoreSheet!=null)lines.push('- '+r.width+' px · Wheel Score '+r.scoreSheet+' reconciled with its five factors.');
+    if(r.traders)lines.push('- '+r.width+' px · Top 10 Traders, signed out · unknown figures stayed unknown, names stayed text, no private route was asked.');
     if(r.heldRoll)lines.push('- '+r.width+' px · Roll drawer opened by itself on the held Paper call: '+r.heldRoll+'.');
     if(r.dismissed.length)lines.push('- '+r.width+' px · Market Snapshot closed by '+r.dismissed.join(', ')+' with no scroll lock left.');
     if(r.expired)lines.push('- '+r.width+' px · Expired $100 put assigned at a $70 close → net $97,200.00, then $97,600.00 on a $74 quote. Reserve released once and the saved account reloaded.');
@@ -979,7 +998,7 @@ try {
   await browser?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
-  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||!r.expired||r.rolls.length!==2||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
+  if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||!r.partial||!r.expired||r.rolls.length!==2||r.rollCards.length!==2||r.scoreSheet==null||!r.traders||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;
   // A recorded bug fails the run (QA-09). Level 3 stays a warning: it is timing only.
   if([...findings.values()].some(f=>f.section===0 && f.level<=2))process.exitCode=1;
 }

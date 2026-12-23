@@ -296,8 +296,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    if (usesAlpaca() && !own && !(process.env.MARKET_DATA_ALLOWED_TENANT_IDS ?? '').split(',').some(id => id.trim() === account.id)) {
     return send(403,{error:'Real-time market data is not enabled for this account.',code:'market_data_access_required'});
    }
-   const {replayed, ...filled} = await placeRankedOrder(account.id, input as RankedOrder, {chain:(own ? marketDataEngine : publicMarketEngine).chain});
-   return send(replayed ? 200 : 201,filled);
+   const filled = await placeRankedOrder(account.id, input as RankedOrder, {chain:(own ? marketDataEngine : publicMarketEngine).chain});
+   return send(filled.replayed ? 200 : 201,filled);
   }
   // The owner role comes from the server's own account record. Without it an Auth0 session opens nothing.
   // A member's workspace hangs on their own account session, so it can never resolve to the owner's Auth0 workspace.

@@ -145,13 +145,33 @@ export function createPaperLedger(start = 100000, saved) {
     return true;
   }
 
-  // Validate the entire exchange before writing cash, lots or either journal entry.
-  function close(id, ask, date, replacement) {
-    const old = journal.find(t => t.id === id && !t.settlement);
+  /** Some contracts of an open trade as their own entry. Shares reserved last go first, so the rest keeps the lots a smaller sale would hold. */
+  function split(t, contracts) {
+    const part = {...t,id:t.id+'.'+(journal.filter(x => x.partOf === t.id).length+1),partOf:t.id,contracts};
+    if (t.cyclePnl) part.cyclePnl = Math.round(t.cyclePnl*contracts/t.contracts);
+    if (t.cover) {
+      let needed = units(part);
+      part.cover = [];
+      for (const {lot,count} of [...t.cover].reverse()) {
+        const taken = Math.min(needed,count);
+        if (taken) part.cover.unshift({lot,count:taken});
+        needed -= taken;
+      }
+    }
+    return part;
+  }
+
+  // Validate the entire exchange before writing cash, lots or either journal entry. `contracts` buys back only part of the trade.
+  function close(id, ask, date, replacement, contracts) {
+    const held = journal.find(t => t.id === id && !t.settlement);
+    if (!held || (contracts != null && (!Number.isSafeInteger(contracts) || contracts < 1 || contracts > held.contracts))) return false;
+    const partial = contracts != null && contracts < held.contracts;
+    if (partial && replacement) return false;
+    const old = partial ? split(held,contracts) : held;
     const price = n => Number.isFinite(n) && n > 0 && Number.isSafeInteger(cents(n)) && Math.abs(n*100-cents(n)) < 1e-7;
     // An expired contract has no quote. It leaves at zero, and only settle() decides that it ended worthless.
-    const lapsed = ask === 0 && !replacement && date > old?.expiration;
-    if (!old || !lapsed && (!price(ask) || (old.mark != null && old.mark !== ask))) return false;
+    const lapsed = ask === 0 && !replacement && !partial && date > old.expiration;
+    if (!lapsed && (!price(ask) || (old.mark != null && old.mark !== ask))) return false;
     const debit = cents(ask)*units(old);
     if (!Number.isSafeInteger(debit)) return false;
     if (old.kind === 'CALL' && old.cover.some(({lot,count}) => lot.locked < count || lot.remaining < lot.locked)) return false;
@@ -177,6 +197,12 @@ export function createPaperLedger(start = 100000, saved) {
     const pnl = credit(old)-debit;
     if (!Number.isSafeInteger(realized+pnl)) return false;
     old.settlement = Object.freeze({type:next ? 'Rolled' : lapsed ? 'Expired' : 'Closed',date,amount:dollars(debit),pnl:dollars(pnl),rolledTo:next?.id});
+    if (partial) {
+      held.contracts -= contracts;
+      if (held.cyclePnl) held.cyclePnl -= old.cyclePnl;
+      if (held.cover) held.cover = held.cover.map(({lot,count}) => ({lot,count:count-(old.cover.find(c => c.lot === lot)?.count ?? 0)})).filter(c => c.count);
+      journal.splice(journal.indexOf(held)+1,0,old);
+    }
     if (next) journal.unshift(next);
     else if (old.kind === 'CALL') for (const {lot,count} of old.cover) lot.locked -= count;
     cash = after;

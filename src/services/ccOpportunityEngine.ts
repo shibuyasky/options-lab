@@ -43,7 +43,7 @@ export function watchConfigured() {
 }
 
 const contractLine = (c: CcContract) => `Sell $${c.strike} call · ${c.expiration} · ${c.dte} DTE · Δ ${c.delta.toFixed(2)} · bid $${c.bid.toFixed(2)} · ` +
-  `${c.monthly.toFixed(2)}% per 30 days · ${scoreLabel(c.score)}`;
+  `${c.monthly.toFixed(2)}% per 30 days · Strict gate: ${scoreLabel(c.score)}`;
 
 /** Share counts and cost basis stay out: push topics and webhooks are not private. */
 export function alertMessage(signal: CcSignal): AlertMessage {

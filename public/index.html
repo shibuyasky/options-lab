@@ -72,9 +72,11 @@
         <div><dt id="power-label">Free BP</dt><dd><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
         <div><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
       </dl>
-      <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
-      <button id="manage-watch" type="button" aria-haspopup="dialog" aria-label="Edit watchlist">＋</button>
-      <button type="button" id="balance-toggle" aria-label="Balance details and watchlist editor" aria-expanded="false" aria-controls="watch-manager"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      <div class="ribbon-watch">
+        <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
+        <button id="manage-watch" type="button" aria-haspopup="dialog" aria-label="Edit watchlist">＋</button>
+        <button type="button" id="balance-toggle" aria-label="Balance details and watchlist editor" aria-expanded="false" aria-controls="watch-manager"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+      </div>
     </div>
     <dialog id="watch-manager" class="ribbon-drawer" aria-label="Balance details and watchlist">
       <div class="drawer-heading"><h2>Balance details</h2><button type="button" id="watch-done">Done</button></div>
@@ -241,7 +243,7 @@
               <button type="button" id="wheel-radar-market">Scan market</button>
               <button type="button" id="wheel-radar-more" hidden>Scan next 10</button>
             </form>
-            <p class="builder-note">Rank puts across your watchlist using the standard window. IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, score ≥ 65. Market rankings require fresh quotes. Scan market screens every US stock from small cap up ($5+, $10M+ traded daily, one put fits your cash), drops a known IV Rank outside 30–70 and scans chains 10 at a time. Paper uses a separate practice simulation.</p>
+            <p class="builder-note">Rank puts across your watchlist using the standard window. IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, strict gate ≥ 65. Market rankings require fresh quotes. Scan market screens every US stock from small cap up ($5+, $10M+ traded daily, one put fits your cash), drops a known IV Rank outside 30–70 and scans chains 10 at a time. Paper uses a separate practice simulation.</p>
             <p id="wheel-radar-status" class="feedback" role="status"></p>
             <div id="wheel-radar-results"></div>
           </details>

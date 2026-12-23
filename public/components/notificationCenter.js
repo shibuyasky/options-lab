@@ -4,6 +4,7 @@ import {loadChain} from './chainData.js';
 import {readIvRanks, radarRequests} from './wheelRadar.js';
 import {marketDay} from './optionMath.js';
 import {CC_RULES, MAX_WATCH, rankCalls, scanCcSignals, scoreLabel} from './ccSignals.js';
+import {rowScoreButton} from './scoreBreakdown.js';
 
 const SETTINGS = userKey('options-lab.cc-alerts'), SNOOZED = userKey('options-lab.cc-snoozed'), NOTIFIED = userKey('options-lab.cc-notified');
 const SCAN_MS = 100_000, HIDDEN_SCAN_MS = 300_000;
@@ -73,7 +74,7 @@ const button = (text, action, className) => {
 export const sourceBadge = signal => signal.practice ? 'Practice · Modeled' : signal.source === 'live' ? 'Live quotes' : 'Delayed quotes';
 const contractText = c => (c.repair ? 'Repair call · ' : '') + money(c.strike) + ' call · ' + c.expiration + ' · ' + c.dte + ' DTE';
 const contractStats = c => ['Bid ' + money(c.bid) + ' / Mid ' + money((c.bid + c.ask) / 2),
-  (c.practice ? 'Modeled ' : '') + 'Δ ' + c.delta.toFixed(2), c.monthly.toFixed(2) + '% / 30d', scoreLabel(c.score)];
+  (c.practice ? 'Modeled ' : '') + 'Δ ' + c.delta.toFixed(2), c.monthly.toFixed(2) + '% / 30d'];
 const availability = s => s.watch ? 'Watchlist · needs 100 sh' : s.unlockedShares + ' unlocked sh · ' +
   s.capacity + (s.capacity === 1 ? ' contract' : ' contracts') + ' available';
 const move = s => (s.pctChange > 0 ? '+' : '') + s.pctChange.toFixed(2) + '%';
@@ -185,7 +186,9 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
   }
   function chips(contract, signal) {
     const row = node('span', undefined, 'cc-chips');
-    row.append(...contractStats(contract).map(text => node('span', text, 'chip')));
+    const score = rowScoreButton({...contract, gateNote: signal.gateNote}, {side: 'CALL', text: 'Wheel Score ' + contract.v2.wheelScore});
+    score.ariaLabel += ' for ' + signal.ticker + ' ' + contractText(contract); // Focus is restored by name after a scan.
+    row.append(...contractStats(contract).map(text => node('span', text, 'chip')), score, node('span', 'Strict gate · ' + scoreLabel(contract.score), 'chip'));
     if (canFill({...contract, contracts: signal.capacity}) === false) row.append(node('span', 'Outside Paper fill limits · review only', 'chip impact-warning'));
     return row;
   }

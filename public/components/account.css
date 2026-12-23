@@ -1,5 +1,5 @@
 .account-controls:not([hidden]) {display:flex;align-items:center;gap:.4rem;min-width:0}
-.account-controls button {font-size:12px;min-height:2.45rem;padding-inline:.65rem;white-space:nowrap}
+.account-controls button {font-size:12px;min-height:2.2rem;padding-block:.25rem;padding-inline:.65rem;white-space:nowrap}
 body[data-account] #logout {display:none}
 .user-pill {display:flex;align-items:center;gap:.4rem;min-width:0;max-width:17rem;padding:.3rem .65rem;border:1px solid var(--line);border-radius:999px;background:var(--surface);font-size:12px;white-space:nowrap}
 .user-pill strong,.user-handle {overflow:hidden;text-overflow:ellipsis}
@@ -35,7 +35,7 @@ body:not([data-account=owner]):not([data-auth0]) [data-owner-only] {display:none
 .auth-note:not([hidden]) {margin:0 0 .9rem;font-size:13px}
 #lab-stacks [aria-pressed=true] {color:var(--mint);background:var(--nav-active);border-color:#295452}
 #stack-scanner {width:100%;max-width:1520px;margin-inline:auto;padding:12px 24px 24px}
-.welcome:not([hidden]) {display:flex;align-items:center;gap:.75rem;margin:.6rem var(--space) 0;padding:.6rem .8rem;border:1px solid #295452;border-radius:.6rem;background:var(--nav-active);font-size:13px}
+.welcome:not([hidden]) {display:flex;align-items:center;gap:.75rem;margin:.45rem var(--space) 0;padding:.3rem .8rem;border:1px solid #295452;border-radius:.6rem;background:var(--nav-active);font-size:13px}
 .welcome p {flex:1;margin:0}
 .welcome button {flex:0 0 auto;min-height:2.2rem;font-size:12px;white-space:nowrap}
 main[data-mode=live] #stack-admin {display:none}

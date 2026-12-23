@@ -2,8 +2,8 @@
 export type Window = 'weekly' | 'monthly' | 'all';
 export type Metrics = {id: string; twr: number; maxDrawdown: number; downsideDev: number; wins: number; closed: number; enrolledAt: string};
 export type Ranked = Metrics & {score: number; rank: number};
-/** One fill or settlement, already attributed to its cycle. `cash` is signed dollars after fees. */
-export type CycleEvent = {cycleId: string; type: 'STO' | 'BTC' | 'EXPIRE' | 'ASSIGN' | 'CALLED'; contracts: number; cash: number};
+/** One fill, settlement, dividend or split, already attributed to its cycle. `cash` is signed dollars after fees; a split's `contracts` is its ratio. */
+export type CycleEvent = {cycleId: string; type: 'STO' | 'BTC' | 'EXPIRE' | 'ASSIGN' | 'CALLED' | 'DIVIDEND' | 'SPLIT' | 'ADJUST'; contracts: number; cash: number};
 
 export const MIN_PUBLIC_COHORT = 10;
 
@@ -56,9 +56,11 @@ export function aggregateCycles(events: CycleEvent[]) {
   for (const {cycleId, type, contracts, cash} of events) {
     const cycle = cycles.get(cycleId) ?? {options: 0, lots: 0, cents: 0};
     cycles.set(cycleId, cycle);
+    cycle.cents += Math.round(cash * 100);
+    if (type === 'DIVIDEND') continue;
+    if (type === 'SPLIT') { cycle.options *= contracts; cycle.lots *= contracts; continue; }
     cycle.options += type === 'STO' ? contracts : -contracts;
     cycle.lots += type === 'ASSIGN' ? contracts : type === 'CALLED' ? -contracts : 0;
-    cycle.cents += Math.round(cash * 100);
   }
   return [...cycles].map(([id, {options, lots, cents}]) => options || lots
     ? {id, status: 'open' as const, pnl: null, win: null}

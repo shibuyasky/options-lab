@@ -13,13 +13,14 @@ tags: [options-lab, handoff]
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Practice balance and watchlist | Two stacked bands under the header | One row under the header | Net Liq, Free BP, Daily P&L and ticker pills. The arrow opens the full balance and the watchlist editor. 94 px less header at 1440. |
-| Wheel Score | A plain badge | Same places, now a button | Opens the five factors: yield, IV edge, safety, liquidity, portfolio fit, plus earnings and disqualifying faults. |
+| Practice balance and watchlist | Two stacked bands under the header | One row under the header | Net Liq, Free BP, Daily P&L and ticker pills. The arrow opens the full balance and the watchlist editor. On Paper at 1440 the content starts 153 px higher than before 6.4 (header and tabs alone: 113 px). Phones: 39 to 59 px. |
+| Wheel Score | A plain badge | Same places, now a button | Opens the five factors: yield, IV edge, safety, liquidity, portfolio fit, plus earnings and disqualifying faults. Also in the Paper scanner, Wheel Radar, covered-call alerts and the copied plan. The old score is the pass or fail check there and reads **Strict gate**. |
 | Options Scanner order | Spread and other tie-breakers after the target | Same | Inside your monthly target, the higher Wheel Score comes first. |
-| Wheel Lifecycle | Not there | Paper → Positions & Risk; Live → Wheel | CSP Open → Assigned → CC Active → Closed, with premium, original cost, net breakeven and unrealized P&L. |
+| Wheel Lifecycle | Not there | Paper → Positions & Risk; Live → Wheel | CSP Open → Assigned → CC Active → Closed, with premium, original cost, net breakeven and unrealized P&L. An expired quote now turns the P&L into “—”. |
+| Close part of a position | All contracts or none | Paper → Positions & Risk → **Close** → Contracts to close | The part bought back becomes its own journal line. The rest stays open. |
 | Top 3 rolls | Only the long list | Compare rolls, above that list | Defend, more time, repair. **Open roll ticket** fills in the two-leg paper roll. Live has no order button. |
 | Market drop and expirations | Stress simulator only (kept) | Paper → Positions & Risk; Live → Portfolio | −5, −10, −15 and −20%: account change, assignment cash, surplus or deficit, and what expires when. |
-| Top 10 Traders and Ranked Paper | Not there | Leaderboard → **Top 10 Traders** | Public ranking, own progress, join or leave, and a permanent $100,000 account separate from Practice. |
+| Top 10 Traders and Ranked Paper | Not there | Leaderboard → **Top 10 Traders** | Public ranking, own progress, join or leave, and a permanent $100,000 account separate from Practice. Positions can be rolled. Dividends and splits are listed. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
 1. Open https://optionslab-preview.vercel.app/#paper. The balance and tickers sit in one row. Click the arrow at its right end, then **Done**.
@@ -27,8 +28,9 @@ tags: [options-lab, handoff]
 3. Open **Strategy Builder**, review a cash-secured put and confirm the paper trade.
 4. Go back to **Paper Workspace → Positions & Risk**. The ticker shows **CSP Open**. Scroll to **Value at expiration after the drop** and the expirations beside it.
 5. On that position click **Compare rolls**. Three cards show at the top. **Open roll ticket** opens the filled ticket. A card with no valid roll says why.
-6. Open **Leaderboard → Top 10 Traders**. It says **0 of 10** eligible traders. **Weekly Contract Picks** still works.
-7. Repeat steps 1, 4 and 6 on a phone. Nothing scrolls sideways.
+6. With 2 or more contracts open, click **Close**, set **Contracts to close** to 1 and confirm. The rest stays open and the journal gets a new line.
+7. Open **Leaderboard → Top 10 Traders**. It says **0 of 10** eligible traders. **Weekly Contract Picks** still works.
+8. Repeat steps 1, 4 and 7 on a phone. Nothing scrolls sideways.
 
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
@@ -41,12 +43,12 @@ Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - PASS Ranked Paper in a browser on the real server code and a local database: join, leave, 7-day wait, refused order, filled order. The fill used a test quote.
 
 ## 4. Data Source & Sign-In Requirements
-- **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe.
+- **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe. The This Week board no longer uses the owner's Tradier token for visitors, so it may show delayed prices.
 - **Options Lab account:** joining the ranking and Ranked Paper. **Broker sign-in:** Live lifecycle and stress (read-only, no orders).
 - **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
 - **Database:** Preview and Production share data.
 - **Weekly Contract Picks still show 6.3 scores.** The GitHub job that writes them runs the default branch (`feat/astra-6-3-revamp`). Their badge says the five factors are not available. A row repriced live can show a new score beside old ones.
-- **Known limits:** score cut-offs are judgement, not backtested. Brokers send average cost, not lots, so Live call rolls are unavailable. Dividends are not credited in Ranked Paper, and a split pauses the account. Live ranking is a closed switch with no data behind it. Practice cannot close part of a multi-contract position.
+- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Research Autopilot shows only the old score. Brokers send average cost, not lots, so Live call rolls are unavailable. **Top 10 Traders cannot be joined until migration 018 has run on Neon.** Until then dividends wait and a split pauses the account; after it, only uneven or reverse splits do, for good. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.
 
 ---
 

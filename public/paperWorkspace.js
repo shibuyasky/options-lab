@@ -110,8 +110,8 @@ export function setupPaperWorkspace(onAccount, onSellCall) {
       return true;
     },
     render,
-    close(id,ask,date,replacement) {
-      const event = ledger.close(id,ask,date,replacement);
+    close(id,ask,date,replacement,contracts) {
+      const event = ledger.close(id,ask,date,replacement,contracts);
       if (event) { changed(); render(); }
       return event;
     },

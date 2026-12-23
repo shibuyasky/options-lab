@@ -10,8 +10,8 @@ import {yahooSymbol} from './equityTape.ts';
 import {lastRegularClose, tapeSession} from './marketCalendar.ts';
 import {riskFreeRate} from './marketDataEngine.ts';
 import {marketDataFeeds, positive} from './marketDataFeeds.ts';
-import {appendEvents, contractKey, lockAccount, readEvents, replay, STARTING_CENTS} from './rankedPaper.ts';
-import type {LedgerEvent} from './rankedPaper.ts';
+import {appendEvents, contractKey, lastClose, lockAccount, looksSplit, readEvents, replay, STARTING_CENTS} from './rankedPaper.ts';
+import type {FillQuote, LedgerEvent, NewEvent} from './rankedPaper.ts';
 import {AccountError} from './userAuthStore.ts';
 import {aggregateCycles, maxDrawdown, MIN_PUBLIC_COHORT, scoreCohort, timeWeightedReturn} from './userLeaderboardScoring.ts';
 import type {Window} from './userLeaderboardScoring.ts';
@@ -35,13 +35,17 @@ export function boardQuery(params: URLSearchParams): {mode: Mode; window: Window
   return (mode === 'paper' || mode === 'live') && Object.hasOwn(WINDOWS, window) ? {mode, window: window as Window} : null;
 }
 
+/** Migration 018 enforces what ranking people relies on: when they joined and what they are called. Without it nobody can join and nothing is ranked. */
+const RULES_READY = "to_regclass('public.ul_names') IS NOT NULL";
+
 export async function publicBoard(mode: Mode, window: Window) {
   const board = {mode, window, status: 'unavailable' as Status, asOf: null as string | null, minCohort: MIN_PUBLIC_COHORT, eligibleCount: 0,
     rows: [] as {rank: number; pseudonym: string; score: number; twrPct: number; maxDrawdownPct: number; winRatePct: number | null; closedCycles: number}[]};
   if (mode === 'live' && !liveEnabled()) return {...board, status: 'disabled' as const};
   try {
     const pool = appPool();
-    const {rows: [state]} = await pool.query('SELECT published_at, eligible_count FROM auth_api.ul_public_status($1,$2)', [mode, window]);
+    const {rows: [state]} = await pool.query(`SELECT published_at, eligible_count, ${RULES_READY} AS ready FROM auth_api.ul_public_status($1,$2)`, [mode, window]);
+    if (!state.ready) return {...board, status: 'cohort_building' as const};
     const {rows} = await pool.query(`SELECT rank, pseudonym, score, twr_pct, max_drawdown_pct, win_rate_pct, closed_cycles
       FROM public.v_ul_public_top10 WHERE mode=$1 AND period=$2 ORDER BY rank`, [mode, window]);
     return {...board, status: rows.length ? 'published' as const : 'cohort_building' as const,
@@ -55,17 +59,20 @@ export async function publicBoard(mode: Mode, window: Window) {
 }
 
 type NavDay = {date: string; nav: number; flow: number};
-type ClosedCycle = {date: string; win: boolean};
-/** `days` are the recorded sessions, oldest first, up to `session`. The day before the window, or the starting cash, is the base. */
-export function windowMetrics(days: NavDay[], cycles: ClosedCycle[], window: Window, session: string) {
+type ClosedCycle = {date: string; win: boolean; opened: string | Date};
+/**
+ * `days` are the recorded sessions, oldest first, up to `session`. Only what follows `since`, the moment of joining, counts: sessions that
+ * opened later and cycles opened later. The recorded day before the first counted session, or the starting cash, is the base.
+ */
+export function windowMetrics(days: NavDay[], cycles: ClosedCycle[], window: Window, session: string, since: number) {
   const {sessions, navDays, closedCycles} = WINDOWS[window];
   let from = window === 'all' ? '' : session;
   for (let left = sessions - 1; from && left > 0; left--) from = shiftSession(from, -1);
-  const inside = days.filter(d => d.date >= from);
-  const series = [days.filter(d => d.date < from).at(-1) ?? {nav: STARTING_CENTS, flow: 0}, ...inside];
+  const counts = (d: NavDay) => d.date >= from && hoursOf(d.date).open >= since, inside = days.filter(counts);
+  const series = [days.filter(d => !counts(d)).at(-1) ?? {nav: STARTING_CENTS, flow: 0}, ...inside];
   const daily = inside.map((_, i) => timeWeightedReturn(series.slice(i, i + 2))), index = [1];
   for (const r of daily) index.push(index.at(-1)! * (1 + r));
-  const closed = cycles.filter(c => c.date >= from);
+  const closed = cycles.filter(c => c.date >= from && new Date(c.opened).getTime() > since);
   return {twr: timeWeightedReturn(series), maxDrawdown: maxDrawdown(index), wins: closed.filter(c => c.win).length, closed: closed.length,
     downsideDev: daily.length ? Math.sqrt(daily.reduce((sum, r) => sum + Math.min(0, r) ** 2, 0) / daily.length) : 0,
     requirements: [{key: 'navDays', label: 'Trading days recorded', have: inside.length, need: navDays},
@@ -74,46 +81,62 @@ export function windowMetrics(days: NavDay[], cycles: ClosedCycle[], window: Win
 const eligible = (m: ReturnType<typeof windowMetrics>) => m.requirements.every(r => r.have >= r.need);
 
 export async function myStanding(userId: string, mode: Mode, window: Window, now = Date.now()) {
-  const none = windowMetrics([], [], window, finishedSession(now).date);
+  const none = windowMetrics([], [], window, finishedSession(now).date, Infinity);
   const me = {mode, window, status: 'unavailable' as Status, optedIn: false, pseudonym: null as string | null, cooldownUntil: null as string | null,
     rank: null as number | null, score: null as number | null, eligibility: {eligible: false, requirements: none.requirements},
     metrics: {twrPct: null as number | null, maxDrawdownPct: null as number | null, winRatePct: null as number | null, closedCycles: 0}};
   const {status} = await publicBoard(mode, window);
   if (status === 'disabled' || status === 'unavailable') return {...me, status};
   return asUser(userId, async c => {
-    const {rows: [saved]} = await c.query('SELECT opted_in, pseudonym, opted_out_at FROM public.ul_enrollments WHERE user_id=$1 AND mode=$2', [userId, mode]);
+    const {rows: [saved]} = await c.query('SELECT opted_in, pseudonym, opted_out_at, enrolled_at FROM public.ul_enrollments WHERE user_id=$1 AND mode=$2', [userId, mode]);
     const {rows: days} = await c.query(`SELECT n.nav_date::text AS date, n.nav_cents::float8 AS nav, n.flow_cents::float8 AS flow
       FROM public.ul_daily_nav n JOIN public.ul_accounts a ON a.id=n.account_id WHERE a.user_id=$1 AND a.mode=$2 ORDER BY n.nav_date`, [userId, mode]);
-    const {rows: cycles} = await c.query(`SELECT k.closed_on::text AS date, k.win FROM public.ul_closed_cycles k
-      JOIN public.ul_accounts a ON a.id=k.account_id WHERE a.user_id=$1 AND a.mode=$2`, [userId, mode]);
+    const {rows: cycles} = await c.query(`SELECT k.closed_on::text AS date, k.win, e.at AS opened FROM public.ul_closed_cycles k
+      JOIN public.ul_events e ON e.id=k.cycle_id JOIN public.ul_accounts a ON a.id=k.account_id WHERE a.user_id=$1 AND a.mode=$2`, [userId, mode]);
     const {rows: [result]} = await c.query('SELECT rank, score FROM auth_api.ul_my_result($1,$2)', [mode, window]);
-    const m = days.length ? windowMetrics(days, cycles, window, days.at(-1).date) : none;
+    const m = days.length && saved?.opted_in ? windowMetrics(days, cycles, window, days.at(-1).date, saved.enrolled_at.getTime()) : none;
     return {...me, status, optedIn: saved?.opted_in ?? false, pseudonym: saved?.pseudonym ?? null,
       cooldownUntil: saved && !saved.opted_in ? cooldown(saved.opted_out_at.getTime() + 7 * DAY_MS, now) : null,
       ...(status === 'published' && result && {rank: result.rank, score: round(result.score, 1)}),
       eligibility: {eligible: eligible(m), requirements: m.requirements},
-      metrics: days.length ? {twrPct: round(m.twr * 100, 2), maxDrawdownPct: round(m.maxDrawdown * 100, 2),
+      metrics: m.requirements[0].have ? {twrPct: round(m.twr * 100, 2), maxDrawdownPct: round(m.maxDrawdown * 100, 2),
         winRatePct: m.closed ? round(m.wins / m.closed * 100, 1) : null, closedCycles: m.closed} : me.metrics};
   });
 }
 const cooldown = (until: number, now: number) => until > now ? new Date(until).toISOString() : null;
+
+/** The same folding as `auth_api.ul_name_key`: case, spaces and dashes do not count, 0 reads as o, and 1 and l read as i. */
+const nameKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '').replace(/0/g, 'o').replace(/[1l]/g, 'i');
+const OFFICIAL = ['admin', 'moderat', 'support', 'system', 'staff', 'official', 'owner', 'optionslab', 'optionlab'].map(nameKey);
+const officialName = (name: string) => {
+  const key = nameKey(name).replace(/5/g, 's');
+  return OFFICIAL.some(word => key.includes(word)) || /^(mods?|root)$/.test(key);
+};
 
 export async function setPreferences(userId: string, {mode, optIn, pseudonym}: {mode: Mode; optIn: boolean; pseudonym?: string | null}) {
   const invalid = (message: string) => new AccountError(400, 'invalid_pseudonym', message, 'pseudonym');
   if (mode === 'live' && optIn && !liveEnabled()) throw new AccountError(409, 'live_unavailable', 'The Live leaderboard is not open yet.');
   const name = pseudonym?.trim() ?? '';
   if (optIn && !/^[A-Za-z0-9][A-Za-z0-9 _-]{2,19}$/.test(name)) throw invalid('Use 3 to 20 letters, numbers, spaces, dashes or underscores.');
+  // One answer for every reason, so it never tells that a name is somebody's username.
+  const notAvailable = () => new AccountError(409, 'pseudonym_taken', 'That name is not available. Choose another one.', 'pseudonym');
+  const closed = () => new AccountError(503, 'ranked_unavailable', 'The user leaderboard is not available on this deployment yet.');
+  if (optIn && officialName(name)) throw notAvailable();
   try {
-    const row = await asUser(userId, async c =>
-      (await c.query('SELECT * FROM auth_api.ul_set_consent($1,$2,$3)', [mode, optIn, optIn ? name : null])).rows[0]);
+    const row = await asUser(userId, async c => {
+      // Leaving always works.
+      if (optIn && !(await c.query(`SELECT ${RULES_READY} AS ready`)).rows[0].ready) throw closed();
+      return (await c.query('SELECT * FROM auth_api.ul_set_consent($1,$2,$3)', [mode, optIn, optIn ? name : null])).rows[0];
+    });
     return {mode, optedIn: row?.opted_in ?? false, pseudonym: row?.pseudonym ?? null,
       cooldownUntil: row?.cooldown_until ? cooldown(row.cooldown_until.getTime(), Date.now()) : null};
   } catch (error) {
     const code = (error as {code?: string}).code;
     if (code === 'UL001') throw new AccountError(409, 'cooldown_active', 'You left the leaderboard less than 7 days ago. Try again later.');
     if (code === 'UL002') throw invalid('Choose a pseudonym that is not your username, name or email.');
-    if (code === '23505') throw new AccountError(409, 'pseudonym_taken', 'That pseudonym is taken.', 'pseudonym');
-    if (leaderboardMissing(error)) throw new AccountError(503, 'ranked_unavailable', 'The user leaderboard is not available on this deployment yet.');
+    if (code === 'UL003') throw new AccountError(409, 'rename_limit', 'You can change your leaderboard name once every 7 days.', 'pseudonym');
+    if (code === '23505') throw notAvailable();
+    if (leaderboardMissing(error)) throw closed();
     throw error;
   }
 }
@@ -125,28 +148,36 @@ function shiftSession(date: string, step: 1 | -1) {
   while (!sessionHours(day)) day += step * DAY_MS;
   return isoDay(day);
 }
-const closeOf = (date: string) => tapeSession(Date.parse(date + 'T17:00:00Z')).close;
+const hoursOf = (date: string) => tapeSession(Date.parse(date + 'T17:00:00Z')), closeOf = (date: string) => hoursOf(date).close;
+/** The session an option last trades in: an expiration on a day without one ends at the close before it. */
+const lastSession = (expiration: string) => sessionHours(Date.parse(expiration)) ? expiration : shiftSession(expiration, -1);
 /** Half an hour after the bell the daily bar holds the official closing price. */
 export function finishedSession(now: number) {
   const close = lastRegularClose(now - 30 * 60_000);
   return {date: marketDate(close), close};
 }
 
-/** Official closes by date, plus split dates. Null when the feed did not answer. */
-export type CloseSource = (ticker: string, from: string, to: string) => Promise<{closes: Record<string, number>; splits: string[]} | null>;
+/**
+ * Official closes, splits and cash dividends by effective date, in the feed's own terms: every price and amount before a split is
+ * already divided by that split's `ratio` (new shares for one old share). Null when the feed did not answer.
+ */
+export type CloseSource = (ticker: string, from: string, to: string) => Promise<{closes: Record<string, number>;
+  splits: {date: string; ratio: number}[]; dividends?: {date: string; amount: number}[]} | null>;
 type YahooDaily = {chart?: {result?: {timestamp?: number[]; indicators?: {quote?: {close?: (number | null)[]}[]};
-  events?: {splits?: Record<string, {date: number}>}}[]}};
+  events?: {splits?: Record<string, {date: number; numerator?: number; denominator?: number}>; dividends?: Record<string, {date: number; amount?: number}>}}[]}};
 export function yahooCloses(fetcher = fetch): CloseSource {
-  // shortcut: the shared feed allows 120 requests a minute, so more tickers than that wait for the next run in 30 minutes.
   const get = marketDataFeeds(fetcher, Date.now, 8000);
   return async (ticker, from, to) => {
     const url = new URL('https://query1.finance.yahoo.com/v8/finance/chart/' + encodeURIComponent(yahooSymbol(ticker)));
-    url.search = new URLSearchParams({interval: '1d', events: 'split', period1: String(Date.parse(from) / 1000),
+    url.search = new URLSearchParams({interval: '1d', events: 'div,split', period1: String(Date.parse(from) / 1000),
       period2: String((Date.parse(to) + 2 * DAY_MS) / 1000)}).toString();
     const result = (await get<YahooDaily>(url, 60_000, {'User-Agent': 'Mozilla/5.0 (compatible; OptionsLab/1.0)'}))?.chart?.result?.[0];
     if (!result) return null;
     const values = result.indicators?.quote?.[0]?.close ?? [];
-    return {splits: Object.values(result.events?.splits ?? {}).map(s => marketDate(s.date * 1000)),
+    const splits = Object.values(result.events?.splits ?? {}).map(s => ({date: marketDate(s.date * 1000), ratio: (positive(s.numerator) ?? NaN) / (positive(s.denominator) ?? NaN)}));
+    // Without its ratio a split makes every earlier price unreadable.
+    if (splits.some(s => !(s.ratio > 0))) return null;
+    return {splits, dividends: Object.values(result.events?.dividends ?? {}).flatMap(d => positive(d.amount) ? [{date: marketDate(d.date * 1000), amount: d.amount!}] : []),
       closes: Object.fromEntries((result.timestamp ?? []).flatMap((time, i) => {
         const close = positive(values[i]);
         return close === null ? [] : [[marketDate(time * 1000), close]];
@@ -155,63 +186,210 @@ export function yahooCloses(fetcher = fetch): CloseSource {
 }
 
 type Prices = Map<string, Awaited<ReturnType<CloseSource>>>;
-/** Closing price in cents, or null. A split after `since` rescales old prices and strikes, so that holding counts as unpriced. */
-function closeCents(prices: Prices, ticker: string, date: string, since: Date) {
+type Page = NonNullable<Awaited<ReturnType<CloseSource>>>;
+/** Turns the feed's split-adjusted figures back into what was quoted on that date. */
+const unadjust = (page: Page, date: string) => page.splits.reduce((factor, s) => s.date > date ? factor * s.ratio : factor, 1);
+/** Closing price in cents as it was quoted that day, or null. */
+function closeCents(prices: Prices, ticker: string, date: string) {
   const page = prices.get(ticker), close = page?.closes[date];
-  return close === undefined || page!.splits.some(split => split > marketDate(since.getTime())) ? null : Math.round(close * 100);
+  return close === undefined ? null : Math.round(close * 100 * unadjust(page!, date));
 }
 
-/** Tickers held now or traded since the last recorded close, each with its first trade date. */
-async function neededCloses(c: PoolClient, accountId: string) {
+type Marked = {kind: 'PUT' | 'CALL'; strikeCents: number; expiration: string; priceCents: number};
+const modelPrice = (u: Marked, spot: number, at: number, volatility: number) => blackScholes(u.kind, {spot, strike: u.strikeCents / 100,
+  years: (closeOf(lastSession(u.expiration)) - at) / DAY_MS / 365, volatility, riskFreeRate}).price;
+/** The volatility at which the model gives the middle of the quote the account last filled at. Null when none does. */
+function fittedVolatility(u: Marked, quote: FillQuote) {
+  let low = .005, high = 5;
+  if (modelPrice(u, quote.spot, quote.at, low) > quote.mid || modelPrice(u, quote.spot, quote.at, high) < quote.mid) return null;
+  for (let i = 0; i < 40; i++) {
+    const middle = (low + high) / 2;
+    if (modelPrice(u, quote.spot, quote.at, middle) < quote.mid) low = middle; else high = middle;
+  }
+  return high;
+}
+const intrinsicCents = (u: Marked, close: number) => Math.max(0, u.kind === 'PUT' ? u.strikeCents - close : close - u.strikeCents);
+/**
+ * What it costs to buy the contract back at the close, in cents. The model is fitted to a real quote, so its own errors (it knows no
+ * dividends or early exercise) never pay the seller. When it cannot be, the contract stays at that quote until a new fill or its
+ * settlement says otherwise.
+ */
+export function optionMark(u: Marked, close: number, until: number, quote?: FillQuote) {
+  const volatility = quote ? fittedVolatility(u, quote) : null;
+  const value = volatility ? modelPrice(u, close / 100, until, volatility) * 100 : quote ? quote.mid * 100 : u.priceCents;
+  return Math.round(Math.max(value, intrinsicCents(u, close)));
+}
+
+const back = (date: string, sessions: number) => { for (let i = 0; i < sessions; i++) date = shiftSession(date, -1); return date; };
+const splitOn = (page: Page, date: string) => page.splits.reduce((ratio, s) => s.date === date ? ratio * s.ratio : ratio, 1);
+
+/** Why an account cannot be brought forward. `stuck` is for the member too: no later run will get past it on its own. */
+type Stop = {reason: string; stuck?: boolean};
+/** Dividends of a date in one sum, as quoted then: a feed may list a regular and a special one apart. */
+function dividendsOf(page: Page) {
+  const byDate = new Map<string, number>();
+  for (const {date, amount} of page.dividends ?? []) byDate.set(date, (byDate.get(date) ?? 0) + amount * unadjust(page, date));
+  return byDate;
+}
+
+/**
+ * Splits and cash dividends up to `day` that touch this ledger and are not in it yet, a few days late or not. An uneven or reverse split
+ * and a spin-off leave contracts that no longer stand for 100 shares, so they stop the account.
+ */
+function corporateActions(events: LedgerEvent[], prices: Prices, day: string, session: string, recordable: boolean): NewEvent[] | Stop {
+  const added: NewEvent[] = [];
+  try {
+    for (const ticker of new Set(events.map(e => e.ticker))) {
+      const page = prices.get(ticker);
+      if (!page) continue;
+      // Whoever holds at the opening bell of the effective date has held since the day before: nothing fills or settles in between.
+      const heldAt = (date: string) => {
+        const at = hoursOf(date).open, {units, lots, quotes} = replay([...events, ...added].filter(e => e.at.getTime() <= at));
+        return {quotes, units: units.filter(u => u.ticker === ticker), lots: lots.filter(l => l.ticker === ticker)};
+      };
+      // The feed may correct a date: the same one again within a week is not a new one. Weekly payers are 7 days apart.
+      const known = (type: LedgerEvent['type'], date: string, size: number, cycleId?: string) => [...events, ...added].some(e =>
+        e.type === type && e.ticker === ticker && e.evidence.cycleId === cycleId && (e.evidence.date === date ||
+          (type === 'SPLIT' ? e.contracts === size && !page.splits.some(s => s.date === e.evidence.date) : e.evidence.perLot === size) && Math.abs(Date.parse(e.evidence.date!) - Date.parse(date)) < 7 * DAY_MS));
+      const record = (type: 'DIVIDEND' | 'SPLIT' | 'ADJUST', date: string, strikeCents: number, contracts: number, priceCents: number, evidence: {ratio?: number; perLot?: number; eveClose?: number}, cycleId?: string) => {
+        const key = [type.toLowerCase(), ticker, date, ...(cycleId ? [cycleId] : [])].join(':');
+        if (known(type, date, evidence.ratio ?? evidence.perLot!, cycleId)) return;
+        added.push({ticker, kind: 'PUT', strikeCents: Math.round(strikeCents), expiration: date, id: randomUUID(), type, contracts, priceCents, feeCents: 0,
+          rollOf: null, evidence: {...evidence, date, ...(cycleId && {cycleId})}, at: new Date(hoursOf(date).open), key, requestHash: hash(key)});
+      };
+      for (const {date, ratio} of page.splits.filter(s => s.date <= day).sort((a, b) => a.date < b.date ? -1 : 1)) {
+        const {units, lots} = heldAt(date);
+        if ((!units.length && !lots.length) || known('SPLIT', date, ratio)) continue;
+        if (!Number.isInteger(ratio) || ratio < 2) return {stuck: true, reason: `${ticker} had a split or spin-off on ${date} after which its options no longer stand for 100 shares each. Ranked Paper cannot hold those, so this account cannot continue.`};
+        if (!recordable) return {reason: `${ticker} split on ${date}; migration 018 is needed to record it`};
+        record('SPLIT', date, units[0]?.strikeCents ?? lots[0].basisCents, ratio, 0, {ratio});
+      }
+      // Without migration 018 dividends wait here, and are credited once it has run.
+      for (const [date, perShare] of recordable ? dividendsOf(page) : []) {
+        if (date > day) continue;
+        const {units, lots, quotes} = heldAt(date), eve = shiftSession(date, -1), eveClose = closeCents(prices, ticker, eve);
+        if (!units.length && !lots.length) continue;
+        if (eveClose === null) return {reason: `no ${ticker} close for ${eve}, the day before its dividend`};
+        const cents = perShare * 100, perLot = Math.round(perShare * 10_000), before = eveClose / splitOn(page, date);
+        // The exchange lowers strikes by a special dividend. Over 5% of the price stands in for "special", which the feed does not say.
+        const special = cents > before * .05, cut = Math.round(cents);
+        if (special && units.length) {
+          if (units.some(u => u.strikeCents <= cut) && !known('ADJUST', date, perLot)) return {stuck: true, reason: `${ticker} paid a special dividend on ${date} as large as one of this account's strikes. Ranked Paper cannot adjust that contract, so this account cannot continue.`};
+          record('ADJUST', date, units[0].strikeCents, 1, cut, {perLot, eveClose: before / 100});
+        }
+        // R5: the holder of an in-the-money call with less time value than the dividend exercises the day before, and is paid instead.
+        // Time value is read from the bid: the middle of a wide market would show some where there is none.
+        const exercised = (u: typeof units[number]) => {
+          const fill = quotes.get(contractKey(u)), quote = fill && {...fill, mid: fill.bid}, inside = intrinsicCents(u, before);
+          return inside > 0 && (!quote || fittedVolatility(u, quote) === null || optionMark(u, before, closeOf(eve), quote) - inside < cents);
+        };
+        const lost = new Set(special ? [] : units.filter(u => u.lot && exercised(u)).map(u => u.lot)), paid = lots.filter(l => !lost.has(l));
+        for (const cycleId of new Set(paid.map(l => l.cycleId))) {
+          const mine = paid.filter(l => l.cycleId === cycleId);
+          if (perLot > 0) record('DIVIDEND', date, mine[0].basisCents, mine.length, perLot, {perLot}, cycleId);
+        }
+      }
+      if (page.splits.some(s => s.date > session)) {
+        const {units, lots} = replay(events);
+        if ([...units, ...lots].some(h => h.ticker === ticker)) return {reason: `${ticker} has a split ahead, and its listed prices may or may not include it`};
+      }
+    }
+    replay([...events, ...added]);
+  } catch (error) {
+    // Listed late, a split or special dividend can come before a settlement or a buy-back already made on the old terms.
+    if (!added.length) throw error;
+    return {stuck: true, reason: `A split or special dividend of ${[...new Set(added.map(e => e.ticker))].join(', ')} was reported after this account had closed or settled the old contracts. That cannot be undone, so this account cannot continue.`};
+  }
+  return added;
+}
+
+/**
+ * The feed may list a split late. Until it does, its prices and this ledger's strikes speak of different shares, and a settlement made
+ * from them could never be undone. True means wait: either the feed rewrote the past, or the price jumped in one of the newest sessions.
+ */
+function maybeSplit(prices: Prices, marks: Record<string, number>, ticker: string, day: string, session: string) {
+  const marked = marks[ticker], close = closeCents(prices, ticker, day), before = closeCents(prices, ticker, shiftSession(day, -1));
+  if (!marked || close === null) return false;
+  if (before !== null && looksSplit(marked, before)) return true;
+  const page = prices.get(ticker)!, expected = marked / splitOn(page, day) - (dividendsOf(page).get(day) ?? 0) * 100;
+  if (!looksSplit(expected, close)) return false;
+  // Near a usual split ratio a crash has to stand for 5 sessions without one being listed, otherwise for one.
+  const jump = Math.max(expected / close, close / expected);
+  return day > back(session, [2, 3, 4, 5, 10, 20].some(n => Math.abs(jump / n - 1) <= .1) ? 5 : 1);
+}
+
+/** The tickers this account's missing sessions need, in the order they need them, each with its first trade date. A day trade needs none. */
+async function neededCloses(c: PoolClient, accountId: string, session: string) {
   const events = await readEvents(c, accountId);
   const {rows: [{last}]} = await c.query('SELECT max(nav_date)::text AS last FROM public.ul_daily_nav WHERE account_id=$1', [accountId]);
-  const recent = events.filter(e => !last || e.at.getTime() > closeOf(last)).map(e => e.ticker);
-  let held: {ticker: string}[] = [];
+  const tickers = new Set<string>();
+  // Shares of the last week too, so a dividend listed late still finds shares that have left since.
+  let day = last ?? marketDate(events[0].at.getTime());
+  if (last) day = back(day, 5);
   // A broken ledger is reported once, by bringForward.
-  try { const state = replay(events); held = [...state.units, ...state.lots]; } catch { /* reported there */ }
-  return [...new Set([...recent, ...held.map(h => h.ticker)])]
-    .map(ticker => [ticker, marketDate(Math.min(...events.filter(e => e.ticker === ticker).map(e => e.at.getTime())))] as const);
+  try {
+    for (; day <= session; day = shiftSession(day, 1)) {
+      const until = closeOf(day), {units, lots} = replay(events.filter(e => e.at.getTime() <= until));
+      for (const held of last && day <= last ? lots : [...units, ...lots]) tickers.add(held.ticker);
+    }
+  } catch { /* reported there */ }
+  return new Map([...tickers].map(ticker => [ticker, marketDate(events.reduce((first, e) => e.ticker === ticker ? Math.min(first, e.at.getTime()) : first, Infinity))]));
 }
 
 /** Settles and values every finished session this account still lacks. Stops at the first missing price and keeps what is done. */
-async function bringForward(c: PoolClient, userId: string, prices: Prices, session: string) {
+async function bringForward(c: PoolClient, userId: string, prices: Prices, session: string, recordable: boolean) {
   const account = await lockAccount(c, userId), events = await readEvents(c, account.id);
   const {rows: [{last}]} = await c.query('SELECT max(nav_date)::text AS last FROM public.ul_daily_nav WHERE account_id=$1', [account.id]);
   let navRows = 0, settled = 0;
+  /** `paused` came with migration 018. The member is told what it says; anything else is only waiting. */
+  const pause = async (stop: Stop | null) => {
+    const paused = stop?.stuck ? stop.reason : null;
+    if (recordable && paused !== account.paused) await c.query('UPDATE public.ul_accounts SET paused=$2 WHERE id=$1', [account.id, paused]);
+    if (stop) console.warn(JSON.stringify({event: 'ranked_account_waiting', accountId: account.id, ...stop}));
+    return {navRows, settled, complete: !stop};
+  };
+  let {marks} = await lastClose(c, account.id);
   for (let day = last ? shiftSession(last, 1) : marketDate(events[0].at.getTime()); day <= session; day = shiftSession(day, 1)) {
     const until = closeOf(day), past = () => replay(events.filter(e => e.at.getTime() <= until));
-    const due = new Map<string, LedgerEvent>();
-    for (const u of past().units.filter(u => u.expiration <= day)) {
-      const key = contractKey(u), close = closeCents(prices, u.ticker, u.expiration, u.openedAt);
-      if (close === null) return {navRows, settled, complete: false};
+    // A day is recorded as a whole or not at all, so a missing price never leaves new shares beside old marks.
+    const actions = corporateActions(events, prices, day, session, recordable), noPrice = (ticker: string) => pause({reason: `no ${ticker} close for ${day}`});
+    if ('reason' in actions) return pause(actions);
+    events.push(...actions);
+    const start = past(), due = new Map<string, LedgerEvent>();
+    const jumped = [...start.units, ...start.lots].find(h => maybeSplit(prices, marks, h.ticker, day, session));
+    if (jumped) return pause({reason: `${jumped.ticker} moved like a split on ${day} and none is listed`});
+    for (const u of start.units.filter(u => lastSession(u.expiration) <= day)) {
+      const key = contractKey(u), last = lastSession(u.expiration), close = closeCents(prices, u.ticker, last);
+      if (close === null) return noPrice(u.ticker);
       const event = due.get(key);
       if (event) { event.contracts++; continue; }
       due.set(key, {ticker: u.ticker, kind: u.kind, strikeCents: u.strikeCents, expiration: u.expiration, id: randomUUID(), contracts: 1,
         type: u.kind === 'PUT' && close < u.strikeCents ? 'ASSIGN' : u.kind === 'CALL' && close > u.strikeCents ? 'CALLED' : 'EXPIRE',
-        priceCents: 0, feeCents: 0, rollOf: null, evidence: {close: close / 100, date: u.expiration, provider: 'official close'}, at: new Date(closeOf(u.expiration))});
+        priceCents: 0, feeCents: 0, rollOf: null, evidence: {close: close / 100, date: last, provider: 'official close'}, at: new Date(closeOf(last))});
     }
     const settlements = [...due].map(([key, e]) => ({...e, key: 'settle:' + key, requestHash: hash(key)}));
-    if (settlements.length) await appendEvents(c, account, userId, settlements);
     events.push(...settlements);
-    settled += settlements.length;
 
-    const {cash, lots, units, ivs, cycles} = past(), marks: Record<string, number> = {};
+    const {cash, lots, units, quotes, cycles} = past();
+    marks = {};
     let nav = cash;
     for (const lot of lots) {
-      const close = closeCents(prices, lot.ticker, day, lot.acquiredAt);
-      if (close === null) return {navRows, settled, complete: false};
+      const close = closeCents(prices, lot.ticker, day);
+      if (close === null) return noPrice(lot.ticker);
       marks[lot.ticker] = close;
       nav += close * 100;
     }
     for (const u of units) {
-      const close = closeCents(prices, u.ticker, day, u.openedAt), key = contractKey(u);
-      if (close === null) return {navRows, settled, complete: false};
-      const intrinsic = Math.max(0, u.kind === 'PUT' ? u.strikeCents - close : close - u.strikeCents);
-      // shortcut: the volatility is the one seen at the account's last fill of this contract, store a daily reading if marks drift.
-      marks[key] ??= Math.round(Math.max(intrinsic, 100 * blackScholes(u.kind, {spot: close / 100, strike: u.strikeCents / 100,
-        years: (closeOf(u.expiration) - until) / DAY_MS / 365, volatility: ivs.get(key)!, riskFreeRate}).price));
+      const close = closeCents(prices, u.ticker, day), key = contractKey(u);
+      if (close === null) return noPrice(u.ticker);
+      marks[u.ticker] = close;
+      // shortcut: the volatility never moves after the fill, store a daily reading if marks drift.
+      marks[key] ??= optionMark(u, close, until, quotes.get(key));
       nav -= marks[key] * 100;
     }
+    if (actions.length || settlements.length) await appendEvents(c, account, userId, [...actions, ...settlements]);
+    settled += settlements.length;
+    // A dividend is part of the value and never a flow, so it counts as return.
     await c.query(`INSERT INTO public.ul_daily_nav(account_id,user_id,nav_date,nav_cents,estimated,marks_jsonb) VALUES($1,$2,$3,$4,$5,$6)`,
       [account.id, userId, day, Math.round(nav), units.length > 0, JSON.stringify(marks)]);
     navRows++;
@@ -219,18 +397,24 @@ async function bringForward(c: PoolClient, userId: string, prices: Prices, sessi
       .map(k => ({cycle_id: k.id, pnl_cents: Math.round(k.pnl! * 100), win: k.win}));
     if (closed.length) await c.query(`INSERT INTO public.ul_closed_cycles(cycle_id,account_id,user_id,closed_on,pnl_cents,win)
       SELECT cycle_id,$1,$2,$3,pnl_cents,win FROM jsonb_to_recordset($4) AS k(cycle_id uuid, pnl_cents bigint, win boolean)
-      ON CONFLICT DO NOTHING`, [account.id, userId, day, JSON.stringify(closed)]);
+      ON CONFLICT ${recordable ? `(cycle_id) DO UPDATE SET pnl_cents=excluded.pnl_cents, win=excluded.win
+      WHERE ul_closed_cycles.pnl_cents<>excluded.pnl_cents` : 'DO NOTHING'}`, [account.id, userId, day, JSON.stringify(closed)]);
   }
-  return {navRows, settled, complete: true};
+  return pause(null);
 }
 
-async function publish(session: string) {
-  const {rows} = await appPool().query('SELECT account_id, enrolled_at, days, cycles FROM auth_api.ul_job_metrics($1,$2)', ['paper', session]);
-  if (!rows.length) return 0;
+async function publish(session: string, close: number) {
+  const {rows} = await appPool().query('SELECT account_id, enrolled_at, valued, days, cycles FROM auth_api.ul_job_members($1,$2,$3)', ['paper', session, new Date(close)]);
+  if (!rows.some(r => r.valued)) return 0;
   let published = 0;
+  const aWeekAgo = back(session, 5);
   for (const window of windows) {
-    const cohort = rows.map(r => ({id: r.account_id as string, enrolledAt: r.enrolled_at.toISOString() as string,
-      ...windowMetrics(r.days, r.cycles, window, session)})).filter(eligible);
+    const measure = (r: typeof rows[number], day: string) => ({id: r.account_id as string, enrolledAt: r.enrolled_at.toISOString() as string,
+      ...windowMetrics(r.days, r.cycles, window, day, r.enrolled_at.getTime())});
+    const cohort = rows.filter(r => r.valued).map(r => measure(r, session)).filter(eligible);
+    // Members who only lack this session's prices must not empty the board: the last run stays up. After a week they no longer hold it back.
+    const waiting = rows.filter(r => !r.valued && r.days.at(-1)?.date >= aWeekAgo && eligible(measure(r, r.days.at(-1).date)));
+    if (cohort.length < MIN_PUBLIC_COHORT && cohort.length + waiting.length >= MIN_PUBLIC_COHORT) continue;
     const results = scoreCohort(cohort, window).map(({id, rank, score, twr, maxDrawdown, wins, closed}) => ({id, rank, score, twr, maxDrawdown, wins, closed}));
     const {rows: [{done}]} = await appPool().query('SELECT auth_api.ul_publish_run($1,$2,$3,$4) AS done', ['paper', window, session, JSON.stringify(results)]);
     if (done) published++;
@@ -242,57 +426,98 @@ async function publish(session: string) {
  * Settles, values and publishes the last finished session. Safe to run at any time and in parallel: each account is one transaction
  * under its row lock, and every row it writes has a unique key. The lease only saves duplicate work. It is a row, not an advisory
  * lock, because a pooled Neon connection may change servers between statements, which would leak or drop a session-level lock.
- * Returns counts only: the GitHub Actions log is public.
+ * `requests` is what the price feed answers in a minute. An account that no longer fits is postponed and the next run starts with it; one
+ * that could never fit gets what the others leave. Returns counts only: the GitHub Actions log is public.
  */
-export async function runUserLeaderboard({now = Date.now, closes = yahooCloses(), budgetMs = 60_000}:
-    {now?: () => number; closes?: CloseSource; budgetMs?: number} = {}) {
-  const total = {status: 'ok' as 'ok' | 'partial' | 'busy' | 'unavailable', accounts: 0, navRows: 0, settled: 0, skipped: 0, published: 0};
+export async function runUserLeaderboard({now = Date.now, closes = yahooCloses(), budgetMs = 60_000, requests = 120}:
+    {now?: () => number; closes?: CloseSource; budgetMs?: number; requests?: number} = {}) {
+  const total = {status: 'ok' as 'ok' | 'partial' | 'busy' | 'unavailable', accounts: 0, navRows: 0, settled: 0, skipped: 0, postponed: 0, published: 0};
   const stopAt = performance.now() + budgetMs, late = () => performance.now() >= stopAt;
   const {date: session, close} = finishedSession(now()), today = marketDate(now()), lease = randomUUID();
   try {
+    // Read before the lease is taken, so a failure here leaves nothing held.
+    const {rows: [{ready}]} = await appPool().query(`SELECT ${RULES_READY} AS ready`);
     const {rows: [claim]} = await appPool().query(`INSERT INTO public.ul_job_checkpoints AS j(session_date,lease,lease_until)
       VALUES($1,$2,now()+$3*interval '1 millisecond') ON CONFLICT (session_date) DO UPDATE SET lease=excluded.lease, lease_until=excluded.lease_until
       WHERE j.lease_until<=now() RETURNING after_account`, [session, lease, budgetMs + 60_000]);
     if (!claim) return {...total, status: 'busy' as const};
-    let after: string | null = claim.after_account;
+    let resume: {after: string | null} | undefined;
     try {
+      type Turn = {account: string; user: string; before: string | null; need: Map<string, string>};
+      const prices: Prices = new Map(), fetchedFrom = new Map<string, string>(), oversize: Turn[] = [];
+      let cursor: string | null = claim.after_account, used = 0;
+      /** The next run starts with the first account that was put off. Account ids sort the same here and in PostgreSQL. */
+      const putOff = ({before}: Turn) => {
+        total.status = 'partial';
+        if (!resume || before === null || (resume.after !== null && before < resume.after)) resume = {after: before};
+      };
+      const missing = (turn: Turn) => [...turn.need].filter(([ticker, day]) => !(fetchedFrom.get(ticker)! <= day));
+      const read = async (wanted: [string, string][]) => {
+        for (let i = 0; i < wanted.length; i += 8) {
+          if (late()) return false;
+          await Promise.all(wanted.slice(i, i + 8).map(async ([ticker, day]) => {
+            fetchedFrom.set(ticker, day);
+            prices.set(ticker, await closes(ticker, day, today).catch(() => null));
+          }));
+        }
+        return true;
+      };
+      const work = async (turn: Turn) => {
+        const done = await asUser(turn.user, c => bringForward(c, turn.user, prices, session, ready)).catch(error => {
+          // A database fault stops the run. Anything else, a value the tables refuse included (classes 22 and 23), is one broken
+          // ledger, which must not hold up the others.
+          const {code} = error as {code?: string};
+          if (code && !/^2[23]...$/.test(code)) { putOff(turn); throw error; }
+          console.error(JSON.stringify({event: 'ranked_account_skipped', accountId: turn.account, code, reason: code ? undefined : (error as Error).message}));
+          return {navRows: 0, settled: 0, complete: false};
+        });
+        total.accounts++;
+        total.navRows += done.navRows;
+        total.settled += done.settled;
+        if (!done.complete) total.skipped++;
+      };
+
       pass: for (;;) {
         const {rows: batch} = await appPool().query('SELECT account_id, user_id FROM auth_api.ul_job_accounts($1,$2,$3,$4,25)',
-          ['paper', session, new Date(close), after]);
-        if (!batch.length) { after = null; break; }
-        const from = new Map<string, string>(), prices: Prices = new Map();
+          ['paper', session, new Date(close), cursor]);
+        if (!batch.length) break;
+        const turns: Turn[] = [], from = new Map<string, string>(), wanted = new Map<string, string>(), next: Turn[] = [];
         for (const {account_id, user_id} of batch) {
-          for (const [ticker, day] of await asUser(user_id, c => neededCloses(c, account_id))) {
-            if (!(from.get(ticker)! <= day)) from.set(ticker, day);
-          }
+          const need = await asUser(user_id, c => neededCloses(c, account_id, session));
+          turns.push({account: account_id, user: user_id, before: cursor, need});
+          cursor = account_id;
+          for (const [ticker, day] of need) if (!(from.get(ticker)! <= day)) from.set(ticker, day);
         }
-        const wanted = [...from];
-        for (let i = 0; i < wanted.length; i += 8) {
-          if (late()) { total.status = 'partial'; break pass; }
-          await Promise.all(wanted.slice(i, i + 8).map(async ([ticker, day]) => prices.set(ticker, await closes(ticker, day, today).catch(() => null))));
+        for (const turn of turns) {
+          const more = missing(turn).filter(([ticker]) => !wanted.has(ticker));
+          if (used + more.length <= requests) {
+            for (const [ticker] of more) wanted.set(ticker, from.get(ticker)!);
+            used += more.length;
+            next.push(turn);
+          } else if (turn.need.size > requests) oversize.push(turn);
+          else { putOff(turn); total.postponed++; }
         }
-        for (const {account_id, user_id} of batch) {
-          if (late()) { total.status = 'partial'; break pass; }
-          const done = await asUser(user_id, c => bringForward(c, user_id, prices, session)).catch(error => {
-            // A database error stops the run. Anything else is one broken ledger, which must not hold up the others.
-            if ((error as {code?: string}).code) throw error;
-            return {navRows: 0, settled: 0, complete: false};
-          });
-          after = account_id;
-          total.accounts++;
-          total.navRows += done.navRows;
-          total.settled += done.settled;
-          if (!done.complete) total.skipped++;
+        if (next.length && !await read([...wanted])) { putOff(next[0]); break; }
+        for (const turn of next) {
+          if (late()) { putOff(turn); break pass; }
+          await work(turn);
         }
+      }
+      for (const turn of oversize) {
+        const some = missing(turn).slice(0, requests - used);
+        used += some.length;
+        if (!late() && await read(some)) await work(turn);
+        else total.skipped++;
       }
       if (total.status === 'ok') {
         const {rows: [{runs}]} = await appPool().query(
           `SELECT count(DISTINCT period)::int AS runs FROM public.ul_runs WHERE mode='paper' AND session_date=$1 AND status='published'`, [session]);
-        if (total.navRows || runs < windows.length) total.published = await publish(session);
+        // A run that ran out of time recorded values without publishing them. It left its place behind, so this one publishes for both.
+        if (ready && (total.navRows || claim.after_account || runs < windows.length)) total.published = await publish(session, close);
       }
     } finally {
       await appPool().query('UPDATE public.ul_job_checkpoints SET lease_until=now(), after_account=$2 WHERE session_date=$3 AND lease=$1',
-        [lease, after, session]).catch(() => console.warn('Could not release the leaderboard lease; it expires on its own.'));
+        [lease, resume?.after ?? null, session]).catch(() => console.warn('Could not release the leaderboard lease; it expires on its own.'));
     }
     return total;
   } catch (error) {

@@ -1,5 +1,6 @@
 import {epochMs,liveTime,withinDeadline} from './marketDataFeeds.ts';
 import {tradierKey} from './marketDataFeeds.ts';
+import {publicEnv} from './marketDataEngine.ts';
 
 // Live stock prices by role: connected broker, then Alpaca, Finnhub, Tradier and Yahoo, each used only when configured.
 // Chains, earnings, indices and settlement closes keep their existing sources (Yahoo stays the fallback chain).
@@ -122,4 +123,5 @@ export function createMarketDataRouter({env = process.env, fetcher = fetch as Fe
   };
 }
 
-export const marketDataRouter = createMarketDataRouter();
+/** Its only caller answers signed-out visitors, so the owner's Tradier token stays out. */
+export const marketDataRouter = createMarketDataRouter({env: publicEnv});

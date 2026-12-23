@@ -198,7 +198,7 @@ test('ranked Paper in PostgreSQL', {skip:!configured}, async t => {
     const late = await placeRankedOrder(id,same,{chain:async () => { throw Error('feed down'); },now:() => Date.parse('2026-12-19T16:00:00Z')});
     assert.deepEqual([late.replayed,late.order.id,late.order.price], [true,all[0].order.id,2.1]);
     // The replayed order is the original; the account beside it is today's.
-    await place(id,{strike:80,expiration:'2027-02-19'});
+    await place(id,{strike:80,expiration:'2027-02-05'});
     const current = await go();
     assert.deepEqual([current.order.id,current.account.reserved], [all[0].order.id,25_000]);
     for (const change of [{contracts:2},{strike:90},{action:'BTC' as const}]) await assert.rejects(go({...same,...change}), refused('idempotency_conflict',409));
@@ -235,18 +235,18 @@ test('ranked Paper in PostgreSQL', {skip:!configured}, async t => {
     // Bought back at the 2.20 ask: -220 - 0.65 = 100,407.40. Two contracts stay reserved.
     assert.deepEqual((await place(id,{action:'BTC',strike:100})).account.positions.map(p => p.contracts), [2]);
     assert.deepEqual(await money(id), {cash:100_407.4,reserved:20_000,buyingPower:80_407.4});
-    for (const rollTo of [{strike:105,expiration:'2027-02-19'},{strike:95,expiration:'2027-01-15'},{strike:95,expiration:'2027-01-08'}])
+    for (const rollTo of [{strike:105,expiration:'2027-02-05'},{strike:95,expiration:'2027-01-15'},{strike:95,expiration:'2027-01-08'}])
       await assert.rejects(place(id,{action:'ROLL',strike:100,contracts:2,rollTo}), refused('invalid_roll'));
     // Both legs at once: -440 + 420 - 4 x 0.65 = 100,384.80, reserve 19,000.
-    const rolled = await place(id,{action:'ROLL',strike:100,contracts:2,rollTo:{strike:95,expiration:'2027-02-19'}});
-    assert.deepEqual(rolled.account.positions.map(p => [p.strike,p.expiration,p.contracts]), [[95,'2027-02-19',2]]);
+    const rolled = await place(id,{action:'ROLL',strike:100,contracts:2,rollTo:{strike:95,expiration:'2027-02-05'}});
+    assert.deepEqual(rolled.account.positions.map(p => [p.strike,p.expiration,p.contracts]), [[95,'2027-02-05',2]]);
     assert.deepEqual(await money(id), {cash:100_384.8,reserved:19_000,buyingPower:81_384.8});
     // The new leg cannot open: the old leg must not close either.
     const before = await rankedAccount(id);
-    const half:ChainSource = (ticker,expiration) => feed(expiration === '2027-03-19' ? {bid:.01} : {})(ticker,expiration);
-    await assert.rejects(place(id,{action:'ROLL',strike:95,expiration:'2027-02-19',contracts:2,rollTo:{strike:90,expiration:'2027-03-19'}},half), refused('illiquid'));
+    const half:ChainSource = (ticker,expiration) => feed(expiration === '2027-02-12' ? {bid:.01} : {})(ticker,expiration);
+    await assert.rejects(place(id,{action:'ROLL',strike:95,expiration:'2027-02-05',contracts:2,rollTo:{strike:90,expiration:'2027-02-12'}},half), refused('illiquid'));
     assert.deepEqual(await rankedAccount(id), before);
-    await place(id,{action:'BTC',strike:95,expiration:'2027-02-19',contracts:2});          // -440 - 1.30
+    await place(id,{action:'BTC',strike:95,expiration:'2027-02-05',contracts:2});          // -440 - 1.30
     assert.deepEqual(await money(id), {cash:99_943.5,reserved:0,buyingPower:99_943.5});
   });
 
@@ -260,7 +260,7 @@ test('ranked Paper in PostgreSQL', {skip:!configured}, async t => {
     assert.deepEqual((await rankedAccount(id)).shares, [{ticker:'SPY',shares:100,available:100,costBasis:100}]);
     await place(id,{kind:'CALL',strike:95});               // Allowed to open; the roll floor is the 100 entry
     await assert.rejects(place(id,{kind:'CALL',strike:105}), refused('insufficient_shares'));
-    const roll = (strike:number) => place(id,{action:'ROLL',kind:'CALL',strike:95,rollTo:{strike,expiration:'2027-02-19'}});
+    const roll = (strike:number) => place(id,{action:'ROLL',kind:'CALL',strike:95,rollTo:{strike,expiration:'2027-02-05'}});
     await assert.rejects(roll(90), refused('invalid_roll'));
     await assert.rejects(roll(95), refused('invalid_roll'));
     assert.deepEqual((await roll(100)).account.shares, [{ticker:'SPY',shares:100,available:0,costBasis:100}]);
@@ -272,19 +272,20 @@ const monday = Date.parse('2026-12-07T16:00:00Z'), friday = Date.parse('2026-12-
 
 test('window metrics count sessions, and start from the $100,000 the account opened with', () => {
   const days = week.map((date,i) => ({date,nav:10_000_000+(i+1)*100_000,flow:0}));                  // Up $1,000 a day
-  const m = windowMetrics(days,[{date:'2026-12-08',win:true}],'weekly','2026-12-11');
+  const cycle = {date:'2026-12-08',win:true,opened:'2026-12-07T16:00:00Z'}, joined = Date.parse('2026-12-06T00:00:00Z');
+  const m = windowMetrics(days,[cycle],'weekly','2026-12-11',joined);
   near(m.twr,.05);
   assert.deepEqual([m.maxDrawdown,m.downsideDev,m.wins,m.closed], [0,0,1,1]);
   assert.deepEqual(m.requirements.map(r => [r.key,r.have,r.need]), [['navDays',5,5],['closedCycles',1,1]]);
   // The next Tuesday's week starts on Wednesday 9 December, so Tuesday's 102,000 is the base and Tuesday's cycle is out.
-  const later = windowMetrics([...days,{date:'2026-12-14',nav:10_500_000,flow:0},{date:'2026-12-15',nav:10_710_000,flow:0}],[{date:'2026-12-08',win:true}],'weekly','2026-12-15');
+  const later = windowMetrics([...days,{date:'2026-12-14',nav:10_500_000,flow:0},{date:'2026-12-15',nav:10_710_000,flow:0}],[cycle],'weekly','2026-12-15',joined);
   near(later.twr,.05);
   assert.equal(later.closed, 0);
-  assert.deepEqual((['monthly','all'] as const).map(w => windowMetrics([],[],w,'2026-12-11').requirements.map(r => r.need)), [[15,3],[20,5]]);
+  assert.deepEqual((['monthly','all'] as const).map(w => windowMetrics([],[],w,'2026-12-11',joined).requirements.map(r => r.need)), [[15,3],[20,5]]);
 });
 
 test('the daily job, the public board and consent in PostgreSQL', {skip:!configured}, async t => {
-  const {call,member,siteOwner,owner} = await leaderboardDatabase(t);
+  const {call,member,siteOwner,owner,joinedOn} = await leaderboardDatabase(t);
   const prefs = (secret:string, body:object) => call('leaderboard/users/preferences',{method:'PATCH',secret,body});
   const board = async (window = 'weekly') => (await call('leaderboard/users?mode=paper&window='+window)).data;
   const counts = async () => (await owner.query(`SELECT (SELECT count(*)::int FROM ul_daily_nav) nav,(SELECT count(*)::int FROM ul_events) events,
@@ -315,6 +316,7 @@ test('the daily job, the public board and consent in PostgreSQL', {skip:!configu
     const m = await member();
     const saved = await prefs(m.secret,{mode:'paper',optIn:true,pseudonym:'Fox '+String(i).padStart(2,'0')});
     assert.deepEqual([saved.status,saved.data], [200,{mode:'paper',optedIn:true,pseudonym:'Fox '+String(i).padStart(2,'0'),cooldownUntil:null}]);
+    await joinedOn(m.id,'2026-12-06');
     for (const [action,ask] of [['STO',2.2],['BTC',1+i/10]] as const)
       await placeRankedOrder(m.id,order({action,strike:300}),{chain:quotes(monday,{ask,bid:action === 'STO' ? 2.1 : .9}),now:() => monday});
     people.push(m);
@@ -455,13 +457,13 @@ test('ranked orders over HTTP', {skip:!configured}, async t => {
     const r = await post(a.secret,{...order(),...extra});
     assert.equal(r.status, 400, JSON.stringify(extra));
   }
-  for (const body of [{...order(),action:'ROLL'},{...order(),rollTo:{strike:495,expiration:'2027-02-19'}},
-    {...order(),action:'ROLL',rollTo:{strike:495,expiration:'2027-02-19',price:5}},{...order(),idempotencyKey:'1'}]) assert.equal((await post(b.secret,body)).status, 400);
+  for (const body of [{...order(),action:'ROLL'},{...order(),rollTo:{strike:495,expiration:'2027-02-05'}},
+    {...order(),action:'ROLL',rollTo:{strike:495,expiration:'2027-02-05',price:5}},{...order(),idempotencyKey:'1'}]) assert.equal((await post(b.secret,body)).status, 400);
   assert.equal(chain.mock.callCount(), 0, 'a bad order never reaches the feed');
   assert.equal((await call('ranked-paper/account',{secret:b.secret})).data.status, 'not_opened');
 
   const input = order(), first = await post(b.secret,input);
-  assert.deepEqual([first.status,first.data.order.price,first.data.account.cash,Object.keys(first.data).sort()], [201,2.1,100_209.35,['account','order']]);
+  assert.deepEqual([first.status,first.data.order.price,first.data.account.cash,Object.keys(first.data).sort()], [201,2.1,100_209.35,['account','order','replayed']]);
   assert.deepEqual([(await post(b.secret,input)).status,(await post(b.secret,input)).data.order.id], [200,first.data.order.id]);
   const conflict = await post(b.secret,{...input,contracts:2});
   assert.deepEqual([conflict.status,conflict.data.code], [409,'idempotency_conflict']);

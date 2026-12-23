@@ -132,6 +132,7 @@ test('every disqualifier caps the score at 44, and the limits themselves pass', 
     ['bid under 0.05',{...put,bid:.04,ask:.04}],
     ['spread over 25%',{...put,bid:1.5,ask:1.94}],            // 0.44 / 1.72 = 25.6%
     ['crossed',{...put,bid:1.5,ask:1.4}],
+    ['no ask',{...put,ask:null}],                            // Or an unknown ask would beat a 26% spread
     ['put in the money',{...put,strike:101,delta:-.3}],
     ['call in the money',{...call,strike:99,delta:.3}],
     ['call under the FIFO floor',{...call,portfolio:floor}],
@@ -146,6 +147,7 @@ test('every disqualifier caps the score at 44, and the limits themselves pass', 
   for (const [name,input] of [
     ['bid of exactly 0.05',{...put,bid:.05,ask:.05}],
     ['spread of exactly 25%',{...put,bid:1.75,ask:2.25}],      // 0.50 / 2.00
+    ['25% that rounds up in binary',{...put,bid:.35,ask:.45}], // 0.10 / 0.40
     ['call on the FIFO floor',{...call,strike:106,portfolio:floor}],
   ] as [string,ScoreInput][]) assert.deepEqual(scoreContract(input).disqualified, [], name);
 });
@@ -177,6 +179,24 @@ test('metrics match hand-worked numbers', () => {
   near(fallback.pop!/unit, .75);                           // 1 - |delta|
   near(fallback.probTouch!/unit, .5);                      // 2 * |delta|
   assert.match(JSON.stringify(scoreContract(put)), /est/i, 'probabilities are labelled as estimates');
+});
+
+test('POP and touch agree with simulated prices, also for high volatility and one day left', () => {
+  let seed = 64;
+  const random = () => (seed = seed*16807%2147483647)/2147483647;
+  for (const [kind,strike,dte,iv] of [['PUT',95,30,.3],['CALL',105,30,.3],['PUT',98,1,.4],['CALL',110,45,3],['PUT',99,180,.05],['CALL',103,180,.05]] as const) {
+    const side = kind === 'PUT' ? 1 : -1, years = dte/365, root = iv*Math.sqrt(years), drift = (.04-iv*iv/2)*years, gap = Math.log(strike/100), paths = 60_000;
+    let kept = 0, touched = 0;
+    for (let i=0;i<paths;i++) {
+      const move = drift+root*Math.sqrt(-2*Math.log(random()))*Math.cos(2*Math.PI*random());
+      kept += Number(side*(100*Math.exp(move)-(strike-side)) > 0); // Break-even with a $1 bid.
+      // Ended past the strike, or crossed it on the way (Brownian bridge between the two ends).
+      touched += side*(move-gap) <= 0 ? 1 : Math.exp(-2*gap*(gap-move)/root**2);
+    }
+    const {metrics} = scoreContract({...put,kind,strike,dte,iv,bid:1,ask:1.02});
+    near(metrics.pop, kept/paths, .01);
+    near(metrics.probTouch, touched/paths, .01);
+  }
 });
 
 test('hostile input never throws or leaks NaN', () => {

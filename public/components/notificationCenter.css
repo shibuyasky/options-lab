@@ -1,4 +1,4 @@
-.cc-bell { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: .4rem; min-width: 3.2rem; min-height: 2.7rem; padding: 0 .8rem;
+.cc-bell { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: .4rem; min-width: 3rem; min-height: 2.35rem; padding: 0 .8rem;
   border: 1px solid var(--control); border-radius: 999px; background: var(--elevated); color: var(--ink); }
 .cc-bell:has(.cc-count:not([hidden])) { border-color: #10b981; }
 .cc-bell svg { flex: none; width: 1.45rem; height: 1.45rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }

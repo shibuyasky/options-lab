@@ -195,6 +195,10 @@
 .ranked-list li>:is(strong,span) {grid-column:1;font-weight:500}
 .ranked-list li>span {color:#9eafc6;font-size:12px}
 .ranked-list li>button {grid-area:1/2/span 2}
+.lb .ranked-roll {grid-column:1/-1;padding:0;border:0;background:none}
+.lb .ranked-roll summary {display:inline-flex;align-items:center;min-height:32px;padding:0;color:var(--mint);cursor:pointer}
+.ranked-roll summary::after {content:'▾' / '';margin-left:5px}
+.ranked-roll[open] summary {margin-bottom:6px}
 .traders-ranked .traders-body>div {display:grid;gap:8px}
 .ranked-note {color:#cfdaeb}
 @media (max-width:767px) {
@@ -204,4 +208,5 @@
   .trader-list dl {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
   .traders-form label {flex-basis:40%}
   .traders-form button {width:100%}
+  .lb .ranked-roll summary {min-height:44px}
 }

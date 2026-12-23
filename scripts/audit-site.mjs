@@ -29,7 +29,7 @@ const boardReads=[];
 // Top 10 Traders and Ranked Paper. The audit moves `traders` through the four statuses; `rankedOrders` keeps every order body sent.
 const traders={status:'cohort_building',me:{optedIn:false,pseudonym:null,cooldownUntil:null},failOrder:false,positions:[]}, rankedOrders=[];
 const rankedAccount=()=>({status:traders.positions.length || rankedOrders.length ? 'open' : 'not_opened',startingCash:100000,cash:100209.35,reserved:50000,buyingPower:50209.35,netLiq:99999.35,
-  positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[]});
+  positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[],paused:traders.paused??null,corporateActions:traders.paused?[{id:'a',type:'ADJUST',ticker:'AMD',date:'2026-12-01',shares:null,cash:null,ratio:null,strikeCut:10}]:[]});
 function tradersApi(route,body){
   if(route==='leaderboard/users')return {mode:'paper',window:'weekly',status:traders.status,asOf:'2026-12-18T21:30:00Z',minCohort:10,eligibleCount:traders.status==='published'?12:4,
     rows:traders.status==='published'?Array.from({length:10},(_,i)=>({rank:i+1,pseudonym:i?'Trader '+(i+1):'<b>ThetaFox</b>',score:90-i,twrPct:3.1-i,maxDrawdownPct:1.2,winRatePct:71,closedCycles:9})):[]};
@@ -44,9 +44,9 @@ function tradersApi(route,body){
   if(route==='ranked-paper/orders'){
     rankedOrders.push(body);
     if(traders.failOrder){traders.failOrder=false;return {status:503,body:{error:'Service unavailable',code:'ranked_unavailable'}};}
-    const {idempotencyKey,action,...contract}=body;
+    const {idempotencyKey,action,rollTo,...held}=body, contract={...held,...rollTo};
     traders.positions=action==='BTC'?[]:[{id:idempotencyKey,...contract,entryPrice:2.1,openedAt:new Date().toISOString()}];
-    return {order:{id:idempotencyKey,type:action,...contract,price:2.1,fee:.65,at:new Date().toISOString()},account:rankedAccount()};
+    return {replayed:rankedOrders.filter(sent=>sent.idempotencyKey===idempotencyKey).length>1,order:{id:idempotencyKey,type:action==='ROLL'?'STO':action,...contract,price:2.1,fee:.65,at:new Date().toISOString()},account:rankedAccount()};
   }
 }
 // Owner drawer and Leaderboard sync checks: a held trades reply, and pinned fields on the live tick.
@@ -532,7 +532,10 @@ try{
     const checkRibbon=async where=>{
       step='Slim ribbon · '+where;
       const heights=await browserPage.evaluate(()=>[document.querySelector('.terminal-header').offsetHeight,document.querySelector('.account-ribbon').offsetHeight]);
-      assert.ok(mobile ? heights[0]<=200 : heights[0]<=100 && heights[1]<=48,'ribbon height '+heights);
+      // Below 1100 px the Live figures fill the row, so the tickers get a second one instead of being squeezed away.
+      const twoRows=!mobile&&width>0&&width<1100;
+      assert.ok(mobile ? heights[0]<=170 : heights[0]<=100 && heights[1]<=(twoRows?62:48),'ribbon height '+heights);
+      if(twoRows)assert.ok(await browserPage.evaluate(()=>document.querySelector('#watchlist').clientWidth>=120),'tickers stay visible');
       for(const id of ['account-mode','account-age','account-net','account-power','account-pnl'])assert.ok(await browserPage.locator('#'+id).isVisible(),'#'+id+' visible in the ribbon');
       const toggle=browserPage.locator('#balance-toggle');
       assert.equal(await toggle.getAttribute('aria-expanded'),'false');
@@ -594,23 +597,56 @@ try{
         assert.match(await book.innerText(),/Simulated[^]*permanent[^]*separate from your Practice account/);
         const fields={Ticker:'SPY',Strike:'500',Expiration:new Date(Date.now()+30*86400000).toISOString().slice(0,10),Contracts:'1'};
         for(const [label,value] of Object.entries(fields))await book.getByLabel(label,{exact:true}).fill(value);
-        traders.failOrder=true; // The reply is lost once: sending again must reuse the same key.
+        traders.failOrder=true; // The reply is lost once: sending again must reuse the same key, even after another order.
         const send=book.getByRole('button',{name:'Sell to Open'});
         await send.click();
         await book.getByText(/cannot fill twice/).waitFor();
+        const size=book.getByLabel('Contracts',{exact:true});
+        await size.fill('2');
         await send.click();
         const close=book.getByRole('button',{name:/^Buy to Close SPY/});
         await close.waitFor();
+        await size.fill(fields.Contracts);
+        await send.click();
         await send.click();
         await until("document.querySelector('"+selector+" .traders-ranked [role=status]').dataset.state==='success'");
-        browserPage.once('dialog',dialog=>dialog.accept());
+        const accept=()=>browserPage.once('dialog',dialog=>dialog.accept());
+        // Roll: later date only, one order for both legs, and a lost reply is sent again with the same key.
+        await book.getByLabel(/^Roll SPY/).click();
+        const roll=book.locator('.ranked-roll form'),later=new Date(Date.now()+50*86400000).toISOString().slice(0,10);
+        const day=roll.getByLabel('New expiration'),rollSend=roll.getByRole('button',{name:'Roll position'});
+        await day.fill(fields.Expiration);
+        await rollSend.click();
+        assert.ok(await day.evaluate(input=>input.validity.rangeUnderflow),'the same date is refused in the form');
+        assert.equal(await roll.getByLabel('New strike').evaluate(input=>input.max),'500','a put never rolls up');
+        await day.fill(later);
+        await renderCheck(step+' · roll form');
+        traders.failOrder=true;
+        accept();await rollSend.click();
+        await book.getByText(/cannot fill twice/).waitFor();
+        await until("!document.querySelector('"+selector+" .ranked-roll button').disabled");
+        assert.equal(await day.inputValue(),later,'a lost reply keeps the roll form');
+        accept();await rollSend.click();
+        await book.getByText(/already filled\. Nothing new was sent: rolled into 1 × SPY/).waitFor();
+        const [lost,rolled]=rankedOrders.splice(4);
+        assert.deepEqual(rolled,{idempotencyKey:lost.idempotencyKey,action:'ROLL',ticker:'SPY',kind:'PUT',strike:500,expiration:fields.Expiration,contracts:1,rollTo:{strike:500,expiration:later}});
+        accept();
         await close.click();
         await book.getByText('No open position.').or(book.getByText('AMD shares')).first().waitFor();
         await close.waitFor({state:'detached'});
         const keys=rankedOrders.map(order=>order.idempotencyKey);
-        assert.equal(rankedOrders.length,4);
-        assert.equal(keys[0],keys[1],'a retry reuses its key');
-        assert.equal(new Set(keys).size,3,'every new order gets a new key');
+        assert.equal(rankedOrders.length,5);
+        assert.equal(keys[0],keys[2],'a retry reuses its key');
+        assert.equal(new Set(keys).size,4,'every new order gets a new key');
+        // A paused account says why, lists the adjustment and takes no new order.
+        traders.paused='AMD had a split or spin-off on 2026-12-01 after which its options no longer stand for 100 shares each. Ranked Paper cannot hold those, so this account cannot continue.';
+        await pick('picks');await pick('traders');
+        await book.getByText(/This account is paused\. AMD had a split/).waitFor();
+        assert.equal(await send.isVisible(),false,'a paused account takes no new order');
+        await book.getByText('Dividends and splits (1)').click();
+        await book.getByText('AMD strikes lowered by $10.00').waitFor();
+        await renderCheck(step+' · paused account');
+        traders.paused=null;
         assert.ok(rankedOrders.every(order=>!Object.keys(order).some(key=>/price|bid|ask|premium/i.test(key))),'no price is ever sent');
       }
       await renderCheck(step);

@@ -1,5 +1,5 @@
 // Ranks later contracts for an open short put or covered call. Pure display logic; it never trades.
-const MAX_DELTA = .40, MAX_SPREAD_PCT = 25;
+const MAX_DELTA = .40, MAX_SPREAD_PCT = 25 + 1e-9; // $0.35 by $0.45 is 25% but computes as 25.000000000000007.
 const MAX_DTE = 60; // Defending or selling time inside the scanner window. Only a repair may go further out.
 const positive = v => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const cents = v => Math.round(v * 100) / 100;

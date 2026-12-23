@@ -53,12 +53,14 @@ const metricList = (m, side) => [['Est. probability of profit', m.pop === null ?
   [side === 'CALL' ? 'Strike + bid' : 'Breakeven if assigned', m.breakeven === null ? null : money(m.breakeven)], [side === 'CALL' ? 'Room to strike + bid' : 'Cushion to breakeven', m.cushionPct === null ? null : tenth(m.cushionPct)],
   ['Annualized at the bid', m.annualizedPct === null ? null : tenth(m.annualizedPct)], ['Spread', m.spreadPct === null ? null : tenth(m.spreadPct) + ' of mid']];
 
-let dialog;
+let dialog, opener;
 function sheet() {
   if (dialog) return dialog;
   dialog = node('dialog', undefined, 'score-sheet');
   dialog.setAttribute('aria-labelledby', 'score-title');
   dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  // A live tick can redraw the badge while the sheet is open, so focus goes to its replacement.
+  dialog.addEventListener('close', () => (opener?.isConnected ? opener : document.querySelector('[data-score="' + CSS.escape(opener?.dataset.score ?? '') + '"]'))?.focus({preventScroll: true}));
   document.body.append(dialog);
   return dialog;
 }
@@ -111,7 +113,7 @@ export function openBreakdown({title, side, v2, gate, score = v2?.wheelScore, mi
       pair.append(node('dt', term), node('dd', value ?? 'not known'));
       facts.append(pair);
     }
-    body.append(factors, facts, node('small', 'Estimates from the shown quote and its implied volatility. Not a forecast, and never a reason to skip the ticket checks.'));
+    body.append(factors, facts, node('small', 'The score sums up the quote shown. It does not predict results, and testing has not shown that it ranks contracts better than plain yield. Chances are model estimates. Always read the ticket checks.'));
   }
   box.replaceChildren(heading, body);
   box.showModal();
@@ -125,7 +127,7 @@ export function scoreButton(score, details, {css = 'score-open wheel-score-pill 
   button.setAttribute('aria-haspopup', 'dialog');
   button.ariaLabel = badgeLabel(score);
   if (id) button.dataset.score = id;
-  button.onclick = event => { event.stopPropagation(); openBreakdown(details()); };
+  button.onclick = event => { event.stopPropagation(); opener = button; openBreakdown(details()); };
   return button;
 }
 

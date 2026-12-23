@@ -25,7 +25,7 @@ after(() => Promise.all([...pools].map(pool => pool.end())));
 
 export async function leaderboardDatabase(t:TestContext) {
   Object.values(roles).forEach((role,i) => assert.ok(['127.0.0.1','localhost'].includes(urls[i]!.hostname) && urls[i]!.username === role, 'disposable local database only'));
-  const run = Date.now().toString(36), ownerCode = 'owner-setup-code-for-tests';
+  const run = Date.now().toString(36).slice(-6)+(process.pid%1296).toString(36).padStart(2,'0'), ownerCode = 'owner-setup-code-for-tests';
   const env = {AUTH_DATABASE_URL:urls[0]!.href,APP_DATABASE_URL:urls[1]!.href,APP_ORIGIN:origin,CRON_SECRET:cronSecret,OWNER_USERNAMES:'own'+run,OWNER_SIGNUP_CODE:ownerCode,
     OWNER_EMAILS:'',VERCEL:'',VERCEL_ENV:'',RANKED_LIVE_ENABLED:'',OPTION_CHAIN_PROVIDER:'',OPTION_CHAIN_API_KEY:'',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''};
   const previous = Object.keys(env).map(key => [key,process.env[key]] as const);
@@ -35,7 +35,7 @@ export async function leaderboardDatabase(t:TestContext) {
   await owner.connect();
   // Test files run in parallel and share one public board, so they take turns.
   await owner.query('SELECT pg_advisory_lock(64)');
-  await owner.query('TRUNCATE public.ul_accounts, public.ul_enrollments, public.ul_runs, public.ul_job_checkpoints CASCADE');
+  await owner.query('TRUNCATE public.ul_accounts, public.ul_enrollments, public.ul_runs, public.ul_job_checkpoints, public.ul_names CASCADE');
   const logs:string[] = [];
   for (const level of ['info','warn','error'] as const) t.mock.method(console,level,(entry:string) => logs.push(String(entry)));
   const server = createServer(handler).listen(0,'127.0.0.1');
@@ -58,7 +58,9 @@ export async function leaderboardDatabase(t:TestContext) {
     return {secret,...person,id:(await readAccount(secret))!.id};
   }
   const siteOwner = () => member({username:'own'+run,ownerCode});
-  return {call,member,siteOwner,owner,logs};
+  /** The tests trade in the past, and only what follows joining counts. */
+  const joinedOn = (id:string, date:string) => owner.query('UPDATE ul_enrollments SET enrolled_at=$2 WHERE user_id=$1',[id,date]);
+  return {call,member,siteOwner,owner,logs,joinedOn};
 }
 
 type Quote = Awaited<ReturnType<ChainSource>>['puts'][number];
@@ -71,4 +73,4 @@ export const feed = (at:number, change:Partial<Quote> = {}, page:object = {}):Ch
 export const order = (change:Partial<RankedOrder> = {}):RankedOrder =>
   ({idempotencyKey:crypto.randomUUID(),action:'STO',ticker:'SPY',kind:'PUT',strike:500,expiration:'2027-01-15',contracts:1,...change});
 export const place = (id:string, at:number, change:Partial<RankedOrder> = {}, quote:Partial<Quote> = {}) =>
-  placeRankedOrder(id,order(change),{chain:feed(at,quote),now:() => at});
+  placeRankedOrder(id,order(change),{chain:feed(at,quote),now:() => at,closes:async () => null});

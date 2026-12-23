@@ -1,0 +1,1199 @@
+{
+ "generated": "2026-12-22",
+ "modelledPremium": {
+  "all": {
+   "choosing": {
+    "from": "2012-01-02",
+    "to": "2019-12-30",
+    "weeks": 418,
+    "contracts": 93900,
+    "independentPeriods": 104,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 1.178,
+       "interval": [
+        0.461,
+        2.132
+       ]
+      },
+      "meanRocPct": 0.576,
+      "worst5Pct": -4.88,
+      "winRatePct": 74.4,
+      "rankCorrelation": {
+       "value": 0.104,
+       "interval": [
+        0.083,
+        0.125
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 1.576,
+       "interval": [
+        0.755,
+        2.532
+       ]
+      },
+      "meanRocPct": 1.05,
+      "worst5Pct": -5.99,
+      "winRatePct": 75.6,
+      "rankCorrelation": {
+       "value": 0.496,
+       "interval": [
+        0.465,
+        0.526
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 1.616,
+       "interval": [
+        0.837,
+        2.624
+       ]
+      },
+      "meanRocPct": 1.11,
+      "worst5Pct": -6.07,
+      "winRatePct": 74.6,
+      "rankCorrelation": {
+       "value": 0.562,
+       "interval": [
+        0.529,
+        0.594
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": -0.398,
+      "interval975": [
+       -0.738,
+       -0.131
+      ]
+     },
+     "yield": {
+      "difference": -0.438,
+      "interval975": [
+       -0.844,
+       -0.123
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": -0.291,
+      "interval975": [
+       -0.512,
+       -0.097
+      ]
+     },
+     "yield": {
+      "difference": -0.333,
+      "interval975": [
+       -0.61,
+       -0.061
+      ]
+     }
+    }
+   },
+   "checking": {
+    "from": "2020-01-06",
+    "to": "2026-11-23",
+    "weeks": 360,
+    "contracts": 103538,
+    "independentPeriods": 90,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 0.303,
+       "interval": [
+        -0.293,
+        1.131
+       ]
+      },
+      "meanRocPct": 0.372,
+      "worst5Pct": -15.87,
+      "winRatePct": 76.1,
+      "rankCorrelation": {
+       "value": 0.132,
+       "interval": [
+        0.103,
+        0.161
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 0.702,
+       "interval": [
+        0.01,
+        1.622
+       ]
+      },
+      "meanRocPct": 1.115,
+      "worst5Pct": -17.91,
+      "winRatePct": 75,
+      "rankCorrelation": {
+       "value": 0.47,
+       "interval": [
+        0.426,
+        0.513
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 0.819,
+       "interval": [
+        0.138,
+        1.772
+       ]
+      },
+      "meanRocPct": 1.361,
+      "worst5Pct": -17.98,
+      "winRatePct": 74.4,
+      "rankCorrelation": {
+       "value": 0.48,
+       "interval": [
+        0.434,
+        0.527
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": -0.398,
+      "interval975": [
+       -0.578,
+       -0.228
+      ]
+     },
+     "yield": {
+      "difference": -0.516,
+      "interval975": [
+       -0.747,
+       -0.285
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": -0.303,
+      "interval975": [
+       -0.467,
+       -0.126
+      ]
+     },
+     "yield": {
+      "difference": -0.406,
+      "interval975": [
+       -0.631,
+       -0.184
+      ]
+     }
+    }
+   }
+  },
+  "gatePassers": {
+   "choosing": {
+    "weeks": 51,
+    "note": "too few weeks"
+   },
+   "checking": {
+    "from": "2020-03-02",
+    "to": "2026-11-23",
+    "weeks": 347,
+    "contracts": 18103,
+    "independentPeriods": 86,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 0.513,
+       "interval": [
+        -0.114,
+        1.404
+       ]
+      },
+      "meanRocPct": 0.629,
+      "worst5Pct": -14.82,
+      "winRatePct": 74.9,
+      "rankCorrelation": {
+       "value": -0.307,
+       "interval": [
+        -0.347,
+        -0.265
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 1.209,
+       "interval": [
+        0.475,
+        2.194
+       ]
+      },
+      "meanRocPct": 2.029,
+      "worst5Pct": -17.6,
+      "winRatePct": 76.7,
+      "rankCorrelation": {
+       "value": 0.232,
+       "interval": [
+        0.188,
+        0.277
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 1.419,
+       "interval": [
+        0.669,
+        2.396
+       ]
+      },
+      "meanRocPct": 2.623,
+      "worst5Pct": -17.84,
+      "winRatePct": 76.9,
+      "rankCorrelation": {
+       "value": 0.308,
+       "interval": [
+        0.259,
+        0.354
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": -0.696,
+      "interval975": [
+       -1.045,
+       -0.384
+      ]
+     },
+     "yield": {
+      "difference": -0.906,
+      "interval975": [
+       -1.354,
+       -0.489
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": -0.563,
+      "interval975": [
+       -0.864,
+       -0.276
+      ]
+     },
+     "yield": {
+      "difference": -0.772,
+      "interval975": [
+       -1.15,
+       -0.417
+      ]
+     }
+    }
+   }
+  },
+  "factors": {
+   "yield": {
+    "choosing": {
+     "value": 0.561,
+     "interval": [
+      0.528,
+      0.595
+     ]
+    },
+    "checking": {
+     "value": 0.474,
+     "interval": [
+      0.428,
+      0.518
+     ]
+    }
+   },
+   "safetyPop": {
+    "choosing": {
+     "value": -0.529,
+     "interval": [
+      -0.566,
+      -0.49
+     ]
+    },
+    "checking": {
+     "value": -0.49,
+     "interval": [
+      -0.542,
+      -0.435
+     ]
+    }
+   }
+  }
+ },
+ "calibrated": {
+  "fit": [
+   -0.15297610902627293,
+   0.30055691876866686,
+   0.5391058060835804
+  ],
+  "skew": 0.35,
+  "all": {
+   "choosing": {
+    "from": "2012-01-02",
+    "to": "2019-12-30",
+    "weeks": 418,
+    "contracts": 92350,
+    "independentPeriods": 104,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 1.383,
+       "interval": [
+        0.638,
+        2.368
+       ]
+      },
+      "meanRocPct": 0.668,
+      "worst5Pct": -4.94,
+      "winRatePct": 77.3,
+      "rankCorrelation": {
+       "value": 0.051,
+       "interval": [
+        0.03,
+        0.07
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 1.266,
+       "interval": [
+        0.514,
+        2.214
+       ]
+      },
+      "meanRocPct": 0.839,
+      "worst5Pct": -6.37,
+      "winRatePct": 75.1,
+      "rankCorrelation": {
+       "value": 0.527,
+       "interval": [
+        0.494,
+        0.559
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 1.225,
+       "interval": [
+        0.452,
+        2.196
+       ]
+      },
+      "meanRocPct": 0.823,
+      "worst5Pct": -6.41,
+      "winRatePct": 74.4,
+      "rankCorrelation": {
+       "value": 0.612,
+       "interval": [
+        0.573,
+        0.651
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": 0.117,
+      "interval975": [
+       -0.12,
+       0.411
+      ]
+     },
+     "yield": {
+      "difference": 0.158,
+      "interval975": [
+       -0.08,
+       0.475
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": 0.175,
+      "interval975": [
+       0.03,
+       0.358
+      ]
+     },
+     "yield": {
+      "difference": 0.216,
+      "interval975": [
+       0.054,
+       0.431
+      ]
+     }
+    }
+   },
+   "checking": {
+    "from": "2020-01-06",
+    "to": "2026-11-23",
+    "weeks": 360,
+    "contracts": 100200,
+    "independentPeriods": 90,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 0.233,
+       "interval": [
+        -0.381,
+        1.16
+       ]
+      },
+      "meanRocPct": 0.285,
+      "worst5Pct": -15.58,
+      "winRatePct": 75.3,
+      "rankCorrelation": {
+       "value": 0.101,
+       "interval": [
+        0.068,
+        0.131
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 0.19,
+       "interval": [
+        -0.485,
+        1.016
+       ]
+      },
+      "meanRocPct": 0.306,
+      "worst5Pct": -18.66,
+      "winRatePct": 68.6,
+      "rankCorrelation": {
+       "value": 0.477,
+       "interval": [
+        0.426,
+        0.528
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 0.197,
+       "interval": [
+        -0.442,
+        1.025
+       ]
+      },
+      "meanRocPct": 0.318,
+      "worst5Pct": -18.67,
+      "winRatePct": 68.1,
+      "rankCorrelation": {
+       "value": 0.491,
+       "interval": [
+        0.435,
+        0.548
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": 0.043,
+      "interval975": [
+       -0.095,
+       0.236
+      ]
+     },
+     "yield": {
+      "difference": 0.036,
+      "interval975": [
+       -0.111,
+       0.234
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": 0.104,
+      "interval975": [
+       -0.029,
+       0.267
+      ]
+     },
+     "yield": {
+      "difference": 0.108,
+      "interval975": [
+       -0.046,
+       0.274
+      ]
+     }
+    }
+   }
+  },
+  "gatePassers": {
+   "choosing": {
+    "weeks": 58,
+    "note": "too few weeks"
+   },
+   "checking": {
+    "from": "2020-03-09",
+    "to": "2026-11-23",
+    "weeks": 338,
+    "contracts": 17089,
+    "independentPeriods": 84,
+    "scores": {
+     "v2": {
+      "sharpe": {
+       "value": 0.196,
+       "interval": [
+        -0.445,
+        1.012
+       ]
+      },
+      "meanRocPct": 0.278,
+      "worst5Pct": -17.29,
+      "winRatePct": 74.6,
+      "rankCorrelation": {
+       "value": -0.309,
+       "interval": [
+        -0.351,
+        -0.266
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 0.203,
+       "interval": [
+        -0.432,
+        1.063
+       ]
+      },
+      "meanRocPct": 0.4,
+      "worst5Pct": -21.03,
+      "winRatePct": 68.9,
+      "rankCorrelation": {
+       "value": 0.228,
+       "interval": [
+        0.172,
+        0.279
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 0.212,
+       "interval": [
+        -0.416,
+        1.077
+       ]
+      },
+      "meanRocPct": 0.423,
+      "worst5Pct": -21.03,
+      "winRatePct": 68.6,
+      "rankCorrelation": {
+       "value": 0.242,
+       "interval": [
+        0.187,
+        0.296
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "old": {
+      "difference": -0.007,
+      "interval975": [
+       -0.229,
+       0.225
+      ]
+     },
+     "yield": {
+      "difference": -0.016,
+      "interval975": [
+       -0.266,
+       0.228
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "old": {
+      "difference": 0.064,
+      "interval975": [
+       -0.145,
+       0.277
+      ]
+     },
+     "yield": {
+      "difference": 0.072,
+      "interval975": [
+       -0.155,
+       0.314
+      ]
+     }
+    }
+   }
+  },
+  "realIndexIv": {
+   "choosing": {
+    "from": "2012-01-02",
+    "to": "2019-12-30",
+    "weeks": 418,
+    "contracts": 22965,
+    "independentPeriods": 104,
+    "scores": {
+     "full": {
+      "sharpe": {
+       "value": 1.449,
+       "interval": [
+        0.717,
+        2.576
+       ]
+      },
+      "meanRocPct": 0.448,
+      "worst5Pct": -3.41,
+      "winRatePct": 82.8,
+      "rankCorrelation": {
+       "value": -0.054,
+       "interval": [
+        -0.083,
+        -0.026
+       ]
+      }
+     },
+     "v2": {
+      "sharpe": {
+       "value": 1.495,
+       "interval": [
+        0.737,
+        2.551
+       ]
+      },
+      "meanRocPct": 0.473,
+      "worst5Pct": -3.49,
+      "winRatePct": 81.8,
+      "rankCorrelation": {
+       "value": -0.007,
+       "interval": [
+        -0.035,
+        0.021
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 1.283,
+       "interval": [
+        0.583,
+        2.207
+       ]
+      },
+      "meanRocPct": 0.658,
+      "worst5Pct": -5.5,
+      "winRatePct": 75.1,
+      "rankCorrelation": {
+       "value": 0.528,
+       "interval": [
+        0.491,
+        0.562
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 1.283,
+       "interval": [
+        0.587,
+        2.276
+       ]
+      },
+      "meanRocPct": 0.658,
+      "worst5Pct": -5.5,
+      "winRatePct": 75.1,
+      "rankCorrelation": {
+       "value": 0.616,
+       "interval": [
+        0.563,
+        0.666
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "v2": {
+      "difference": -0.046,
+      "interval975": [
+       -0.516,
+       0.433
+      ]
+     },
+     "old": {
+      "difference": 0.167,
+      "interval975": [
+       -0.264,
+       0.751
+      ]
+     },
+     "yield": {
+      "difference": 0.167,
+      "interval975": [
+       -0.275,
+       0.763
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "v2": {
+      "difference": -0.032,
+      "interval975": [
+       -0.432,
+       0.382
+      ]
+     },
+     "old": {
+      "difference": 0.238,
+      "interval975": [
+       -0.114,
+       0.674
+      ]
+     },
+     "yield": {
+      "difference": 0.238,
+      "interval975": [
+       -0.108,
+       0.667
+      ]
+     }
+    }
+   },
+   "checking": {
+    "from": "2020-01-06",
+    "to": "2026-11-23",
+    "weeks": 360,
+    "contracts": 19800,
+    "independentPeriods": 90,
+    "scores": {
+     "full": {
+      "sharpe": {
+       "value": 0.773,
+       "interval": [
+        0.035,
+        2.967
+       ]
+      },
+      "meanRocPct": 0.542,
+      "worst5Pct": -7.41,
+      "winRatePct": 83.9,
+      "rankCorrelation": {
+       "value": 0.007,
+       "interval": [
+        -0.03,
+        0.042
+       ]
+      }
+     },
+     "v2": {
+      "sharpe": {
+       "value": 1.154,
+       "interval": [
+        0.295,
+        3.533
+       ]
+      },
+      "meanRocPct": 0.71,
+      "worst5Pct": -6.44,
+      "winRatePct": 85.3,
+      "rankCorrelation": {
+       "value": 0.05,
+       "interval": [
+        0.014,
+        0.087
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 1.074,
+       "interval": [
+        0.271,
+        2.658
+       ]
+      },
+      "meanRocPct": 0.861,
+      "worst5Pct": -8.64,
+      "winRatePct": 78.9,
+      "rankCorrelation": {
+       "value": 0.529,
+       "interval": [
+        0.484,
+        0.574
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 1.05,
+       "interval": [
+        0.231,
+        2.601
+       ]
+      },
+      "meanRocPct": 0.849,
+      "worst5Pct": -8.71,
+      "winRatePct": 78.6,
+      "rankCorrelation": {
+       "value": 0.602,
+       "interval": [
+        0.539,
+        0.659
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "v2": {
+      "difference": -0.381,
+      "interval975": [
+       -0.937,
+       -0.12
+      ]
+     },
+     "old": {
+      "difference": -0.301,
+      "interval975": [
+       -0.595,
+       0.657
+      ]
+     },
+     "yield": {
+      "difference": -0.277,
+      "interval975": [
+       -0.57,
+       0.693
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "v2": {
+      "difference": -0.331,
+      "interval975": [
+       -0.85,
+       -0.104
+      ]
+     },
+     "old": {
+      "difference": -0.171,
+      "interval975": [
+       -0.42,
+       0.636
+      ]
+     },
+     "yield": {
+      "difference": -0.151,
+      "interval975": [
+       -0.408,
+       0.656
+      ]
+     }
+    }
+   }
+  }
+ },
+ "realIndexIv": {
+  "all": {
+   "choosing": {
+    "from": "2012-01-02",
+    "to": "2019-12-30",
+    "weeks": 418,
+    "contracts": 22965,
+    "independentPeriods": 104,
+    "scores": {
+     "full": {
+      "sharpe": {
+       "value": 0.766,
+       "interval": [
+        0.104,
+        1.663
+       ]
+      },
+      "meanRocPct": 0.268,
+      "worst5Pct": -4.14,
+      "winRatePct": 78,
+      "rankCorrelation": {
+       "value": -0.011,
+       "interval": [
+        -0.042,
+        0.018
+       ]
+      }
+     },
+     "v2": {
+      "sharpe": {
+       "value": 0.778,
+       "interval": [
+        0.142,
+        1.664
+       ]
+      },
+      "meanRocPct": 0.279,
+      "worst5Pct": -4.22,
+      "winRatePct": 77.8,
+      "rankCorrelation": {
+       "value": 0.017,
+       "interval": [
+        -0.015,
+        0.046
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 0.895,
+       "interval": [
+        0.258,
+        1.79
+       ]
+      },
+      "meanRocPct": 0.472,
+      "worst5Pct": -5.83,
+      "winRatePct": 73,
+      "rankCorrelation": {
+       "value": 0.51,
+       "interval": [
+        0.474,
+        0.544
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 0.895,
+       "interval": [
+        0.25,
+        1.762
+       ]
+      },
+      "meanRocPct": 0.472,
+      "worst5Pct": -5.83,
+      "winRatePct": 73,
+      "rankCorrelation": {
+       "value": 0.607,
+       "interval": [
+        0.552,
+        0.659
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "v2": {
+      "difference": -0.012,
+      "interval975": [
+       -0.394,
+       0.398
+      ]
+     },
+     "old": {
+      "difference": -0.129,
+      "interval975": [
+       -0.513,
+       0.291
+      ]
+     },
+     "yield": {
+      "difference": -0.129,
+      "interval975": [
+       -0.494,
+       0.324
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "v2": {
+      "difference": 0.032,
+      "interval975": [
+       -0.246,
+       0.357
+      ]
+     },
+     "old": {
+      "difference": -0.021,
+      "interval975": [
+       -0.318,
+       0.352
+      ]
+     },
+     "yield": {
+      "difference": -0.021,
+      "interval975": [
+       -0.309,
+       0.3
+      ]
+     }
+    }
+   },
+   "checking": {
+    "from": "2020-01-06",
+    "to": "2026-11-23",
+    "weeks": 360,
+    "contracts": 19800,
+    "independentPeriods": 90,
+    "scores": {
+     "full": {
+      "sharpe": {
+       "value": 0.383,
+       "interval": [
+        -0.213,
+        1.926
+       ]
+      },
+      "meanRocPct": 0.284,
+      "worst5Pct": -8.41,
+      "winRatePct": 80.3,
+      "rankCorrelation": {
+       "value": 0.042,
+       "interval": [
+        0.005,
+        0.08
+       ]
+      }
+     },
+     "v2": {
+      "sharpe": {
+       "value": 0.608,
+       "interval": [
+        -0.06,
+        2.22
+       ]
+      },
+      "meanRocPct": 0.396,
+      "worst5Pct": -7.49,
+      "winRatePct": 82.5,
+      "rankCorrelation": {
+       "value": 0.063,
+       "interval": [
+        0.027,
+        0.1
+       ]
+      }
+     },
+     "old": {
+      "sharpe": {
+       "value": 0.745,
+       "interval": [
+        0.045,
+        2.096
+       ]
+      },
+      "meanRocPct": 0.606,
+      "worst5Pct": -9.09,
+      "winRatePct": 76.4,
+      "rankCorrelation": {
+       "value": 0.505,
+       "interval": [
+        0.458,
+        0.546
+       ]
+      }
+     },
+     "yield": {
+      "sharpe": {
+       "value": 0.738,
+       "interval": [
+        0.039,
+        2.116
+       ]
+      },
+      "meanRocPct": 0.605,
+      "worst5Pct": -9.11,
+      "winRatePct": 76.4,
+      "rankCorrelation": {
+       "value": 0.593,
+       "interval": [
+        0.528,
+        0.652
+       ]
+      }
+     }
+    },
+    "sharpeDifference": {
+     "v2": {
+      "difference": -0.225,
+      "interval975": [
+       -0.538,
+       -0.011
+      ]
+     },
+     "old": {
+      "difference": -0.362,
+      "interval975": [
+       -0.6,
+       0.083
+      ]
+     },
+     "yield": {
+      "difference": -0.355,
+      "interval975": [
+       -0.62,
+       0.108
+      ]
+     }
+    },
+    "sharpeDifferenceWithoutTrend": {
+     "v2": {
+      "difference": -0.168,
+      "interval975": [
+       -0.448,
+       0.019
+      ]
+     },
+     "old": {
+      "difference": -0.231,
+      "interval975": [
+       -0.492,
+       0.183
+      ]
+     },
+     "yield": {
+      "difference": -0.227,
+      "interval975": [
+       -0.468,
+       0.145
+      ]
+     }
+    }
+   }
+  },
+  "factors": {
+   "ivEdge": {
+    "choosing": {
+     "value": 0.094,
+     "interval": [
+      0.045,
+      0.143
+     ]
+    },
+    "checking": {
+     "value": 0.053,
+     "interval": [
+      -0.003,
+      0.107
+     ]
+    }
+   }
+  }
+ }
+}

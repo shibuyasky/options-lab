@@ -67,8 +67,8 @@ button, summary { cursor: pointer; }
   justify-content: space-between;
   align-items: center;
   gap: .75rem;
-  min-height: 3rem;
-  padding: .25rem var(--space);
+  min-height: 2.75rem;
+  padding: .15rem var(--space);
   border-bottom: 1px solid var(--line);
 }
 .brand, .session-controls, .terminal-controls { display: flex; align-items: center; gap: .65rem; }
@@ -79,9 +79,9 @@ button, summary { cursor: pointer; }
   align-items: end;
   justify-content: center;
   gap: 3px;
-  inline-size: 2.25rem;
-  block-size: 2.25rem;
-  padding-bottom: .56rem;
+  inline-size: 2.1rem;
+  block-size: 2.1rem;
+  padding-bottom: .5rem;
   border-radius: .62rem;
   background: var(--positive-bg);
   border: 1px solid #10b9814d;
@@ -164,7 +164,7 @@ button, summary { cursor: pointer; }
 .view-header .badge { margin-top: .45rem; }
 .view-header > button { align-self: end; }
 @media (min-width: 768px) { /* Title and description share one line, so the page starts higher. */
-  .view-header { padding-bottom: .5rem; }
+  .view-header { padding-bottom: .4rem; }
   .view-header > div:has(> h1) { display: flex; flex-wrap: wrap; align-items: baseline; gap: .1rem .9rem; }
   .view-header h1 { font-size: 1.45rem; }
   .view-header :is(p, .eyebrow) { margin: 0; }
@@ -423,6 +423,8 @@ dialog .builder-actions { justify-content: end; }
   gap: .7rem;
   flex: 0 1 23rem;
   min-width: 2.5rem;
+  min-height: 2.35rem;
+  padding-block: .2rem;
   text-align: left;
   color: var(--muted);
   background: var(--surface);
@@ -432,7 +434,7 @@ dialog .builder-actions { justify-content: end; }
 .command-trigger span { flex: 1; }
 kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3rem; color: var(--muted); font: 500 12px/1.25 var(--mono); white-space: nowrap; }
 .terminal-controls { gap: .55rem; }
-.terminal-controls button { white-space: nowrap; font-size: 12px; min-height: 2.45rem; padding-inline: .65rem; }
+.terminal-controls button { white-space: nowrap; font-size: 12px; min-height: 2.2rem; padding-block: .25rem; padding-inline: .65rem; }
 .feed-status, #refresh-toggle { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; }
 .feed-status { color: var(--focus); font: 500 12px/1.3 var(--mono); white-space: nowrap; }
 .feed-status[data-source="live"] { color: var(--mint); }
@@ -442,8 +444,8 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .refresh-icon { width: .62rem; height: .72rem; border-inline: 2px solid currentColor; }
 [aria-pressed="false"] .refresh-icon { border: 0; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); }
 
-/* One pinned row: account label and sync age, three balances, ticker pills, and the drawer button. */
-.account-ribbon { display: flex; align-items: center; gap: .75rem; min-height: 2.6rem; padding: .2rem var(--space); border-bottom: 1px solid var(--line); background: linear-gradient(95deg, #102433, var(--inset) 35%); }
+/* One pinned row: account label and sync age, three balances, ticker pills, and the drawer button. When long balances leave no room, the pills and buttons drop to a second row together. */
+.account-ribbon { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .75rem; min-height: 2.3rem; padding: .1rem var(--space); border-bottom: 1px solid var(--line); background: linear-gradient(95deg, #102433, var(--inset) 35%); }
 .account-mode { display: flex; flex: none; gap: .5rem; align-items: center; }
 .account-mode .button-primary { min-height: 2rem; padding-block: .2rem; }
 #account-mode { font-size: 12px; letter-spacing: .03em; white-space: nowrap; }
@@ -465,7 +467,8 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .account-mode:has([data-stale="true"]) + .account-summary dd { color: var(--warning); }
 :is(.account-summary, .account-details) [data-direction="up"], .watch-change[data-direction="up"], #market-change[data-direction="up"] { color: var(--mint); }
 :is(.account-summary, .account-details) [data-direction="down"], .watch-change[data-direction="down"], #market-change[data-direction="down"] { color: #fb8296; }
-:is(#manage-watch, #balance-toggle) { flex: none; display: grid; place-content: center; width: 2.1rem; min-height: 2.1rem; padding: 0; }
+.ribbon-watch { display: flex; align-items: center; gap: .35rem; flex: 1 1 13rem; min-width: 0; }
+:is(#manage-watch, #balance-toggle) { flex: none; display: grid; place-content: center; width: 2.1rem; min-height: 1.95rem; padding: 0; }
 #balance-toggle svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
 #balance-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .ribbon-drawer { width: min(27rem, 94vw); margin: calc(var(--header-height) + .4rem) var(--space) auto auto; padding: 0; border: 1px solid var(--control); border-radius: var(--radius); background: var(--surface); color: var(--ink); overflow: visible; }
@@ -481,7 +484,7 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .watchlist { display: flex; gap: .35rem; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .watchlist .watch-item {
   flex: none; display: flex; align-items: baseline; gap: .4rem;
-  min-height: 2.1rem; padding: .3rem .65rem;
+  min-height: 1.95rem; padding: .22rem .65rem;
   border: 1px solid var(--line); border-radius: 99rem; background: transparent; white-space: nowrap; font-size: 13px;
 }
 .watchlist .watch-item:focus-visible { outline-offset: -3px; }
@@ -701,8 +704,6 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .command-footer { justify-content: flex-start; border-top: 1px solid var(--line); }
 
 @media (max-width: 940px) {
-  .account-ribbon { flex-wrap: wrap; }
-  .watchlist { flex-basis: 12rem; }
   .masthead .command-trigger { margin-inline-start: auto; }
 }
 
@@ -752,8 +753,8 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
 }
 /* Persistent workspace switch and modal Live setup. */
-.mode-toggle { display: inline-flex; flex-shrink: 0; padding: .2rem; gap: .15rem; border: 1px solid var(--mint, #68e0b0); border-radius: 999px; background: #101b29; }
-.mode-toggle button { border: 0; border-radius: 999px; min-height: 2rem; padding: .3rem .85rem; background: transparent; color: #b8c5d6; font-weight: 600; }
+.mode-toggle { display: inline-flex; flex-shrink: 0; padding: .1rem; gap: .15rem; border: 1px solid var(--mint, #68e0b0); border-radius: 999px; background: #101b29; }
+.mode-toggle button { border: 0; border-radius: 999px; min-height: 1.95rem; padding: .25rem .85rem; background: transparent; color: #b8c5d6; font-weight: 600; }
 .mode-toggle button[aria-pressed="true"] { background: var(--mint, #68e0b0); color: #071710; }
 .mode-toggle button:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .live-drawer { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(100%, 30rem); max-width: 100vw; height: 100dvh; max-height: 100dvh; box-sizing: border-box; padding: 1.75rem; overflow-y: auto; background: #101824; color: #e5edf5; border: 0; border-left: 1px solid #304154; box-shadow: -1rem 0 4rem #0006; }
@@ -843,11 +844,11 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .stack-tabs {
   /* Pinned directly under the sticky header (its measured height); below the header's own dropdowns, above page content. */
   position: sticky; top: var(--header-height); z-index: 19;
-  display: flex; gap: .35rem; padding: .2rem var(--space);
+  display: flex; gap: .35rem; padding: .1rem var(--space);
   background: #0c1622; border-bottom: 1px solid var(--line); box-shadow: 0 6px 14px #02050c40;
   overflow-x: auto; scrollbar-width: none;
 }
-.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.2rem; white-space: nowrap; }
+.stack-tabs [role=tab] { flex: 1 0 auto; background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: .5rem; font-weight: 600; min-height: 2.05rem; padding-block: .2rem; white-space: nowrap; }
 .stack-tabs [role=tab]:hover { color: var(--ink); }
 /* Same breakpoint as the static header (515px): it scrolls away on phones, so the tab bar pins to the top on its own.
    Declared after the base rule so it wins the cascade. */
@@ -1301,7 +1302,8 @@ body:has(.contract-review[open]) { overflow: hidden; }
   :is(#wheel-radar-results,#paper-candidates) tr > :is(:first-child,:last-child) { grid-column: 1/-1; }
   :is(#wheel-radar-results,#paper-candidates) tr > :first-child { font-weight: 600; }
   :is(#wheel-radar-results,#paper-candidates) tr button { width: 100%; }
-  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row td:is(:nth-child(5),:nth-child(8)) { display: none; }
+  :is(#wheel-radar-results,#paper-candidates) tr button.score-open { width: auto; min-width: 44px; min-height: 44px; }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row td:nth-child(5) { display: none; }
   :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row td:nth-child(9) { grid-column: 1/-1; }
   .review-radar tr.ticket-row td:nth-child(6)::before { content: 'Term / 30d '; }
   .review-radar .ticket-source { flex-wrap: wrap; white-space: normal; }
@@ -1317,10 +1319,11 @@ body:has(.contract-review[open]) { overflow: hidden; }
   .review-radar td:nth-child(3)::before { content: 'Credit '; }
   .review-radar td:nth-child(4)::before { content: 'Reserve '; }
   .review-radar td:nth-child(7)::before { content: 'Delta '; }
+  .review-radar tr.ticket-row td:nth-child(8)::before { content: 'Wheel Score '; }
   #wheel-radar-results tr[data-status] td:nth-child(2)::before { content: 'Put '; }
   #wheel-radar-results tr[data-status] td:nth-child(4)::before { content: '30d '; }
   #wheel-radar-results tr[data-status] td:nth-child(5)::before { content: '|Δ| '; }
-  #wheel-radar-results tr[data-status] td:nth-child(6)::before { content: 'Score '; }
+  #wheel-radar-results tr[data-status] td:nth-child(6)::before { content: 'Wheel Score '; }
 }
 /* Price negotiator, pricing toggle and live trade stats */
 .wheel-extras { display: flex; flex-wrap: wrap; gap: 0 1rem; }
@@ -1453,7 +1456,9 @@ body:has(.contract-review[open]) { overflow: hidden; }
 /* Small laptops: ten ticket columns fit without a sideways scroll, and a radar row stays two lines tall. */
 @media (min-width: 1101px) and (max-width: 1439px) {
   :is(#paper-candidates, #wheel-radar-results) :is(th, td) { padding: .4rem; }
-  #wheel-radar-results td :is(button, summary) { min-height: 2.25rem; padding-block: .3rem; }
+  #paper-candidates thead th { white-space: normal; }
+  #paper-candidates .ticket-row button { padding-inline: .5rem; }
+  #wheel-radar-results td :is(button, summary) { min-height: 2.25rem; padding: .3rem .5rem; }
 }
 
 /* Phones: every header, mode and account control is at least a 32 px tap target (UX scout). */

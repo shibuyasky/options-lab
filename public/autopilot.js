@@ -3,6 +3,7 @@ import {badge, busy, confirmAction, dateLabel, emptyState, feedback, metricGrid,
 import {setupPayoffChart} from './components/payoffChart.js';
 import {analyzeStrategy} from './components/strategyAnalytics.js';
 import {isoDay, optionValue, rate} from './components/optionMath.js';
+import {GOOD_SCORE} from './components/wheelScore.js';
 
 const presets = [
   ['idle', 'Put Idle Cash & Shares to Work'],
@@ -244,7 +245,7 @@ export function setupAutopilot(root, {scan, saveDraft, reviewDraft, openCsp}) {
     if (proposal.hedge) card.append(hedgeSummary(proposal.hedge));
     else card.append(metricGrid([['EV', money(proposal.ev), proposal.ev < 0 ? 'negative' : proposal.ev > 0 ? 'positive' : ''],
       ['POP', percent(proposal.pop)], ['ROC', percent(proposal.roc)]]));
-    if (proposal.wheel) card.append(metricGrid([['Wheel score', proposal.wheel.score + '%', proposal.wheel.score >= 65 ? 'positive' : 'warning'],
+    if (proposal.wheel) card.append(metricGrid([['Strict gate', proposal.wheel.score + ' (needs ' + GOOD_SCORE + ')', proposal.wheel.score >= GOOD_SCORE ? 'positive' : 'warning'],
       ['Contract return', percent(proposal.wheel.contractReturnPct)], ['30-day return', percent(proposal.wheel.return30dPct)]]));
     if (proposal.ivRank !== undefined) card.append(node('p', 'IV rank ' + number(proposal.ivRank), 'proposal-meta'));
     if (Number.isFinite(proposal.deltaChange) && !proposal.hedge) card.append(node('p',

@@ -364,7 +364,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   }
   const spinner=node('span',undefined,'lb-spinner');
   spinner.setAttribute('aria-hidden','true');
-  const toolbar=box('lb-line lb-toolbar',caption,shown,box('lb-line','Sort by',spinner),sort,arrow);
+  const toolbar=box('lb-line lb-toolbar',caption,shown,box('lb-line',node('span','Sort by','lb-sort-word'),spinner),sort,arrow);
   const table=node('table'), head=table.createTHead().insertRow(), body=table.createTBody();
   function layout(){
     root.dataset.mode=settled?'settled':'active';

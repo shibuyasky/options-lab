@@ -431,7 +431,7 @@ async function serverApi(path, method = 'GET', signal, body = {}) {
   });
   if (!response.ok || !payload) {
     const message = response.status === 401 ? 'Your session has expired. Sign in again to continue.' :
-      response.status === 429 ? 'Too many requests. Wait a moment and try again.' :
+      response.status === 429 && !payload?.code ? 'Too many requests. Wait a moment and try again.' :
       payload?.error === 'Request rejected or service unavailable' ? null : payload?.error;
     const error = new Error(message || 'Could not complete the request. Try again.');
     error.data = payload?.data;

@@ -118,8 +118,8 @@ export function explainWorst(row, side, brief = false) {
   const primary = found[0] ? flaws[found[0]](row) : (row.reasons?.[0] ?? 'it scores poorly on delta, yield and liquidity').replace(/^./, c => c.toLowerCase());
   const secondary = found[1] ? 'On top of that, ' + flaws[found[1]](row) + '.' :
     row.reasons?.length ? 'It also fails a quote check: ' + row.reasons[0].replace(/\.$/, '') + '.' :
-    'Of every priced contract here it has the lowest Wheel score, so other strikes give a better trade-off.';
-  return 'Skip the ' + contractName(row, side) + ' (' + row.score + '%): ' + primary + '.' + (brief ? '' : ' ' + secondary);
+    'Of every priced contract here it has the lowest strict gate score, so other strikes give a better trade-off.';
+  return 'Skip the ' + contractName(row, side) + ' (strict gate ' + row.score + '): ' + primary + '.' + (brief ? '' : ' ' + secondary);
 }
 
 /**

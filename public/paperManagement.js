@@ -113,7 +113,7 @@ export function heldShort(t, current) {
     netPremiumPerShare:cycle + lots.reduce((sum,n)=>sum+n,0)/shares,
     ...(t.cover ? {lockedLotEntries:t.cover.map(({lot})=>lot.entry/100)} : {})};
 }
-export function setupManagement(paper,api,active,render,changed,openChart) {
+export function setupManagement(paper,api,active,render,changed,openChart,onRefresh) {
   const queue = document.getElementById('paper-attention');
   const dialog = node('dialog',undefined,'contract-review');
   document.body.append(dialog);
@@ -146,7 +146,29 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
     open(next ? 'Review paper roll' : 'Close paper position',t,(next ? Math.round(next.bid*qty) : 0)-debit);
     const message = node('p');
     message.setAttribute('role','status');
-    dialog.append(node('h3','Buy to close'),node('p',label(current)+' · Est. debit '+money(debit)));
+    const quoted = node('p',label(current)+' · Est. debit '+money(debit));
+    dialog.append(node('h3','Buy to close'),quoted);
+    // Rolls move the whole position. Only a close can take part of it.
+    const count = !next && t.contracts > 1 ? node('input') : null;
+    const chosen = () => count ? count.valueAsNumber : t.contracts;
+    const whole = () => Number.isSafeInteger(chosen()) && chosen() >= 1 && chosen() <= t.contracts;
+    if (count) {
+      Object.assign(count,{type:'number',min:1,max:t.contracts,step:1,value:t.contracts,inputMode:'numeric',required:true});
+      const field = node('label','Contracts to close (1 to '+t.contracts+')'), effect = node('p');
+      field.append(count);
+      const show = () => {
+        const ok = whole(), n = ok ? chosen() : 0, cost = Math.round(current.ask*100)*n, left = t.contracts-n;
+        count.setAttribute('aria-invalid',String(!ok));
+        dialog.querySelector('.strategy-line').replaceWith(strategyLine(t,paper.snapshot(),'buy_to_close',ok ? -cost : undefined));
+        quoted.textContent = label(current)+' · Est. debit '+(ok ? money(cost) : '—');
+        effect.textContent = !ok ? 'Enter a whole number from 1 to '+t.contracts+'.' :
+          'Releases '+(t.kind === 'PUT' ? money(t.strike*100*n)+' of reserved cash' : n*100+' covered shares')+' · '+(left ? left+' stay'+(left === 1 ? 's' : '')+' open' : 'Closes the whole position');
+      };
+      effect.setAttribute('role','status');
+      count.oninput = show;
+      dialog.append(field,effect);
+      show();
+    }
     if (next) {
       const net = Math.round(next.bid*qty)-debit;
       const delta = next.strike-current.strike;
@@ -171,7 +193,9 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       usable(t,current) && (!next || (usable(t,next) && next.spot === current.spot && next.bid > 0 && !next.researchOnly && (t.kind==='PUT' ? next.strike<=t.strike : validCallRoll(t,next.strike)) && calendarDays(next.expiration,Date.now()) <= 45));
     const confirm = action(next ? 'Confirm paper roll' : 'Confirm paper close',()=>{
       if (!reviewed || !valid()) return expire();
-      const event = paper.close(t.id,current.ask,marketDay(Date.now()),next && {...next,id:'P-'+(paper.snapshot().journal.length+1)});
+      if (!whole()) return count.focus();
+      const closing = chosen(), total = t.contracts;
+      const event = paper.close(t.id,current.ask,marketDay(Date.now()),next && {...next,id:'P-'+(paper.snapshot().journal.length+1)},closing);
       if (!event) {
         message.textContent = 'No change. Check available collateral, duplicate contracts and refreshed prices.';
         return;
@@ -179,7 +203,7 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       cancel();
       changed(t.ticker);
       render();
-      document.getElementById('paper-outcome').textContent = t.id+' '+event.type+(event.rolledTo ? ' → '+event.rolledTo : '')+' · Realized '+money(event.pnl);
+      document.getElementById('paper-outcome').textContent = t.id+' '+event.type+(closing < total ? ' '+closing+' of '+total+' contracts' : '')+(event.rolledTo ? ' → '+event.rolledTo : '')+' · Realized '+money(event.pnl);
       // With no alerts left the strip has no box of its own, so focus its heading.
       const heading = queue.querySelector('h2');
       heading.tabIndex = -1;
@@ -363,8 +387,9 @@ export function setupManagement(paper,api,active,render,changed,openChart) {
       ['Active short contracts',account.trades.reduce((n,t)=>n+t.contracts,0)],
       ['Top ticker / net',account.net > 0 ? (100*Math.max(0,...exposure.values())/account.net).toFixed(1)+'%' : '—']]));
     if (released) exposureCard.append(node('span','Released Collateral (gross puts) '+money(released)));
+    onRefresh?.(account);
     const now = Date.now();
-    if (account.trades.length) timer = setTimeout(refresh,Math.min(60000,...account.trades.map(t=>
+    if (account.trades.length || account.holdings.length) timer = setTimeout(refresh,Math.min(60000,...account.trades.map(t=>
       markExpiry(t)-now).filter(ms=>ms>0)));
   }
   return {actions,inspect,refresh,reset() { stats.close(); cancel(); clearTimeout(timer); },

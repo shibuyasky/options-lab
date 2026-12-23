@@ -1,9 +1,10 @@
 name: Covered call watch
 # Vercel Hobby allows one cron run a day, so this fills in the rest of the session. The API route checks market hours
-# and holidays in New York time. Without both required secrets the job does nothing and passes.
+# and holidays in New York time. The 20 and 21 o'clock runs value Ranked Paper half an hour after the close, in summer and in winter.
+# Without both required secrets the job does nothing and passes.
 on:
   schedule:
-    - cron: '0,30 14-20 * * 1-5'
+    - cron: '0,30 14-21 * * 1-5'
   workflow_dispatch:
 permissions: {}
 concurrency:

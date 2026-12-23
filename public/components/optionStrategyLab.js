@@ -6,6 +6,7 @@ import {setupWheelTerminal} from './wheelTerminal.js';
 import {wheelDecision, closingComparison, isLastClose, finderHorizon, scanWheelDates, toggleWeek, withFreshChain} from './wheelSearch.js';
 import {parseWatchlist, radarRank, radarRequests, readIvRanks, scanRadar} from './wheelRadar.js';
 import {confirmAction, dateLabel, feedback, node, timeLabel} from '../ui.js';
+import {rowScoreButton} from './scoreBreakdown.js';
 import {chainIv, contractKey, expectedMove, findContract, loadChain, makeLeg, quotedPrice} from './chainData.js';
 import {chainSource, expirationPills, renderChainTable, usd} from './optionChainTable.js';
 import {calendarDays, expiryDays, marketDay, quotesFresh} from './optionMath.js';
@@ -472,18 +473,19 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     const table = node('table');
     table.append(node('caption', 'Wheel Radar: cash-secured puts by 30-day yield'));
     const head = node('tr');
-    for (const label of ['Ticker', 'Put', 'Expiration', '30-day yield', '|Δ|', 'Score', 'Status']) head.append(Object.assign(node('th', label), {scope: 'col'}));
+    for (const label of ['Ticker', 'Put', 'Expiration', '30-day yield', '|Δ|', 'Wheel Score', 'Status']) head.append(Object.assign(node('th', label), {scope: 'col'}));
     table.append(node('thead'), node('tbody'));
     table.tHead.append(head);
     for (const item of ranked) {
       const row = item.row;
       const cells = [item.ticker, row ? usd(row.strike) : '—', row ? dateLabel(row.expiration) : '—',
-        row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? String(row.score) : '—',
+        row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? rowScoreButton(row) : '—',
         item.status === 'gated' ? 'No pick · ' + item.note : radarText[item.status] + (item.note ? ' · ' + item.note : '')];
       const tr = node('tr');
       tr.dataset.status = item.status;
-      cells.forEach((text, i) => {
-        const cell = node(i ? 'td' : 'th', text);
+      cells.forEach((value, i) => {
+        const cell = node(i ? 'td' : 'th');
+        cell.append(value);
         if (!i) cell.scope = 'row';
         if (i >= 3 && i <= 5) cell.dataset.align = 'number';
         tr.append(cell);

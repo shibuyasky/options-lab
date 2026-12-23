@@ -52,7 +52,7 @@ export function scoreContract(input: ScoreInput): WheelScoreV2;
 export function explainLeaderboardRow(row: object): WheelScoreV2 | null; // from stored row fields only
 ```
 - `wheelScore` = weighted mean of factors. `portfolioFit` unknown (no portfolio) is left out and the other weights are renormalised. `ivEdge` unknown scores a neutral 50, `known: false`, and is still counted. Missing liquidity inputs earn zero points, never neutral ones.
-- Any entry in `disqualified` caps the score at 44, as existing rejects do: 0 DTE, no bid or bid < 0.05, spread > 25%, crossed quote, in the money, call under the FIFO floor, not coverable.
+- Any entry in `disqualified` caps the score at 44, as existing rejects do: 0 DTE, no bid or bid < 0.05, no ask, spread > 25%, crossed quote, in the money, call under the FIFO floor, not coverable.
 - ITM: `otmPct`, `annualizedPct` and `termPct` are `null`, never negative or zero. POP and touch probability come from IV (N(d2), reflection) and fall back to delta. Tags call them estimates.
 - `explainLeaderboardRow` returns null when its result differs from the stored `wheel_score` (older formula). So the leaderboard may only score on fields the row stores: IV context there is unknown.
 
@@ -122,25 +122,27 @@ Errors: `{error, code, requestId}`. Money in dollars, percentages as numbers (1.
 ```
 Minimums: weekly 5 days and 1 cycle; monthly 15 and 3; all 20 and 5.
 
-**PATCH `/api/leaderboard/users/preferences`** · account · body `{"mode":"paper","optIn":true,"pseudonym":"ThetaFox"}` (strict; pseudonym `^[A-Za-z0-9][A-Za-z0-9 _-]{2,19}$`, required to opt in, must not match the username, display name or email name) → `{"mode","optedIn","pseudonym","cooldownUntil"}`. 409 codes: `cooldown_active`, `pseudonym_taken`, `live_unavailable`. 400: `invalid_pseudonym`.
+**PATCH `/api/leaderboard/users/preferences`** · account · body `{"mode":"paper","optIn":true,"pseudonym":"ThetaFox"}` (strict; pseudonym `^[A-Za-z0-9][A-Za-z0-9 _-]{2,19}$`, required to opt in, must not match the username, display name or email name) → `{"mode","optedIn","pseudonym","cooldownUntil"}`. 409 codes: `cooldown_active`, `rename_limit` (once in 7 days), `pseudonym_taken` (one answer for every unavailable name, so it never reveals a username), `live_unavailable`. 400: `invalid_pseudonym`.
 
 **GET `/api/ranked-paper/account`** · account. Never creates anything.
 ```json
 {"status":"open|not_opened|unavailable","startingCash":100000,"cash":100000,"reserved":0,"buyingPower":100000,"netLiq":100000,
+ "netLiqAsOf":"YYYY-MM-DD|null","netLiqEstimated":false,"paused":"reason|null",
  "positions":[{"id":"uuid","ticker":"SPY","kind":"PUT","strike":500,"expiration":"2027-01-15","contracts":1,"entryPrice":2.1,"openedAt":"ISO"}],
  "shares":[{"ticker":"SPY","shares":100,"available":100,"costBasis":500}],
- "recent":[{"id":"uuid","type":"STO","ticker":"SPY","kind":"PUT","strike":500,"expiration":"2027-01-15","contracts":1,"price":2.1,"fee":0.65,"at":"ISO"}]}
+ "recent":[{"id":"uuid","type":"STO","ticker":"SPY","kind":"PUT","strike":500,"expiration":"2027-01-15","contracts":1,"price":2.1,"fee":0.65,"at":"ISO"}],
+ "corporateActions":[{"id":"uuid","type":"DIVIDEND|SPLIT|ADJUST","ticker":"KO","date":"YYYY-MM-DD","shares":100,"cash":51,"ratio":null,"strikeCut":null}]}
 ```
 **POST `/api/ranked-paper/orders`** · account. The first accepted order opens the permanent account.
 ```json
 {"idempotencyKey":"uuid","action":"STO|BTC|ROLL","ticker":"SPY","kind":"PUT|CALL","strike":500,"expiration":"2027-01-15","contracts":1,
  "rollTo":{"strike":495,"expiration":"2027-02-19"}}
 ```
-`rollTo` only and always with ROLL. Strict schema: any price field is a 400. → 201 `{"order":{...same shape as recent},"account":{...as GET}}`; replaying the key returns 200 with the first result; the same key with a different body is 409 `idempotency_conflict`. Rejections are 422 with `code`: `market_closed`, `quote_stale`, `quote_unavailable`, `illiquid`, `insufficient_cash`, `insufficient_shares`, `position_missing`, `invalid_roll`.
+`rollTo` only and always with ROLL. Strict schema: any price field is a 400. → 201 `{"order":{...same shape as recent},"account":{...as GET},"replayed":false}`; replaying the key returns 200 with the first result and `replayed: true`; the same key with a different body is 409 `idempotency_conflict`. Rejections are 422 with `code`: `market_closed`, `quote_stale`, `quote_unavailable`, `illiquid`, `insufficient_cash`, `insufficient_shares`, `position_missing`, `invalid_roll`.
 
-**POST `/api/admin/leaderboard/users/reconcile`** · `role === 'owner'` · body `{}` → `{"status","accounts","navRows","published"}` (counts only).
+**POST `/api/admin/leaderboard/users/reconcile`** · `role === 'owner'` · body `{}` → `{"status","accounts","navRows","settled","skipped","postponed","published"}` (counts only).
 
-Ranked rules: $100,000 once, no reset, no deposits. Fill STO at bid and BTC at ask, $0.65 per contract. Opening trades need an open market, a real quote ≤ 60 s old, bid ≥ 0.05, OI ≥ 50 and spread ≤ 25%. Put cash is fully reserved; calls need free shares, which come only from assignment. No data flows to or from Practice (`app_user_state`).
+Ranked rules: $100,000 once, no reset, no deposits. Fill STO at bid and BTC at ask, $0.65 per contract. Opening trades need an open market, a real quote ≤ 60 s old, bid ≥ 0.05, OI ≥ 50 and spread ≤ 25%. At most 60 days out (`expiration_too_far`), 20 tickers (`too_many_tickers`) and 100 orders a day (`daily_order_limit`); a paused account answers `account_paused`. Put cash is fully reserved; calls need free shares, which come only from assignment. No data flows to or from Practice (`app_user_state`).
 
 ## 4. Scoring and cron (Agent 3)
 Pure functions in `userLeaderboardScoring.ts`, exported for tests:
@@ -156,7 +158,9 @@ MIN_PUBLIC_COHORT = 10
 - `Metrics = {id: string; twr: number; maxDrawdown: number; downsideDev: number; wins: number; closed: number; enrolledAt: string}`; `Ranked = Metrics & {score: number; rank: number}`. Risk-adjusted: `twr / max(maxDD, 0.02)` for monthly and all, `twr / max(downsideDev, 0.005)` weekly.
 - Ties: score, risk-adjusted value, TWR, lower drawdown, more closed cycles, earlier `enrolledAt`, id.
 - An assignment stays open until its shares are called away. It is never a win on its own.
-- NAV date = last finished session: cash + shares at the official close − short options at a Black–Scholes mark from the last known IV at that close, flagged `estimated`. Reserved collateral is never subtracted again.
+- **Only what follows joining counts:** sessions that open later and cycles opened later. The same contract opened twice on one market day is one cycle.
+- Joining, ranking, dividends and splits need `018_ranked_corporate_actions.sql`. With 017 only, joining answers 503, nothing is published, dividends wait and a split pauses the account.
+- NAV date = last finished session: cash + shares at the official close − short options at a Black–Scholes mark whose volatility is fitted to the middle of the quote at the fill, flagged `estimated`. Reserved collateral is never subtracted again.
 - The job runs inside `GET cron/covered-call-watch` after `runCoveredCallWatch()` returns, in its own `try/catch` and time budget. The existing response fields stay; it adds `leaderboard: {status, ...counts}`. It must be safe to run every 30 minutes, because a GitHub Action calls the same route.
 
 ## 5. File ownership

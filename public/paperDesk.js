@@ -9,6 +9,7 @@ import {metricGrid,dataTable, feedback, journalSortSelect, money, node} from './
 import {loadChain} from './components/chainData.js';
 import {closeReviewUntil, CLOCK_SKEW_MS, marketDay, calendarDays, QUOTE_MAX_AGE_MS} from './components/optionMath.js';
 import {return30dPct, spreadPct, wheelScore, GOOD_SCORE} from './components/wheelScore.js';
+import {rowScoreButton, scoreRows} from './components/scoreBreakdown.js';
 import {scanWheelDates, wheelDecision, closingComparison, isLastClose} from './components/wheelSearch.js';
 import {alignStrike,feedTimes} from './components/wheelTerminal.js';
 import {decisionMetrics} from './portfolioImpact.js';
@@ -116,9 +117,10 @@ export async function candidates(h, account, reported, api, signal, selected, lo
     const pool = closed ? closingComparison(own,kind,h.basis).rows : reported ? wheelDecision(own,kind,now,h.basis).rows :
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
-    const best = pool.filter(r => !target || (identity({...target,ticker:h.ticker}) === identity(r) &&
+    // checkPaper is the gate. The Wheel Score only orders what passes it.
+    const best = scoreRows(pool,{account}).filter(r => !target || (identity({...target,ticker:h.ticker}) === identity(r) &&
         (!selected || (selected.bid === r.bid && selected.source === r.source))))
-      .map(r => checkPaper(selected ? {...r,contracts:selected.qty ?? 1} : r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
+      .map(r => checkPaper(selected ? {...r,contracts:selected.qty ?? 1} : r, account, now)).filter(Boolean).sort((a,b) => b.v2.wheelScore-a.v2.wheelScore || b.score-a.score || b.dte-a.dte)[0];
     if (best) rows.push(best);
   }
   return {rows, partial:missing.length > 0};
@@ -180,6 +182,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
   const review = createReview({selectTicker, inspect, openChart, eligible, fill(row, origin, limit) {
     const checked = eligible(row), trade = checked && negotiatedFill(checked,limit);
     if (!trade || origin?.signal.aborted) return false;
+    delete trade.v2; // The score explains today's choice. It is not part of the saved fill.
     trade.id = 'P-' + (paper.snapshot().journal.length + 1);
     trade.opened = marketDay(Date.now());
     trade.confirmedAt = new Date().toISOString(); // Exact confirmation time for the chart's trade marker.
@@ -204,7 +207,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     document.getElementById('wheel-radar-results').replaceChildren();
     onPositionChange(ticker);
     showPaper();
-  },openChart);
+  },openChart,renderCockpit);
   const selectedButton = document.getElementById('selected-contract');
   function openReview(row, origin) {
     if (active() && checkPaper(row,paper.snapshot())) {
@@ -235,14 +238,19 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       ' · Calls exercised '+result.called+' · Cash shortfall '+money(result.shortfall);
   }
   shock.oninput = simulate;
+  // Runs with every alert refresh, so an expired quote leaves these figures too. It must not fold or unfocus what the user opened.
+  function redraw(root,parts) {
+    const old = root.querySelector('details'), open = old?.open, focused = old?.contains(document.activeElement);
+    root.replaceChildren(...parts);
+    const next = root.querySelector('details');
+    if (next && open) next.open = true;
+    if (focused) next?.querySelector('summary').focus({preventScroll:true});
+  }
   function renderCockpit(account) {
-    el('lifecycle').replaceChildren(...lifecycleSection(paperCycles(account,t=>freshMark(t))));
+    redraw(el('lifecycle'),lifecycleSection(paperCycles(account,t=>freshMark(t))));
     const positions = paperPositions(account), left = account.spreads.filter(p=>!p.closed).length;
-    // A refresh every few seconds must not fold the notes the user opened.
-    const wasOpen = el('shocks').querySelector('details')?.open;
-    el('shocks').replaceChildren(stressView({cash:account.cash,positions,notes:[pricesAsOf(account),
-      left ? left+' open '+(left===1 ? 'spread or long option is' : 'spreads and long options are')+' left out.' : ''].filter(Boolean)}),expiryCalendar(positions));
-    if (wasOpen) el('shocks').querySelector('details').open = true;
+    redraw(el('shocks'),[stressView({cash:account.cash,positions,notes:[pricesAsOf(account),
+      left ? left+' open '+(left===1 ? 'spread or long option is' : 'spreads and long options are')+' left out.' : ''].filter(Boolean)}),expiryCalendar(positions)]);
   }
   const preset=setupPanels({paper,api,active,render,onPositionChange,checkPaper});
   el('results').addEventListener('click',e=>{
@@ -283,7 +291,6 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     refreshDecisions?.(account);
     const {trades,journal:entries} = account;
     cockpit.refresh();
-    renderCockpit(account);
     management.replaceChildren();
     if (!trades.length&&!account.spreads.some(p=>!p.closed)) management.append(node('p','No open contracts.'),button('Search Options →',()=>preset.trade('',0)),button('Scan Watchlist →',()=>el('scan').click()));
     for(const p of account.spreads.filter(p=>!p.closed)){
@@ -332,7 +339,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       management.append(box);
     }
     const deskEntries=entries.map(t=>({...t,strategy:PAPER_STRATEGY[t.kind],cells:[
-      t.rolledFrom?t.id+' ← '+t.rolledFrom:t.id,t.opened,label(t),money(credit(t)),t.settlement?'Released':t.kind==='PUT'?money(t.strike*100*t.contracts):t.contracts*100+' shares',
+      t.partOf?t.id+' · part of '+t.partOf:t.rolledFrom?t.id+' ← '+t.rolledFrom:t.id,t.opened,label(t)+(t.partOf||t.contracts>1?' × '+t.contracts:''),money(credit(t)),t.settlement?'Released':t.kind==='PUT'?money(t.strike*100*t.contracts):t.contracts*100+' shares',
       rules(t),modeName(t),t.settlement?settlementText(t.settlement):button('Open · Stats',()=>cockpit.inspect(t))]}));
     for(const t of [...account.stockFills,...account.spreads]){
       const stock=t.quantity!=null;
@@ -429,7 +436,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     render();
     if (!rows.length) return;
     const table = dataTable('Paper tickets · puts 5–10%, calls up to 10% per 30 days · |Δ| ≤ 0.30',
-      ['Contract','Bid / Ask','Credit','Reserve','DTE','Term / 30d','Delta','Score','Source','Action'],
+      ['Contract','Bid / Ask','Credit','Reserve','DTE','Term / 30d','Delta','Wheel Score','Source','Action'],
       rows.map(r => {
         const sell = button('Review trade', () => {
           if (active() && !signal.aborted) openReview(r,{sell,signal});
@@ -438,7 +445,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
         sell.dataset.ticket = JSON.stringify(r);
         const term = decisionMetrics(r,r.dte).term;
         return [ticketLabel(r),money(r.bid)+' / '+money(r.ask),money(credit(r)),r.kind === 'PUT' ? money(r.strike*100) : '100 shares',
-          r.dte,(Number.isFinite(term) ? term.toFixed(2)+'%' : '—')+' / '+r.monthly.toFixed(2)+'%',ticketDelta(r),r.score,ticketSource(r),sell];
+          r.dte,(Number.isFinite(term) ? term.toFixed(2)+'%' : '—')+' / '+r.monthly.toFixed(2)+'%',ticketDelta(r),rowScoreButton(r),ticketSource(r),sell];
       }),{numeric:[1,2,3,4,5,6,7]});
     table.classList.add('review-radar');
     const ticketRows = [...table.querySelectorAll('tbody tr')];

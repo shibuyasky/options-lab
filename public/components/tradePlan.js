@@ -28,7 +28,7 @@ export function contractPlan(row, {side, symbol, dataSource, provider, costBasis
   const basis = finite(costBasis) && costBasis > 0 ? costBasis : finite(row?.spot) ? row.spot : null;
   const breakEven = premium === null ? '—' : put ? usd(row.strike - premium) + ' (strike − premium)'
     : basis === null ? '—' : usd(basis - premium) + (basis === costBasis ? ' (cost basis − premium)' : ' (today’s price − premium)');
-  const guardrails = [row?.score != null ? 'Quality ' + row.score + '%' : null, ...(row?.reasons ?? []),
+  const guardrails = [row?.v2 ? 'Wheel Score ' + row.v2.wheelScore : null, row?.score != null ? 'Strict gate: Quality ' + row.score + '%' : null, ...(row?.reasons ?? []),
     row?.earningsFlag ? row.earningsFlag.label + ' ' + row.earningsFlag.date : null].filter(Boolean);
   return markdown({
     title: symbol + ' ' + (put ? 'cash-secured put' : 'covered call') + ' · sell to open', contract: symbol + ' ' + usd(row?.strike) + ' ' + (put ? 'put' : 'call'),

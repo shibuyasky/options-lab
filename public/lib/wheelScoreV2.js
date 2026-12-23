@@ -1,6 +1,7 @@
 // Wheel score v2: the number shown on badges. Pure display and ordering logic. wheelScore.js stays the strict pick gate.
 const DAY = 86400000;
 const RISK_FREE = 0.04; // Same rate as riskFreeRate in marketDataEngine.ts, which the browser cannot import.
+const MAX_SPREAD_PCT = 25 + 1e-9; // $0.35 by $0.45 is 25% but computes as 25.000000000000007.
 const REJECT_CAP = 44;  // Below "Marginal", as in wheelScore.js.
 
 export const FACTOR_WEIGHTS = {yield: 0.25, ivEdge: 0.20, safetyPop: 0.25, liquidity: 0.20, portfolioFit: 0.10};
@@ -30,6 +31,13 @@ function chanceKept(put, spot, level, dte, iv) {
   const years = dte / 365;
   const d2 = (Math.log(spot / level) + (RISK_FREE - iv ** 2 / 2) * years) / (iv * Math.sqrt(years));
   return normalCdf(put ? d2 : -d2);
+}
+
+/** Chance that the stock trades at the strike at any time before expiry: the reflection principle, with the drift. */
+function chanceTouched(put, spot, strike, dte, iv) {
+  const years = dte / 365, drift = RISK_FREE - iv ** 2 / 2, root = iv * Math.sqrt(years), gap = Math.log(strike / spot), side = put ? 1 : -1;
+  const mirror = normalCdf(side * (gap + drift * years) / root); // Zero here would meet an infinite exponential when IV is tiny.
+  return Math.min(1, normalCdf(side * (gap - drift * years) / root) + (mirror && mirror * Math.exp(2 * drift * gap / iv ** 2)));
 }
 
 /** Whole days from `today` to an ISO date, or null when either is missing, unreadable or already past. */
@@ -174,8 +182,8 @@ export function scoreContract(input) {
   const modeled = priced && iv !== null && dte >= 1, delta = c.delta === null ? null : Math.min(1, Math.abs(c.delta));
   const breakeven = priced ? (put ? strike - (bid ?? 0) : strike + (bid ?? 0)) : null;
   const pop = modeled ? chanceKept(put, spot, breakeven, dte, iv) : delta === null ? null : 1 - delta;
-  // Reflection: the chance of touching a level is about twice the chance of ending past it.
-  const probTouch = itm ? 1 : modeled ? Math.min(1, 2 * (1 - chanceKept(put, spot, strike, dte, iv))) : delta === null ? null : Math.min(1, 2 * delta);
+  // Without IV: the chance of touching a level is about twice the chance of ending past it.
+  const probTouch = itm ? 1 : modeled ? chanceTouched(put, spot, strike, dte, iv) : delta === null ? null : Math.min(1, 2 * delta);
 
   const disqualified = [];
   if (!priced || dte === null) disqualified.push('Stock price, strike or expiration missing');
@@ -183,7 +191,8 @@ export function scoreContract(input) {
   if (bid === null) disqualified.push('No bid');
   else if (bid < .05) disqualified.push('Bid under $0.05');
   if (crossed) disqualified.push('Crossed quote');
-  if (spreadPct !== null && spreadPct > 25) disqualified.push('Spread ' + pct(spreadPct) + ' of mark, over the 25% limit');
+  else if (bid !== null && ask === null) disqualified.push('No ask'); // Or a missing ask would beat a wide one.
+  if (spreadPct !== null && spreadPct > MAX_SPREAD_PCT) disqualified.push('Spread ' + pct(spreadPct) + ' of mark, over the 25% limit');
   if (itm) disqualified.push('In the money');
   const floor = positive(input.portfolio?.strikeFloor);
   if (!put && floor !== null && strike !== null && strike < floor) disqualified.push('Strike below your ' + usd(floor) + ' cost floor');

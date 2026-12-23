@@ -108,6 +108,7 @@ test('each quote rule removes the only candidate', () => {
     'delta over 0.40':{delta:-.41}, 'unknown delta':{delta:null}, 'same expiry':{expiration:'2026-12-24',dte:8}, 'earlier expiry':{expiration:'2026-12-18',dte:2},
   })) assert.deepEqual(optimizeRoll(put,[{...good,...change}],{spot:94,now}).rollCandidates, [], name);
   assert.deepEqual(optimizeRoll({...put,ask:null},[good],{spot:94,now}).rollCandidates, [], 'no price to buy back');
+  assert.ok(optimizeRoll({...put,ask:.1},[{...good,bid:.35,ask:.45}],{spot:94,now}).rollCandidates.length, 'a spread of exactly 25%, which rounds up in binary');
 });
 
 test('a seeded search over random chains never finds an illegal candidate', () => {
