@@ -9,7 +9,7 @@ tags: [options-lab, changelog]
 ## 2026-12-23 · Claude · Score samples record the code version
 - Added: `score_version` on every weekly score sample, the commit the job ran (`021_score_sample_version.sql`, `scoreSamples.ts`), and the locked analysis plan [[research/14-weekly-recorder-analysis-plan]].
 - Evidence: 693 tests on local PostgreSQL, 0 fail, 0 skipped; typecheck and build pass. 021 was rehearsed on an empty table, on one with rows (refused, nothing lost) and twice in a row. The browser audits were not run: nothing in `public/` changed.
-- Open: 021 is not on Neon and nothing is deployed. See Mig-021 and Samples-start in [[05-Handoff-Queue]].
+- 021 ran on Neon the same day with the owner's approval; Production health is ok. Open: the code is not merged or deployed. See Samples-start in [[05-Handoff-Queue]].
 ## 2026-12-22 · Claude · IV Rank block becomes a warning, real-quote research
 - Changed: IV Rank outside 30–70 no longer blocks a pick, a Radar row, a market-scan ticker or an Autopilot proposal; the separate "gated" state is gone. Added two studies on real SPY, QQQ and IWM quotes and one credit-gate study. Preview `options-buwibqpca` (`b24c37a`).
 - Evidence: 617 tests pass, 0 fail, 25 skipped (need a database), plus 12 in the wheel engine; typecheck and build pass; site audit 104 checks, phones 106 each, `qa:full` 628 and 475 account checks, 0 errors; paper agent PASS at 1440, 390 and 360. On Preview: health ok, Gemini brief 18 steps, 0 failed. The first audit run stopped on a mistake in its new step, now fixed.
