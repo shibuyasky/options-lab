@@ -148,12 +148,17 @@ function holdingMetric(label, text, tone = '') {
   return cell;
 }
 
+/** An option stays actionable until the closing bell on its expiration day, when its calendar DTE is already 0. */
+export function holdingChoices(p, now = Date.now()) {
+  const valid = p.isOption && p.currency === 'USD' && p.size === 100 && Number.isInteger(p.units) && p.units !== 0 &&
+    expiryDays(p.expiry, now) > 0 && p.strike > 0 && ['CALL', 'PUT'].includes(p.optionKind) && /^[A-Z][A-Z0-9.\-]{0,14}$/.test(p.ticker);
+  return valid ? ['Roll', ...(p.units < 0 ? ['Stats', 'Manage'] : []), 'Close', 'Hedge'] :
+    p.kind === 'equity' && p.currency === 'USD' && p.free ? ['Sell CC', 'Hedge'] : ['Hedge'];
+}
+
 function holdingActions(p, onAction) {
   const actions = node('div', undefined, 'holding-actions');
-  const valid = p.isOption && p.currency === 'USD' && p.size === 100 && Number.isInteger(p.units) && p.units !== 0 &&
-    p.dte > 0 && p.strike > 0 && ['CALL', 'PUT'].includes(p.optionKind) && /^[A-Z][A-Z0-9.\-]{0,14}$/.test(p.ticker);
-  const choices = valid ? ['Roll', ...(p.units < 0 ? ['Stats', 'Manage'] : []), 'Close', 'Hedge'] :
-    p.kind === 'equity' && p.currency === 'USD' && p.free ? ['Sell CC', 'Hedge'] : ['Hedge'];
+  const choices = holdingChoices(p);
   const menu = node('div', undefined, 'holding-menu');
   menu.popover = 'auto';
   const more = node('button', '···');

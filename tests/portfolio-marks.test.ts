@@ -99,7 +99,7 @@ test('holdings marks skip a hidden panel and honour a tape Retry-After (PERF-05)
 });
 
 // @ts-ignore Browser module exercised directly by Node.
-import {groupHoldings} from '../public/portfolioOverview.js';
+import {groupHoldings,holdingChoices} from '../public/portfolioOverview.js';
 
 test('ticker totals preserve account boundaries, short call reservations, tiny options and dust',()=>{
   const share={ticker:'ABC',owner:0,units:5000,book:100000,value:120000,pnl:20000,currency:'USD'};
@@ -112,6 +112,13 @@ test('ticker totals preserve account boundaries, short call reservations, tiny o
   assert.equal(groupHoldings([share,{...short,size:null}]).main[0].free,0);
   assert.equal(groupHoldings([{...share,units:50},{...share,owner:1,units:50}]).main[0].free,0);
   assert.deepEqual(small.map((p:typeof share)=>p.ticker),['BTC','XYZ']);
+});
+
+test('an option can be rolled and closed until the bell on its expiration day',()=>{
+  const short={ticker:'ABC',isOption:true,currency:'USD',size:100,units:-1,strike:29,optionKind:'CALL',expiry:'2026-12-24'};
+  const at=(time:string)=>holdingChoices(short,Date.parse(time));
+  assert.deepEqual(at('2026-12-24T17:59Z'),['Roll','Stats','Manage','Close','Hedge'],'Christmas Eve closes at 1 PM ET');
+  assert.deepEqual(at('2026-12-24T18:01Z'),['Hedge']);
 });
 
 test('summary uses broker USD net and signed option P&L, expires live marks before delayed shares',()=>{
