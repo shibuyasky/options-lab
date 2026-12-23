@@ -40,15 +40,15 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
-- [ ] Plan-rest · Remaining audit items: QA-13/15–18, SEC-04 (tape fan-out), SEC-15 (pin actions to SHAs), PERF-06–11 · [[research/claude-swarm/00-MASTER-ACTION-PLAN]] · **Acceptance:** one commit and test per item.
-- [ ] Test-db · `user-auth` and `multi-tenant-broker` share `AUDIT_AUTH_DATABASE_URL`; run in parallel, user-auth gets 409 on sign-up. Give each its own database or run them serially · `tests/user-auth.test.ts` · **Acceptance:** full gated run 477/477.
+- [x] Plan-rest · 2026-12-22: QA-13, 15–18, SEC-04, SEC-15 and PERF-06–11 are done, with tests or audit steps. SEC-04 caps upstream loads per server instance; WAF-rate still adds the limit at the edge.
+- [x] Test-db · 2026-12-22: `npm run test:db` gives each group its own database. 689 pass, 0 skipped.
 - [ ] Trade-live · Run `npm run agent:watch-live-trade`, sign in within 90 seconds, and expect 0 issues. Then compare Entry credit and Open P&L in **Stats** with the broker · `watch-live-trade-agent.mjs`, `tradeStatsDrawer.js`
 - [x] Fill-quote · 2026-12-22: a sync saves the bid and ask for a sale made the same day; Stats shows **Quote near your fill**. A broker whose history arrives the next day gets none · `wheelLedger.ts`, `tradeStatsDrawer.js`
 - [ ] Builder-live · Check the synced free-lot basis and available calls across real accounts. Compare a reported strict pick with an estimated review in the ladder and verify Live cannot confirm. See [[research/latest-change-report]].
 - [ ] FIGR-live · Run `npm run agent:watch-figr -- --url https://optionslab-preview.vercel.app`, sign in once in its window, and expect 0 issues with the real account · `watch-figr-cc-agent.mjs`
 - [ ] Scan-live · Signed in on Preview: FIGR scan shows `Delayed · Yahoo`, the account list shows real balances, and Import & Scan covers the real holdings · `cspWorkspace.js`, `scannerPortfolio.js`
 - [ ] Scan-feed · **User decision:** add `TRADIER_API_TOKEN` to Vercel Preview for live quotes and reported greeks · `marketDataFeeds.ts`
-- [ ] IV-feed · Replace Cboe for IV Rank, IV30 and HV30; its CDN now answers 403 · `marketDataEngine.ts`, `ivHistory.ts`
+- [x] IV-feed · 2026-12-22: Yahoo supplies closes, sparkline and at-the-money IV when Cboe answers 403. IV Rank history may still hold older Cboe values · `marketDataFeeds.ts`, `marketDataEngine.ts`
 - [ ] CC-setup · Background delivery is off. Verify the dispatch migration, configure the owner-selected destinations and scheduler in [[02-Auth-and-Preview]], then verify test sends and workflow counts.
 - [ ] CC-live · During market hours sign in, compare the Live opportunity card against the broker, verify a real green-day toast and check that confirmation stays disabled. Check browser permission on a real device.
 - [ ] CC-hold · **User decision:** should the background job read synced holdings? It needs an owner-scoped database function, because RLS blocks jobs without a session · `ccOpportunityEngine.ts`
