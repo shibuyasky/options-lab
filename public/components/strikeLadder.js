@@ -20,13 +20,12 @@ export function strikeStatus(row) {
     const hit = blocked.find(([pattern]) => row.reasons.some(reason => pattern.test(reason)))?.[1] ?? 'Filtered';
     return [typeof hit === 'function' ? hit(row) : hit, 'bad'];
   }
-  if (row.gateNote) return ['IV Rank', 'warn'];
   if (row.repair) return ['Repair call', 'warn'];
   if (row.spread > 20 || !(row.openInterest >= 10)) return ['Thin market', 'warn'];
   if (row.researchOnly) return ['Research', 'warn'];
   return row.score >= GOOD_SCORE ? ['Qualified', 'good'] : ['Gate ' + row.score, 'warn'];
 }
-export const qualified = row => !row.gateNote && !row.reasons.length && row.score >= GOOD_SCORE;
+export const qualified = row => !row.reasons.length && row.score >= GOOD_SCORE;
 
 /** One side of the chain, strikes ascending, with a spot line between in and out of the money. Every row opens the review. */
 export function renderStrikeLadder(pane, options) {
@@ -94,7 +93,7 @@ export function renderStrikeLadder(pane, options) {
     if (!spotRow && row.strike >= spot) drawSpot();
     const tr = body.insertRow(), [label, tone] = strikeStatus(row);
     if (row.intrinsic > 0) tr.className = 'strike-itm';
-    tr.title = [...row.reasons,row.gateNote].filter(Boolean).join('. ');
+    tr.title = row.reasons.join('. ');
     tr.dataset.match = String(qualified(row));
     const name = node('th', price(row.strike), 'strike-strike');
     name.scope = 'row';

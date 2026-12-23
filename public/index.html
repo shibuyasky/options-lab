@@ -243,7 +243,7 @@
               <button type="button" id="wheel-radar-market">Scan market</button>
               <button type="button" id="wheel-radar-more" hidden>Scan next 10</button>
             </form>
-            <p class="builder-note">Rank puts across your watchlist using the standard window. IV Rank 30–70, |Δ| ≤ 0.30, 1–45 DTE, strict gate ≥ 65. Market rankings require fresh quotes. Scan market screens every US stock from small cap up ($5+, $10M+ traded daily, one put fits your cash), drops a known IV Rank outside 30–70 and scans chains 10 at a time. Paper uses a separate practice simulation.</p>
+            <p class="builder-note">Rank puts across your watchlist using the standard window. |Δ| ≤ 0.30, 1–45 DTE, strict gate ≥ 65. An IV Rank outside 30–70 is flagged, not blocked. Market rankings require fresh quotes. Scan market screens every US stock from small cap up ($5+, $10M+ traded daily, one put fits your cash) and scans chains 10 at a time. Paper uses a separate practice simulation.</p>
             <p id="wheel-radar-status" class="feedback" role="status"></p>
             <div id="wheel-radar-results"></div>
           </details>
@@ -269,7 +269,7 @@
               <button type="button" data-cap="0.3" aria-pressed="false" title="Safer: about 70% or more chance to expire out of the money">0.15–0.30</button>
               <button type="button" data-cap="0.4" aria-pressed="true" title="More income and more assignment risk. Matches the Options Scanner.">0.15–0.40</button>
             </div>
-            <span class="wheel-rule-pill" title="Pick gate: one-year IV Rank for the ticker; unknown shows a warning">IV Rank <strong>30–70</strong></span>
+            <span class="wheel-rule-pill" title="One-year IV Rank for the ticker. Outside 30–70 or unknown shows a warning; it never blocks a pick">IV Rank warning <strong>outside 30–70</strong></span>
             <button type="button" id="wheel-only-good" aria-pressed="true" title="Turn off to show all contracts, each % rated">Good contracts only ≥65%</button>
           </div>
         </div>

@@ -16,7 +16,8 @@ test('watchlist: uppercase, de-duplicated, invalid words reported, capped at 20'
 
 test('verdict: a pick only from a live quote inside its 2-minute window', () => {
   assert.equal(radarVerdict(decision(row()), now).status, 'pick');
-  assert.deepEqual(radarVerdict({...decision(null, [row()]), gateNote: 'IV Rank 82 outside 30–70'}, now), {status: 'gated', note: 'IV Rank 82 outside 30–70'});
+  const flagged = radarVerdict({...decision(row()), ivWarning: 'IV Rank 82 outside 30–70'}, now);
+  assert.deepEqual([flagged.status, flagged.note], ['pick', 'IV Rank 82 outside 30–70'], 'an IV Rank outside the band still picks, with a note');
   assert.equal(radarVerdict({...decision(row()), ivWarning: 'IV Rank unavailable (regime unverified)'}, now).note, 'IV Rank unavailable (regime unverified)', 'unknown IV Rank still picks, with a note');
   assert.equal(radarVerdict(decision(null, [row()]), now).status, 'none', 'fresh quotes, nothing in target');
   assert.equal(radarVerdict(decision(row({freshUntil: now})), now).status, 'stale', 'window just closed');

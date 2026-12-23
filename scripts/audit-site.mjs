@@ -152,7 +152,7 @@ const api=(route,q)=>{
     }
     case 'market/screener':
       screenerQuery=Object.fromEntries(q);
-      // 12 notable names: one outside IV Rank 30–70, so 11 pass and the Radar takes 10 then 1.
+      // 12 notable names: the Radar takes 10, then 2 (one outside IV Rank 30–70, one unknown).
       return {available:true,rank:q.get('rank'),universe:3541,retrievedAt:new Date().toISOString(),
         stocks:['AAA','BBB','CCC','DDD','EEE','FFF','GGG','HHH','III','JJJ','LOWIV','KKK'].map((symbol,i)=>({symbol,name:symbol+' Inc',price:50,marketCap:1e10-i,dollarVolume:1e8-i,pctChange:1}))};
     case 'market/chart':{
@@ -173,7 +173,6 @@ const api=(route,q)=>{
     case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,pctChange:dayChange,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
       analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
-      assert.notEqual(q.get('symbol'),'LOWIV','Stored IV Rank 12 must be filtered before loading chains');
       chainRequests++;
       const expiration=q.get('expiration')||dates[0];
       if(spyChain && q.get('symbol')==='SPY'){
@@ -1259,6 +1258,12 @@ try{
   report.checks.push(step);
   await verifyScannerFreshness('#csp-workspace');
   step='Option Chain: Wheel terminal CSP/CC, Plain English/Full Chain and Good Contracts Only';
+  // An IV Rank outside 30–70 is a visible warning on the card and leaves the pick alone.
+  await evaluate("{document.querySelector('#tab-portfolio').click(); const f=document.querySelector('#panel-portfolio .wheel-search-entry'); f.elements.ticker.value='LOWIV';f.requestSubmit()}");
+  await until("document.querySelector('#wheel-best-card > .wheel-note')?.textContent.includes('IV Rank 12 outside 30–70') && document.querySelector('#wheel-best-card').textContent.includes('2 of 2 listed expirations checked')");
+  assert.match(await evaluate("document.querySelector('#wheel-best-card .wheel-headline').textContent"),/^Best cash-secured put for LOWIV/);
+  await renderCheck('Wheel pick with an IV Rank warning');
+  report.checks.push('An IV Rank outside 30–70 warns on the card and keeps the pick');
   await evaluate("document.querySelector('#tab-portfolio').click(); const f=document.querySelector('#panel-portfolio .wheel-search-entry'); f.elements.ticker.value='NVDA';f.requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('NVDA') && document.querySelector('#wheel-best-card').textContent.includes('2 of 2 listed expirations checked')");
   // IV context strip: overview analytics with their source label, and a well-formed term-structure line when the chains carry IV.
@@ -1266,7 +1271,7 @@ try{
   assert.ok(await evaluate("(l=>l.length>0&&l.every(p=>/^(Delayed IV · |Term structure \\(ATM IV\\): )/.test(p.textContent)))(Array.from(document.querySelectorAll('#wheel-best-card .wheel-iv-strip p')))"),'IV strip lines');
   report.checks.push('Wheel IV context strip'+(await evaluate("document.querySelector('#wheel-best-card .wheel-iv-strip').textContent.includes('Term structure')")?' with term structure':''));
   assert.match(await evaluate("document.querySelector('.wheel-verdict-best').textContent"),/quoted .* · bid \$[\d.]+ \/ ask \$/);
-  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-top').textContent"),/5–10%|5% floor/,'no yield-target copy under the IV Rank gate');
+  assert.doesNotMatch(await evaluate("document.querySelector('.wheel-top').textContent"),/5–10%|5% floor/,'no yield-target copy on the pick');
   // Wheel Radar: a fresh live ticker ranks; a ticker whose option quotes are 5 minutes old is "not ranked", never a pick.
   await evaluate("{const r=document.querySelector('#wheel-radar');r.open=true;const f=document.querySelector('#wheel-radar-form');f.elements.tickers.value='nvda, STALE nvda';f.requestSubmit()}");
   await until("/1 of 2 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
@@ -1274,20 +1279,22 @@ try{
   assert.match(await evaluate("document.querySelector('#wheel-radar-results tbody tr[data-status=stale]').textContent"),/Not ranked · needs live quotes under 2 minutes old/);
   await renderCheck('Wheel Radar');
   report.checks.push('Wheel Radar ranks live picks and marks stale tickers not ranked');
-  // Market scan: screener capped by unreserved cash ($10,000 → $100/share), IV Rank gate in 10-symbol calls, then 10 + 1 chains.
+  // Market scan: screener capped by unreserved cash ($10,000 → $100/share), then 10 + 2 chains.
   await evaluate("document.querySelector('#wheel-radar-rank').value='movers';document.querySelector('#wheel-radar-market').click()");
   await until("/10 of 10 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent)");
   assert.deepEqual(screenerQuery,{rank:'movers',maxPrice:'100'});
-  assert.match(await evaluate("document.querySelector('#wheel-radar-status').textContent"),/Screened 3,541 stocks · top 12 biggest movers priced ≤ \$100\.00 · 11 with IV Rank 30–70 or unknown\. 1 more passed the screen\./);
+  assert.match(await evaluate("document.querySelector('#wheel-radar-status').textContent"),/Screened 3,541 stocks · top 12 biggest movers priced ≤ \$100\.00\. 2 more passed the screen\./);
   assert.equal(await evaluate("document.querySelectorAll('#wheel-radar-results tbody tr[data-status=pick]').length"),10);
-  assert.equal(await evaluate("document.querySelector('#wheel-radar-more').textContent"),'Scan next 1');
+  assert.equal(await evaluate("document.querySelector('#wheel-radar-more').textContent"),'Scan next 2');
   await renderCheck('Wheel Radar market scan');
   await evaluate("document.querySelector('#wheel-radar-more').click()");
-  await until("/1 of 1 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent) && document.querySelector('#wheel-radar-more').hidden");
-  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody th')).map(c=>c.textContent)"),['KKK']);
-  assert.match(await evaluate("document.querySelector('#wheel-radar-results tbody tr[data-status=pick]').textContent"),/IV Rank unavailable .regime unverified./);
-  report.checks.push('Stored IV Rank 12 excluded before chain lookup, unknown KKK retained with warning');
-  report.checks.push('Wheel Radar market scan: screener, IV Rank gate and batches of 10');
+  await until("/2 of 2 tickers have an in-target put/.test(document.querySelector('#wheel-radar-status').textContent) && document.querySelector('#wheel-radar-more').hidden");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody th')).map(c=>c.textContent)"),['LOWIV','KKK']);
+  const flagged=await evaluate("Array.from(document.querySelectorAll('#wheel-radar-results tbody tr[data-status=pick]')).map(r=>r.textContent)");
+  assert.match(flagged[0],/IV Rank 12 outside 30–70/);
+  assert.match(flagged[1],/IV Rank unavailable .regime unverified./);
+  report.checks.push('IV Rank 12 and an unknown IV Rank both rank with a warning');
+  report.checks.push('Wheel Radar market scan: screener and batches of 10');
   await until("!document.querySelector('#option-lab').hidden && document.querySelector('#wheel-best-card').textContent.length>0");
   for(const [id,label] of [['csp','cash-secured put'],['cc','covered call']]){
     await evaluate("document.querySelector('#wheel-cat-"+id+"').click()");

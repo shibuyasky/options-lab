@@ -111,7 +111,7 @@ test('advice is deterministic, honest about missing data, and never scales 0-DTE
   assert.equal(entry.advice.tone, 'warn');
   const clean = proposalJournalEntry({id: 'p2', risk_checks: {checks: []},
     ticket: {ticker: 'ABC', strategy: 'cash-secured-put', expiration: '2026-08-05', strike: 50, contracts: 1, limitPrice: 3}}, now);
-  assert.match(clean.advice.verdict, /delta and IV Rank not checked/);
+  assert.match(clean.advice.verdict, /delta not checked/);
   assert.doesNotMatch(JSON.stringify([entry.advice, clean.advice]), /5–10%/, 'no retired yield-target copy');
   assert.equal(clean.advice.tone, 'info', 'never "good" while delta is unchecked');
   assert.match(entry.advice.nextStep, /roll up and out/);

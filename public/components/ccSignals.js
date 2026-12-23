@@ -71,13 +71,13 @@ const byEfficiency = (a, b) => fillable(b) - fillable(a) || b.monthly - a.monthl
 /** Best 1–3 calls inside the window. Rows with any Wheel quote, liquidity, delta or cost-basis objection are dropped. */
 export function rankCalls(chains, lot, rules = CC_RULES, now = Date.now(), ivRank = null) {
   const floor = lot.watch ? null : lot.basis;
-  if (!lot.watch && !(floor > 0)) return {contracts: [], gateNote: null, ivWarning: null};
+  if (!lot.watch && !(floor > 0)) return {contracts: [], ivWarning: null};
   const premium = rules.belowBasis && rules.repairTicker === lot.ticker ? rules.premium : null;
-  const {rows, gateNote, ivWarning} = wheelDecision(chains, 'CALL', now, floor, {ivRank, premium});
+  const {rows, ivWarning} = wheelDecision(chains, 'CALL', now, floor, {ivRank, premium});
   const contracts = rows.filter(r => !r.reasons.length && (r.practice || r.deltaSource === 'reported') && r.dte >= rules.minDte && r.dte <= rules.maxDte &&
     r.delta >= rules.minDelta && r.delta <= rules.maxDelta && (r.repair || !lot.covers || lot.covers(r.strike)))
     .sort((a, b) => byEfficiency(a, b) || a.spread - b.spread || a.dte - b.dte || a.strike - b.strike).slice(0, 3);
-  return {contracts, gateNote, ivWarning};
+  return {contracts, ivWarning};
 }
 
 const spaced = (items, limit) => items.length <= limit ? items :

@@ -204,9 +204,9 @@ export interface AutoJournalEntry {
   source: 'proposal' | 'broker'; sourceRef: string; tradedOn: string; trade: TradeSnapshot; advice: Advice;
 }
 
-// Adopted Wheel gate (03-Wheel-Invariants): |Δ| ≤ 0.30, IV Rank 30–70, 1–45 DTE. Yield is reported, never a target.
+// Adopted Wheel gate (03-Wheel-Invariants): |Δ| ≤ 0.30, 1–45 DTE. Yield is reported, never a target.
 const WHEEL = {maxDelta: 0.30, maxDte: 45, rollDte: 21} as const;
-const WHEEL_RULES = '|Δ| ≤ 0.30, IV Rank 30–70 and 1–45 DTE';
+const WHEEL_RULES = '|Δ| ≤ 0.30 and 1–45 DTE';
 const cents = (value: number) => Math.round(value * 100) / 100;
 const usd = (value: number) => '$' + cents(value).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const strategyName = (side: 'PUT' | 'CALL') => side === 'PUT' ? 'Cash-secured put' : 'Covered call';
@@ -236,14 +236,14 @@ export function proposalJournalEntry(proposal: ProposalForJournal, now: number):
     yieldPct === null ? 'Under one day to expiration: the 30-day yield is not scaled up.' :
       `${yieldPct.toFixed(2)}% per 30 days on the strike.`,
     inWindow ? `${Math.floor(dte)} days to expiration, inside the 1–45 day window.` : 'Expiration is outside the 1–45 day Wheel window.',
-    'Delta and IV Rank were not recorded on the ticket, so the |Δ| ≤ 0.30 and IV Rank 30–70 rules could not be checked here.',
+    'Delta was not recorded on the ticket, so the |Δ| ≤ 0.30 rule could not be checked here.',
   ];
   const buyBack = usd(ticket.limitPrice / 2);
   const nextStep = side === 'PUT'
     ? `Take profit near 50% of the credit (buy back around ${buyBack}), or roll out at ${WHEEL.rollDte} DTE. If assigned, sell a covered call at or above ${usd(ticket.strike - ticket.limitPrice)}.`
     : `Take profit near 50% of the credit (buy back around ${buyBack}). If the stock nears ${usd(ticket.strike)}, roll up and out for a net credit; if called away, the shares sell at ${usd(ticket.strike)}.`;
   const verdict = warnings.length ? `Paper trade submitted with ${warnings.length} warning${warnings.length === 1 ? '' : 's'}` :
-    inWindow ? 'Inside the DTE window (delta and IV Rank not checked)' : 'Paper trade is outside the Wheel DTE window';
+    inWindow ? 'Inside the DTE window (delta not checked)' : 'Paper trade is outside the Wheel DTE window';
   return {
     source: 'proposal', sourceRef: 'proposal:' + proposal.id, tradedOn: marketDate(now),
     trade: {ticker: ticket.ticker, strategy: strategyName(side), side, action: 'Sold to open (paper)', strike: ticket.strike,

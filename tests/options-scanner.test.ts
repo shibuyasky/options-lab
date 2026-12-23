@@ -296,18 +296,17 @@ test('after the close the Strategy Builder times a Yahoo chain by its snapshot a
   assert.ok(after.match.lastClose&&Number.isFinite(Date.parse(after.match.closeAt)));
 });
 
-test('Builder separates research rows from strict picks and honors the IV Rank veto',async()=>{
+test('Builder separates research rows from strict picks and keeps them when IV Rank only warns',async()=>{
   const chain=await yahooChain('FIGR',27.19);
   const compare=(ivRank:number)=>builderComparison([chain],'CALL',now,25,{ivRank},builder);
   const rated=compare(45);
   assert.ok(rated.match?.researchOnly && rated.match.reviewOnly);
   assert.ok(rated.strictRows.every((row:Row)=>row.reasons.length));
   assert.equal(strikeStatus(rated.match)[0],'Research');
-  const blocked=compare(71);
-  assert.equal(blocked.match,undefined);
-  assert.equal(blocked.rows.filter(qualified).length,0);
-  assert.equal(strikeStatus(blocked.closest)[0],'IV Rank');
-  assert.ok(blocked.closest.reviewOnly);
+  const flagged=compare(71);
+  assert.equal(flagged.ivWarning,'IV Rank 71 outside 30–70');
+  assert.deepEqual([flagged.match.strike,flagged.rows.filter(qualified).length],[rated.match.strike,rated.rows.filter(qualified).length]);
+  assert.equal(strikeStatus(flagged.match)[0],'Research');
   const reported={...chain,dataSource:'live',marketState:'open',calls:[
     {strike:30,expiration:expiry,bid:1.4,ask:1.45,multiplier:100,volume:40,openInterest:200,iv:.45,quoteAt:iso(),delta:.22,deltaSource:'reported'},
     ...chain.calls]};

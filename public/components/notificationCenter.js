@@ -186,7 +186,7 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
   }
   function chips(contract, signal) {
     const row = node('span', undefined, 'cc-chips');
-    const score = rowScoreButton({...contract, gateNote: signal.gateNote}, {side: 'CALL', text: 'Wheel Score ' + contract.v2.wheelScore});
+    const score = rowScoreButton(contract, {side: 'CALL', text: 'Wheel Score ' + contract.v2.wheelScore});
     score.ariaLabel += ' for ' + signal.ticker + ' ' + contractText(contract); // Focus is restored by name after a scan.
     row.append(...contractStats(contract).map(text => node('span', text, 'chip')), score, node('span', 'Strict gate · ' + scoreLabel(contract.score), 'chip'));
     if (canFill({...contract, contracts: signal.capacity}) === false) row.append(node('span', 'Outside Paper fill limits · review only', 'chip impact-warning'));
@@ -199,8 +199,7 @@ export function setupNotificationCenter({api, context, openReview, canFill, show
       node('span', signal.reasons.slice(1).join(' · ')));
     const badges = node('p', undefined, 'cc-chips');
     badges.append(node('span', availability(signal), 'cc-capacity'), node('span', sourceBadge(signal), 'badge'));
-    if (signal.gateNote) badges.append(node('span', signal.gateNote, 'badge'));
-    else if (signal.ivWarning) badges.append(node('span', 'IV Rank unavailable', 'badge'));
+    if (signal.ivWarning) badges.append(node('span', signal.ivWarning.replace(' (regime unverified)', ''), 'badge'));
     const best = node('p', undefined, 'cc-best');
     best.append(node('strong', 'Best: ' + contractText(signal.contracts[0])), chips(signal.contracts[0], signal));
     top.append(line, badges, best);

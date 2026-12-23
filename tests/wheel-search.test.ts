@@ -4,7 +4,7 @@ import test from 'node:test';
 import {scanWheelDates, wheelDecision, termTarget, closingComparison, withFreshChain, selectedChains, toggleWeek} from '../public/components/wheelSearch.js';
 
 const now=Date.parse('2026-12-01T16:00:00Z');
-const G={ivRank:50}; // inside the IV Rank 30–70 pick gate
+const G={ivRank:50}; // inside the IV Rank 30–70 band
 test('Finder defaults to 45, supports each inclusive horizon and rejects unsupported ranges', async()=>{
   const first=chain('2026-12-01',1,-.25);
   first.expirations=[0,45,46,90,180,365,366].map(dte=>({dte,date:new Date(now+dte*86400000).toISOString().slice(0,10)}));
@@ -14,15 +14,14 @@ test('Finder defaults to 45, supports each inclusive horizon and rejects unsuppo
   }
   assert.equal(wheelDecision([first],'PUT',now,null,{...G,horizon:365}).rows[0].monthly,null);
 });
-test('365-day scoring preserves delta, IV Rank and quote checks for distant contracts',()=>{
+test('365-day scoring preserves delta and quote checks for distant contracts',()=>{
   const late=chain('2027-12-01',80,-.25);
   const decide=(c=late,ivRank=50)=>wheelDecision([c],'PUT',now,null,{ivRank,horizon:365});
   assert.equal(wheelDecision([late],'PUT',now,null,G).match,undefined);
   assert.equal(decide().match.dte,365);
   assert.equal(decide(chain('2027-12-02',80,-.25)).match,undefined);
   assert.equal(decide(chain('2027-12-01',80,-.31)).match,undefined);
-  assert.equal(decide(late,71).match,undefined);
-  assert.ok(decide(late,29).gateNote);
+  for (const ivRank of [29,71]) assert.ok(decide(late,ivRank).match && decide(late,ivRank).ivWarning);
   late.puts[0].quoteAt=new Date(now-120001).toISOString();
   assert.equal(decide().match,undefined);
 });
@@ -149,22 +148,20 @@ test('IV context text: source label, rich or thin premium, short history, nothin
     'Term structure (ATM IV): 12/15 50.0% → 1/2 40.0% · Inverted: the front month prices an event');
 });
 
-test('IV Rank: a known value must be 30–70; unknown warns but still picks; yield only feeds the score', () => {
+test('IV Rank outside 30–70 or unknown warns but still picks; yield only feeds the score', () => {
   const c = [chain('2026-12-15', 3.125, -.25)];
   assert.equal(wheelDecision(c, 'PUT', now, null, G).match.premium, 312.5);
   for (const ivRank of [null, undefined]) {
     const d = wheelDecision(c, 'PUT', now, null, {ivRank});
     assert.equal(d.match.premium, 312.5, 'unknown IV Rank never hard-blocks');
     assert.equal(d.ivWarning, 'IV Rank unavailable (regime unverified)');
-    assert.equal(d.gateNote, null);
   }
   for (const [ivRank, note] of [[29.6, 'IV Rank 30 outside 30–70'], [71, 'IV Rank 71 outside 30–70']] as const) {
     const d = wheelDecision(c, 'PUT', now, null, {ivRank});
-    assert.equal(d.match, undefined, String(ivRank));
-    assert.equal(d.gateNote, note);
-    assert.equal(d.closest.premium, 312.5, 'still scored and shown');
+    assert.equal(d.match.premium, 312.5, String(ivRank));
+    assert.equal(d.ivWarning, note);
   }
-  for (const ivRank of [30, 70]) assert.ok(wheelDecision(c, 'PUT', now, null, {ivRank}).match, 'band is inclusive');
+  for (const ivRank of [30, 70]) assert.equal(wheelDecision(c, 'PUT', now, null, {ivRank}).ivWarning, null, 'band is inclusive');
   const rich = wheelDecision([chain('2026-12-15', 11, -.25)], 'PUT', now, null, G);
   assert.ok(rich.rows[0].monthly > 10);
   assert.equal(Boolean(rich.match), rich.rows[0].score >= 65);

@@ -92,7 +92,7 @@ test('contracts: 10–35 DTE, 0.20–0.30Δ, at or above average cost, at most t
   assert.deepEqual(strikes([chain(date, [call(60, .25, {deltaSource: 'modeled'})])]), [], 'modeled delta in a live chain');
   assert.deepEqual(strikes([chain(date, [call(60, .25, {deltaSource: undefined})])]), [], 'delta of unknown origin');
   assert.deepEqual(strikes([chain(date, [call(60, .25, {openInterest: 0})])]), []);
-  assert.match(String(rankCalls(oneCall, held(), CC_RULES, now, 82).gateNote), /outside 30–70/);
+  assert.match(String(rankCalls(oneCall, held(), CC_RULES, now, 82).ivWarning), /outside 30–70/);
 });
 
 const sources = (pctChange: number, over = {}) => ({lots: [held()], watch: [] as string[], clock: () => now,

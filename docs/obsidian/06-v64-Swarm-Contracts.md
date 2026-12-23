@@ -56,7 +56,7 @@ export function explainLeaderboardRow(row: object): WheelScoreV2 | null; // from
 - ITM: `otmPct`, `annualizedPct` and `termPct` are `null`, never negative or zero. POP and touch probability come from IV (N(d2), reflection) and fall back to delta. Tags call them estimates.
 - `explainLeaderboardRow` returns null when its result differs from the stored `wheel_score` (older formula). So the leaderboard may only score on fields the row stores: IV context there is unknown.
 
-**Relationship to the old score (binding).** `wheelScore.ts` / `public/components/wheelScore.js` stay as they are and remain the strict *gate*: ≥ 65, delta ≤ 0.30, IV Rank 30–70 and every quote check in [[03-Wheel-Invariants]]. v2 is the number shown on badges and orders rows that passed the gate. v2 never makes a rejected contract eligible.
+**Relationship to the old score (binding).** `wheelScore.ts` / `public/components/wheelScore.js` stay as they are and remain the strict *gate*: ≥ 65, delta ≤ 0.30 and every quote check in [[03-Wheel-Invariants]] (IV Rank 30–70 became a warning on 2026-12-22). v2 is the number shown on badges and orders rows that passed the gate. v2 never makes a rejected contract eligible.
 
 ```ts
 // public/lib/rollOptimizer.d.ts  (src/services/rollOptimizer.ts)

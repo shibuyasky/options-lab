@@ -3,7 +3,7 @@ import {readPrefs, savePrefs} from '../builderPrefs.js';
 import {contractCompare} from './contractCompare.js';
 import {eventGuard} from '../eventGuard.js';
 import {node} from '../ui.js';
-import {builderComparison, byWheelScore, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
+import {builderComparison, byWheelScore, IV_RANK_UNAVAILABLE, isLastClose, termStructure, selectedChains} from './wheelSearch.js';
 import {rowScoreButton} from './scoreBreakdown.js';
 import {sourceLabel} from './chainData.js';
 import {usd} from './optionChainTable.js';
@@ -792,7 +792,8 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     card.append(headline);
     headline.append(node('strong', best ? (closed ? 'Best at last close · ' : 'Best ') + label + ' for ' + chain.symbol + ' · ' + usd(best.strike) + ' strike'
       : 'No qualifying ' + label + ' for ' + chain.symbol + ' in the scanned dates', 'wheel-headline'));
-    if (rated.gateNote) card.append(node('p', 'No pick · ' + rated.gateNote + '. The Wheel picks only when IV Rank is 30–70; contracts are still scored below.', 'wheel-note'));
+    const ivUnknown = rated.ivWarning === IV_RANK_UNAVAILABLE;
+    if (rated.ivWarning && !ivUnknown) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' A warning only: it does not change the pick.')); card.append(p); }
     if (chain.dataSource === 'manual') card.append(node('p', rows.length + ' contracts inspected · ' +
       rows.filter(r => r.reasons.some(reason => reason.includes('20 minutes'))).length + ' stale or missing quote times.'));
     if (relaxed) {
@@ -802,7 +803,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     }
     const preview = best ?? rated.closest;
     if (!preview) card.append(whyNone(rows, label, builder));
-    const title = !preview ? 'No eligible contract' : !best ? rated.gateNote ? 'Highest score · no pick: ' + rated.gateNote : 'Best available · strict gate below ' + GOOD_SCORE
+    const title = !preview ? 'No eligible contract' : !best ? 'Best available · strict gate below ' + GOOD_SCORE
       : relaxed && best.researchOnly ? 'Best available · relaxed filters' : best.researchOnly ? 'Best research match' : 'Best qualifying contract' + (closed ? ' · Last Close' : '');
     const priced = row => pricedAt({...row, kind: side, spot: row.spot ?? chain.spot}, pricing === 'bid' ? row.bid : targetPrice(row));
     // A price the user picked survives a refresh while it still sits inside the new quote.
@@ -830,16 +831,16 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
       main.querySelector('.wheel-extras').before(actions);
     }
     const top = node('div', undefined, 'wheel-top'), beside = node('div', undefined, 'wheel-beside');
-    beside.append(runnerUps(rows.filter(row => row !== preview && !row.gateNote && !row.reasons.length && row.dte > 0 && (!goodOnly || row.score >= GOOD_SCORE)).slice(0, 3), side, manual ? null : row => review(pricing === 'bid' ? {...row, limit: row.bid} : row), priced),
+    beside.append(runnerUps(rows.filter(row => row !== preview && !row.reasons.length && row.dte > 0 && (!goodOnly || row.score >= GOOD_SCORE)).slice(0, 3), side, manual ? null : row => review(pricing === 'bid' ? {...row, limit: row.bid} : row), priced),
       trapPanel(worst, side));
     top.append(main, beside);
     card.append(top);
 
     const context = node('details', undefined, 'wheel-method');
     context.dataset.panel = 'context';
-    const facts = [rated.ivWarning && 'IV Rank unknown', earnings && rows.some(row => row.earningsFlag) && 'earnings ahead', search?.missing?.length && 'partial scan'].filter(Boolean);
+    const facts = [ivUnknown ? 'IV Rank unknown' : rated.ivWarning, earnings && rows.some(row => row.earningsFlag) && 'earnings ahead', search?.missing?.length && 'partial scan'].filter(Boolean);
     context.append(node('summary', 'Scan details · ' + chain.provider + ' · ' + chain.dataSource + (facts.length ? ' · ' + facts.join(' · ') : '')));
-    if (rated.ivWarning) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' The pick is the top score; check the volatility regime yourself.')); context.append(p); }
+    if (ivUnknown) { const p = node('p', undefined, 'wheel-note'); p.append(badge({label: rated.ivWarning, tone: 'warn'}), document.createTextNode(' The pick is the top score; check the volatility regime yourself.')); context.append(p); }
     if(!manual && search)context.append(node('p',search.chains.length+' of '+search.total+' listed expirations checked · 0–'+horizon+' days · '+(search.week || 'All in range')+(search.missing.length?' · Partial scan. Missing '+search.missing.join(', '):''),'wheel-note'));
     if (!manual && search) {
       // Volatility context: informational only, never part of the score or the pick.
@@ -881,7 +882,7 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
     } else if (visible.length) compare.append(rankedTable(visible, sort, onSort));
     else compare.append(node('p', Array.from(new Set(rows.flatMap(r => r.reasons))).join('. ') || 'No contracts meet the strict gate of ' + GOOD_SCORE + '.', 'wheel-note'));
     if (side === 'CALL') {
-      const playbookRows = rated.gateNote ? [] : rated.strictRows.filter(row => chain.dataSource !== 'live' || row.freshUntil >= now);
+      const playbookRows = rated.strictRows.filter(row => chain.dataSource !== 'live' || row.freshUntil >= now);
       if (rollState.symbol !== chain.symbol) {
         rollState.symbol = chain.symbol;
         rollState.dividend = null;

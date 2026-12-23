@@ -67,15 +67,15 @@ test('Autopilot ranks market-based tickets and enforces account and quote proven
   assert.deepEqual(simulated.proposals, []);
 });
 
-test('Autopilot Wheel proposals: known IV Rank must be 30–70 (same as the browser); unknown only warns', async () => {
+test('Autopilot Wheel proposals: an IV Rank outside 30–70 or unknown warns and never blocks', async () => {
   const input = autopilotInput.parse({preset: 'wheel', symbols: ['AAPL']});
   const inBand = await runAutopilot(input, [account], market('live', 65, true), now);
   assert.ok(inBand.proposals.length > 0);
   assert.ok(inBand.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'pass')));
   for (const ivRank of [20, 85]) {
     const out = await runAutopilot(input, [account], market('live', ivRank, true), now);
-    assert.deepEqual(out.proposals, [], 'IV Rank ' + ivRank);
-    assert.match(out.message, new RegExp('No Wheel pick outside IV Rank 30–70: AAPL \\(IV Rank ' + ivRank + '\\)'));
+    assert.deepEqual(out.proposals.map(p => p.legs), inBand.proposals.map(p => p.legs), 'IV Rank ' + ivRank);
+    assert.ok(out.proposals.every(p => p.checks.some(c => c.code === 'iv_rank' && c.status === 'warning' && c.message === `IV Rank ${ivRank} is outside 30–70.`)));
   }
   const unknown = await runAutopilot(input, [account], market('live', null as unknown as number, true), now);
   assert.ok(unknown.proposals.length > 0, 'unknown IV Rank warns, never blocks');

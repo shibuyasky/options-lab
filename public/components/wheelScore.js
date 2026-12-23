@@ -5,7 +5,7 @@ import {chainContract, rankPuts} from '../csp.js';
 
 export const GOOD_SCORE = 65;
 export const TARGET_30D = {low: 5, high: 10};
-// Wheel pick gate (backtest v3, adopted 2026-12-13): IV Rank 30–70 skips dead markets and crisis spikes.
+// IV Rank outside this band is flagged, never blocked: as a gate it did not help on real quotes (docs/obsidian/research/11-ivr-gate-real-quotes-results.md).
 export const IVR_BAND = {low: 30, high: 70};
 export const ivrInBand = ivRank => Number.isFinite(ivRank) && ivRank >= IVR_BAND.low && ivRank <= IVR_BAND.high;
 export const DELTA_BAND = {low: 0.15, high: 0.30};

@@ -52,7 +52,7 @@ export function alertMessage(signal: CcSignal): AlertMessage {
   return {title: `Open covered call today: ${signal.ticker}`, lines: [
     signal.reasons.join(' · ') + (signal.watch ? ' · Watchlist · needs 100 sh' : ''),
     contractLine(best), ...alternates.map(c => 'Or: ' + contractLine(c)),
-    ...[signal.gateNote, signal.ivWarning].filter(note => note !== null),
+    ...(signal.ivWarning ? [signal.ivWarning] : []),
     `${signal.source === 'live' ? 'Live' : 'Delayed'} quote from ${quoted} ET. Recheck before trading. No order was placed.`]};
 }
 

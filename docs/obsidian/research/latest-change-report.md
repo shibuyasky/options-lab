@@ -4,58 +4,47 @@ updated: 2026-12-22
 owner: Claude
 tags: [options-lab, handoff]
 ---
-# 6.4 Quant engine, terminal UI and Ranked Paper · 2026-12-22
+# IV Rank block becomes a warning · 2026-12-22
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
+[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[research/11-ivr-gate-real-quotes-results]] · local branch `claude/ivr-warning`
 
-**Status:** Preview only: `options-dea68a7th` (`7561531`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-99mbl7gnh` (`e5a6f98`), or 6.3 `dcb5474`. **Migrations 014, 015, 017, 018 and 020 are on Neon; 016 and 019 are not.** 019 needs the owner's approval; the site works without it. 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
+**Status:** local only. Not pushed, not on Preview, Production unchanged. The report for 6.4, which is what Preview shows, is in [`3674223`](https://github.com/shibuyasky/options-lab/blob/3674223/docs/obsidian/research/latest-change-report.md).
+
+**Why:** on real SPY, QQQ and IWM quotes from 2013 to 2025, allowing trades only at IV Rank 30–70 did not improve results. The block had been adopted from simulated markets. Single stocks are untested.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Practice balance and watchlist | Two stacked bands under the header | One row under the header | Net Liq, Free BP, Daily P&L and ticker pills. The arrow opens the full balance and the watchlist editor. On Paper at 1440 the content starts 153 px higher than before 6.4 (header and tabs alone: 113 px). Phones: 39 to 59 px. |
-| Wheel Score | A plain badge | Same places, now a button | Opens the five factors: yield, IV edge, safety, liquidity, portfolio fit, plus earnings and disqualifying faults. Also in the Paper scanner, Wheel Radar, covered-call alerts and the copied plan. The old score is the pass or fail check there and reads **Strict gate**. |
-| Options Scanner order | Spread and other tie-breakers after the target | Same | Inside your monthly target, the higher Wheel Score comes first. |
-| Wheel Lifecycle | Not there | Paper → Positions & Risk; Live → Wheel | CSP Open → Assigned → CC Active → Closed, with premium, original cost, net breakeven and unrealized P&L. An expired quote now turns the P&L into “—”. |
-| Close part of a position | All contracts or none | Paper → Positions & Risk → **Close** → Contracts to close | The part bought back becomes its own journal line. The rest stays open. |
-| Top 3 rolls | Only the long list | Compare rolls, above that list | Defend, more time, repair. **Open roll ticket** fills in the two-leg paper roll. Live has no order button. |
-| Market drop and expirations | Stress simulator only (kept) | Paper → Positions & Risk; Live → Portfolio | −5, −10, −15 and −20%: account change, assignment cash, surplus or deficit, and what expires when. |
-| Autopilot score | Only the strict gate | Insights → Autopilot, on each Wheel card | The Wheel Score button opens the five factors. **Strict gate** stays beside it. The highest Wheel Score comes first. |
-| Execution edge | Compared with today's quote | Live → Stats → Negotiation & Execution Edge | A sale synced on the same day shows **Quote near your fill** with its time. Older sales still use the quote now. |
-| Live fills on the chart | Paper only | Live → ticker chart, 1D | Journal and Wheel ledger fills are markers. A fill without a time says “time not recorded”. |
-| One-day price shock | Never fired in Practice | Paper → Positions & Risk alerts | Practice keeps the last ask of the day before, so a 35% one-day drop with 40% kept is flagged. |
-| Uneven and reverse splits in Ranked Paper | Paused the account for good | Top 10 Traders → Dividends and splits | The ticker is settled in cash at the last close before the split, and the account goes on. |
-| Top 10 Traders and Ranked Paper | Not there | Leaderboard → **Top 10 Traders** | Public ranking, own progress, join or leave, and a permanent $100,000 account separate from Practice. Positions can be rolled. Dividends and splits are listed. |
+| Contract pick | Strategy Builder card: "No pick" outside IV Rank 30–70 | Same card | The pick stays. A warning on the card says "IV Rank 12 outside 30–70". |
+| Wheel Radar | "No pick" row outside 30–70 | Same table | The ticker ranks normally, with the warning in its Status. |
+| Scan market | Left out tickers outside 30–70 before loading chains | Same button | All screened stocks are scanned, 10 at a time. A rate-limited ticker now shows as such instead of disappearing. |
+| Autopilot | No Wheel proposal outside 30–70 | Insights → Autopilot | The proposal appears with an IV Rank warning among its checks. Credit spreads still need IV Rank 50 or higher. |
+| Covered-call alerts | Warning on the alert; score sheet said "Not eligible" | Same | The warning stays. The score sheet no longer calls the contract ineligible for IV Rank. |
+| Journal advice | Named IV Rank 30–70 as a rule | Live → Journal, new entries | Names only the delta and expiration rules. |
+
+Unchanged: strict gate of 65, delta at most 0.30, 1 to 45 days, all quote checks, and the Paper yield limits.
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. Open https://optionslab-preview.vercel.app/#paper. The balance and tickers sit in one row. Click the arrow at its right end, then **Done**.
-2. Open **Options Scanner**, type `SPY`, click **Scan contracts**. Click a green score number: the five factors open.
-3. Open **Strategy Builder**, review a cash-secured put and confirm the paper trade.
-4. Go back to **Paper Workspace → Positions & Risk**. The ticker shows **CSP Open**. Scroll to **Value at expiration after the drop** and the expirations beside it.
-5. On that position click **Compare rolls**. Three cards show at the top. **Open roll ticket** opens the filled ticket. A card with no valid roll says why.
-6. With 2 or more contracts open, click **Close**, set **Contracts to close** to 1 and confirm. The rest stays open and the journal gets a new line.
-7. Open **Leaderboard → Top 10 Traders**. It says **0 of 10** eligible traders. **Weekly Contract Picks** still works.
-8. Signed in with a synced broker, open **Insights**, click **Harvest 30-DTE Wheel Premium**, then click a Wheel Score. The five factors open and name the strict gate.
-9. Signed in on **Live**, sell an option at your broker, sync the same day and open **Stats**. If the broker already reports the fill, it says **Quote near your fill**.
-10. Repeat steps 1, 4 and 7 on a phone. Nothing scrolls sideways.
+These steps work once the branch is on Preview. Until then https://optionslab-preview.vercel.app/#paper shows the old block.
+1. Open https://optionslab-preview.vercel.app/#paper and sign in, because signed-out practice cannot read IV Rank. Switch to **Live**.
+2. Open **Strategy Builder** and search a ticker whose IV Rank is below 30 or above 70. The card shows the warning, and a pick if a contract passes the other checks.
+3. Open **Wheel Radar** and scan the same ticker during market hours. Its Status shows the warning, not "No pick".
+4. Click **Scan market**. The status line no longer mentions IV Rank.
+5. Open **Insights** and click **Harvest 30-DTE Wheel Premium**. A proposal outside 30–70 lists IV Rank as a warning.
 
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
-- PASS `npm audit`: 0 vulnerabilities; `npm run typecheck`; `npm run build`, wheel engine included
-- PASS `npm run test:db` on a local PostgreSQL: 689 pass, 0 fail, 0 skipped. `npm test` without a database: 613 pass, 25 skipped for that reason, plus 12 in the wheel engine
-- PASS `npm run audit:site`: 103 checks, 0 errors. An earlier run beside two other suites failed one chart-marker click; the rerun passed
-- PASS `npm run audit:mobile`: 105 checks at 390 and 105 at 360, 0 errors
-- PASS `npm run qa:full`: 622 checks at six widths and 475 account checks, 0 errors
-- PASS `npm run agent:paper-trade -- --local`: 1440, 390 and 360: shares, covered call, cash-secured put, roll, winning close, spread, journal, CSV
-- PASS Production's own code (`966ce46`) on a database with 019 and 020: health and sign-in unchanged
-- PASS Preview: health ok, Top 10 says 0 of 10, private routes refuse signed-out visitors, Gemini brief 18 steps, 0 failed, 0 warnings
-- PASS Ranked Paper roll in a browser on the real server code and a local database, with test quotes
-- NOT TESTED: signed-in pages and joining on Preview itself, a real same-day broker fill, real broker data, Yahoo's data around a real split or special dividend, Safari and Firefox
+- PASS `npm run typecheck` and `npm run build`, wheel engine included
+- PASS `npm test`: 617 pass, 0 fail, 25 skipped because they need a database, plus 12 in the wheel engine
+- PASS `npm run audit:site`: 104 checks, 0 errors, with new checks that an IV Rank of 12 keeps its pick and shows the warning. The first run stopped on a mistake in that new audit step; the rerun passed
+- PASS `npm run audit:mobile`: 106 checks at 390 and 106 at 360, 0 errors
+- PASS `npm run qa:full`: 628 checks at six widths and 475 account checks, 0 errors
+- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, winning close, spread, journal, CSV
+- These use sample data (fixtures).
+- NOT TESTED: the 25 database tests (no database code changed), Preview, signed-in pages with real quotes, Safari and Firefox
 
 ## 4. Data Source & Sign-In Requirements
-- **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe. The This Week board no longer uses the owner's Tradier token for visitors, so it may show delayed prices.
-- **Options Lab account:** joining the ranking and Ranked Paper. **Broker sign-in:** Live lifecycle and stress (read-only, no orders).
-- **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
-- **Database:** Preview and Production share data.
-- **Weekly Contract Picks still show 6.3 scores.** The GitHub job that writes them runs the default branch (`feat/astra-6-3-revamp`). Their badge says the five factors are not available. A row repriced live can show a new score beside old ones.
-- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Brokers send average cost, not lots, so Live call rolls are unavailable. The quote near a fill needs a broker that reports it the same day. The price-shock check uses the last ask Practice loaded the day before, not the close. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.
+- **Signed out:** practice cannot read IV Rank, so it shows "unavailable" as before.
+- **Signed in:** IV Rank comes from the market overview. Radar picks still need live quotes under two minutes old.
+- **Broker:** nothing here places an order. Paper fills are simulated.
+- **Research data:** the option quotes behind the study have no documented origin. They stay on this computer, outside git, and are not used by the app.

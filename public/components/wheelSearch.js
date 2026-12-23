@@ -91,8 +91,7 @@ function withEstimates(chain, side, now) {
 
 /**
  * `builder` ({maxDelta, relaxed}) is the Strategy Builder on real feeds: see builderLimits in csp.js. Radar, Paper and alerts never set it.
- * The pick needs score >= GOOD_SCORE and an IV Rank inside 30–70. A known IV Rank outside the band blocks the pick;
- * an unknown one only warns. 30-day yield feeds the score but does not gate. Simulated (Paper) rows skip the
+ * The pick needs score >= GOOD_SCORE. An IV Rank that is unknown or outside 30–70 only warns. 30-day yield feeds the score but does not gate. Simulated (Paper) rows skip the
  * reported-quote checks and keep |Δ| <= 0.30, tagged practice. Calls below the cost basis are excluded, except a
  * repair call: shares under water (spot < basis) and strike at or above basis - net premium per share.
  * `scoring` ({volatility, earnings, exDividend, account}) only feeds the displayed v2 score, never the gate.
@@ -121,23 +120,22 @@ export function wheelDecision(chains, side, now = Date.now(), costBasis = null, 
       row.score=Math.min(row.score,44);
     }
   }
-  const ivWarning = Number.isFinite(ivRank) ? null : IV_RANK_UNAVAILABLE;
-  const gateNote = !Number.isFinite(ivRank) || ivrInBand(ivRank) ? null :
+  const ivWarning = !Number.isFinite(ivRank) ? IV_RANK_UNAVAILABLE : ivrInBand(ivRank) ? null :
     'IV Rank ' + Math.round(ivRank) + ' outside ' + IVR_BAND.low + '–' + IVR_BAND.high;
   scoreRows(rows, {side, now, volatility: {ivRank}, ...scoring});
-  return selectMatch(rows, gateNote, ivWarning, horizon);
+  return selectMatch(rows, ivWarning, horizon);
 }
 
 const passes = r => !r.reasons.length && r.score >= GOOD_SCORE;
 /** Contracts that clear the strict gate come first, best v2 score first. The rest keep the strict order. */
 export const byWheelScore = (a, b) => passes(b) - passes(a) || (passes(a) ? b.v2.wheelScore - a.v2.wheelScore : 0) || b.score - a.score || a.gap - b.gap;
 
-function selectMatch(rows, gateNote, ivWarning, horizon) {
+function selectMatch(rows, ivWarning, horizon) {
   const eligible = rows.filter(r => !r.reasons.length && r.dte > 0 && r.dte <= horizon);
   eligible.sort((a,b) => byWheelScore(a,b) || a.spread-b.spread || a.expiration.localeCompare(b.expiration) || a.strike-b.strike);
-  const match = gateNote ? undefined : eligible.find(r => r.score >= GOOD_SCORE);
+  const match = eligible.find(r => r.score >= GOOD_SCORE);
   const closest = match ? null : eligible[0];
-  return {rows, match, closest, gateNote, ivWarning};
+  return {rows, match, closest, ivWarning};
 }
 
 // Use the closing clock only for an explicitly historical comparison. The normal
@@ -156,7 +154,7 @@ export function closingComparison(chains, side, costBasis, gate = {}) {
   const provider = chains[0]?.provider;
   const times = c => [c.asOf, ...c.calls.map(q => q.quoteAt), ...c.puts.map(q => q.quoteAt)].map(t => Date.parse(t)).filter(Number.isFinite);
   const clock = robinhood ? Date.parse(chains[0].reviewAt) : Math.max(...chains.filter(isLastClose).flatMap(times));
-  if (!Number.isFinite(clock)) return {rows: [], match: undefined, closest: undefined, gateNote: null, ivWarning: null, reviewAt: null};
+  if (!Number.isFinite(clock)) return {rows: [], match: undefined, closest: undefined, ivWarning: null, reviewAt: null};
   const reviewAt = robinhood ? chains[0].reviewAt : new Date(clock).toISOString();
   const window = robinhood ? 120000 : 20 * 60000;
   const end = robinhood ? optionClose(chains[0].symbol,clock) : clock;
@@ -174,7 +172,7 @@ export function closingComparison(chains, side, costBasis, gate = {}) {
   }
   if (gate.now != null) {
     const rows = decision.rows.filter(row => row.freshUntil > gate.now);
-    return {...selectMatch(rows,decision.gateNote,decision.ivWarning,finderHorizon(gate.horizon)),reviewAt};
+    return {...selectMatch(rows,decision.ivWarning,finderHorizon(gate.horizon)),reviewAt};
   }
   return {...decision, reviewAt};
 }
@@ -186,11 +184,10 @@ export function builderComparison(chains, side, now, costBasis, gate, builder) {
   const strict = decide(gate);
   const rated = builder ? decide({...gate, builder}) : strict;
   const key = r => JSON.stringify([r.provider,r.expiration,r.strike,r.symbol]);
-  const picks = new Set(strict.rows.filter(r => !strict.gateNote && !r.reasons.length && r.score >= GOOD_SCORE).map(key));
+  const picks = new Set(strict.rows.filter(r => !r.reasons.length && r.score >= GOOD_SCORE).map(key));
   for (const row of rated.rows) {
-    row.gateNote = rated.gateNote;
     row.researchOnly = Boolean(builder && !picks.has(key(row)));
-    if (row.researchOnly || row.gateNote || row.reasons.length || row.score < GOOD_SCORE || row.lastClose) row.reviewOnly = true;
+    if (row.researchOnly || row.reasons.length || row.score < GOOD_SCORE || row.lastClose) row.reviewOnly = true;
   }
   if (strict.match && builder) {
     const pick = rated.rows.find(r => key(r) === key(strict.match) && !r.reasons.length);

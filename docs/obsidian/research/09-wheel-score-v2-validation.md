@@ -9,6 +9,8 @@ base: 9735275
 # Does Wheel Score v2 rank better?
 [[00-Home]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · [[research/02-wheel-backtest-results]]
 
+> **Added 2026-12-22.** On real SPY, QQQ and IWM quotes, study A's way of pricing came out about 60% too low, so do not use study A as evidence for or against v2: [[research/10-real-quote-calibration-results]]. The question stays open.
+
 **Answer: not shown.** Nothing here shows that a higher v2 score led to better risk-adjusted results than the old score or plain yield. The planned test came out against v2, but its modelled premiums favor yield. With more realistic premiums the difference is indistinguishable from zero. No cut-off was changed.
 
 Run: `node scripts/backtest/score_v2_study.mjs <cache folder> data/score-v2-study.json` (about 11 s once prices are cached). Full numbers: `data/score-v2-study.json`.

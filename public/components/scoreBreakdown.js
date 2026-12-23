@@ -65,7 +65,7 @@ function sheet() {
   return dialog;
 }
 
-/** `gate` is the old strict score where it decides eligibility: {score, reasons, note}. `v2` null means an older formula. */
+/** `gate` is the old strict score where it decides eligibility: {score, reasons}. `v2` null means an older formula. */
 export function openBreakdown({title, side, v2, gate, score = v2?.wheelScore, missing}) {
   const box = sheet(), heading = node('header', undefined, 'drawer-heading'), close = node('button', 'Close');
   close.type = 'button';
@@ -76,7 +76,7 @@ export function openBreakdown({title, side, v2, gate, score = v2?.wheelScore, mi
   const body = node('div', undefined, 'score-body');
   body.append(node('p', title, 'score-contract'));
   if (gate) {
-    const blocked = [...(gate.reasons ?? []), gate.note].filter(Boolean), line = node('p', undefined, 'score-gate');
+    const blocked = gate.reasons ?? [], line = node('p', undefined, 'score-gate');
     line.append(badge('Strict gate ' + gate.score + ' (needs ' + GOOD_SCORE + ')', gate.score >= GOOD_SCORE && !blocked.length ? 'positive' : 'warning'),
       node('span', blocked.length ? 'Not eligible: ' + blocked.join('. ') + '.' : gate.score >= GOOD_SCORE ? 'Eligible. The Wheel Score below only orders contracts that pass.' : 'Not eligible, whatever the Wheel Score says.'));
     body.append(line);
@@ -135,6 +135,6 @@ const optionName = (row, side) => [row.ticker, money(row.strike), side === 'PUT'
 /** Badge for a row already scored by scoreRows(). `gated` rows also carry the strict score that decides eligibility. */
 export function rowScoreButton(row, {side = row.kind, gated = true, tier = false, ...options} = {}) {
   const score = row.v2.wheelScore;
-  return scoreButton(score, () => ({title: optionName(row, side), side, v2: row.v2, gate: gated ? {score: row.score, reasons: row.reasons, note: row.gateNote} : null}),
+  return scoreButton(score, () => ({title: optionName(row, side), side, v2: row.v2, gate: gated ? {score: row.score, reasons: row.reasons} : null}),
     {id: [side, row.ticker, row.expiration, row.strike].join('/'), ...(tier ? {text: score + ' ' + scoreTier(score)} : {}), ...options});
 }

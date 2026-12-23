@@ -9,6 +9,8 @@ base: 3b6d096
 # Wheel Monte Carlo backtest v3 (calibrated): gates, repair and sleeves (10 × 1,000,000 cycles)
 [[00-Home]] · [[03-Wheel-Invariants]] · [[research/04-strategy-expansion-memo]] · raw metrics: `data/backtest-summary.json`
 
+> **Superseded for the gate (2026-12-22).** These markets are simulated, with assumed volatility. On real SPY, QQQ and IWM quotes the IVR 30–70 gate did not help, so it is now a warning: [[research/11-ivr-gate-real-quotes-results]].
+
 **Question:** After calibrating four artifacts (T-bill interest on cash, an IVR 30–70 band gate, real assignment at 30–45 DTE, and holding the PMCC LEAPS), which gate and sleeve are net-profitable?
 **Answer:** The **IVR 30–70 band** is the only trading gate that is clearly net-profitable: +2.19% median net CAGR with repair, Sharpe 0.34, ruin 3.7%. Adding **Core ETF at 20%** lifts it to +3.36% net. **No trading combination beats the 4.5% T-bill hurdle after friction.** The top-ranked rows are on the full-grid yield gate, whose median account rarely trades and simply earns T-bill interest. Under these **assumed** regimes, the Wheel earns less than cash. This is a model result, not a market backtest.
 

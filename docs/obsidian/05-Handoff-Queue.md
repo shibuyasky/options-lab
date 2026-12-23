@@ -23,6 +23,8 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] IVR-warning · **User decision:** merge local branch `claude/ivr-warning` into `feat/options-lab-6-4-overhaul`, push and deploy to Preview. It turns the IV Rank block into a warning and adds the real-quote research · [[research/latest-change-report]] · **Acceptance:** on Preview, a ticker outside 30–70 shows a pick with the warning.
+- [ ] IVR-stocks · Test IV Rank on single stocks once their option history is available. DoltHub has it from February 2019 but needs a full local copy · [[research/10-real-quote-calibration-results]]
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
 - [x] Mig-020 · 2026-12-22: `020_score_samples.sql` ran on Neon with the owner's approval. The table is empty and the site's roles cannot read it.
 - [ ] Samples-start · **User decision:** put 6.4 on the default branch (`feat/astra-6-3-revamp`), which the weekly GitHub job runs. Until then no score samples are collected and Weekly Picks keep 6.3 scores · **Acceptance:** 50 rows in `score_samples` after the week's first in-session run.
@@ -68,7 +70,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 
 ## Ready for Opus (math / backend / research)
-- [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? IVR 30–70 gate and repair call were adopted 2026-12-13 · [[research/02-wheel-backtest-results]]
+- [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? The repair call was adopted 2026-12-13; the IVR 30–70 gate became a warning on 2026-12-22 · [[research/02-wheel-backtest-results]]
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 

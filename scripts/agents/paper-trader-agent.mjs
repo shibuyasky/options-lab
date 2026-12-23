@@ -879,7 +879,7 @@ async function audit(browser,width) {
           const spot=amount(await page.locator('#lab-spot').innerText());
           const stats=screenRows(rows,side,spot,position??{},result.cash);
           const raw=await page.locator('#wheel-best-card').getAttribute('data-iv-rank');
-          const regime=raw===null?'Unverified':raw+' · '+(ivrInBand(Number(raw))?'In band':'Blocked');
+          const regime=raw===null?'Unverified':raw+' · '+(ivrInBand(Number(raw))?'In band':'Outside');
           result.screens.push({symbol,side,spot,goodCount,simulated,regime,...stats});
           if(stats.mathErrors)bug('Yield','Displayed yield does not reconcile with bid and collateral on '+symbol+' '+side+'.','Check precision and the stock value used for calls.');
           if(simulated && !await page.locator('#paper-source option[value="reported"]').count())
