@@ -1,0 +1,1584 @@
+{
+ "generated": "2026-12-22",
+ "coverage": {
+  "SPY": {
+   "sessions": 3529,
+   "noChainDays": 3,
+   "rows": 10385204,
+   "rowsRejected": 3318098,
+   "foreignOrDouble": 0,
+   "ivFallbackDays": 23,
+   "ivMissingDays": 0,
+   "priceMismatchDays": 0,
+   "maxOpen": 5,
+   "daysWithoutMark": 15,
+   "daysHeld": 11550,
+   "primary": {
+    "weeks": 678,
+    "trades": 668,
+    "withoutRank": 4,
+    "dropped": {
+     "noPut": 2,
+     "parity": 1,
+     "noChain": 1,
+     "expiresAfterData": 3,
+     "noSession": 3
+    }
+   },
+   "examples": [
+    "noPut 2014-02-03",
+    "parity 2015-08-24",
+    "noPut 2018-02-05",
+    "noChain 2019-09-03",
+    "expiresAfterData 2025-11-24",
+    "expiresAfterData 2025-12-01",
+    "expiresAfterData 2025-12-08",
+    "noSession 2025-12-15",
+    "noSession 2025-12-22",
+    "noSession 2025-12-29"
+   ],
+   "ivCorrelationWithIndex": 0.9844,
+   "ivMinusIndexPoints": -2.7
+  },
+  "QQQ": {
+   "sessions": 3530,
+   "noChainDays": 6,
+   "rows": 7250684,
+   "rowsRejected": 2414162,
+   "foreignOrDouble": 0,
+   "ivFallbackDays": 23,
+   "ivMissingDays": 0,
+   "priceMismatchDays": 0,
+   "maxOpen": 5,
+   "daysWithoutMark": 36,
+   "daysHeld": 11567,
+   "primary": {
+    "weeks": 678,
+    "trades": 669,
+    "withoutRank": 3,
+    "dropped": {
+     "parity": 2,
+     "noChain": 1,
+     "expiresAfterData": 4,
+     "noSession": 2
+    }
+   },
+   "examples": [
+    "parity 2018-02-05",
+    "noChain 2019-09-03",
+    "parity 2020-03-16",
+    "expiresAfterData 2025-11-24",
+    "expiresAfterData 2025-12-01",
+    "expiresAfterData 2025-12-08",
+    "expiresAfterData 2025-12-15",
+    "noSession 2025-12-22",
+    "noSession 2025-12-29"
+   ],
+   "ivCorrelationWithIndex": 0.9889,
+   "ivMinusIndexPoints": -1.96
+  },
+  "IWM": {
+   "sessions": 3530,
+   "noChainDays": 9,
+   "rows": 5292830,
+   "rowsRejected": 1833199,
+   "foreignOrDouble": 0,
+   "ivFallbackDays": 23,
+   "ivMissingDays": 0,
+   "priceMismatchDays": 0,
+   "maxOpen": 5,
+   "daysWithoutMark": 31,
+   "daysHeld": 11496,
+   "primary": {
+    "weeks": 678,
+    "trades": 665,
+    "withoutRank": 7,
+    "dropped": {
+     "noChain": 5,
+     "parity": 2,
+     "expiresAfterData": 4,
+     "noSession": 2
+    }
+   },
+   "examples": [
+    "noChain 2013-08-05",
+    "noChain 2013-10-14",
+    "parity 2018-02-05",
+    "noChain 2019-09-03",
+    "parity 2020-03-23",
+    "noChain 2021-05-03",
+    "noChain 2021-05-17",
+    "expiresAfterData 2025-11-24",
+    "expiresAfterData 2025-12-01",
+    "expiresAfterData 2025-12-08",
+    "expiresAfterData 2025-12-15",
+    "noSession 2025-12-22",
+    "noSession 2025-12-29"
+   ]
+  }
+ },
+ "periods": {
+  "2013-2019": {
+   "weeks": 365,
+   "main": {
+    "none": {
+     "sharpe": 1.057,
+     "meanPctPerYear": 3.367,
+     "worstDropPct": 6.32,
+     "worstWeekPct": -3.796
+    },
+    "ivr30": {
+     "sharpe": 0.944,
+     "delta": -0.112,
+     "meanPctPerYear": 1.977,
+     "interval975": [
+      -0.673,
+      0.75
+     ],
+     "se": 0.303,
+     "detectable80": 0.934,
+     "shiftedMedian": -0.232,
+     "beatsShiftedPct": 62.0,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 3.813,
+     "worstWeekPct": -3.285
+    },
+    "ivr30to70": {
+     "sharpe": 0.922,
+     "delta": -0.135,
+     "meanPctPerYear": 1.597,
+     "interval975": [
+      -0.649,
+      0.722
+     ],
+     "se": 0.298,
+     "detectable80": 0.92,
+     "shiftedMedian": -0.22,
+     "beatsShiftedPct": 62.0,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 3.406,
+     "worstWeekPct": -2.865
+    }
+   },
+   "doubledSpread": {
+    "none": {
+     "sharpe": 1.02,
+     "meanPctPerYear": 3.25,
+     "worstDropPct": 6.348,
+     "worstWeekPct": -3.8
+    },
+    "ivr30": {
+     "sharpe": 0.917,
+     "delta": -0.104,
+     "meanPctPerYear": 1.917,
+     "interval975": [
+      -0.665,
+      0.719
+     ],
+     "se": 0.294,
+     "detectable80": 0.907,
+     "shiftedMedian": -0.221,
+     "beatsShiftedPct": 62.0,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 3.822,
+     "worstWeekPct": -3.289
+    },
+    "ivr30to70": {
+     "sharpe": 0.894,
+     "delta": -0.126,
+     "meanPctPerYear": 1.549,
+     "interval975": [
+      -0.64,
+      0.709
+     ],
+     "se": 0.294,
+     "detectable80": 0.905,
+     "shiftedMedian": -0.212,
+     "beatsShiftedPct": 62.0,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 3.412,
+     "worstWeekPct": -2.868
+    }
+   },
+   "withoutEvents": {
+    "none": {
+     "sharpe": 1.243,
+     "meanPctPerYear": 3.612,
+     "worstDropPct": 4.174,
+     "worstWeekPct": -3.342
+    },
+    "ivr30": {
+     "sharpe": 0.965,
+     "delta": -0.278,
+     "meanPctPerYear": 1.847,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 3.359,
+     "worstWeekPct": -2.831
+    },
+    "ivr30to70": {
+     "sharpe": 0.94,
+     "delta": -0.303,
+     "meanPctPerYear": 1.528,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 3.108,
+     "worstWeekPct": -2.567
+    },
+    "cutFrom": [
+     "2018-12-17",
+     "2018-09-17"
+    ]
+   },
+   "earlyExit": {
+    "none": {
+     "sharpe": 0.729,
+     "meanPctPerYear": 1.455,
+     "worstDropPct": 4.639,
+     "worstWeekPct": -2.765
+    },
+    "ivr30": {
+     "sharpe": 0.717,
+     "delta": -0.012,
+     "meanPctPerYear": 0.98,
+     "interval975": [
+      -0.583,
+      0.823
+     ],
+     "se": 0.296,
+     "detectable80": 0.912,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 2.634,
+     "worstWeekPct": -2.244
+    },
+    "ivr30to70": {
+     "sharpe": 0.717,
+     "delta": -0.012,
+     "meanPctPerYear": 0.768,
+     "interval975": [
+      -0.518,
+      0.768
+     ],
+     "se": 0.278,
+     "detectable80": 0.858,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 2.26,
+     "worstWeekPct": -1.824
+    }
+   },
+   "earlyExitDoubled": {
+    "none": {
+     "sharpe": 0.603,
+     "meanPctPerYear": 1.211,
+     "worstDropPct": 4.812,
+     "worstWeekPct": -2.801
+    },
+    "ivr30": {
+     "sharpe": 0.628,
+     "delta": 0.025,
+     "meanPctPerYear": 0.862,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 2.742,
+     "worstWeekPct": -2.269
+    },
+    "ivr30to70": {
+     "sharpe": 0.622,
+     "delta": 0.018,
+     "meanPctPerYear": 0.67,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 2.423,
+     "worstWeekPct": -1.848
+    }
+   },
+   "weekday": {
+    "first": {
+     "none": {
+      "sharpe": 1.057,
+      "meanPctPerYear": 3.367,
+      "worstDropPct": 6.32,
+      "worstWeekPct": -3.796
+     },
+     "ivr30": {
+      "sharpe": 0.944,
+      "delta": -0.112,
+      "meanPctPerYear": 1.977,
+      "tradesTakenPct": 39.724,
+      "worstDropPct": 3.813,
+      "worstWeekPct": -3.285
+     },
+     "ivr30to70": {
+      "sharpe": 0.922,
+      "delta": -0.135,
+      "meanPctPerYear": 1.597,
+      "tradesTakenPct": 34.931,
+      "worstDropPct": 3.406,
+      "worstWeekPct": -2.865
+     }
+    },
+    "Tue": {
+     "none": {
+      "sharpe": 1.036,
+      "meanPctPerYear": 3.314,
+      "worstDropPct": 5.77,
+      "worstWeekPct": -3.513
+     },
+     "ivr30": {
+      "sharpe": 0.827,
+      "delta": -0.208,
+      "meanPctPerYear": 1.822,
+      "tradesTakenPct": 38.843,
+      "worstDropPct": 3.766,
+      "worstWeekPct": -3.513
+     },
+     "ivr30to70": {
+      "sharpe": 0.757,
+      "delta": -0.278,
+      "meanPctPerYear": 1.404,
+      "tradesTakenPct": 33.884,
+      "worstDropPct": 3.328,
+      "worstWeekPct": -3.073
+     }
+    },
+    "Wed": {
+     "none": {
+      "sharpe": 0.957,
+      "meanPctPerYear": 3.027,
+      "worstDropPct": 6.019,
+      "worstWeekPct": -3.689
+     },
+     "ivr30": {
+      "sharpe": 0.767,
+      "delta": -0.19,
+      "meanPctPerYear": 1.704,
+      "tradesTakenPct": 38.574,
+      "worstDropPct": 4.209,
+      "worstWeekPct": -3.689
+     },
+     "ivr30to70": {
+      "sharpe": 0.716,
+      "delta": -0.242,
+      "meanPctPerYear": 1.388,
+      "tradesTakenPct": 34.186,
+      "worstDropPct": 4.116,
+      "worstWeekPct": -3.582
+     }
+    },
+    "Thu": {
+     "none": {
+      "sharpe": 0.995,
+      "meanPctPerYear": 3.079,
+      "worstDropPct": 6.63,
+      "worstWeekPct": -4.079
+     },
+     "ivr30": {
+      "sharpe": 0.641,
+      "delta": -0.354,
+      "meanPctPerYear": 1.462,
+      "tradesTakenPct": 37.19,
+      "worstDropPct": 4.627,
+      "worstWeekPct": -4.079
+     },
+     "ivr30to70": {
+      "sharpe": 0.583,
+      "delta": -0.411,
+      "meanPctPerYear": 1.161,
+      "tradesTakenPct": 32.599,
+      "worstDropPct": 4.434,
+      "worstWeekPct": -3.883
+     }
+    },
+    "Fri": {
+     "none": {
+      "sharpe": 1.229,
+      "meanPctPerYear": 3.785,
+      "worstDropPct": 5.907,
+      "worstWeekPct": -3.344
+     },
+     "ivr30": {
+      "sharpe": 0.892,
+      "delta": -0.337,
+      "meanPctPerYear": 1.955,
+      "tradesTakenPct": 35.943,
+      "worstDropPct": 3.949,
+      "worstWeekPct": -3.344
+     },
+     "ivr30to70": {
+      "sharpe": 0.892,
+      "delta": -0.337,
+      "meanPctPerYear": 1.568,
+      "tradesTakenPct": 31.321,
+      "worstDropPct": 3.466,
+      "worstWeekPct": -2.838
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "none": {
+      "sharpe": 0.979,
+      "meanPctPerYear": 2.943,
+      "worstDropPct": 5.768,
+      "worstWeekPct": -3.571
+     },
+     "ivr30": {
+      "sharpe": 0.75,
+      "delta": -0.229,
+      "meanPctPerYear": 1.477,
+      "interval975": [
+       -0.874,
+       0.859
+      ],
+      "se": 0.375,
+      "detectable80": 1.157,
+      "tradesTakenPct": 32.41,
+      "worstDropPct": 4.249,
+      "worstWeekPct": -3.571
+     },
+     "ivr30to70": {
+      "sharpe": 0.76,
+      "delta": -0.219,
+      "meanPctPerYear": 1.399,
+      "interval975": [
+       -0.885,
+       0.954
+      ],
+      "se": 0.425,
+      "detectable80": 1.31,
+      "tradesTakenPct": 31.302,
+      "worstDropPct": 4.249,
+      "worstWeekPct": -3.571
+     }
+    },
+    "QQQ": {
+     "none": {
+      "sharpe": 1.121,
+      "meanPctPerYear": 3.772,
+      "worstDropPct": 4.194,
+      "worstWeekPct": -3.44
+     },
+     "ivr30": {
+      "sharpe": 0.897,
+      "delta": -0.224,
+      "meanPctPerYear": 2.22,
+      "interval975": [
+       -0.811,
+       0.507
+      ],
+      "se": 0.281,
+      "detectable80": 0.866,
+      "tradesTakenPct": 46.281,
+      "worstDropPct": 3.862,
+      "worstWeekPct": -3.433
+     },
+     "ivr30to70": {
+      "sharpe": 0.866,
+      "delta": -0.256,
+      "meanPctPerYear": 1.55,
+      "interval975": [
+       -0.846,
+       0.457
+      ],
+      "se": 0.29,
+      "detectable80": 0.894,
+      "tradesTakenPct": 36.915,
+      "worstDropPct": 2.64,
+      "worstWeekPct": -2.193
+     }
+    },
+    "IWM": {
+     "none": {
+      "sharpe": 0.946,
+      "meanPctPerYear": 3.386,
+      "worstDropPct": 8.996,
+      "worstWeekPct": -4.383
+     },
+     "ivr30": {
+      "sharpe": 1.01,
+      "delta": 0.064,
+      "meanPctPerYear": 2.234,
+      "interval975": [
+       -0.642,
+       0.852
+      ],
+      "se": 0.321,
+      "detectable80": 0.99,
+      "tradesTakenPct": 40.443,
+      "worstDropPct": 3.328,
+      "worstWeekPct": -2.849
+     },
+     "ivr30to70": {
+      "sharpe": 0.863,
+      "delta": -0.084,
+      "meanPctPerYear": 1.843,
+      "interval975": [
+       -0.784,
+       0.708
+      ],
+      "se": 0.317,
+      "detectable80": 0.977,
+      "tradesTakenPct": 36.565,
+      "worstDropPct": 3.328,
+      "worstWeekPct": -2.849
+     }
+    }
+   },
+   "spyQqq": {
+    "chainRank": {
+     "none": {
+      "sharpe": 1.074,
+      "meanPctPerYear": 3.357,
+      "worstDropPct": 4.981,
+      "worstWeekPct": -3.502
+     },
+     "ivr30": {
+      "sharpe": 0.854,
+      "delta": -0.22,
+      "meanPctPerYear": 1.849,
+      "tradesTakenPct": 39.365,
+      "worstDropPct": 4.055,
+      "worstWeekPct": -3.502
+     },
+     "ivr30to70": {
+      "sharpe": 0.866,
+      "delta": -0.208,
+      "meanPctPerYear": 1.474,
+      "tradesTakenPct": 34.116,
+      "worstDropPct": 3.444,
+      "worstWeekPct": -2.873
+     }
+    },
+    "indexRank": {
+     "none": {
+      "sharpe": 1.074,
+      "meanPctPerYear": 3.357,
+      "worstDropPct": 4.981,
+      "worstWeekPct": -3.502
+     },
+     "ivr30": {
+      "sharpe": 0.864,
+      "delta": -0.21,
+      "meanPctPerYear": 1.664,
+      "tradesTakenPct": 33.149,
+      "worstDropPct": 3.049,
+      "worstWeekPct": -2.821
+     },
+     "ivr30to70": {
+      "sharpe": 0.824,
+      "delta": -0.25,
+      "meanPctPerYear": 1.411,
+      "tradesTakenPct": 30.663,
+      "worstDropPct": 2.843,
+      "worstWeekPct": -2.587
+     }
+    }
+   },
+   "wholeContracts": {
+    "none": {
+     "sharpe": 1.052,
+     "meanPctPerYear": 2.993,
+     "worstDropPct": 5.573,
+     "worstWeekPct": -3.271
+    },
+    "ivr30": {
+     "sharpe": 0.96,
+     "delta": -0.092,
+     "meanPctPerYear": 1.775,
+     "tradesTakenPct": 39.724,
+     "worstDropPct": 3.276,
+     "worstWeekPct": -2.818
+    },
+    "ivr30to70": {
+     "sharpe": 0.94,
+     "delta": -0.112,
+     "meanPctPerYear": 1.425,
+     "tradesTakenPct": 34.931,
+     "worstDropPct": 2.906,
+     "worstWeekPct": -2.437
+    },
+    "meanShareOfTarget": 0.838,
+    "tradesTooBig": 0
+   }
+  },
+  "2020-2025": {
+   "weeks": 313,
+   "main": {
+    "none": {
+     "sharpe": 0.434,
+     "meanPctPerYear": 2.416,
+     "worstDropPct": 15.85,
+     "worstWeekPct": -5.737
+    },
+    "ivr30": {
+     "sharpe": 0.15,
+     "delta": -0.284,
+     "meanPctPerYear": 0.644,
+     "interval975": [
+      -0.846,
+      0.174
+     ],
+     "se": 0.215,
+     "detectable80": 0.662,
+     "shiftedMedian": 0.07,
+     "beatsShiftedPct": 24.0,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 13.026,
+     "worstWeekPct": -5.737
+    },
+    "ivr30to70": {
+     "sharpe": 0.203,
+     "delta": -0.231,
+     "meanPctPerYear": 0.599,
+     "interval975": [
+      -1.049,
+      0.219
+     ],
+     "se": 0.283,
+     "detectable80": 0.872,
+     "shiftedMedian": 0.077,
+     "beatsShiftedPct": 34.0,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 7.095,
+     "worstWeekPct": -3.194
+    }
+   },
+   "doubledSpread": {
+    "none": {
+     "sharpe": 0.419,
+     "meanPctPerYear": 2.334,
+     "worstDropPct": 15.915,
+     "worstWeekPct": -5.781
+    },
+    "ivr30": {
+     "sharpe": 0.139,
+     "delta": -0.279,
+     "meanPctPerYear": 0.599,
+     "interval975": [
+      -0.833,
+      0.189
+     ],
+     "se": 0.217,
+     "detectable80": 0.669,
+     "shiftedMedian": 0.073,
+     "beatsShiftedPct": 24.0,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 13.09,
+     "worstWeekPct": -5.781
+    },
+    "ivr30to70": {
+     "sharpe": 0.193,
+     "delta": -0.225,
+     "meanPctPerYear": 0.571,
+     "interval975": [
+      -1.057,
+      0.23
+     ],
+     "se": 0.282,
+     "detectable80": 0.87,
+     "shiftedMedian": 0.08,
+     "beatsShiftedPct": 34.0,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 7.101,
+     "worstWeekPct": -3.196
+    }
+   },
+   "withoutEvents": {
+    "none": {
+     "sharpe": 1.027,
+     "meanPctPerYear": 4.162,
+     "worstDropPct": 6.424,
+     "worstWeekPct": -4.491
+    },
+    "ivr30": {
+     "sharpe": 0.695,
+     "delta": -0.332,
+     "meanPctPerYear": 1.921,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 3.564,
+     "worstWeekPct": -3.496
+    },
+    "ivr30to70": {
+     "sharpe": 0.491,
+     "delta": -0.536,
+     "meanPctPerYear": 1.163,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 3.425,
+     "worstWeekPct": -3.194
+    },
+    "cutFrom": [
+     "2020-03-16",
+     "2020-02-10"
+    ]
+   },
+   "earlyExit": {
+    "none": {
+     "sharpe": 0.231,
+     "meanPctPerYear": 0.698,
+     "worstDropPct": 8.479,
+     "worstWeekPct": -2.944
+    },
+    "ivr30": {
+     "sharpe": 0.04,
+     "delta": -0.191,
+     "meanPctPerYear": 0.092,
+     "interval975": [
+      -0.674,
+      0.386
+     ],
+     "se": 0.227,
+     "detectable80": 0.7,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 7.212,
+     "worstWeekPct": -2.944
+    },
+    "ivr30to70": {
+     "sharpe": -0.046,
+     "delta": -0.277,
+     "meanPctPerYear": -0.078,
+     "interval975": [
+      -0.957,
+      0.224
+     ],
+     "se": 0.252,
+     "detectable80": 0.776,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 4.358,
+     "worstWeekPct": -2.386
+    }
+   },
+   "earlyExitDoubled": {
+    "none": {
+     "sharpe": 0.162,
+     "meanPctPerYear": 0.496,
+     "worstDropPct": 8.696,
+     "worstWeekPct": -3.019
+    },
+    "ivr30": {
+     "sharpe": -0.004,
+     "delta": -0.166,
+     "meanPctPerYear": -0.009,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 7.408,
+     "worstWeekPct": -3.019
+    },
+    "ivr30to70": {
+     "sharpe": -0.084,
+     "delta": -0.247,
+     "meanPctPerYear": -0.143,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 4.432,
+     "worstWeekPct": -2.446
+    }
+   },
+   "weekday": {
+    "first": {
+     "none": {
+      "sharpe": 0.434,
+      "meanPctPerYear": 2.416,
+      "worstDropPct": 15.85,
+      "worstWeekPct": -5.737
+     },
+     "ivr30": {
+      "sharpe": 0.15,
+      "delta": -0.284,
+      "meanPctPerYear": 0.644,
+      "tradesTakenPct": 37.623,
+      "worstDropPct": 13.026,
+      "worstWeekPct": -5.737
+     },
+     "ivr30to70": {
+      "sharpe": 0.203,
+      "delta": -0.231,
+      "meanPctPerYear": 0.599,
+      "tradesTakenPct": 28.899,
+      "worstDropPct": 7.095,
+      "worstWeekPct": -3.194
+     }
+    },
+    "Tue": {
+     "none": {
+      "sharpe": 0.442,
+      "meanPctPerYear": 2.501,
+      "worstDropPct": 16.293,
+      "worstWeekPct": -6.171
+     },
+     "ivr30": {
+      "sharpe": 0.194,
+      "delta": -0.248,
+      "meanPctPerYear": 0.832,
+      "tradesTakenPct": 37.514,
+      "worstDropPct": 12.807,
+      "worstWeekPct": -6.171
+     },
+     "ivr30to70": {
+      "sharpe": 0.445,
+      "delta": 0.002,
+      "meanPctPerYear": 1.055,
+      "tradesTakenPct": 28.244,
+      "worstDropPct": 4.073,
+      "worstWeekPct": -2.732
+     }
+    },
+    "Wed": {
+     "none": {
+      "sharpe": 0.356,
+      "meanPctPerYear": 1.988,
+      "worstDropPct": 17.189,
+      "worstWeekPct": -6.256
+     },
+     "ivr30": {
+      "sharpe": 0.063,
+      "delta": -0.293,
+      "meanPctPerYear": 0.275,
+      "tradesTakenPct": 36.859,
+      "worstDropPct": 12.613,
+      "worstWeekPct": -6.256
+     },
+     "ivr30to70": {
+      "sharpe": -0.005,
+      "delta": -0.36,
+      "meanPctPerYear": -0.014,
+      "tradesTakenPct": 28.462,
+      "worstDropPct": 7.387,
+      "worstWeekPct": -3.533
+     }
+    },
+    "Thu": {
+     "none": {
+      "sharpe": 0.58,
+      "meanPctPerYear": 2.846,
+      "worstDropPct": 14.108,
+      "worstWeekPct": -5.077
+     },
+     "ivr30": {
+      "sharpe": 0.273,
+      "delta": -0.306,
+      "meanPctPerYear": 1.024,
+      "tradesTakenPct": 37.459,
+      "worstDropPct": 9.694,
+      "worstWeekPct": -5.077
+     },
+     "ivr30to70": {
+      "sharpe": 0.305,
+      "delta": -0.275,
+      "meanPctPerYear": 0.73,
+      "tradesTakenPct": 28.806,
+      "worstDropPct": 3.8,
+      "worstWeekPct": -2.797
+     }
+    },
+    "Fri": {
+     "none": {
+      "sharpe": 0.62,
+      "meanPctPerYear": 3.459,
+      "worstDropPct": 16.435,
+      "worstWeekPct": -6.648
+     },
+     "ivr30": {
+      "sharpe": 0.277,
+      "delta": -0.342,
+      "meanPctPerYear": 1.261,
+      "tradesTakenPct": 35.074,
+      "worstDropPct": 12.773,
+      "worstWeekPct": -6.648
+     },
+     "ivr30to70": {
+      "sharpe": 0.193,
+      "delta": -0.427,
+      "meanPctPerYear": 0.562,
+      "tradesTakenPct": 25.88,
+      "worstDropPct": 7.062,
+      "worstWeekPct": -3.355
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "none": {
+      "sharpe": 0.415,
+      "meanPctPerYear": 2.248,
+      "worstDropPct": 15.173,
+      "worstWeekPct": -5.96
+     },
+     "ivr30": {
+      "sharpe": 0.044,
+      "delta": -0.371,
+      "meanPctPerYear": 0.197,
+      "interval975": [
+       -1.055,
+       0.008
+      ],
+      "se": 0.233,
+      "detectable80": 0.719,
+      "tradesTakenPct": 33.225,
+      "worstDropPct": 11.796,
+      "worstWeekPct": -5.96
+     },
+     "ivr30to70": {
+      "sharpe": 0.064,
+      "delta": -0.351,
+      "meanPctPerYear": 0.199,
+      "interval975": [
+       -1.282,
+       0.121
+      ],
+      "se": 0.314,
+      "detectable80": 0.968,
+      "tradesTakenPct": 24.104,
+      "worstDropPct": 6.176,
+      "worstWeekPct": -3.787
+     }
+    },
+    "QQQ": {
+     "none": {
+      "sharpe": 0.636,
+      "meanPctPerYear": 3.313,
+      "worstDropPct": 10.854,
+      "worstWeekPct": -4.677
+     },
+     "ivr30": {
+      "sharpe": 0.146,
+      "delta": -0.49,
+      "meanPctPerYear": 0.584,
+      "interval975": [
+       -1.168,
+       0.173
+      ],
+      "se": 0.286,
+      "detectable80": 0.883,
+      "tradesTakenPct": 35.948,
+      "worstDropPct": 10.854,
+      "worstWeekPct": -4.677
+     },
+     "ivr30to70": {
+      "sharpe": 0.065,
+      "delta": -0.57,
+      "meanPctPerYear": 0.201,
+      "interval975": [
+       -1.396,
+       0.046
+      ],
+      "se": 0.305,
+      "detectable80": 0.94,
+      "tradesTakenPct": 27.124,
+      "worstDropPct": 7.049,
+      "worstWeekPct": -3.125
+     }
+    },
+    "IWM": {
+     "none": {
+      "sharpe": 0.248,
+      "meanPctPerYear": 1.688,
+      "worstDropPct": 21.523,
+      "worstWeekPct": -8.739
+     },
+     "ivr30": {
+      "sharpe": 0.233,
+      "delta": -0.015,
+      "meanPctPerYear": 1.152,
+      "interval975": [
+       -0.512,
+       0.651
+      ],
+      "se": 0.233,
+      "detectable80": 0.717,
+      "tradesTakenPct": 43.75,
+      "worstDropPct": 16.429,
+      "worstWeekPct": -6.573
+     },
+     "ivr30to70": {
+      "sharpe": 0.44,
+      "delta": 0.192,
+      "meanPctPerYear": 1.397,
+      "interval975": [
+       -0.676,
+       0.68
+      ],
+      "se": 0.295,
+      "detectable80": 0.909,
+      "tradesTakenPct": 35.526,
+      "worstDropPct": 8.062,
+      "worstWeekPct": -2.707
+     }
+    }
+   },
+   "spyQqq": {
+    "chainRank": {
+     "none": {
+      "sharpe": 0.532,
+      "meanPctPerYear": 2.781,
+      "worstDropPct": 13.013,
+      "worstWeekPct": -5.319
+     },
+     "ivr30": {
+      "sharpe": 0.094,
+      "delta": -0.438,
+      "meanPctPerYear": 0.39,
+      "tradesTakenPct": 34.584,
+      "worstDropPct": 11.325,
+      "worstWeekPct": -5.319
+     },
+     "ivr30to70": {
+      "sharpe": 0.066,
+      "delta": -0.466,
+      "meanPctPerYear": 0.2,
+      "tradesTakenPct": 25.612,
+      "worstDropPct": 6.612,
+      "worstWeekPct": -3.438
+     }
+    },
+    "indexRank": {
+     "none": {
+      "sharpe": 0.532,
+      "meanPctPerYear": 2.781,
+      "worstDropPct": 13.013,
+      "worstWeekPct": -5.319
+     },
+     "ivr30": {
+      "sharpe": 0.092,
+      "delta": -0.439,
+      "meanPctPerYear": 0.375,
+      "tradesTakenPct": 32.953,
+      "worstDropPct": 10.56,
+      "worstWeekPct": -5.319
+     },
+     "ivr30to70": {
+      "sharpe": 0.162,
+      "delta": -0.37,
+      "meanPctPerYear": 0.435,
+      "tradesTakenPct": 24.959,
+      "worstDropPct": 4.143,
+      "worstWeekPct": -3.559
+     }
+    }
+   },
+   "wholeContracts": {
+    "none": {
+     "sharpe": 0.377,
+     "meanPctPerYear": 1.748,
+     "worstDropPct": 14.178,
+     "worstWeekPct": -4.993
+    },
+    "ivr30": {
+     "sharpe": 0.11,
+     "delta": -0.268,
+     "meanPctPerYear": 0.39,
+     "tradesTakenPct": 37.623,
+     "worstDropPct": 11.431,
+     "worstWeekPct": -4.993
+    },
+    "ivr30to70": {
+     "sharpe": 0.2,
+     "delta": -0.177,
+     "meanPctPerYear": 0.477,
+     "tradesTakenPct": 28.899,
+     "worstDropPct": 6.144,
+     "worstWeekPct": -2.493
+    },
+    "meanShareOfTarget": 0.838,
+    "tradesTooBig": 0
+   }
+  },
+  "all": {
+   "weeks": 678,
+   "main": {
+    "none": {
+     "sharpe": 0.659,
+     "meanPctPerYear": 2.928,
+     "worstDropPct": 15.85,
+     "worstWeekPct": -5.737
+    },
+    "ivr30": {
+     "sharpe": 0.414,
+     "delta": -0.245,
+     "meanPctPerYear": 1.362,
+     "interval975": [
+      -0.578,
+      0.155
+     ],
+     "se": 0.154,
+     "detectable80": 0.476,
+     "shiftedMedian": -0.027,
+     "beatsShiftedPct": 26.0,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 13.026,
+     "worstWeekPct": -5.737
+    },
+    "ivr30to70": {
+     "sharpe": 0.478,
+     "delta": -0.18,
+     "meanPctPerYear": 1.136,
+     "interval975": [
+      -0.672,
+      0.185
+     ],
+     "se": 0.189,
+     "detectable80": 0.584,
+     "shiftedMedian": -0.051,
+     "beatsShiftedPct": 38.0,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 7.095,
+     "worstWeekPct": -3.194
+    }
+   },
+   "doubledSpread": {
+    "none": {
+     "sharpe": 0.635,
+     "meanPctPerYear": 2.827,
+     "worstDropPct": 15.915,
+     "worstWeekPct": -5.781
+    },
+    "ivr30": {
+     "sharpe": 0.397,
+     "delta": -0.239,
+     "meanPctPerYear": 1.309,
+     "interval975": [
+      -0.557,
+      0.132
+     ],
+     "se": 0.149,
+     "detectable80": 0.46,
+     "shiftedMedian": -0.021,
+     "beatsShiftedPct": 26.0,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 13.09,
+     "worstWeekPct": -5.781
+    },
+    "ivr30to70": {
+     "sharpe": 0.462,
+     "delta": -0.173,
+     "meanPctPerYear": 1.098,
+     "interval975": [
+      -0.64,
+      0.167
+     ],
+     "se": 0.183,
+     "detectable80": 0.564,
+     "shiftedMedian": -0.048,
+     "beatsShiftedPct": 38.0,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 7.101,
+     "worstWeekPct": -3.196
+    }
+   },
+   "withoutEvents": {
+    "none": {
+     "sharpe": 1.034,
+     "meanPctPerYear": 3.734,
+     "worstDropPct": 6.424,
+     "worstWeekPct": -4.491
+    },
+    "ivr30": {
+     "sharpe": 0.805,
+     "delta": -0.23,
+     "meanPctPerYear": 1.951,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 3.813,
+     "worstWeekPct": -3.496
+    },
+    "ivr30to70": {
+     "sharpe": 0.681,
+     "delta": -0.353,
+     "meanPctPerYear": 1.397,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 3.425,
+     "worstWeekPct": -3.194
+    },
+    "cutFrom": [
+     "2020-03-16",
+     "2020-02-10"
+    ]
+   },
+   "earlyExit": {
+    "none": {
+     "sharpe": 0.439,
+     "meanPctPerYear": 1.106,
+     "worstDropPct": 8.538,
+     "worstWeekPct": -2.944
+    },
+    "ivr30": {
+     "sharpe": 0.309,
+     "delta": -0.13,
+     "meanPctPerYear": 0.57,
+     "interval975": [
+      -0.469,
+      0.31
+     ],
+     "se": 0.166,
+     "detectable80": 0.512,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 7.212,
+     "worstWeekPct": -2.944
+    },
+    "ivr30to70": {
+     "sharpe": 0.272,
+     "delta": -0.167,
+     "meanPctPerYear": 0.378,
+     "interval975": [
+      -0.568,
+      0.211
+     ],
+     "se": 0.171,
+     "detectable80": 0.527,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 4.358,
+     "worstWeekPct": -2.386
+    }
+   },
+   "earlyExitDoubled": {
+    "none": {
+     "sharpe": 0.346,
+     "meanPctPerYear": 0.881,
+     "worstDropPct": 9.098,
+     "worstWeekPct": -3.019
+    },
+    "ivr30": {
+     "sharpe": 0.246,
+     "delta": -0.1,
+     "meanPctPerYear": 0.46,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 7.408,
+     "worstWeekPct": -3.019
+    },
+    "ivr30to70": {
+     "sharpe": 0.211,
+     "delta": -0.136,
+     "meanPctPerYear": 0.295,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 4.64,
+     "worstWeekPct": -2.446
+    }
+   },
+   "weekday": {
+    "first": {
+     "none": {
+      "sharpe": 0.659,
+      "meanPctPerYear": 2.928,
+      "worstDropPct": 15.85,
+      "worstWeekPct": -5.737
+     },
+     "ivr30": {
+      "sharpe": 0.414,
+      "delta": -0.245,
+      "meanPctPerYear": 1.362,
+      "tradesTakenPct": 38.761,
+      "worstDropPct": 13.026,
+      "worstWeekPct": -5.737
+     },
+     "ivr30to70": {
+      "sharpe": 0.478,
+      "delta": -0.18,
+      "meanPctPerYear": 1.136,
+      "tradesTakenPct": 32.168,
+      "worstDropPct": 7.095,
+      "worstWeekPct": -3.194
+     }
+    },
+    "Tue": {
+     "none": {
+      "sharpe": 0.653,
+      "meanPctPerYear": 2.939,
+      "worstDropPct": 16.293,
+      "worstWeekPct": -6.171
+     },
+     "ivr30": {
+      "sharpe": 0.41,
+      "delta": -0.243,
+      "meanPctPerYear": 1.365,
+      "tradesTakenPct": 38.235,
+      "worstDropPct": 12.807,
+      "worstWeekPct": -6.171
+     },
+     "ivr30to70": {
+      "sharpe": 0.59,
+      "delta": -0.064,
+      "meanPctPerYear": 1.243,
+      "tradesTakenPct": 31.306,
+      "worstDropPct": 4.073,
+      "worstWeekPct": -3.073
+     }
+    },
+    "Wed": {
+     "none": {
+      "sharpe": 0.573,
+      "meanPctPerYear": 2.548,
+      "worstDropPct": 17.189,
+      "worstWeekPct": -6.256
+     },
+     "ivr30": {
+      "sharpe": 0.309,
+      "delta": -0.264,
+      "meanPctPerYear": 1.044,
+      "tradesTakenPct": 37.792,
+      "worstDropPct": 12.613,
+      "worstWeekPct": -6.256
+     },
+     "ivr30to70": {
+      "sharpe": 0.294,
+      "delta": -0.278,
+      "meanPctPerYear": 0.741,
+      "tradesTakenPct": 31.576,
+      "worstDropPct": 7.387,
+      "worstWeekPct": -3.582
+     }
+    },
+    "Thu": {
+     "none": {
+      "sharpe": 0.737,
+      "meanPctPerYear": 2.971,
+      "worstDropPct": 14.108,
+      "worstWeekPct": -5.077
+     },
+     "ivr30": {
+      "sharpe": 0.414,
+      "delta": -0.323,
+      "meanPctPerYear": 1.26,
+      "tradesTakenPct": 37.313,
+      "worstDropPct": 10.165,
+      "worstWeekPct": -5.077
+     },
+     "ivr30to70": {
+      "sharpe": 0.44,
+      "delta": -0.297,
+      "meanPctPerYear": 0.962,
+      "tradesTakenPct": 30.869,
+      "worstDropPct": 4.545,
+      "worstWeekPct": -3.883
+     }
+    },
+    "Fri": {
+     "none": {
+      "sharpe": 0.824,
+      "meanPctPerYear": 3.634,
+      "worstDropPct": 16.435,
+      "worstWeekPct": -6.648
+     },
+     "ivr30": {
+      "sharpe": 0.469,
+      "delta": -0.354,
+      "meanPctPerYear": 1.634,
+      "tradesTakenPct": 35.549,
+      "worstDropPct": 12.773,
+      "worstWeekPct": -6.648
+     },
+     "ivr30to70": {
+      "sharpe": 0.467,
+      "delta": -0.356,
+      "meanPctPerYear": 1.104,
+      "tradesTakenPct": 28.851,
+      "worstDropPct": 7.062,
+      "worstWeekPct": -3.355
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "none": {
+      "sharpe": 0.612,
+      "meanPctPerYear": 2.622,
+      "worstDropPct": 15.173,
+      "worstWeekPct": -5.96
+     },
+     "ivr30": {
+      "sharpe": 0.264,
+      "delta": -0.348,
+      "meanPctPerYear": 0.886,
+      "interval975": [
+       -0.754,
+       -0.005
+      ],
+      "se": 0.163,
+      "detectable80": 0.503,
+      "tradesTakenPct": 32.784,
+      "worstDropPct": 11.796,
+      "worstWeekPct": -5.96
+     },
+     "ivr30to70": {
+      "sharpe": 0.338,
+      "delta": -0.274,
+      "meanPctPerYear": 0.845,
+      "interval975": [
+       -0.836,
+       0.103
+      ],
+      "se": 0.215,
+      "detectable80": 0.662,
+      "tradesTakenPct": 27.994,
+      "worstDropPct": 6.341,
+      "worstWeekPct": -3.787
+     }
+    },
+    "QQQ": {
+     "none": {
+      "sharpe": 0.825,
+      "meanPctPerYear": 3.56,
+      "worstDropPct": 10.854,
+      "worstWeekPct": -4.677
+     },
+     "ivr30": {
+      "sharpe": 0.448,
+      "delta": -0.377,
+      "meanPctPerYear": 1.465,
+      "interval975": [
+       -0.794,
+       0.082
+      ],
+      "se": 0.188,
+      "detectable80": 0.58,
+      "tradesTakenPct": 41.555,
+      "worstDropPct": 10.854,
+      "worstWeekPct": -4.677
+     },
+     "ivr30to70": {
+      "sharpe": 0.375,
+      "delta": -0.45,
+      "meanPctPerYear": 0.927,
+      "interval975": [
+       -0.919,
+       -0.014
+      ],
+      "se": 0.194,
+      "detectable80": 0.599,
+      "tradesTakenPct": 32.436,
+      "worstDropPct": 7.049,
+      "worstWeekPct": -3.125
+     }
+    },
+    "IWM": {
+     "none": {
+      "sharpe": 0.49,
+      "meanPctPerYear": 2.602,
+      "worstDropPct": 23.129,
+      "worstWeekPct": -8.739
+     },
+     "ivr30": {
+      "sharpe": 0.465,
+      "delta": -0.025,
+      "meanPctPerYear": 1.734,
+      "interval975": [
+       -0.379,
+       0.456
+      ],
+      "se": 0.173,
+      "detectable80": 0.533,
+      "tradesTakenPct": 41.955,
+      "worstDropPct": 16.429,
+      "worstWeekPct": -6.573
+     },
+     "ivr30to70": {
+      "sharpe": 0.614,
+      "delta": 0.124,
+      "meanPctPerYear": 1.637,
+      "interval975": [
+       -0.468,
+       0.493
+      ],
+      "se": 0.217,
+      "detectable80": 0.67,
+      "tradesTakenPct": 36.09,
+      "worstDropPct": 8.062,
+      "worstWeekPct": -2.849
+     }
+    }
+   },
+   "spyQqq": {
+    "chainRank": {
+     "none": {
+      "sharpe": 0.731,
+      "meanPctPerYear": 3.091,
+      "worstDropPct": 13.013,
+      "worstWeekPct": -5.319
+     },
+     "ivr30": {
+      "sharpe": 0.362,
+      "delta": -0.37,
+      "meanPctPerYear": 1.175,
+      "tradesTakenPct": 37.173,
+      "worstDropPct": 11.325,
+      "worstWeekPct": -5.319
+     },
+     "ivr30to70": {
+      "sharpe": 0.368,
+      "delta": -0.363,
+      "meanPctPerYear": 0.886,
+      "tradesTakenPct": 30.217,
+      "worstDropPct": 6.612,
+      "worstWeekPct": -3.438
+     }
+    },
+    "indexRank": {
+     "none": {
+      "sharpe": 0.731,
+      "meanPctPerYear": 3.091,
+      "worstDropPct": 13.013,
+      "worstWeekPct": -5.319
+     },
+     "ivr30": {
+      "sharpe": 0.345,
+      "delta": -0.387,
+      "meanPctPerYear": 1.069,
+      "tradesTakenPct": 33.059,
+      "worstDropPct": 10.56,
+      "worstWeekPct": -5.319
+     },
+     "ivr30to70": {
+      "sharpe": 0.433,
+      "delta": -0.298,
+      "meanPctPerYear": 0.96,
+      "tradesTakenPct": 28.048,
+      "worstDropPct": 4.143,
+      "worstWeekPct": -3.559
+     }
+    }
+   },
+   "wholeContracts": {
+    "none": {
+     "sharpe": 0.641,
+     "meanPctPerYear": 2.418,
+     "worstDropPct": 14.178,
+     "worstWeekPct": -4.993
+    },
+    "ivr30": {
+     "sharpe": 0.409,
+     "delta": -0.231,
+     "meanPctPerYear": 1.136,
+     "tradesTakenPct": 38.761,
+     "worstDropPct": 11.431,
+     "worstWeekPct": -4.993
+    },
+    "ivr30to70": {
+     "sharpe": 0.503,
+     "delta": -0.138,
+     "meanPctPerYear": 0.987,
+     "tradesTakenPct": 32.168,
+     "worstDropPct": 6.144,
+     "worstWeekPct": -2.493
+    },
+    "meanShareOfTarget": 0.838,
+    "tradesTooBig": 0
+   }
+  }
+ },
+ "decision": {
+  "tests": {
+   "ivr30": {
+    "delta>=0.15": false,
+    "lowerEnd>-0.15": false,
+    "sharpe>0": true,
+    "beatsMedianShift": false,
+    "doubledSpread>0": false,
+    "withoutEvents>0": false
+   },
+   "ivr30to70": {
+    "delta>=0.15": false,
+    "lowerEnd>-0.15": false,
+    "sharpe>0": true,
+    "beatsMedianShift": false,
+    "doubledSpread>0": false,
+    "withoutEvents>0": false
+   }
+  },
+  "leadOf30to70Over30": {
+   "2013-2019": -0.023,
+   "2020-2025": 0.053
+  },
+  "verdict": "REMOVE"
+ }
+}

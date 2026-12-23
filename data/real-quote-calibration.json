@@ -1,0 +1,787 @@
+{
+ "generated": "2026-12-22",
+ "source": "lambdaclass/options_portfolio_backtester data-v1",
+ "fit": [
+  -0.15297610902627293,
+  0.30055691876866686,
+  0.5391058060835804
+ ],
+ "skew": 0.35,
+ "coverage": {
+  "SPY": {
+   "weeks": 728,
+   "noChain": 1,
+   "priceMismatch": 0,
+   "noExpiry": 10,
+   "parityMismatch": 1,
+   "notExpiredYet": 0,
+   "noEligiblePut": 3,
+   "usedWeeks": 713,
+   "missingIvOrDelta": 0,
+   "duplicateOrForeign": 360,
+   "wideSpread": 6,
+   "crossed": 0,
+   "contracts": 11964,
+   "examples": [
+    "noExpiry 2012-01-09",
+    "noExpiry 2012-02-06",
+    "noExpiry 2012-04-09",
+    "noExpiry 2012-05-07",
+    "noExpiry 2012-07-09",
+    "noExpiry 2012-08-06",
+    "noExpiry 2012-08-13",
+    "noExpiry 2012-10-08",
+    "noExpiry 2012-11-05",
+    "noExpiry 2012-11-12",
+    "noEligiblePut 2014-02-03",
+    "parityMismatch 2015-08-24",
+    "noEligiblePut 2015-11-23",
+    "noEligiblePut 2018-02-05",
+    "noChain 2019-09-03"
+   ]
+  },
+  "QQQ": {
+   "weeks": 729,
+   "noChain": 1,
+   "priceMismatch": 0,
+   "noExpiry": 10,
+   "parityMismatch": 1,
+   "notExpiredYet": 1,
+   "noEligiblePut": 1,
+   "usedWeeks": 715,
+   "missingIvOrDelta": 0,
+   "duplicateOrForeign": 0,
+   "wideSpread": 17,
+   "crossed": 0,
+   "contracts": 10298,
+   "examples": [
+    "noExpiry 2012-01-09",
+    "noExpiry 2012-02-06",
+    "noExpiry 2012-04-09",
+    "noExpiry 2012-05-07",
+    "noExpiry 2012-07-09",
+    "noExpiry 2012-08-06",
+    "noExpiry 2012-08-13",
+    "noExpiry 2012-10-08",
+    "noExpiry 2012-11-05",
+    "noExpiry 2012-11-12",
+    "noEligiblePut 2018-02-05",
+    "noChain 2019-09-03",
+    "parityMismatch 2020-03-16",
+    "notExpiredYet 2025-12-15"
+   ]
+  },
+  "IWM": {
+   "weeks": 729,
+   "noChain": 5,
+   "priceMismatch": 0,
+   "noExpiry": 10,
+   "parityMismatch": 2,
+   "notExpiredYet": 1,
+   "noEligiblePut": 0,
+   "usedWeeks": 711,
+   "missingIvOrDelta": 0,
+   "duplicateOrForeign": 0,
+   "wideSpread": 14,
+   "crossed": 0,
+   "contracts": 8194,
+   "examples": [
+    "noExpiry 2012-01-09",
+    "noExpiry 2012-02-06",
+    "noExpiry 2012-04-09",
+    "noExpiry 2012-05-07",
+    "noExpiry 2012-07-09",
+    "noExpiry 2012-08-06",
+    "noExpiry 2012-08-13",
+    "noExpiry 2012-10-08",
+    "noExpiry 2012-11-05",
+    "noExpiry 2012-11-12",
+    "noChain 2013-08-05",
+    "noChain 2013-10-14",
+    "parityMismatch 2018-02-05",
+    "noChain 2019-09-03",
+    "parityMismatch 2020-03-23",
+    "noChain 2021-05-03",
+    "noChain 2021-05-17",
+    "notExpiredYet 2025-12-15"
+   ]
+  }
+ },
+ "pooled": {
+  "all": {
+   "contracts": 30456,
+   "weeks": 716,
+   "medianSpreadPct": 1.96,
+   "medianSpreadErrPct": -3.04,
+   "meanRealRocPct": 0.2849,
+   "meanDoubledSpreadRocPct": 0.2767,
+   "A": {
+    "medianErrPct": -61.8,
+    "quartilesPct": [
+     -84.3,
+     -31.2
+    ],
+    "medapePct": 64.8,
+    "meanBiasPctOfStrike": -0.2787,
+    "bias95": [
+     -0.339,
+     -0.2053
+    ]
+   },
+   "A2": {
+    "medianErrPct": 3.3,
+    "quartilesPct": [
+     -25.7,
+     29.0
+    ],
+    "medapePct": 27.5,
+    "meanBiasPctOfStrike": -0.0151,
+    "bias95": [
+     -0.0603,
+     0.0264
+    ]
+   },
+   "B": {
+    "medianErrPct": -0.0,
+    "quartilesPct": [
+     -11.5,
+     9.9
+    ],
+    "medapePct": 10.6,
+    "meanBiasPctOfStrike": 0.0032,
+    "bias95": [
+     -0.0076,
+     0.0133
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.3,
+    "quartilesPct": [
+     -3.9,
+     1.4
+    ],
+    "medapePct": 2.9,
+    "meanBiasPctOfStrike": -0.0093,
+    "bias95": [
+     -0.0107,
+     -0.0078
+    ],
+    "medianErrOfMidPct": 0.02
+   }
+  },
+  "all calm": {
+   "contracts": 26026,
+   "weeks": 634,
+   "medianSpreadPct": 2.06,
+   "medianSpreadErrPct": -2.94,
+   "meanRealRocPct": 0.2323,
+   "meanDoubledSpreadRocPct": 0.2249,
+   "A": {
+    "medianErrPct": -63.8,
+    "quartilesPct": [
+     -85.1,
+     -35.2
+    ],
+    "medapePct": 65.5,
+    "meanBiasPctOfStrike": -0.2879,
+    "bias95": [
+     -0.326,
+     -0.249
+    ]
+   },
+   "A2": {
+    "medianErrPct": 8.6,
+    "quartilesPct": [
+     -19.4,
+     32.6
+    ],
+    "medapePct": 26.8,
+    "meanBiasPctOfStrike": 0.0405,
+    "bias95": [
+     0.0069,
+     0.0736
+    ]
+   },
+   "B": {
+    "medianErrPct": 0.9,
+    "quartilesPct": [
+     -11.2,
+     11.0
+    ],
+    "medapePct": 11.1,
+    "meanBiasPctOfStrike": 0.0112,
+    "bias95": [
+     0.0034,
+     0.0187
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.2,
+    "quartilesPct": [
+     -4.1,
+     1.8
+    ],
+    "medapePct": 3.1,
+    "meanBiasPctOfStrike": -0.0076,
+    "bias95": [
+     -0.0087,
+     -0.0064
+    ],
+    "medianErrOfMidPct": 0.06
+   }
+  },
+  "all stressed": {
+   "contracts": 4430,
+   "weeks": 82,
+   "medianSpreadPct": 1.53,
+   "medianSpreadErrPct": -3.47,
+   "meanRealRocPct": 0.594,
+   "meanDoubledSpreadRocPct": 0.5815,
+   "A": {
+    "medianErrPct": -45.5,
+    "quartilesPct": [
+     -78.0,
+     -3.9
+    ],
+    "medapePct": 59.0,
+    "meanBiasPctOfStrike": -0.225,
+    "bias95": [
+     -0.5534,
+     0.204
+    ]
+   },
+   "A2": {
+    "medianErrPct": -27.1,
+    "quartilesPct": [
+     -52.2,
+     -6.4
+    ],
+    "medapePct": 31.8,
+    "meanBiasPctOfStrike": -0.3418,
+    "bias95": [
+     -0.5092,
+     -0.1943
+    ]
+   },
+   "B": {
+    "medianErrPct": -3.7,
+    "quartilesPct": [
+     -13.3,
+     3.5
+    ],
+    "medapePct": 8.3,
+    "meanBiasPctOfStrike": -0.0426,
+    "bias95": [
+     -0.0865,
+     -0.0048
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.6,
+    "quartilesPct": [
+     -3.3,
+     -0.1
+    ],
+    "medapePct": 2.0,
+    "meanBiasPctOfStrike": -0.0192,
+    "bias95": [
+     -0.0225,
+     -0.0152
+    ],
+    "medianErrOfMidPct": -0.14
+   }
+  },
+  "2012-2019": {
+   "contracts": 12943,
+   "weeks": 406,
+   "medianSpreadPct": 3.36,
+   "medianSpreadErrPct": -1.64,
+   "meanRealRocPct": 0.297,
+   "meanDoubledSpreadRocPct": 0.2865,
+   "A": {
+    "medianErrPct": -65.7,
+    "quartilesPct": [
+     -86.6,
+     -35.2
+    ],
+    "medapePct": 67.9,
+    "meanBiasPctOfStrike": -0.2595,
+    "bias95": [
+     -0.2944,
+     -0.2214
+    ]
+   },
+   "A2": {
+    "medianErrPct": -0.2,
+    "quartilesPct": [
+     -27.5,
+     25.4
+    ],
+    "medapePct": 26.3,
+    "meanBiasPctOfStrike": -0.0145,
+    "bias95": [
+     -0.0477,
+     0.0181
+    ]
+   },
+   "B": {
+    "medianErrPct": -3.6,
+    "quartilesPct": [
+     -15.1,
+     7.0
+    ],
+    "medapePct": 11.3,
+    "meanBiasPctOfStrike": -0.0113,
+    "bias95": [
+     -0.0198,
+     -0.0028
+    ]
+   },
+   "Q": {
+    "medianErrPct": -0.7,
+    "quartilesPct": [
+     -4.0,
+     2.7
+    ],
+    "medapePct": 3.4,
+    "meanBiasPctOfStrike": -0.0044,
+    "bias95": [
+     -0.0057,
+     -0.0032
+    ],
+    "medianErrOfMidPct": -0.1
+   }
+  },
+  "2012-2019 calm": {
+   "contracts": 12617,
+   "weeks": 397,
+   "medianSpreadPct": 3.33,
+   "medianSpreadErrPct": -1.67,
+   "meanRealRocPct": 0.2781,
+   "meanDoubledSpreadRocPct": 0.268,
+   "A": {
+    "medianErrPct": -66.3,
+    "quartilesPct": [
+     -86.8,
+     -36.1
+    ],
+    "medapePct": 68.4,
+    "meanBiasPctOfStrike": -0.2551,
+    "bias95": [
+     -0.2921,
+     -0.2127
+    ]
+   },
+   "A2": {
+    "medianErrPct": 1.1,
+    "quartilesPct": [
+     -25.5,
+     26.0
+    ],
+    "medapePct": 25.9,
+    "meanBiasPctOfStrike": -0.0003,
+    "bias95": [
+     -0.0295,
+     0.0288
+    ]
+   },
+   "B": {
+    "medianErrPct": -3.5,
+    "quartilesPct": [
+     -15.1,
+     7.1
+    ],
+    "medapePct": 11.3,
+    "meanBiasPctOfStrike": -0.0095,
+    "bias95": [
+     -0.0176,
+     -0.0013
+    ]
+   },
+   "Q": {
+    "medianErrPct": -0.7,
+    "quartilesPct": [
+     -4.0,
+     2.8
+    ],
+    "medapePct": 3.4,
+    "meanBiasPctOfStrike": -0.0045,
+    "bias95": [
+     -0.0058,
+     -0.0033
+    ],
+    "medianErrOfMidPct": -0.11
+   }
+  },
+  "2012-2019 stressed": {
+   "contracts": 326,
+   "weeks": 9,
+   "note": "too few weeks"
+  },
+  "2020-2025": {
+   "contracts": 17513,
+   "weeks": 310,
+   "medianSpreadPct": 1.31,
+   "medianSpreadErrPct": -3.69,
+   "meanRealRocPct": 0.276,
+   "meanDoubledSpreadRocPct": 0.2695,
+   "A": {
+    "medianErrPct": -59.0,
+    "quartilesPct": [
+     -82.2,
+     -28.3
+    ],
+    "medapePct": 62.4,
+    "meanBiasPctOfStrike": -0.293,
+    "bias95": [
+     -0.3955,
+     -0.1634
+    ]
+   },
+   "A2": {
+    "medianErrPct": 6.0,
+    "quartilesPct": [
+     -24.2,
+     32.2
+    ],
+    "medapePct": 28.5,
+    "meanBiasPctOfStrike": -0.0155,
+    "bias95": [
+     -0.0902,
+     0.0547
+    ]
+   },
+   "B": {
+    "medianErrPct": 2.2,
+    "quartilesPct": [
+     -8.5,
+     11.5
+    ],
+    "medapePct": 10.2,
+    "meanBiasPctOfStrike": 0.0129,
+    "bias95": [
+     -0.0035,
+     0.0277
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.6,
+    "quartilesPct": [
+     -3.9,
+     0.7
+    ],
+    "medapePct": 2.6,
+    "meanBiasPctOfStrike": -0.0129,
+    "bias95": [
+     -0.0146,
+     -0.0112
+    ],
+    "medianErrOfMidPct": 0.08
+   }
+  },
+  "2020-2025 calm": {
+   "contracts": 13409,
+   "weeks": 237,
+   "medianSpreadPct": 1.27,
+   "medianSpreadErrPct": -3.73,
+   "meanRealRocPct": 0.1892,
+   "meanDoubledSpreadRocPct": 0.1843,
+   "A": {
+    "medianErrPct": -61.6,
+    "quartilesPct": [
+     -83.2,
+     -34.5
+    ],
+    "medapePct": 62.8,
+    "meanBiasPctOfStrike": -0.3188,
+    "bias95": [
+     -0.376,
+     -0.2587
+    ]
+   },
+   "A2": {
+    "medianErrPct": 15.4,
+    "quartilesPct": [
+     -11.0,
+     37.6
+    ],
+    "medapePct": 28.0,
+    "meanBiasPctOfStrike": 0.079,
+    "bias95": [
+     0.022,
+     0.1337
+    ]
+   },
+   "B": {
+    "medianErrPct": 4.2,
+    "quartilesPct": [
+     -6.8,
+     13.5
+    ],
+    "medapePct": 10.9,
+    "meanBiasPctOfStrike": 0.0286,
+    "bias95": [
+     0.0193,
+     0.038
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.5,
+    "quartilesPct": [
+     -4.2,
+     1.2
+    ],
+    "medapePct": 2.8,
+    "meanBiasPctOfStrike": -0.0105,
+    "bias95": [
+     -0.0118,
+     -0.0093
+    ],
+    "medianErrOfMidPct": 0.21
+   }
+  },
+  "2020-2025 stressed": {
+   "contracts": 4104,
+   "weeks": 73,
+   "medianSpreadPct": 1.43,
+   "medianSpreadErrPct": -3.57,
+   "meanRealRocPct": 0.5593,
+   "meanDoubledSpreadRocPct": 0.548,
+   "A": {
+    "medianErrPct": -45.7,
+    "quartilesPct": [
+     -78.2,
+     -3.4
+    ],
+    "medapePct": 60.2,
+    "meanBiasPctOfStrike": -0.2088,
+    "bias95": [
+     -0.5786,
+     0.2387
+    ]
+   },
+   "A2": {
+    "medianErrPct": -24.8,
+    "quartilesPct": [
+     -48.8,
+     -4.6
+    ],
+    "medapePct": 30.2,
+    "meanBiasPctOfStrike": -0.3243,
+    "bias95": [
+     -0.4878,
+     -0.1781
+    ]
+   },
+   "B": {
+    "medianErrPct": -3.5,
+    "quartilesPct": [
+     -12.9,
+     3.6
+    ],
+    "medapePct": 8.2,
+    "meanBiasPctOfStrike": -0.0399,
+    "bias95": [
+     -0.0872,
+     0.0017
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.8,
+    "quartilesPct": [
+     -3.3,
+     -0.2
+    ],
+    "medapePct": 2.0,
+    "meanBiasPctOfStrike": -0.0207,
+    "bias95": [
+     -0.0234,
+     -0.0182
+    ],
+    "medianErrOfMidPct": -0.15
+   }
+  }
+ },
+ "byFund": {
+  "SPY": {
+   "contracts": 11964,
+   "weeks": 713,
+   "medianSpreadPct": 1.26,
+   "medianSpreadErrPct": -3.74,
+   "meanRealRocPct": 0.2655,
+   "meanDoubledSpreadRocPct": 0.2607,
+   "A": {
+    "medianErrPct": -68.8,
+    "quartilesPct": [
+     -89.2,
+     -37.5
+    ],
+    "medapePct": 71.9,
+    "meanBiasPctOfStrike": -0.2576,
+    "bias95": [
+     -0.3219,
+     -0.1765
+    ]
+   },
+   "A2": {
+    "medianErrPct": 2.2,
+    "quartilesPct": [
+     -30.0,
+     32.8
+    ],
+    "medapePct": 31.4,
+    "meanBiasPctOfStrike": -0.021,
+    "bias95": [
+     -0.0723,
+     0.0261
+    ]
+   },
+   "B": {
+    "medianErrPct": 0.8,
+    "quartilesPct": [
+     -12.2,
+     12.3
+    ],
+    "medapePct": 12.3,
+    "meanBiasPctOfStrike": 0.0089,
+    "bias95": [
+     -0.0031,
+     0.0202
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.7,
+    "quartilesPct": [
+     -4.7,
+     1.4
+    ],
+    "medapePct": 3.3,
+    "meanBiasPctOfStrike": -0.0103,
+    "bias95": [
+     -0.0118,
+     -0.0089
+    ],
+    "medianErrOfMidPct": 0.01
+   }
+  },
+  "QQQ": {
+   "contracts": 10298,
+   "weeks": 715,
+   "medianSpreadPct": 1.87,
+   "medianSpreadErrPct": -3.13,
+   "meanRealRocPct": 0.3136,
+   "meanDoubledSpreadRocPct": 0.305,
+   "A": {
+    "medianErrPct": -57.1,
+    "quartilesPct": [
+     -82.3,
+     -24.5
+    ],
+    "medapePct": 61.0,
+    "meanBiasPctOfStrike": -0.2653,
+    "bias95": [
+     -0.3381,
+     -0.1815
+    ]
+   },
+   "A2": {
+    "medianErrPct": 6.4,
+    "quartilesPct": [
+     -21.8,
+     32.3
+    ],
+    "medapePct": 27.4,
+    "meanBiasPctOfStrike": 0.0091,
+    "bias95": [
+     -0.0364,
+     0.0526
+    ]
+   },
+   "B": {
+    "medianErrPct": -0.7,
+    "quartilesPct": [
+     -10.7,
+     7.6
+    ],
+    "medapePct": 8.9,
+    "meanBiasPctOfStrike": -0.0034,
+    "bias95": [
+     -0.0151,
+     0.0068
+    ]
+   },
+   "Q": {
+    "medianErrPct": -1.2,
+    "quartilesPct": [
+     -3.8,
+     1.3
+    ],
+    "medapePct": 2.7,
+    "meanBiasPctOfStrike": -0.0096,
+    "bias95": [
+     -0.0112,
+     -0.0081
+    ],
+    "medianErrOfMidPct": 0.07
+   }
+  },
+  "IWM": {
+   "contracts": 8194,
+   "weeks": 711,
+   "medianSpreadPct": 2.94,
+   "medianSpreadErrPct": -2.06,
+   "meanRealRocPct": 0.2772,
+   "meanDoubledSpreadRocPct": 0.2647,
+   "A": {
+    "medianErrPct": -58.0,
+    "quartilesPct": [
+     -78.4,
+     -31.4
+    ],
+    "medapePct": 59.9,
+    "meanBiasPctOfStrike": -0.3265,
+    "bias95": [
+     -0.3805,
+     -0.2648
+    ]
+   },
+   "A2": {
+    "medianErrPct": 0.8,
+    "quartilesPct": [
+     -24.7,
+     21.8
+    ],
+    "medapePct": 23.1,
+    "meanBiasPctOfStrike": -0.0369,
+    "bias95": [
+     -0.0814,
+     0.0062
+    ]
+   },
+   "Q": {
+    "medianErrPct": -0.9,
+    "quartilesPct": [
+     -3.3,
+     1.6
+    ],
+    "medapePct": 2.6,
+    "meanBiasPctOfStrike": -0.0073,
+    "bias95": [
+     -0.0089,
+     -0.0056
+    ],
+    "medianErrOfMidPct": -0.05
+   }
+  }
+ },
+ "mark": {
+  "A": {
+   "medapeOver15": true,
+   "biasOver0.15": true
+  },
+  "A2": {
+   "medapeOver15": true,
+   "biasOver0.15": false
+  }
+ }
+}
