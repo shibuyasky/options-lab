@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `options-99mbl7gnh` (`e5a6f98`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-cb6731grb` (`4d582f9`), or 6.3 `dcb5474`. **Migrations 014, 015 and 017 are on Neon; 018 and 016 are not.** 018 waits for the owner's approval: until it runs, nobody can join Top 10 Traders. The previous report is in git history at `9735275`.
+**Status:** Preview only: `options-99mbl7gnh` (`e5a6f98`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-cb6731grb` (`4d582f9`), or 6.3 `dcb5474`. **Migrations 014, 015, 017 and 018 are on Neon; 016 is not.** 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
@@ -49,7 +49,7 @@ Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
 - **Database:** Preview and Production share data.
 - **Weekly Contract Picks still show 6.3 scores.** The GitHub job that writes them runs the default branch (`feat/astra-6-3-revamp`). Their badge says the five factors are not available. A row repriced live can show a new score beside old ones.
-- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Research Autopilot shows only the old score. Brokers send average cost, not lots, so Live call rolls are unavailable. **Top 10 Traders cannot be joined until migration 018 has run on Neon.** Until then dividends wait and a split pauses the account; after it, only uneven or reverse splits do, for good. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.
+- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Research Autopilot shows only the old score. Brokers send average cost, not lots, so Live call rolls are unavailable. An uneven or reverse split pauses a ranked account for good. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.
 
 ---
 
