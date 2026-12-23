@@ -221,8 +221,3 @@
   .lb td span.lb-days[data-label] { display:inline-block; margin-top:4px }
   .lb td span.lb-days[data-label]::before { content:none }
 }
-@container (max-width: 530px) {
-  .lb-horizons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .lb-horizons button { font-size:12px; padding-inline:3px }
-  .lb-horizons select { grid-column:1/-1; width:100% }
-}

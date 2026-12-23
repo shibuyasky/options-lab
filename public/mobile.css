@@ -129,7 +129,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
     #account-age, .account-summary > div:not(:first-child), #watchlist { display:none }
     .account-summary > div { display:flex }
   }
-  #watchlist,.lb .lb-weeks,#paper-workspace .pd-tabs {
+  #watchlist,.lb .lb-weeks,.lb .lb-horizons,#paper-workspace .pd-tabs {
     display:flex; min-width:0; max-width:100%; gap:6px; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
   }
   /* Keep native tab focus, hash routing and selected states in both modes. */
@@ -227,7 +227,8 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .strike-table .strike-action button { width:100%; padding:2px }
   .strike-table .strike-status .wheel-score-pill { white-space:normal; padding-inline:2px }
   .strike-table .strike-status .strategy-chip { display:block; margin-bottom:3px }
-  .lb .lb-weeks button { flex:none; border-radius:20px; padding-inline:14px }
+  .lb:not([hidden]) { gap:8px }
+  .lb :is(.lb-weeks button,.lb-horizons :is(button,select)) { flex:none; border-radius:20px; padding-inline:14px }
   .lb .lb-filters { justify-content:space-between; align-items:center; padding-inline:14px }
   .lb-filters[aria-expanded=false] + .lb-criteria { display:none }
   .lb-info:has(+ .lb-filters[aria-expanded=false]) > small:last-child { display:none } /* The method note opens with Filters, so the first contract shows without scrolling. */
