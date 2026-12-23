@@ -107,3 +107,18 @@ Report **both**:
    - The commit changes with every release, not only with the formula. To find a formula change, compare the commits of two weeks: `git diff <old> <new> -- public/lib/wheelScoreV2.js src/services/leaderboardEngine.ts src/services/wheelScore.ts`, and follow anything those files import.
    - A `local` row cannot be traced to a commit.
    - `quote_source` was not changed.
+2. **2026-12-23, before any sample was recorded.** This settles the three open points above. Claude chose these answers when the owner said to complete the steps; the owner has not yet reviewed them one by one. They may still be changed until the first Week 1 sample is stored, and not after. No threshold, boundary or look number changed.
+   - **Week 1 is the week of 28 December 2026**, the first the recorder can cover from its Monday. A sample from the week of 21 December is a test of the recorder: check that it was stored and settled, but never use its results.
+   - **When a result is booked.** All of a put's profit or loss belongs to the week it was sold. So `r_m,t` in section 2 is the return of the cohort that enters in week `t`. It is already a return above T-bills, because the collateral earns the same T-bill rate for every method.
+   - **Sharpe ratio.** The four cohorts together return `y_m,t`, the mean of `r_m` over weeks `t-3` to `t`. `SR(m) = sqrt(13) * mean(y_m) / sd(y_m)`, since a year holds 13 separate four-week periods. This is the method of [[research/13-v2-single-stock-real-quotes-plan]]. It counts the fact that neighbouring weeks hold puts at the same time.
+   - **Bootstrap.** The 8-week blocks are drawn from the `y` series, with the same weeks for v2 and the baselines. `SE_k` is the standard deviation of the 5,000 values of `Delta_SR`.
+   - **Puts that outlast 28 days** are held to expiration. The next cohort still enters on time with its own 25%, so for those days slightly more than 100% of capital is in use. Report how often this happens for each method. A secondary cut leaves out puts with more than 28 days to expiry. It never decides.
+   - **Missed weeks count.** Weeks are calendar weeks from Week 1, and a missed one has `r_m,t = 0` for every method. Look dates therefore never move. Report the number of missed weeks at every look, and a secondary result without them.
+   - **When a look may happen.** Only after every put sold up to that week has settled, or has been given up 30 days after expiration.
+
+| Look | Last entry week starts | Every row final by |
+|---|---|---|
+| 26 | 21 June 2027 | 8 September 2027 |
+| 52 | 20 December 2027 | 8 March 2028 |
+| 104 | 18 December 2028 | 7 March 2029 |
+| 156 | 17 December 2029 | 6 March 2030 |
