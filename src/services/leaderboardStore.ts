@@ -126,7 +126,8 @@ async function migrate(db:pg.Pool){
 }
 async function database(){
   if(!pool){
-    pool=new pg.Pool({connectionString:archiveUrl(),max:3,connectionTimeoutMillis:3000,allowExitOnIdle:true});
+    // A web request gives up quickly. The scheduled jobs wait for a database that is still waking up.
+    pool=new pg.Pool({connectionString:archiveUrl(),max:3,connectionTimeoutMillis:process.env.VERCEL ? 3000 : 20_000,allowExitOnIdle:true});
     pool.on('error',()=>console.error(JSON.stringify({event:'database_idle_connection_error',database:'leaderboard'})));
   }
   await (schema ??= migrate(pool).catch(e=>{schema=undefined;throw e;}));

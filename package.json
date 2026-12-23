@@ -30,17 +30,17 @@
     "migrate": "npm run db:migrate"
   },
   "dependencies": {
-    "jose": "6.0.11",
+    "jose": "6.3.1",
     "lightweight-charts": "^5.4.0",
     "pg": "8.23.1",
     "snaptrade-typescript-sdk": "^13.5.6",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "22.15.30",
+    "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
     "playwright": "1.66.1",
-    "typescript": "5.8.3",
+    "typescript": "5.9.3",
     "vercel": "69.8.0"
   },
   "workspaces": [
