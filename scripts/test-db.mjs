@@ -32,7 +32,7 @@ try {
     AUDIT_USER_AUTH_DATABASE_URL: url('accounts', 'options_lab_auth'),
     AUDIT_AUTH_DATABASE_URL: url('members', 'options_lab_auth'), AUDIT_APP_DATABASE_URL: url('members', 'options_lab_runtime'),
     LEADERBOARD_AUTH_DATABASE_URL: url('ranked', 'options_lab_auth'), LEADERBOARD_APP_DATABASE_URL: url('ranked', 'options_lab_runtime'),
-    LEADERBOARD_OWNER_DATABASE_URL: url('ranked', 'options_lab_owner'),
+    LEADERBOARD_OWNER_DATABASE_URL: url('ranked', 'options_lab_owner'), RELEASE_ADMIN_DATABASE_URL: server.href,
     LEADERBOARD_TEST_DATABASE_URL: url('weekly', 'options_lab_owner'), LEADERBOARD_RACE_TEST_DATABASE_URL: url('race', 'options_lab_owner'),
     TEST_DATABASE_URL: url('weekly', 'options_lab_owner')}});
   process.exitCode = result.status ?? 1;

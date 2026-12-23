@@ -269,7 +269,7 @@ try{
   await setViewport();
   await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
-  const until=async(expr)=>{for(let i=0;i<80;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
+  const until=async(expr,tries=80)=>{for(let i=0;i<tries;i++){if(await evaluate(expr))return;await wait(75)}throw Error('Expected '+expr)};
   // Visible text must never show NaN/undefined, and the page must not scroll sideways.
   const inspect=width && (await import('./agents/full-site-qa.mjs')).inspect;
   if(width) await send('Page.addScriptToEvaluateOnNewDocument',{source:"addEventListener('securitypolicyviolation',e=>console.error('CSP '+e.violatedDirective))"});
@@ -368,10 +368,10 @@ try{
     await until(text+".includes('Quotes older than two minutes')");
     assert.doesNotMatch(await evaluate(text),/Best target match|Efficiency pick:|Closest match/);
     quoteAge=0;
-    optionAge=118000;
+    optionAge=112000; // Expires eight seconds after it loads.
     await evaluate(form+".requestSubmit()");
     await until(text+".includes('Best target match')");
-    await until(text+".includes('No eligible recommendation.') && "+text+".includes('Live quote older than 2 minutes')");
+    await until(text+".includes('No eligible recommendation.') && "+text+".includes('Live quote older than 2 minutes')",200);
     assert.doesNotMatch(await evaluate(text),/Best target match|Efficiency pick:|Closest match/);
     optionAge=0;
     await renderCheck(step);
@@ -1041,7 +1041,7 @@ try{
   await until(hud+".includes('Cursor ')");
   assert.match(await evaluate(hud),/^O \d+\.\d\d · H \d+\.\d\d · L \d+\.\d\d · C \d+\.\d\d · Δ [+-]\d+\.\d\d \([+-]\d+\.\d\d%\) · Vol .+ · [A-Z][a-z]{2} \d+, \d{4}, \d+:\d\d [AP]M ET · Cursor \d+\.\d\d/);
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:1,y:1});
-  for(const [text,bars] of [['1m','1m bars'],['5m','5m bars'],['15m','15m bars'],['1D','1D bars'],['1W','1W bars'],['5m','5m bars']]){
+  for(const [text,bars] of [['1m','1m bars'],['5m','5m bars'],['15m','15m bars'],['30m','30m bars'],['1h','1h bars'],['4h','4h bars'],['1D','1D bars'],['1W','1W bars'],['1M','1M bars'],['5m','5m bars']]){
     await evaluate(pill('Interval',text)+".click()");
     await until(source+".includes("+JSON.stringify(bars)+")");
   }
@@ -1066,6 +1066,19 @@ try{
   await evaluate(pill('Overlays','Trades')+".click()");
   await evaluate(pill('Overlays','Trades')+".click()");
   assert.equal(await evaluate(pill('Overlays','Trades')+".getAttribute('aria-pressed')"),'true');
+  await evaluate("document.querySelector('#watch-ticker').value='BRK.B';document.querySelector('#watch-edit').requestSubmit()");
+  await until("document.querySelector('#market-symbol').textContent==='BRK.B' && "+hud+".startsWith('O ')");
+  await evaluate("document.querySelector('#watch-remove').click()");
+  await evaluate("document.querySelector('#watch-ticker').value='MSFT';document.querySelector('#watch-edit').requestSubmit()");
+  await until("document.querySelector('#market-symbol').textContent==='MSFT' && "+tc+"?.querySelector('.tc-canvas canvas')!==null");
+  // Shift+click twice measures between the two points.
+  const chartBox=()=>evaluate("(()=>{const c=document.querySelector('#market-card .tc-canvas');c.scrollIntoView({block:'center',behavior:'instant'});const r=c.getBoundingClientRect();return {left:r.left,right:r.right,x:r.left+r.width*.5,y:r.top+r.height*.35}})()");
+  const chartClick=async(x,y,modifiers=0)=>{for(const type of ['mouseMoved','mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x,y,modifiers,...(type==='mouseMoved'?{}:{button:'left',clickCount:1})});};
+  // A click during a redraw is lost, and a second one within half a second counts as a double-click, so wait between tries.
+  const clickUntil=async(spot,expr,modifiers)=>{for(let i=0;i<6;i++){const {x,y}=await spot();await chartClick(x,y,modifiers);await wait(600);if(await evaluate(expr))return;}throw Error('Expected '+expr);};
+  await clickUntil(async()=>{const b=await chartBox();return {x:b.x-60,y:b.y};},hud+".includes('click point B')",8);
+  await clickUntil(chartBox,hud+".includes('Measure ')",8);
+  assert.match(await evaluate(hud),/Measure [+-]\d+\.\d\d \([+-]\d+\.\d\d%\) · \d+ bars/);
   // Range buttons pick an interval that can span them.
   await evaluate(pill('Range','1Y')+".click()");
   await until(source+".includes('1D bars')");
@@ -1098,7 +1111,7 @@ try{
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
   const winnerText = "Array.from(document.querySelector('#csp-workspace tbody tr').cells, cell => cell.querySelector('summary')?.textContent ?? cell.textContent).join('')";
-  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$260.*5\.20%10\.4% \/ 30d75% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review\d+$/);
+  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$260.*5\.20%10\.4% \/ 30d89% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review\d+$/); // 89%: from the fixture's IV, 15 days out and 9% below the stock.
   {const scores=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody .score-open'),b=>Number(b.textContent))");assert.ok(scores[0]>=scores[1],'inside the target the higher Wheel Score comes first: '+scores);}
   {const badge=await evaluate("document.querySelector('#csp-workspace tbody .score-open').click(),document.querySelector('dialog.score-sheet').innerText");
     for(const [known,text] of await evaluate("[...document.querySelectorAll('.score-sheet [data-factor]')].map(f=>[f.dataset.known,f.innerText])"))assert.match(text,known==='true'?/\d/:/not known/i,'a factor has a number or says it is not known');assert.match(badge,/Yield[^]*IV Edge[^]*Safety[^]*Liquidity[^]*Portfolio Fit/i);
@@ -1515,7 +1528,7 @@ try{
   for(const id of await evaluate("[...document.querySelectorAll('.workspace-tabs [role=tab]')].map(t=>t.id)")){
     await evaluate("document.getElementById("+JSON.stringify(id)+").click()");
     await until("document.getElementById("+JSON.stringify(id)+").getAttribute('aria-selected')==='true' && !document.getElementById(document.getElementById("+JSON.stringify(id)+").getAttribute('aria-controls')).hidden");
-    await wait(150);
+    await evaluate('new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))');
     await renderCheck(step+' · '+id);
   }
   const key=async name=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name});await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name});};
@@ -1568,11 +1581,11 @@ try{
   assert.deepEqual(sortBox,[true,true],'sort control fits the viewport with a usable tap target');
   await renderCheck(step);report.checks.push(step);
   step='Expire the displayed Wheel pick without a reload and keep keyboard focus';
-  quoteAge=118000;
+  quoteAge=112000; // Expires eight seconds after it loads.
   await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-tab-picks').click();document.querySelector('#wheel-cat-csp').click();document.querySelector('#lab-symbol').value='INTC';document.querySelector('#lab-symbol-form').requestSubmit()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for INTC')");
   await evaluate("document.querySelector('#wheel-best-card .copy-plan').focus()");
-  await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for INTC') && !document.querySelector('#wheel-best-card .copy-plan')");
+  await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for INTC') && !document.querySelector('#wheel-best-card .copy-plan')",200);
   assert.equal(await evaluate('document.activeElement.id'),'wheel-only-good');
   report.checks.push(step);
   step='Reject stale underlying quotes in Wheel';
@@ -1717,6 +1730,11 @@ try{
   await renderCheck(step+' · rolls');
   await evaluate("[..."+statsDrawer+".querySelectorAll('button')].find(b=>b.textContent.startsWith('Open Chart')).click()");
   await until("document.querySelector('#market-symbol').textContent==='FIGR' && document.querySelector('#market-card .trading-chart')?.dataset.strikes==='29.00 23.80 25.00'");
+  // The broker's fill is a marker on daily bars. The journal has no time of day, so none is claimed.
+  await evaluate(pill('Interval','1D')+".click()");
+  await until("document.querySelector('#market-card .trading-chart').dataset.markers==='1'");
+  await evaluate(pill('Interval','5m')+".click()");
+  await until(source+".includes('5m bars')");
   await evaluate("document.querySelector('#market-hide').click()");
   for(const [tab,selector] of [['wheel','.wheel-open-legs button'],['journal','.journal-card .builder-actions button']]){
     await evaluate("document.querySelector('#tab-"+tab+"').click()");
@@ -1754,7 +1772,7 @@ try{
   await until("document.querySelector('#paper-workspace')?.hidden===false && document.querySelector('#mode-paper').getAttribute('aria-pressed')==='true' && document.querySelector('#mode-live').getAttribute('aria-pressed')==='false' && location.hash==='#paper'");
   assert.equal(await evaluate("document.querySelector('#workspace').hidden"),true);
   await renderCheck(step);
-  if (width) {
+  if (!preview) {
     const browserPage=context.pages()[0];
     for(const name of ['positions','trade','scanner','reinvest','journal']){
       await browserPage.click('[data-paper="'+name+'"]',{timeout:3000});
@@ -1866,6 +1884,16 @@ try{
   await evaluate("document.querySelector('.brand').click()");
   await until("document.querySelector('#market-symbol').textContent==="+JSON.stringify(ticket.ticker)+" && document.querySelector('#market-card .trading-chart')?.dataset.markers==='1'");
   assert.match(await evaluate("document.querySelector('#market-card .tc-summary').textContent"),/1 confirmed trade on chart/);
+  // Clicking the marker's bar, the newest one, shows the fill and its New York time.
+  const fillDetail="document.querySelector('#market-card .tc-detail').textContent";
+  const fillHud="document.querySelector('#market-card .tc-hud').textContent.includes('1 trade')";
+  await clickUntil(async()=>{
+    const {left,right,y}=await chartBox();
+    // Past the last bar the readout still shows that bar, so its left edge is where the trade disappears.
+    for(let x=right-30;x>left;x-=2){await send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y});if(!(await evaluate(fillHud)))return {x:x+2,y};}
+    throw Error('Every bar claims the fill');
+  },fillDetail+"!==''",0);
+  assert.match(await evaluate(fillDetail),/[A-Z][a-z]{2} \d+, \d{4}, \d+:\d\d [AP]M ET.*Sold to open/s);
   await renderCheck(step);
   report.checks.push(step);
   step='Trader cockpit: lifecycle, stress panel, expiry calendar and three roll cards';

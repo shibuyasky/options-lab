@@ -20,6 +20,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # The release test checks out the version Production runs.
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -33,3 +35,27 @@ jobs:
           TEST_SERVER_URL: postgresql://postgres:test-only@localhost:5432/postgres
       - run: npm run build
 
+browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      # Each width reports on its own, so a failure in one does not hide the others.
+      fail-fast: false
+      matrix:
+        include:
+          - {name: desktop, args: '', width: ''}
+          - {name: phone-390, args: --mobile, width: '390'}
+          - {name: phone-360, args: --mobile, width: '360'}
+    name: browser (${{ matrix.name }})
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: npm ci
+      - run: node scripts/audit-site.mjs ${{ matrix.args }}
+        env:
+          MOBILE_WIDTH: ${{ matrix.width }}
