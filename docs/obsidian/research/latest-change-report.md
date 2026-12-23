@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 
 [[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[06-v64-Swarm-Contracts]] · branch `feat/options-lab-6-4-overhaul`
 
-**Status:** Preview only: `options-99mbl7gnh` (`e5a6f98`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-cb6731grb` (`4d582f9`), or 6.3 `dcb5474`. **Migrations 014, 015, 017 and 018 are on Neon; 016 is not.** 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
+**Status:** Preview only: `options-dea68a7th` (`7561531`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-99mbl7gnh` (`e5a6f98`), or 6.3 `dcb5474`. **Migrations 014, 015, 017 and 018 are on Neon; 016, 019 and 020 are not.** 019 and 020 need the owner's approval; the site works without them. 018 ran on 2026-12-22 with the owner's approval and changed no row; both sites stayed healthy. The previous report is in git history at `9735275`.
 
 ## 1. What Moved & Where to Find It
 | Feature | Old Location | New Location | What Changed |
@@ -20,6 +20,11 @@ tags: [options-lab, handoff]
 | Close part of a position | All contracts or none | Paper → Positions & Risk → **Close** → Contracts to close | The part bought back becomes its own journal line. The rest stays open. |
 | Top 3 rolls | Only the long list | Compare rolls, above that list | Defend, more time, repair. **Open roll ticket** fills in the two-leg paper roll. Live has no order button. |
 | Market drop and expirations | Stress simulator only (kept) | Paper → Positions & Risk; Live → Portfolio | −5, −10, −15 and −20%: account change, assignment cash, surplus or deficit, and what expires when. |
+| Autopilot score | Only the strict gate | Insights → Autopilot, on each Wheel card | The Wheel Score button opens the five factors. **Strict gate** stays beside it. The highest Wheel Score comes first. |
+| Execution edge | Compared with today's quote | Live → Stats → Negotiation & Execution Edge | A sale synced on the same day shows **Quote near your fill** with its time. Older sales still use the quote now. |
+| Live fills on the chart | Paper only | Live → ticker chart, 1D | Journal and Wheel ledger fills are markers. A fill without a time says “time not recorded”. |
+| One-day price shock | Never fired in Practice | Paper → Positions & Risk alerts | Practice keeps the last ask of the day before, so a 35% one-day drop with 40% kept is flagged. |
+| Uneven and reverse splits in Ranked Paper | Paused the account for good | Top 10 Traders → Dividends and splits | The ticker is settled in cash at the last close before the split, and the account goes on. |
 | Top 10 Traders and Ranked Paper | Not there | Leaderboard → **Top 10 Traders** | Public ranking, own progress, join or leave, and a permanent $100,000 account separate from Practice. Positions can be rolled. Dividends and splits are listed. |
 
 ## 2. How Kevin Can Personally Test It (Step-by-Step)
@@ -30,18 +35,22 @@ tags: [options-lab, handoff]
 5. On that position click **Compare rolls**. Three cards show at the top. **Open roll ticket** opens the filled ticket. A card with no valid roll says why.
 6. With 2 or more contracts open, click **Close**, set **Contracts to close** to 1 and confirm. The rest stays open and the journal gets a new line.
 7. Open **Leaderboard → Top 10 Traders**. It says **0 of 10** eligible traders. **Weekly Contract Picks** still works.
-8. Repeat steps 1, 4 and 7 on a phone. Nothing scrolls sideways.
+8. Signed in with a synced broker, open **Insights**, click **Harvest 30-DTE Wheel Premium**, then click a Wheel Score. The five factors open and name the strict gate.
+9. Signed in on **Live**, sell an option at your broker, sync the same day and open **Stats**. If the broker already reports the fill, it says **Quote near your fill**.
+10. Repeat steps 1, 4 and 7 on a phone. Nothing scrolls sideways.
 
 ## 3. AI Agent Trading Verification
 Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
-- PASS `npm run typecheck`, `npm run build`
-- PASS `npm test` with a local PostgreSQL: 668 pass, 0 fail, 6 skipped, plus 12 in the wheel engine. Those 6 pass on their own local databases.
-- PASS `npm run audit:site` 101 checks; `npm run audit:mobile` 206 at 390 and 360; 0 errors
-- PASS `npm run qa:full`: 616 checks at six widths and 475 account checks, 0 errors. The first run found two layout faults, at 1024 and 1280 px; fixed. Below 1100 px the Live tickers now use a second row, and the check allows it.
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, partial close, roll, winning close, spread, journal, CSV
-- PASS Preview: health ok, Top 10 says 0 of 10, private routes 401, Gemini brief 18 steps, 0 failed, 0 warnings
+- PASS `npm audit`: 0 vulnerabilities; `npm run typecheck`; `npm run build`, wheel engine included
+- PASS `npm run test:db` on a local PostgreSQL: 689 pass, 0 fail, 0 skipped. `npm test` without a database: 613 pass, 25 skipped for that reason, plus 12 in the wheel engine
+- PASS `npm run audit:site`: 103 checks, 0 errors. An earlier run beside two other suites failed one chart-marker click; the rerun passed
+- PASS `npm run audit:mobile`: 105 checks at 390 and 105 at 360, 0 errors
+- PASS `npm run qa:full`: 622 checks at six widths and 475 account checks, 0 errors
+- PASS `npm run agent:paper-trade -- --local`: 1440, 390 and 360: shares, covered call, cash-secured put, roll, winning close, spread, journal, CSV
+- PASS Production's own code (`966ce46`) on a database with 019 and 020: health and sign-in unchanged
+- PASS Preview: health ok, Top 10 says 0 of 10, private routes refuse signed-out visitors, Gemini brief 18 steps, 0 failed, 0 warnings
 - PASS Ranked Paper roll in a browser on the real server code and a local database, with test quotes
-- NOT TESTED: signed-in pages and joining on Preview itself, real broker data, Yahoo's data around a real split or special dividend, Safari and Firefox
+- NOT TESTED: signed-in pages and joining on Preview itself, a real same-day broker fill, real broker data, Yahoo's data around a real split or special dividend, Safari and Firefox
 
 ## 4. Data Source & Sign-In Requirements
 - **No sign-in:** Scanner, Builder, Practice, Weekly Contract Picks and the public Top 10. Quotes are delayed Yahoo or Cboe. The This Week board no longer uses the owner's Tradier token for visitors, so it may show delayed prices.
@@ -49,35 +58,4 @@ Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
 - **Ranked orders need a quote with its own time, at most 60 seconds old.** The free feeds have none, so every member order is refused. The owner's own orders also need `TRADIER_API_TOKEN` on Preview.
 - **Database:** Preview and Production share data.
 - **Weekly Contract Picks still show 6.3 scores.** The GitHub job that writes them runs the default branch (`feat/astra-6-3-revamp`). Their badge says the five factors are not available. A row repriced live can show a new score beside old ones.
-- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Research Autopilot shows only the old score. Brokers send average cost, not lots, so Live call rolls are unavailable. An uneven or reverse split pauses a ranked account for good. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.
-
----
-
-# Merged from the default branch: Open source readiness · 2026-12-22
-
-Local branch `feat/oss-readiness` from `c235c62`. No deployment or publication.
-
-## What moved and where to find it
-
-| Feature | Old location | New location | What changed |
-| --- | --- | --- | --- |
-| Replay, calendar and pricing | `src/services/` and `src/market-date.ts` | `packages/wheel-engine/src/` | App adapters preserve existing imports. The package adds validated replay and payoff utilities. |
-| Contributor setup | README | README, CONTRIBUTING, `.github/`, [tickets](../../GOOD-FIRST-ISSUES.md) | Setup, governance, CI, Scorecard and ten drafts. |
-
-## How Kevin can personally test it
-
-1. Open [Paper Preview](https://optionslab-preview.vercel.app/#paper) signed out. This is the existing deployment, so it can only show the prior behavior.
-2. Choose a practice ticker in Paper, select a simulated put and open its review. Verify the simulation label and reserved collateral. Close the review without submitting.
-3. In the local checkout run `npm test -w options-wheel-engine` for the new package. The two-strike test expects 100 remaining shares and an adjusted basis of 81.50.
-
-## AI agent trading verification
-
-- PASS on Node 26.15.0 for `npm run typecheck`, `npm test` and `npm run build`. 547 passed, 0 failed, 6 database skips. CI targets Node 22.
-- BLOCKED at browser startup for `npm run audit:site`, `npm run audit:mobile`, `npm run qa:full` and `npm run agent:paper-trade -- --local`. Playwright reported spawn EPERM. No browser checks completed and no trades were verified.
-- The packed module passed its 12 tests and the README examples in a fresh local consumer. Those repeat checks are excluded from the total.
-
-## Data source and sign-in requirements
-
-Package tests use synthetic inputs. Signed-out Paper resets on reload. Saved state needs sign-in. Reported chains and read-only broker sync require configured providers and authorization. No live order path exists. No authenticated sessions or external providers were tested.
-
-[Review and release commands](../../OSS-RELEASE.md) · [Previous report at the base commit](https://github.com/shibuyasky/options-lab/blob/c235c62c32d993a25d1e6fc767e3c0d962851507/docs/obsidian/research/latest-change-report.md)
+- **Known limits:** **the Wheel Score is not proven.** A test on 2012–2026 prices with modelled premiums showed no advantage over the old score or plain yield ([[09-wheel-score-v2-validation]]). Brokers send average cost, not lots, so Live call rolls are unavailable. The quote near a fill needs a broker that reports it the same day. The price-shock check uses the last ask Practice loaded the day before, not the close. Ranked results count from the day of joining, with at most 60 days to expiration, 20 tickers and 100 orders a day. Live ranking is a closed switch with no data behind it.

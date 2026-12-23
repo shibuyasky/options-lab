@@ -35,7 +35,7 @@ jobs:
           TEST_SERVER_URL: postgresql://postgres:test-only@localhost:5432/postgres
       - run: npm run build
 
-browser:
+  browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
