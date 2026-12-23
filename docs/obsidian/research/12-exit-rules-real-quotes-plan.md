@@ -80,4 +80,4 @@ From published figures only: the ungated portfolio in the IV Rank study made 2.4
 Three index funds, puts only. No rolls, covered calls or early assignment. End-of-day checks: a real order at half price could fill during the day.
 
 ## Amendments
-None.
+1. **After the first run, results seen.** Test B did not work as designed: the six places of a fund merged into the same trade, so moving the start changed nothing. A second portfolio was added in which places cannot merge (all weekly entries side by side, scaled each day to full use of capital). It is description only. The locked tests, numbers and verdict did not change.

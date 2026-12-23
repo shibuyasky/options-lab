@@ -138,6 +138,34 @@ def portfolio(data, rule, cost, late=0):
                 out['held'].append((sessions[i], c['days'][k] - c['days'][0])); out['strikes'].append(c['strike']); i = where[-1] + 1
     return out
 
+def ladder(data, entries, weeks, rule, sessions, cost='normal'):
+    """Added after the first run (plan, amendment 1): all weekly entries side by side, scaled each day to full use of capital, so places cannot merge."""
+    at = {d: i for i, d in enumerate(sessions)}; pnl, used = np.zeros((len(FUNDS), len(sessions))), np.zeros((len(FUNDS), len(sessions)))
+    for j, f in enumerate(FUNDS):
+        for w in weeks:
+            c = data[f]['picks'].get(entries[f][w])
+            if c is None: continue
+            k = outcome(c, rule); where = [at[d] for d in c['days'][:k + 1]]; steps = path(c, k, cost, data[f]['rates'].__getitem__); steps[1] += steps[0]
+            pnl[j, where[1:]] += steps[1:]; used[j, where[1:]] += 1
+    return {'daily': np.divide(pnl, used, out=np.zeros_like(pnl), where=used > 0).mean(0), 'open': (used > 0).mean(0), 'trips': np.zeros(len(sessions)), 'drag': np.zeros(len(sessions)), 'held': [(sessions[0], 0), (sessions[-1], 0)]}
+
+def distinct(data, rule, sessions):
+    """Average number of different contracts among a fund's six places, by period."""
+    at = {d: i for i, d in enumerate(sessions)}; starts = sorted({monday(d) for d in sessions}); split = num(SPLIT); seen = {'2013-2019': [], '2020-2025': []}
+    for f in FUNDS:
+        held = [set() for _ in sessions]
+        for place in range(PLACES):
+            i = next(j for j, d in enumerate(sessions) if d >= starts[place])
+            while i < len(sessions):
+                c = data[f]['picks'].get(sessions[i])
+                if c is None: i += 1; continue
+                end = at[c['days'][outcome(c, rule)]]
+                for x in range(i, end): held[x].add((c['days'][-1], c['strike'], sessions[i]))
+                i = end + 1
+        for d, h in zip(sessions, held):
+            if h: seen['2013-2019' if monday(d) < split else '2020-2025'].append(len(h))
+    return {n: r3(np.mean(v)) for n, v in seen.items()}
+
 def risk(p, sessions, inside):
     mask = np.array([inside(monday(d)) for d in sessions]); x = p['daily'][mask]; years = len(x) / 252; wealth = np.cumsum(x); weeks = {}
     for d, v in zip(np.array(sessions)[mask], x): weeks[monday(d)] = weeks.get(monday(d), 0) + v
@@ -205,6 +233,9 @@ if __name__ == '__main__':
     strikes = np.array(books['TP50_DTE21', 'normal', 0]['strikes'])
     out['wholeContracts'] = {str(c): {'tooBigPct': r3(100 * (strikes * 100 > c * SHARE).mean()), 'meanShareUsedPct': r3(100 * np.mean(np.floor(c * SHARE / (100 * strikes)) * 100 * strikes / (c * SHARE)))} for c in (1_000_000, 2_000_000)}
     out['decision'] = decide(out['periods'])
+    keys = ('aboveTbillsPctPerYear', 'sharpe', 'worstDropPct', 'worstFiveSessionsPct'); out['afterTheFact'] = {'differentTradesPerSixPlaces': {r: distinct(data, r, sessions) for r in RULES}, 'ladder': {}}
+    for name, inside in {'2013-2019': lambda w: w < split, '2020-2025': lambda w: w >= split}.items():
+        out['afterTheFact']['ladder'][name] = {day: {r: {k: v for k, v in risk(ladder(data, cohort(data, weeks, i), weeks, r, sessions), sessions, inside).items() if k in keys} for r in RULES} for i, day in enumerate(('first', 'Tue', 'Wed', 'Thu', 'Fri'))}
     if len(sys.argv) > 2:
         with open(sys.argv[2], 'w', newline='\n') as f: f.write(json.dumps(out, indent=1) + '\n')
         with open(os.path.join(folder, 'exit_trades.json'), 'w') as f:  # Raw quotes stay in the ignored folder.

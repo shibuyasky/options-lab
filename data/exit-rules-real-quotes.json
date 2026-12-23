@@ -1,0 +1,2657 @@
+{
+ "generated": "2026-12-22",
+ "coverage": {
+  "SPY": {
+   "rows": 10191594,
+   "rejected": 3221462,
+   "daysHeld": 107554,
+   "daysWithoutQuote": 137,
+   "rejectedPct": 31.609,
+   "weeks": 675,
+   "entries": 666,
+   "skipped": {
+    "noPut": 1,
+    "parity": 2,
+    "noChain": 1,
+    "expiresAfterData": 5
+   },
+   "fillByYear": {
+    "2013": "52/52",
+    "2014": "51/52",
+    "2015": "51/52",
+    "2016": "52/52",
+    "2017": "52/52",
+    "2018": "52/53",
+    "2019": "51/52",
+    "2020": "52/52",
+    "2021": "52/52",
+    "2022": "52/52",
+    "2023": "52/52",
+    "2024": "53/53",
+    "2025": "44/49"
+   },
+   "lastEntry": "2025-11-03",
+   "sessionsWithoutPick": {
+    "expiresAfterData": 28,
+    "noChain": 3,
+    "noExpiry": 1,
+    "noPut": 14,
+    "parity": 4
+   }
+  },
+  "QQQ": {
+   "rows": 7156614,
+   "rejected": 2364622,
+   "daysHeld": 107096,
+   "daysWithoutQuote": 599,
+   "rejectedPct": 33.041,
+   "weeks": 675,
+   "entries": 666,
+   "skipped": {
+    "parity": 2,
+    "noChain": 1,
+    "noPut": 1,
+    "expiresAfterData": 5
+   },
+   "fillByYear": {
+    "2013": "52/52",
+    "2014": "52/52",
+    "2015": "52/52",
+    "2016": "52/52",
+    "2017": "52/52",
+    "2018": "52/53",
+    "2019": "51/52",
+    "2020": "50/52",
+    "2021": "52/52",
+    "2022": "52/52",
+    "2023": "52/52",
+    "2024": "53/53",
+    "2025": "44/49"
+   },
+   "lastEntry": "2025-11-03",
+   "sessionsWithoutPick": {
+    "expiresAfterData": 29,
+    "noChain": 6,
+    "noExpiry": 1,
+    "noPut": 13,
+    "parity": 16
+   }
+  },
+  "IWM": {
+   "rows": 5174364,
+   "rejected": 1776432,
+   "daysHeld": 107007,
+   "daysWithoutQuote": 306,
+   "rejectedPct": 34.331,
+   "weeks": 675,
+   "entries": 661,
+   "skipped": {
+    "noChain": 5,
+    "parity": 3,
+    "noPut": 1,
+    "expiresAfterData": 5
+   },
+   "fillByYear": {
+    "2013": "50/52",
+    "2014": "52/52",
+    "2015": "51/52",
+    "2016": "52/52",
+    "2017": "52/52",
+    "2018": "52/53",
+    "2019": "51/52",
+    "2020": "50/52",
+    "2021": "50/52",
+    "2022": "52/52",
+    "2023": "52/52",
+    "2024": "53/53",
+    "2025": "44/49"
+   },
+   "lastEntry": "2025-11-03",
+   "sessionsWithoutPick": {
+    "expiresAfterData": 29,
+    "noChain": 9,
+    "noExpiry": 1,
+    "noPut": 16,
+    "parity": 9
+   }
+  }
+ },
+ "periods": {
+  "2013-2019": {
+   "main": {
+    "Hold": {
+     "aer": 4.511,
+     "trades": 1084,
+     "daysHeld": 38.693,
+     "closedEarlyPct": 0.0,
+     "lossPct": 6.734
+    },
+    "TP50": {
+     "aer": 8.057,
+     "trades": 1084,
+     "daysHeld": 13.693,
+     "closedEarlyPct": 96.125,
+     "lossPct": 3.229,
+     "delta": 3.546,
+     "interval9833": [
+      1.473,
+      5.494
+     ],
+     "se": 0.857,
+     "detectable80": 2.774,
+     "correlationWithHold": 0.889,
+     "shiftedMedian": -0.808,
+     "beatsShiftedPct": 100.0
+    },
+    "DTE21": {
+     "aer": 3.425,
+     "trades": 1084,
+     "daysHeld": 17.804,
+     "closedEarlyPct": 100.0,
+     "lossPct": 19.28,
+     "delta": -1.086,
+     "interval9833": [
+      -3.717,
+      0.94
+     ],
+     "se": 0.975,
+     "detectable80": 3.156,
+     "correlationWithHold": 0.705,
+     "shiftedMedian": -1.133,
+     "beatsShiftedPct": 56.0
+    },
+    "TP50_DTE21": {
+     "aer": 4.31,
+     "trades": 1084,
+     "daysHeld": 11.282,
+     "closedEarlyPct": 100.0,
+     "lossPct": 14.945,
+     "delta": -0.201,
+     "interval9833": [
+      -3.89,
+      2.69
+     ],
+     "se": 1.375,
+     "detectable80": 4.45,
+     "correlationWithHold": 0.693,
+     "shiftedMedian": -1.012,
+     "beatsShiftedPct": 92.0
+    }
+   },
+   "doubledSpread": {
+    "Hold": {
+     "aer": 4.392,
+     "trades": 1084,
+     "daysHeld": 38.693,
+     "closedEarlyPct": 0.0,
+     "lossPct": 6.734
+    },
+    "TP50": {
+     "aer": 7.512,
+     "trades": 1084,
+     "daysHeld": 13.693,
+     "closedEarlyPct": 96.125,
+     "lossPct": 3.229,
+     "delta": 3.12,
+     "interval9833": [
+      1.098,
+      5.056
+     ],
+     "se": 0.849,
+     "detectable80": 2.749,
+     "correlationWithHold": 0.887
+    },
+    "DTE21": {
+     "aer": 2.909,
+     "trades": 1084,
+     "daysHeld": 17.804,
+     "closedEarlyPct": 100.0,
+     "lossPct": 19.557,
+     "delta": -1.483,
+     "interval9833": [
+      -4.064,
+      0.662
+     ],
+     "se": 0.993,
+     "detectable80": 3.214,
+     "correlationWithHold": 0.711
+    },
+    "TP50_DTE21": {
+     "aer": 3.479,
+     "trades": 1084,
+     "daysHeld": 11.282,
+     "closedEarlyPct": 100.0,
+     "lossPct": 15.221,
+     "delta": -0.913,
+     "interval9833": [
+      -4.582,
+      2.089
+     ],
+     "se": 1.408,
+     "detectable80": 4.557,
+     "correlationWithHold": 0.701
+    }
+   },
+   "highestBidHold": {
+    "aer": 5.534,
+    "trades": 1084,
+    "daysHeld": 38.693,
+    "closedEarlyPct": 0.0,
+    "lossPct": 10.793
+   },
+   "withoutEvents": {
+    "Hold": {
+     "aer": 4.903,
+     "trades": 1060,
+     "daysHeld": 38.669,
+     "closedEarlyPct": 0.0,
+     "lossPct": 5.943
+    },
+    "TP50": {
+     "aer": 8.967,
+     "trades": 1060,
+     "daysHeld": 13.538,
+     "closedEarlyPct": 96.604,
+     "lossPct": 2.736,
+     "delta": 4.063,
+     "interval9833": [
+      2.474,
+      5.705
+     ],
+     "se": 0.666,
+     "detectable80": 2.156,
+     "correlationWithHold": 0.77
+    },
+    "DTE21": {
+     "aer": 3.604,
+     "trades": 1060,
+     "daysHeld": 17.783,
+     "closedEarlyPct": 100.0,
+     "lossPct": 19.057,
+     "delta": -1.3,
+     "interval9833": [
+      -3.528,
+      0.638
+     ],
+     "se": 0.895,
+     "detectable80": 2.896,
+     "correlationWithHold": 0.716
+    },
+    "TP50_DTE21": {
+     "aer": 4.678,
+     "trades": 1060,
+     "daysHeld": 11.227,
+     "closedEarlyPct": 100.0,
+     "lossPct": 14.623,
+     "delta": -0.225,
+     "interval9833": [
+      -3.416,
+      2.509
+     ],
+     "se": 1.253,
+     "detectable80": 4.056,
+     "correlationWithHold": 0.681
+    },
+    "cutFrom": [
+     "2018-12-10",
+     "2018-09-03"
+    ]
+   },
+   "weekday": {
+    "first": {
+     "Hold": {
+      "aer": 4.511,
+      "trades": 1084,
+      "daysHeld": 38.693,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.734
+     },
+     "TP50": {
+      "aer": 8.057,
+      "trades": 1084,
+      "daysHeld": 13.693,
+      "closedEarlyPct": 96.125,
+      "lossPct": 3.229,
+      "delta": 3.546
+     },
+     "DTE21": {
+      "aer": 3.425,
+      "trades": 1084,
+      "daysHeld": 17.804,
+      "closedEarlyPct": 100.0,
+      "lossPct": 19.28,
+      "delta": -1.086
+     },
+     "TP50_DTE21": {
+      "aer": 4.31,
+      "trades": 1084,
+      "daysHeld": 11.282,
+      "closedEarlyPct": 100.0,
+      "lossPct": 14.945,
+      "delta": -0.201
+     }
+    },
+    "Tue": {
+     "Hold": {
+      "aer": 4.574,
+      "trades": 1088,
+      "daysHeld": 41.366,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.25
+     },
+     "TP50": {
+      "aer": 7.563,
+      "trades": 1088,
+      "daysHeld": 15.173,
+      "closedEarlyPct": 96.324,
+      "lossPct": 2.757,
+      "delta": 2.989
+     },
+     "DTE21": {
+      "aer": 3.766,
+      "trades": 1088,
+      "daysHeld": 20.469,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.221,
+      "delta": -0.808
+     },
+     "TP50_DTE21": {
+      "aer": 4.826,
+      "trades": 1088,
+      "daysHeld": 12.71,
+      "closedEarlyPct": 100.0,
+      "lossPct": 15.625,
+      "delta": 0.253
+     }
+    },
+    "Wed": {
+     "Hold": {
+      "aer": 4.278,
+      "trades": 1089,
+      "daysHeld": 40.668,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.795
+     },
+     "TP50": {
+      "aer": 7.16,
+      "trades": 1089,
+      "daysHeld": 15.008,
+      "closedEarlyPct": 96.327,
+      "lossPct": 3.306,
+      "delta": 2.883
+     },
+     "DTE21": {
+      "aer": 3.626,
+      "trades": 1089,
+      "daysHeld": 19.77,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.294,
+      "delta": -0.651
+     },
+     "TP50_DTE21": {
+      "aer": 4.669,
+      "trades": 1089,
+      "daysHeld": 12.489,
+      "closedEarlyPct": 100.0,
+      "lossPct": 16.162,
+      "delta": 0.391
+     }
+    },
+    "Thu": {
+     "Hold": {
+      "aer": 4.435,
+      "trades": 1086,
+      "daysHeld": 42.138,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.446
+     },
+     "TP50": {
+      "aer": 7.783,
+      "trades": 1086,
+      "daysHeld": 15.599,
+      "closedEarlyPct": 96.961,
+      "lossPct": 2.67,
+      "delta": 3.349
+     },
+     "DTE21": {
+      "aer": 3.886,
+      "trades": 1086,
+      "daysHeld": 21.25,
+      "closedEarlyPct": 100.0,
+      "lossPct": 18.048,
+      "delta": -0.549
+     },
+     "TP50_DTE21": {
+      "aer": 4.78,
+      "trades": 1086,
+      "daysHeld": 13.381,
+      "closedEarlyPct": 100.0,
+      "lossPct": 13.628,
+      "delta": 0.345
+     }
+    },
+    "Fri": {
+     "Hold": {
+      "aer": 4.563,
+      "trades": 1060,
+      "daysHeld": 41.202,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.321
+     },
+     "TP50": {
+      "aer": 7.971,
+      "trades": 1060,
+      "daysHeld": 15.625,
+      "closedEarlyPct": 96.698,
+      "lossPct": 2.642,
+      "delta": 3.408
+     },
+     "DTE21": {
+      "aer": 3.768,
+      "trades": 1060,
+      "daysHeld": 20.313,
+      "closedEarlyPct": 100.0,
+      "lossPct": 18.396,
+      "delta": -0.795
+     },
+     "TP50_DTE21": {
+      "aer": 4.634,
+      "trades": 1060,
+      "daysHeld": 13.41,
+      "closedEarlyPct": 100.0,
+      "lossPct": 13.679,
+      "delta": 0.071
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "Hold": {
+      "aer": 4.187,
+      "trades": 361,
+      "daysHeld": 38.693,
+      "closedEarlyPct": 0.0,
+      "lossPct": 6.648
+     },
+     "TP50": {
+      "aer": 7.683,
+      "trades": 361,
+      "daysHeld": 13.465,
+      "closedEarlyPct": 96.122,
+      "lossPct": 3.324,
+      "delta": 3.496,
+      "interval9833": [
+       2.009,
+       5.059
+      ],
+      "se": 0.617,
+      "detectable80": 1.995,
+      "correlationWithHold": 0.851
+     },
+     "DTE21": {
+      "aer": 3.176,
+      "trades": 361,
+      "daysHeld": 17.792,
+      "closedEarlyPct": 100.0,
+      "lossPct": 18.006,
+      "delta": -1.012,
+      "interval9833": [
+       -3.484,
+       0.959
+      ],
+      "se": 0.924,
+      "detectable80": 2.99,
+      "correlationWithHold": 0.746
+     },
+     "TP50_DTE21": {
+      "aer": 3.84,
+      "trades": 361,
+      "daysHeld": 11.186,
+      "closedEarlyPct": 100.0,
+      "lossPct": 14.404,
+      "delta": -0.347,
+      "interval9833": [
+       -3.842,
+       2.535
+      ],
+      "se": 1.313,
+      "detectable80": 4.25,
+      "correlationWithHold": 0.755
+     }
+    },
+    "QQQ": {
+     "Hold": {
+      "aer": 5.358,
+      "trades": 363,
+      "daysHeld": 38.675,
+      "closedEarlyPct": 0.0,
+      "lossPct": 5.51
+     },
+     "TP50": {
+      "aer": 10.248,
+      "trades": 363,
+      "daysHeld": 12.972,
+      "closedEarlyPct": 96.694,
+      "lossPct": 2.204,
+      "delta": 4.89,
+      "interval9833": [
+       2.925,
+       6.852
+      ],
+      "se": 0.839,
+      "detectable80": 2.714,
+      "correlationWithHold": 0.867
+     },
+     "DTE21": {
+      "aer": 4.254,
+      "trades": 363,
+      "daysHeld": 17.81,
+      "closedEarlyPct": 100.0,
+      "lossPct": 19.559,
+      "delta": -1.104,
+      "interval9833": [
+       -3.939,
+       1.362
+      ],
+      "se": 1.114,
+      "detectable80": 3.605,
+      "correlationWithHold": 0.607
+     },
+     "TP50_DTE21": {
+      "aer": 5.796,
+      "trades": 363,
+      "daysHeld": 10.848,
+      "closedEarlyPct": 100.0,
+      "lossPct": 14.876,
+      "delta": 0.438,
+      "interval9833": [
+       -3.55,
+       3.971
+      ],
+      "se": 1.593,
+      "detectable80": 5.155,
+      "correlationWithHold": 0.558
+     }
+    },
+    "IWM": {
+     "Hold": {
+      "aer": 4.248,
+      "trades": 360,
+      "daysHeld": 38.711,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.056
+     },
+     "TP50": {
+      "aer": 6.766,
+      "trades": 360,
+      "daysHeld": 14.647,
+      "closedEarlyPct": 95.556,
+      "lossPct": 4.167,
+      "delta": 2.518,
+      "interval9833": [
+       -2.099,
+       6.175
+      ],
+      "se": 1.789,
+      "detectable80": 5.789,
+      "correlationWithHold": 0.881
+     },
+     "DTE21": {
+      "aer": 3.046,
+      "trades": 360,
+      "daysHeld": 17.811,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.278,
+      "delta": -1.202,
+      "interval9833": [
+       -3.98,
+       1.294
+      ],
+      "se": 1.1,
+      "detectable80": 3.56,
+      "correlationWithHold": 0.752
+     },
+     "TP50_DTE21": {
+      "aer": 3.755,
+      "trades": 360,
+      "daysHeld": 11.817,
+      "closedEarlyPct": 100.0,
+      "lossPct": 15.556,
+      "delta": -0.493,
+      "interval9833": [
+       -4.301,
+       2.802
+      ],
+      "se": 1.513,
+      "detectable80": 4.897,
+      "correlationWithHold": 0.738
+     }
+    }
+   },
+   "portfolio": {
+    "normal": {
+     "Hold": {
+      "inUsePct": 95.858,
+      "aboveTbillsPctPerYear": 4.149,
+      "sharpe": 0.846,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912,
+      "daysHeld": 38.758,
+      "roundTripsPerPlacePerYear": 8.705,
+      "tradingCostPctPerYear": 0.162
+     },
+     "TP50": {
+      "inUsePct": 90.93,
+      "aboveTbillsPctPerYear": 5.8,
+      "sharpe": 1.021,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755,
+      "daysHeld": 15.678,
+      "roundTripsPerPlacePerYear": 21.187,
+      "tradingCostPctPerYear": 0.714
+     },
+     "DTE21": {
+      "inUsePct": 92.485,
+      "aboveTbillsPctPerYear": 3.842,
+      "sharpe": 0.791,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745,
+      "daysHeld": 18.497,
+      "roundTripsPerPlacePerYear": 17.077,
+      "tradingCostPctPerYear": 0.662
+     },
+     "TP50_DTE21": {
+      "inUsePct": 89.223,
+      "aboveTbillsPctPerYear": 3.859,
+      "sharpe": 0.792,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32,
+      "daysHeld": 12.479,
+      "roundTripsPerPlacePerYear": 25.44,
+      "tradingCostPctPerYear": 0.982
+     }
+    },
+    "doubled": {
+     "Hold": {
+      "inUsePct": 95.858,
+      "aboveTbillsPctPerYear": 4.029,
+      "sharpe": 0.821,
+      "worstDropPct": 8.135,
+      "worstFiveSessionsPct": -6.912,
+      "daysHeld": 38.758,
+      "roundTripsPerPlacePerYear": 8.705,
+      "tradingCostPctPerYear": 0.282
+     },
+     "TP50": {
+      "inUsePct": 90.93,
+      "aboveTbillsPctPerYear": 5.289,
+      "sharpe": 0.934,
+      "worstDropPct": 12.651,
+      "worstFiveSessionsPct": -7.755,
+      "daysHeld": 15.678,
+      "roundTripsPerPlacePerYear": 21.187,
+      "tradingCostPctPerYear": 1.226
+     },
+     "DTE21": {
+      "inUsePct": 92.485,
+      "aboveTbillsPctPerYear": 3.348,
+      "sharpe": 0.682,
+      "worstDropPct": 11.919,
+      "worstFiveSessionsPct": -6.956,
+      "daysHeld": 18.497,
+      "roundTripsPerPlacePerYear": 17.077,
+      "tradingCostPctPerYear": 1.157
+     },
+     "TP50_DTE21": {
+      "inUsePct": 89.223,
+      "aboveTbillsPctPerYear": 3.124,
+      "sharpe": 0.637,
+      "worstDropPct": 11.942,
+      "worstFiveSessionsPct": -6.49,
+      "daysHeld": 12.479,
+      "roundTripsPerPlacePerYear": 25.44,
+      "tradingCostPctPerYear": 1.718
+     }
+    }
+   },
+   "startMoved": {
+    "Hold": [
+     {
+      "aboveTbillsPctPerYear": 4.149,
+      "sharpe": 0.846,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912
+     },
+     {
+      "aboveTbillsPctPerYear": 4.15,
+      "sharpe": 0.846,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912
+     },
+     {
+      "aboveTbillsPctPerYear": 4.139,
+      "sharpe": 0.843,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912
+     },
+     {
+      "aboveTbillsPctPerYear": 4.141,
+      "sharpe": 0.844,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912
+     },
+     {
+      "aboveTbillsPctPerYear": 4.139,
+      "sharpe": 0.844,
+      "worstDropPct": 8.048,
+      "worstFiveSessionsPct": -6.912
+     }
+    ],
+    "TP50": [
+     {
+      "aboveTbillsPctPerYear": 5.8,
+      "sharpe": 1.021,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755
+     },
+     {
+      "aboveTbillsPctPerYear": 5.791,
+      "sharpe": 1.019,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755
+     },
+     {
+      "aboveTbillsPctPerYear": 5.8,
+      "sharpe": 1.021,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755
+     },
+     {
+      "aboveTbillsPctPerYear": 5.788,
+      "sharpe": 1.019,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755
+     },
+     {
+      "aboveTbillsPctPerYear": 5.774,
+      "sharpe": 1.016,
+      "worstDropPct": 12.576,
+      "worstFiveSessionsPct": -7.755
+     }
+    ],
+    "DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.842,
+      "sharpe": 0.791,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745
+     },
+     {
+      "aboveTbillsPctPerYear": 3.841,
+      "sharpe": 0.79,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745
+     },
+     {
+      "aboveTbillsPctPerYear": 3.831,
+      "sharpe": 0.788,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745
+     },
+     {
+      "aboveTbillsPctPerYear": 3.833,
+      "sharpe": 0.789,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745
+     },
+     {
+      "aboveTbillsPctPerYear": 3.824,
+      "sharpe": 0.787,
+      "worstDropPct": 11.468,
+      "worstFiveSessionsPct": -6.745
+     }
+    ],
+    "TP50_DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.859,
+      "sharpe": 0.792,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32
+     },
+     {
+      "aboveTbillsPctPerYear": 3.851,
+      "sharpe": 0.79,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32
+     },
+     {
+      "aboveTbillsPctPerYear": 3.857,
+      "sharpe": 0.791,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32
+     },
+     {
+      "aboveTbillsPctPerYear": 3.845,
+      "sharpe": 0.789,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32
+     },
+     {
+      "aboveTbillsPctPerYear": 3.835,
+      "sharpe": 0.787,
+      "worstDropPct": 11.547,
+      "worstFiveSessionsPct": -6.32
+     }
+    ]
+   }
+  },
+  "2020-2025": {
+   "main": {
+    "Hold": {
+     "aer": 3.828,
+     "trades": 909,
+     "daysHeld": 39.551,
+     "closedEarlyPct": 0.0,
+     "lossPct": 10.231
+    },
+    "TP50": {
+     "aer": 5.67,
+     "trades": 909,
+     "daysHeld": 14.849,
+     "closedEarlyPct": 93.619,
+     "lossPct": 5.061,
+     "delta": 1.842,
+     "interval9833": [
+      -2.485,
+      5.999
+     ],
+     "se": 1.789,
+     "detectable80": 5.788,
+     "correlationWithHold": 0.97,
+     "shiftedMedian": -0.304,
+     "beatsShiftedPct": 98.0
+    },
+    "DTE21": {
+     "aer": 2.958,
+     "trades": 909,
+     "daysHeld": 18.653,
+     "closedEarlyPct": 100.0,
+     "lossPct": 23.322,
+     "delta": -0.869,
+     "interval9833": [
+      -3.926,
+      2.124
+     ],
+     "se": 1.279,
+     "detectable80": 4.14,
+     "correlationWithHold": 0.861,
+     "shiftedMedian": -1.622,
+     "beatsShiftedPct": 98.0
+    },
+    "TP50_DTE21": {
+     "aer": 2.8,
+     "trades": 909,
+     "daysHeld": 11.722,
+     "closedEarlyPct": 100.0,
+     "lossPct": 19.032,
+     "delta": -1.028,
+     "interval9833": [
+      -6.237,
+      3.473
+     ],
+     "se": 2.002,
+     "detectable80": 6.478,
+     "correlationWithHold": 0.846,
+     "shiftedMedian": -1.274,
+     "beatsShiftedPct": 52.0
+    }
+   },
+   "doubledSpread": {
+    "Hold": {
+     "aer": 3.756,
+     "trades": 909,
+     "daysHeld": 39.551,
+     "closedEarlyPct": 0.0,
+     "lossPct": 10.231
+    },
+    "TP50": {
+     "aer": 5.376,
+     "trades": 909,
+     "daysHeld": 14.849,
+     "closedEarlyPct": 93.619,
+     "lossPct": 5.061,
+     "delta": 1.62,
+     "interval9833": [
+      -2.723,
+      5.578
+     ],
+     "se": 1.801,
+     "detectable80": 5.828,
+     "correlationWithHold": 0.97
+    },
+    "DTE21": {
+     "aer": 2.61,
+     "trades": 909,
+     "daysHeld": 18.653,
+     "closedEarlyPct": 100.0,
+     "lossPct": 23.982,
+     "delta": -1.146,
+     "interval9833": [
+      -4.377,
+      1.854
+     ],
+     "se": 1.311,
+     "detectable80": 4.241,
+     "correlationWithHold": 0.866
+    },
+    "TP50_DTE21": {
+     "aer": 2.248,
+     "trades": 909,
+     "daysHeld": 11.722,
+     "closedEarlyPct": 100.0,
+     "lossPct": 19.472,
+     "delta": -1.508,
+     "interval9833": [
+      -6.871,
+      2.942
+     ],
+     "se": 2.088,
+     "detectable80": 6.758,
+     "correlationWithHold": 0.85
+    }
+   },
+   "highestBidHold": {
+    "aer": 4.874,
+    "trades": 909,
+    "daysHeld": 39.551,
+    "closedEarlyPct": 0.0,
+    "lossPct": 15.182
+   },
+   "withoutEvents": {
+    "Hold": {
+     "aer": 5.39,
+     "trades": 885,
+     "daysHeld": 39.556,
+     "closedEarlyPct": 0.0,
+     "lossPct": 9.153
+    },
+    "TP50": {
+     "aer": 8.263,
+     "trades": 885,
+     "daysHeld": 14.84,
+     "closedEarlyPct": 94.237,
+     "lossPct": 4.407,
+     "delta": 2.873,
+     "interval9833": [
+      -0.488,
+      6.193
+     ],
+     "se": 1.444,
+     "detectable80": 4.672,
+     "correlationWithHold": 0.976
+    },
+    "DTE21": {
+     "aer": 3.915,
+     "trades": 885,
+     "daysHeld": 18.661,
+     "closedEarlyPct": 100.0,
+     "lossPct": 22.938,
+     "delta": -1.475,
+     "interval9833": [
+      -4.548,
+      1.189
+     ],
+     "se": 1.231,
+     "detectable80": 3.983,
+     "correlationWithHold": 0.779
+    },
+    "TP50_DTE21": {
+     "aer": 4.197,
+     "trades": 885,
+     "daysHeld": 11.793,
+     "closedEarlyPct": 100.0,
+     "lossPct": 18.757,
+     "delta": -1.193,
+     "interval9833": [
+      -5.573,
+      2.777
+     ],
+     "se": 1.803,
+     "detectable80": 5.833,
+     "correlationWithHold": 0.75
+    },
+    "cutFrom": [
+     "2025-04-07",
+     "2020-02-03"
+    ]
+   },
+   "weekday": {
+    "first": {
+     "Hold": {
+      "aer": 3.828,
+      "trades": 909,
+      "daysHeld": 39.551,
+      "closedEarlyPct": 0.0,
+      "lossPct": 10.231
+     },
+     "TP50": {
+      "aer": 5.67,
+      "trades": 909,
+      "daysHeld": 14.849,
+      "closedEarlyPct": 93.619,
+      "lossPct": 5.061,
+      "delta": 1.842
+     },
+     "DTE21": {
+      "aer": 2.958,
+      "trades": 909,
+      "daysHeld": 18.653,
+      "closedEarlyPct": 100.0,
+      "lossPct": 23.322,
+      "delta": -0.869
+     },
+     "TP50_DTE21": {
+      "aer": 2.8,
+      "trades": 909,
+      "daysHeld": 11.722,
+      "closedEarlyPct": 100.0,
+      "lossPct": 19.032,
+      "delta": -1.028
+     }
+    },
+    "Tue": {
+     "Hold": {
+      "aer": 3.44,
+      "trades": 906,
+      "daysHeld": 42.235,
+      "closedEarlyPct": 0.0,
+      "lossPct": 10.706
+     },
+     "TP50": {
+      "aer": 4.941,
+      "trades": 906,
+      "daysHeld": 15.893,
+      "closedEarlyPct": 93.377,
+      "lossPct": 5.408,
+      "delta": 1.501
+     },
+     "DTE21": {
+      "aer": 4.026,
+      "trades": 906,
+      "daysHeld": 21.387,
+      "closedEarlyPct": 99.779,
+      "lossPct": 21.413,
+      "delta": 0.586
+     },
+     "TP50_DTE21": {
+      "aer": 5.253,
+      "trades": 906,
+      "daysHeld": 12.932,
+      "closedEarlyPct": 100.0,
+      "lossPct": 16.225,
+      "delta": 1.813
+     }
+    },
+    "Wed": {
+     "Hold": {
+      "aer": 2.737,
+      "trades": 905,
+      "daysHeld": 41.377,
+      "closedEarlyPct": 0.0,
+      "lossPct": 10.939
+     },
+     "TP50": {
+      "aer": 3.188,
+      "trades": 905,
+      "daysHeld": 16.064,
+      "closedEarlyPct": 92.597,
+      "lossPct": 5.635,
+      "delta": 0.451
+     },
+     "DTE21": {
+      "aer": 3.586,
+      "trades": 905,
+      "daysHeld": 20.552,
+      "closedEarlyPct": 99.669,
+      "lossPct": 23.315,
+      "delta": 0.849
+     },
+     "TP50_DTE21": {
+      "aer": 4.643,
+      "trades": 905,
+      "daysHeld": 12.962,
+      "closedEarlyPct": 99.779,
+      "lossPct": 17.901,
+      "delta": 1.906
+     }
+    },
+    "Thu": {
+     "Hold": {
+      "aer": 3.103,
+      "trades": 872,
+      "daysHeld": 42.927,
+      "closedEarlyPct": 0.0,
+      "lossPct": 10.55
+     },
+     "TP50": {
+      "aer": 5.106,
+      "trades": 872,
+      "daysHeld": 16.588,
+      "closedEarlyPct": 93.922,
+      "lossPct": 4.587,
+      "delta": 2.003
+     },
+     "DTE21": {
+      "aer": 3.509,
+      "trades": 872,
+      "daysHeld": 22.088,
+      "closedEarlyPct": 99.771,
+      "lossPct": 22.133,
+      "delta": 0.405
+     },
+     "TP50_DTE21": {
+      "aer": 4.59,
+      "trades": 872,
+      "daysHeld": 13.79,
+      "closedEarlyPct": 99.885,
+      "lossPct": 16.514,
+      "delta": 1.487
+     }
+    },
+    "Fri": {
+     "Hold": {
+      "aer": 3.303,
+      "trades": 873,
+      "daysHeld": 41.963,
+      "closedEarlyPct": 0.0,
+      "lossPct": 11.111
+     },
+     "TP50": {
+      "aer": 5.278,
+      "trades": 873,
+      "daysHeld": 16.244,
+      "closedEarlyPct": 94.158,
+      "lossPct": 4.926,
+      "delta": 1.975
+     },
+     "DTE21": {
+      "aer": 3.615,
+      "trades": 873,
+      "daysHeld": 21.128,
+      "closedEarlyPct": 99.771,
+      "lossPct": 21.879,
+      "delta": 0.312
+     },
+     "TP50_DTE21": {
+      "aer": 4.993,
+      "trades": 873,
+      "daysHeld": 13.517,
+      "closedEarlyPct": 99.885,
+      "lossPct": 16.38,
+      "delta": 1.69
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "Hold": {
+      "aer": 3.552,
+      "trades": 305,
+      "daysHeld": 39.613,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.525
+     },
+     "TP50": {
+      "aer": 4.597,
+      "trades": 305,
+      "daysHeld": 14.498,
+      "closedEarlyPct": 94.426,
+      "lossPct": 4.59,
+      "delta": 1.045,
+      "interval9833": [
+       -4.888,
+       5.54
+      ],
+      "se": 2.254,
+      "detectable80": 7.295,
+      "correlationWithHold": 0.977
+     },
+     "DTE21": {
+      "aer": 3.139,
+      "trades": 305,
+      "daysHeld": 18.721,
+      "closedEarlyPct": 100.0,
+      "lossPct": 23.279,
+      "delta": -0.413,
+      "interval9833": [
+       -3.24,
+       2.369
+      ],
+      "se": 1.139,
+      "detectable80": 3.685,
+      "correlationWithHold": 0.863
+     },
+     "TP50_DTE21": {
+      "aer": 2.79,
+      "trades": 305,
+      "daysHeld": 11.679,
+      "closedEarlyPct": 100.0,
+      "lossPct": 18.689,
+      "delta": -0.762,
+      "interval9833": [
+       -6.019,
+       3.476
+      ],
+      "se": 1.891,
+      "detectable80": 6.119,
+      "correlationWithHold": 0.865
+     }
+    },
+    "QQQ": {
+     "Hold": {
+      "aer": 4.806,
+      "trades": 303,
+      "daysHeld": 39.535,
+      "closedEarlyPct": 0.0,
+      "lossPct": 9.571
+     },
+     "TP50": {
+      "aer": 7.29,
+      "trades": 303,
+      "daysHeld": 14.614,
+      "closedEarlyPct": 94.389,
+      "lossPct": 4.29,
+      "delta": 2.484,
+      "interval9833": [
+       -2.121,
+       6.921
+      ],
+      "se": 1.96,
+      "detectable80": 6.343,
+      "correlationWithHold": 0.944
+     },
+     "DTE21": {
+      "aer": 3.706,
+      "trades": 303,
+      "daysHeld": 18.634,
+      "closedEarlyPct": 100.0,
+      "lossPct": 22.112,
+      "delta": -1.1,
+      "interval9833": [
+       -4.531,
+       1.958
+      ],
+      "se": 1.353,
+      "detectable80": 4.377,
+      "correlationWithHold": 0.824
+     },
+     "TP50_DTE21": {
+      "aer": 3.769,
+      "trades": 303,
+      "daysHeld": 11.614,
+      "closedEarlyPct": 100.0,
+      "lossPct": 17.822,
+      "delta": -1.038,
+      "interval9833": [
+       -6.121,
+       3.789
+      ],
+      "se": 2.077,
+      "detectable80": 6.722,
+      "correlationWithHold": 0.782
+     }
+    },
+    "IWM": {
+     "Hold": {
+      "aer": 2.591,
+      "trades": 301,
+      "daysHeld": 39.505,
+      "closedEarlyPct": 0.0,
+      "lossPct": 12.625
+     },
+     "TP50": {
+      "aer": 5.104,
+      "trades": 301,
+      "daysHeld": 15.442,
+      "closedEarlyPct": 92.027,
+      "lossPct": 6.312,
+      "delta": 2.513,
+      "interval9833": [
+       -2.647,
+       7.866
+      ],
+      "se": 2.143,
+      "detectable80": 6.936,
+      "correlationWithHold": 0.923
+     },
+     "DTE21": {
+      "aer": 1.078,
+      "trades": 301,
+      "daysHeld": 18.605,
+      "closedEarlyPct": 100.0,
+      "lossPct": 24.585,
+      "delta": -1.513,
+      "interval9833": [
+       -6.592,
+       3.167
+      ],
+      "se": 2.007,
+      "detectable80": 6.494,
+      "correlationWithHold": 0.872
+     },
+     "TP50_DTE21": {
+      "aer": 0.985,
+      "trades": 301,
+      "daysHeld": 11.874,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.598,
+      "delta": -1.606,
+      "interval9833": [
+       -9.964,
+       4.98
+      ],
+      "se": 3.106,
+      "detectable80": 10.051,
+      "correlationWithHold": 0.855
+     }
+    }
+   },
+   "portfolio": {
+    "normal": {
+     "Hold": {
+      "inUsePct": 95.315,
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 39.72,
+      "roundTripsPerPlacePerYear": 8.434,
+      "tradingCostPctPerYear": 0.109
+     },
+     "TP50": {
+      "inUsePct": 91.365,
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442,
+      "daysHeld": 17.014,
+      "roundTripsPerPlacePerYear": 19.454,
+      "tradingCostPctPerYear": 0.359
+     },
+     "DTE21": {
+      "inUsePct": 92.169,
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 19.406,
+      "roundTripsPerPlacePerYear": 16.193,
+      "tradingCostPctPerYear": 0.453
+     },
+     "TP50_DTE21": {
+      "inUsePct": 88.934,
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169,
+      "daysHeld": 13.07,
+      "roundTripsPerPlacePerYear": 24.12,
+      "tradingCostPctPerYear": 0.67
+     }
+    },
+    "doubled": {
+     "Hold": {
+      "inUsePct": 95.315,
+      "aboveTbillsPctPerYear": 1.591,
+      "sharpe": 0.179,
+      "worstDropPct": 24.588,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 39.72,
+      "roundTripsPerPlacePerYear": 8.434,
+      "tradingCostPctPerYear": 0.197
+     },
+     "TP50": {
+      "inUsePct": 91.365,
+      "aboveTbillsPctPerYear": 3.608,
+      "sharpe": 0.359,
+      "worstDropPct": 30.274,
+      "worstFiveSessionsPct": -17.442,
+      "daysHeld": 17.014,
+      "roundTripsPerPlacePerYear": 19.454,
+      "tradingCostPctPerYear": 0.629
+     },
+     "DTE21": {
+      "inUsePct": 92.169,
+      "aboveTbillsPctPerYear": 2.994,
+      "sharpe": 0.457,
+      "worstDropPct": 18.214,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 19.406,
+      "roundTripsPerPlacePerYear": 16.193,
+      "tradingCostPctPerYear": 0.826
+     },
+     "TP50_DTE21": {
+      "inUsePct": 88.934,
+      "aboveTbillsPctPerYear": 2.91,
+      "sharpe": 0.388,
+      "worstDropPct": 21.803,
+      "worstFiveSessionsPct": -15.236,
+      "daysHeld": 13.07,
+      "roundTripsPerPlacePerYear": 24.12,
+      "tradingCostPctPerYear": 1.221
+     }
+    }
+   },
+   "startMoved": {
+    "Hold": [
+     {
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 1.679,
+      "sharpe": 0.189,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     }
+    ],
+    "TP50": [
+     {
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 3.878,
+      "sharpe": 0.385,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     }
+    ],
+    "DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.368,
+      "sharpe": 0.522,
+      "worstDropPct": 18.196,
+      "worstFiveSessionsPct": -15.231
+     }
+    ],
+    "TP50_DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.462,
+      "sharpe": 0.464,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     }
+    ]
+   }
+  },
+  "all": {
+   "main": {
+    "Hold": {
+     "aer": 4.073,
+     "trades": 1993,
+     "daysHeld": 39.084,
+     "closedEarlyPct": 0.0,
+     "lossPct": 8.329
+    },
+    "TP50": {
+     "aer": 6.495,
+     "trades": 1993,
+     "daysHeld": 14.22,
+     "closedEarlyPct": 94.982,
+     "lossPct": 4.064,
+     "delta": 2.422,
+     "interval9833": [
+      -0.584,
+      5.15
+     ],
+     "se": 1.225,
+     "detectable80": 3.964,
+     "correlationWithHold": 0.965,
+     "shiftedMedian": -0.536,
+     "beatsShiftedPct": 100.0
+    },
+    "DTE21": {
+     "aer": 3.124,
+     "trades": 1993,
+     "daysHeld": 18.192,
+     "closedEarlyPct": 100.0,
+     "lossPct": 21.124,
+     "delta": -0.949,
+     "interval9833": [
+      -3.187,
+      1.155
+     ],
+     "se": 0.902,
+     "detectable80": 2.92,
+     "correlationWithHold": 0.845,
+     "shiftedMedian": -1.464,
+     "beatsShiftedPct": 100.0
+    },
+    "TP50_DTE21": {
+     "aer": 3.334,
+     "trades": 1993,
+     "daysHeld": 11.483,
+     "closedEarlyPct": 100.0,
+     "lossPct": 16.809,
+     "delta": -0.739,
+     "interval9833": [
+      -4.325,
+      2.424
+     ],
+     "se": 1.397,
+     "detectable80": 4.521,
+     "correlationWithHold": 0.831,
+     "shiftedMedian": -1.329,
+     "beatsShiftedPct": 70.0
+    }
+   },
+   "doubledSpread": {
+    "Hold": {
+     "aer": 3.984,
+     "trades": 1993,
+     "daysHeld": 39.084,
+     "closedEarlyPct": 0.0,
+     "lossPct": 8.329
+    },
+    "TP50": {
+     "aer": 6.114,
+     "trades": 1993,
+     "daysHeld": 14.22,
+     "closedEarlyPct": 94.982,
+     "lossPct": 4.064,
+     "delta": 2.13,
+     "interval9833": [
+      -0.929,
+      4.863
+     ],
+     "se": 1.196,
+     "detectable80": 3.871,
+     "correlationWithHold": 0.965
+    },
+    "DTE21": {
+     "aer": 2.716,
+     "trades": 1993,
+     "daysHeld": 18.192,
+     "closedEarlyPct": 100.0,
+     "lossPct": 21.576,
+     "delta": -1.268,
+     "interval9833": [
+      -3.629,
+      0.81
+     ],
+     "se": 0.919,
+     "detectable80": 2.974,
+     "correlationWithHold": 0.846
+    },
+    "TP50_DTE21": {
+     "aer": 2.683,
+     "trades": 1993,
+     "daysHeld": 11.483,
+     "closedEarlyPct": 100.0,
+     "lossPct": 17.16,
+     "delta": -1.301,
+     "interval9833": [
+      -4.988,
+      1.836
+     ],
+     "se": 1.443,
+     "detectable80": 4.669,
+     "correlationWithHold": 0.832
+    }
+   },
+   "highestBidHold": {
+    "aer": 5.109,
+    "trades": 1993,
+    "daysHeld": 39.084,
+    "closedEarlyPct": 0.0,
+    "lossPct": 12.795
+   },
+   "withoutEvents": {
+    "Hold": {
+     "aer": 5.07,
+     "trades": 1969,
+     "daysHeld": 39.081,
+     "closedEarlyPct": 0.0,
+     "lossPct": 7.821
+    },
+    "TP50": {
+     "aer": 8.191,
+     "trades": 1969,
+     "daysHeld": 14.208,
+     "closedEarlyPct": 95.277,
+     "lossPct": 3.758,
+     "delta": 3.121,
+     "interval9833": [
+      0.57,
+      5.444
+     ],
+     "se": 1.009,
+     "detectable80": 3.264,
+     "correlationWithHold": 0.968
+    },
+    "DTE21": {
+     "aer": 3.739,
+     "trades": 1969,
+     "daysHeld": 18.189,
+     "closedEarlyPct": 100.0,
+     "lossPct": 20.924,
+     "delta": -1.331,
+     "interval9833": [
+      -3.495,
+      0.587
+     ],
+     "se": 0.862,
+     "detectable80": 2.79,
+     "correlationWithHold": 0.769
+    },
+    "TP50_DTE21": {
+     "aer": 4.238,
+     "trades": 1969,
+     "daysHeld": 11.512,
+     "closedEarlyPct": 100.0,
+     "lossPct": 16.658,
+     "delta": -0.832,
+     "interval9833": [
+      -4.089,
+      1.962
+     ],
+     "se": 1.247,
+     "detectable80": 4.036,
+     "correlationWithHold": 0.742
+    },
+    "cutFrom": [
+     "2025-04-07",
+     "2020-02-03"
+    ]
+   },
+   "weekday": {
+    "first": {
+     "Hold": {
+      "aer": 4.073,
+      "trades": 1993,
+      "daysHeld": 39.084,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.329
+     },
+     "TP50": {
+      "aer": 6.495,
+      "trades": 1993,
+      "daysHeld": 14.22,
+      "closedEarlyPct": 94.982,
+      "lossPct": 4.064,
+      "delta": 2.422
+     },
+     "DTE21": {
+      "aer": 3.124,
+      "trades": 1993,
+      "daysHeld": 18.192,
+      "closedEarlyPct": 100.0,
+      "lossPct": 21.124,
+      "delta": -0.949
+     },
+     "TP50_DTE21": {
+      "aer": 3.334,
+      "trades": 1993,
+      "daysHeld": 11.483,
+      "closedEarlyPct": 100.0,
+      "lossPct": 16.809,
+      "delta": -0.739
+     }
+    },
+    "Tue": {
+     "Hold": {
+      "aer": 3.85,
+      "trades": 1994,
+      "daysHeld": 41.761,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.275
+     },
+     "TP50": {
+      "aer": 5.875,
+      "trades": 1994,
+      "daysHeld": 15.5,
+      "closedEarlyPct": 94.985,
+      "lossPct": 3.962,
+      "delta": 2.025
+     },
+     "DTE21": {
+      "aer": 3.933,
+      "trades": 1994,
+      "daysHeld": 20.886,
+      "closedEarlyPct": 99.9,
+      "lossPct": 20.762,
+      "delta": 0.083
+     },
+     "TP50_DTE21": {
+      "aer": 5.099,
+      "trades": 1994,
+      "daysHeld": 12.81,
+      "closedEarlyPct": 100.0,
+      "lossPct": 15.898,
+      "delta": 1.249
+     }
+    },
+    "Wed": {
+     "Hold": {
+      "aer": 3.297,
+      "trades": 1994,
+      "daysHeld": 40.989,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.676
+     },
+     "TP50": {
+      "aer": 4.585,
+      "trades": 1994,
+      "daysHeld": 15.487,
+      "closedEarlyPct": 94.634,
+      "lossPct": 4.363,
+      "delta": 1.288
+     },
+     "DTE21": {
+      "aer": 3.601,
+      "trades": 1994,
+      "daysHeld": 20.125,
+      "closedEarlyPct": 99.85,
+      "lossPct": 21.665,
+      "delta": 0.304
+     },
+     "TP50_DTE21": {
+      "aer": 4.652,
+      "trades": 1994,
+      "daysHeld": 12.704,
+      "closedEarlyPct": 99.9,
+      "lossPct": 16.951,
+      "delta": 1.356
+     }
+    },
+    "Thu": {
+     "Hold": {
+      "aer": 3.6,
+      "trades": 1958,
+      "daysHeld": 42.489,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.274
+     },
+     "TP50": {
+      "aer": 6.084,
+      "trades": 1958,
+      "daysHeld": 16.039,
+      "closedEarlyPct": 95.608,
+      "lossPct": 3.524,
+      "delta": 2.484
+     },
+     "DTE21": {
+      "aer": 3.648,
+      "trades": 1958,
+      "daysHeld": 21.623,
+      "closedEarlyPct": 99.898,
+      "lossPct": 19.867,
+      "delta": 0.048
+     },
+     "TP50_DTE21": {
+      "aer": 4.66,
+      "trades": 1958,
+      "daysHeld": 13.563,
+      "closedEarlyPct": 99.949,
+      "lossPct": 14.913,
+      "delta": 1.06
+     }
+    },
+    "Fri": {
+     "Hold": {
+      "aer": 3.763,
+      "trades": 1933,
+      "daysHeld": 41.546,
+      "closedEarlyPct": 0.0,
+      "lossPct": 8.484
+     },
+     "TP50": {
+      "aer": 6.245,
+      "trades": 1933,
+      "daysHeld": 15.904,
+      "closedEarlyPct": 95.551,
+      "lossPct": 3.673,
+      "delta": 2.482
+     },
+     "DTE21": {
+      "aer": 3.67,
+      "trades": 1933,
+      "daysHeld": 20.681,
+      "closedEarlyPct": 99.897,
+      "lossPct": 19.969,
+      "delta": -0.093
+     },
+     "TP50_DTE21": {
+      "aer": 4.862,
+      "trades": 1933,
+      "daysHeld": 13.458,
+      "closedEarlyPct": 99.948,
+      "lossPct": 14.899,
+      "delta": 1.098
+     }
+    }
+   },
+   "fund": {
+    "SPY": {
+     "Hold": {
+      "aer": 3.787,
+      "trades": 666,
+      "daysHeld": 39.114,
+      "closedEarlyPct": 0.0,
+      "lossPct": 7.508
+     },
+     "TP50": {
+      "aer": 5.703,
+      "trades": 666,
+      "daysHeld": 13.938,
+      "closedEarlyPct": 95.345,
+      "lossPct": 3.904,
+      "delta": 1.915,
+      "interval9833": [
+       -1.907,
+       4.865
+      ],
+      "se": 1.478,
+      "detectable80": 4.784,
+      "correlationWithHold": 0.971
+     },
+     "DTE21": {
+      "aer": 3.152,
+      "trades": 666,
+      "daysHeld": 18.218,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.42,
+      "delta": -0.635,
+      "interval9833": [
+       -2.628,
+       1.231
+      ],
+      "se": 0.801,
+      "detectable80": 2.593,
+      "correlationWithHold": 0.844
+     },
+     "TP50_DTE21": {
+      "aer": 3.173,
+      "trades": 666,
+      "daysHeld": 11.411,
+      "closedEarlyPct": 100.0,
+      "lossPct": 16.366,
+      "delta": -0.614,
+      "interval9833": [
+       -4.014,
+       2.3
+      ],
+      "se": 1.302,
+      "detectable80": 4.212,
+      "correlationWithHold": 0.853
+     }
+    },
+    "QQQ": {
+     "Hold": {
+      "aer": 4.965,
+      "trades": 666,
+      "daysHeld": 39.066,
+      "closedEarlyPct": 0.0,
+      "lossPct": 7.357
+     },
+     "TP50": {
+      "aer": 8.078,
+      "trades": 666,
+      "daysHeld": 13.719,
+      "closedEarlyPct": 95.646,
+      "lossPct": 3.153,
+      "delta": 3.113,
+      "interval9833": [
+       -0.585,
+       6.488
+      ],
+      "se": 1.534,
+      "detectable80": 4.965,
+      "correlationWithHold": 0.941
+     },
+     "DTE21": {
+      "aer": 3.862,
+      "trades": 666,
+      "daysHeld": 18.185,
+      "closedEarlyPct": 100.0,
+      "lossPct": 20.721,
+      "delta": -1.103,
+      "interval9833": [
+       -3.691,
+       1.239
+      ],
+      "se": 1.025,
+      "detectable80": 3.316,
+      "correlationWithHold": 0.813
+     },
+     "TP50_DTE21": {
+      "aer": 4.328,
+      "trades": 666,
+      "daysHeld": 11.197,
+      "closedEarlyPct": 100.0,
+      "lossPct": 16.216,
+      "delta": -0.637,
+      "interval9833": [
+       -4.582,
+       3.083
+      ],
+      "se": 1.597,
+      "detectable80": 5.168,
+      "correlationWithHold": 0.773
+     }
+    },
+    "IWM": {
+     "Hold": {
+      "aer": 3.323,
+      "trades": 661,
+      "daysHeld": 39.073,
+      "closedEarlyPct": 0.0,
+      "lossPct": 10.136
+     },
+     "TP50": {
+      "aer": 5.822,
+      "trades": 661,
+      "daysHeld": 15.009,
+      "closedEarlyPct": 93.949,
+      "lossPct": 5.144,
+      "delta": 2.499,
+      "interval9833": [
+       -1.002,
+       6.008
+      ],
+      "se": 1.446,
+      "detectable80": 4.68,
+      "correlationWithHold": 0.917
+     },
+     "DTE21": {
+      "aer": 1.938,
+      "trades": 661,
+      "daysHeld": 18.172,
+      "closedEarlyPct": 100.0,
+      "lossPct": 22.239,
+      "delta": -1.385,
+      "interval9833": [
+       -4.299,
+       1.45
+      ],
+      "se": 1.205,
+      "detectable80": 3.899,
+      "correlationWithHold": 0.864
+     },
+     "TP50_DTE21": {
+      "aer": 2.215,
+      "trades": 661,
+      "daysHeld": 11.843,
+      "closedEarlyPct": 100.0,
+      "lossPct": 17.852,
+      "delta": -1.107,
+      "interval9833": [
+       -5.75,
+       2.923
+      ],
+      "se": 1.824,
+      "detectable80": 5.902,
+      "correlationWithHold": 0.848
+     }
+    }
+   },
+   "portfolio": {
+    "normal": {
+     "Hold": {
+      "inUsePct": 95.608,
+      "aboveTbillsPctPerYear": 3.015,
+      "sharpe": 0.43,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 39.192,
+      "roundTripsPerPlacePerYear": 8.581,
+      "tradingCostPctPerYear": 0.138
+     },
+     "TP50": {
+      "inUsePct": 91.13,
+      "aboveTbillsPctPerYear": 4.918,
+      "sharpe": 0.615,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442,
+      "daysHeld": 16.263,
+      "roundTripsPerPlacePerYear": 20.391,
+      "tradingCostPctPerYear": 0.551
+     },
+     "DTE21": {
+      "inUsePct": 92.34,
+      "aboveTbillsPctPerYear": 3.625,
+      "sharpe": 0.643,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 18.902,
+      "roundTripsPerPlacePerYear": 16.671,
+      "tradingCostPctPerYear": 0.566
+     },
+     "TP50_DTE21": {
+      "inUsePct": 89.09,
+      "aboveTbillsPctPerYear": 3.677,
+      "sharpe": 0.594,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169,
+      "daysHeld": 12.743,
+      "roundTripsPerPlacePerYear": 24.834,
+      "tradingCostPctPerYear": 0.839
+     }
+    },
+    "doubled": {
+     "Hold": {
+      "inUsePct": 95.608,
+      "aboveTbillsPctPerYear": 2.91,
+      "sharpe": 0.416,
+      "worstDropPct": 24.588,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 39.192,
+      "roundTripsPerPlacePerYear": 8.581,
+      "tradingCostPctPerYear": 0.243
+     },
+     "TP50": {
+      "inUsePct": 91.13,
+      "aboveTbillsPctPerYear": 4.517,
+      "sharpe": 0.566,
+      "worstDropPct": 30.274,
+      "worstFiveSessionsPct": -17.442,
+      "daysHeld": 16.263,
+      "roundTripsPerPlacePerYear": 20.391,
+      "tradingCostPctPerYear": 0.952
+     },
+     "DTE21": {
+      "inUsePct": 92.34,
+      "aboveTbillsPctPerYear": 3.185,
+      "sharpe": 0.557,
+      "worstDropPct": 21.024,
+      "worstFiveSessionsPct": -15.231,
+      "daysHeld": 18.902,
+      "roundTripsPerPlacePerYear": 16.671,
+      "tradingCostPctPerYear": 1.005
+     },
+     "TP50_DTE21": {
+      "inUsePct": 89.09,
+      "aboveTbillsPctPerYear": 3.026,
+      "sharpe": 0.486,
+      "worstDropPct": 22.194,
+      "worstFiveSessionsPct": -15.236,
+      "daysHeld": 12.743,
+      "roundTripsPerPlacePerYear": 24.834,
+      "tradingCostPctPerYear": 1.49
+     }
+    }
+   },
+   "startMoved": {
+    "Hold": [
+     {
+      "aboveTbillsPctPerYear": 3.015,
+      "sharpe": 0.43,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.016,
+      "sharpe": 0.431,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.01,
+      "sharpe": 0.43,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.011,
+      "sharpe": 0.43,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.01,
+      "sharpe": 0.43,
+      "worstDropPct": 24.575,
+      "worstFiveSessionsPct": -15.231
+     }
+    ],
+    "TP50": [
+     {
+      "aboveTbillsPctPerYear": 4.918,
+      "sharpe": 0.615,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 4.913,
+      "sharpe": 0.614,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 4.918,
+      "sharpe": 0.615,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 4.911,
+      "sharpe": 0.614,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     },
+     {
+      "aboveTbillsPctPerYear": 4.904,
+      "sharpe": 0.613,
+      "worstDropPct": 30.272,
+      "worstFiveSessionsPct": -17.442
+     }
+    ],
+    "DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.625,
+      "sharpe": 0.643,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.624,
+      "sharpe": 0.643,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.619,
+      "sharpe": 0.642,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.62,
+      "sharpe": 0.642,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231
+     },
+     {
+      "aboveTbillsPctPerYear": 3.615,
+      "sharpe": 0.641,
+      "worstDropPct": 20.302,
+      "worstFiveSessionsPct": -15.231
+     }
+    ],
+    "TP50_DTE21": [
+     {
+      "aboveTbillsPctPerYear": 3.677,
+      "sharpe": 0.594,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.673,
+      "sharpe": 0.594,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.676,
+      "sharpe": 0.594,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.67,
+      "sharpe": 0.593,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     },
+     {
+      "aboveTbillsPctPerYear": 3.664,
+      "sharpe": 0.592,
+      "worstDropPct": 21.73,
+      "worstFiveSessionsPct": -15.169
+     }
+    ]
+   }
+  }
+ },
+ "wholeContracts": {
+  "1000000": {
+   "tooBigPct": 2.39,
+   "meanShareUsedPct": 80.125
+  },
+  "2000000": {
+   "tooBigPct": 0.0,
+   "meanShareUsedPct": 89.818
+  }
+ },
+ "decision": {
+  "tests": {
+   "TP50": {
+    "byReturn": {
+     "interval>0": false,
+     "doubledSpread>0": true,
+     "withoutEvents>0": true,
+     "beatsMedianShift": true,
+     "dropNoWorseThan2": false
+    },
+    "byRisk": {
+     "lowerEnd>=-0.5": false,
+     "dropCut4Both": false,
+     "fiveSessionsCut2Both": false
+    },
+    "passes": false,
+    "below0": false,
+    "dropCut": -5.697
+   },
+   "DTE21": {
+    "byReturn": {
+     "interval>0": false,
+     "doubledSpread>0": false,
+     "withoutEvents>0": false,
+     "beatsMedianShift": true,
+     "dropNoWorseThan2": true
+    },
+    "byRisk": {
+     "lowerEnd>=-0.5": false,
+     "dropCut4Both": false,
+     "fiveSessionsCut2Both": false
+    },
+    "passes": false,
+    "below0": false,
+    "dropCut": 6.379
+   },
+   "TP50_DTE21": {
+    "byReturn": {
+     "interval>0": false,
+     "doubledSpread>0": false,
+     "withoutEvents>0": false,
+     "beatsMedianShift": true,
+     "dropNoWorseThan2": true
+    },
+    "byRisk": {
+     "lowerEnd>=-0.5": false,
+     "dropCut4Both": false,
+     "fiveSessionsCut2Both": false
+    },
+    "passes": false,
+    "below0": false,
+    "dropCut": 2.845
+   }
+  },
+  "verdict": "NOT ENOUGH EVIDENCE"
+ },
+ "afterTheFact": {
+  "differentTradesPerSixPlaces": {
+   "Hold": {
+    "2013-2019": 1.248,
+    "2020-2025": 1.0
+   },
+   "TP50": {
+    "2013-2019": 1.026,
+    "2020-2025": 1.0
+   },
+   "DTE21": {
+    "2013-2019": 1.021,
+    "2020-2025": 1.0
+   },
+   "TP50_DTE21": {
+    "2013-2019": 1.02,
+    "2020-2025": 1.0
+   }
+  },
+  "ladder": {
+   "2013-2019": {
+    "first": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.568,
+      "sharpe": 1.093,
+      "worstDropPct": 9.591,
+      "worstFiveSessionsPct": -6.84
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 4.732,
+      "sharpe": 0.942,
+      "worstDropPct": 12.499,
+      "worstFiveSessionsPct": -7.285
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.075,
+      "sharpe": 0.98,
+      "worstDropPct": 10.057,
+      "worstFiveSessionsPct": -6.962
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 3.847,
+      "sharpe": 0.847,
+      "worstDropPct": 11.155,
+      "worstFiveSessionsPct": -6.962
+     }
+    },
+    "Tue": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.621,
+      "sharpe": 1.108,
+      "worstDropPct": 9.373,
+      "worstFiveSessionsPct": -6.484
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 5.395,
+      "sharpe": 1.133,
+      "worstDropPct": 9.621,
+      "worstFiveSessionsPct": -6.801
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.537,
+      "sharpe": 1.136,
+      "worstDropPct": 8.478,
+      "worstFiveSessionsPct": -6.376
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 4.817,
+      "sharpe": 1.136,
+      "worstDropPct": 7.976,
+      "worstFiveSessionsPct": -6.376
+     }
+    },
+    "Wed": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.496,
+      "sharpe": 1.044,
+      "worstDropPct": 10.417,
+      "worstFiveSessionsPct": -6.474
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 5.056,
+      "sharpe": 1.022,
+      "worstDropPct": 11.533,
+      "worstFiveSessionsPct": -6.639
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.471,
+      "sharpe": 1.088,
+      "worstDropPct": 9.567,
+      "worstFiveSessionsPct": -6.395
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 4.484,
+      "sharpe": 1.035,
+      "worstDropPct": 10.344,
+      "worstFiveSessionsPct": -6.395
+     }
+    },
+    "Thu": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.786,
+      "sharpe": 1.123,
+      "worstDropPct": 10.136,
+      "worstFiveSessionsPct": -6.24
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 5.195,
+      "sharpe": 1.049,
+      "worstDropPct": 11.162,
+      "worstFiveSessionsPct": -6.532
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.427,
+      "sharpe": 1.067,
+      "worstDropPct": 9.945,
+      "worstFiveSessionsPct": -6.011
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 4.492,
+      "sharpe": 1.018,
+      "worstDropPct": 10.988,
+      "worstFiveSessionsPct": -6.011
+     }
+    },
+    "Fri": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.804,
+      "sharpe": 1.151,
+      "worstDropPct": 10.072,
+      "worstFiveSessionsPct": -6.199
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 5.394,
+      "sharpe": 1.151,
+      "worstDropPct": 11.238,
+      "worstFiveSessionsPct": -6.598
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.261,
+      "sharpe": 1.068,
+      "worstDropPct": 9.578,
+      "worstFiveSessionsPct": -5.98
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 4.723,
+      "sharpe": 1.128,
+      "worstDropPct": 10.382,
+      "worstFiveSessionsPct": -5.98
+     }
+    }
+   },
+   "2020-2025": {
+    "first": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 4.035,
+      "sharpe": 0.49,
+      "worstDropPct": 24.769,
+      "worstFiveSessionsPct": -15.343
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 4.217,
+      "sharpe": 0.455,
+      "worstDropPct": 24.966,
+      "worstFiveSessionsPct": -14.473
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 3.078,
+      "sharpe": 0.418,
+      "worstDropPct": 21.378,
+      "worstFiveSessionsPct": -13.404
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 2.868,
+      "sharpe": 0.375,
+      "worstDropPct": 21.44,
+      "worstFiveSessionsPct": -13.404
+     }
+    },
+    "Tue": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 3.939,
+      "sharpe": 0.483,
+      "worstDropPct": 24.6,
+      "worstFiveSessionsPct": -14.614
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 4.1,
+      "sharpe": 0.453,
+      "worstDropPct": 24.851,
+      "worstFiveSessionsPct": -14.074
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 4.181,
+      "sharpe": 0.572,
+      "worstDropPct": 21.011,
+      "worstFiveSessionsPct": -12.442
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 3.943,
+      "sharpe": 0.514,
+      "worstDropPct": 21.312,
+      "worstFiveSessionsPct": -12.442
+     }
+    },
+    "Wed": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 3.616,
+      "sharpe": 0.425,
+      "worstDropPct": 25.475,
+      "worstFiveSessionsPct": -15.292
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 4.18,
+      "sharpe": 0.432,
+      "worstDropPct": 26.295,
+      "worstFiveSessionsPct": -15.007
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 3.895,
+      "sharpe": 0.511,
+      "worstDropPct": 22.512,
+      "worstFiveSessionsPct": -13.433
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 3.924,
+      "sharpe": 0.488,
+      "worstDropPct": 22.755,
+      "worstFiveSessionsPct": -13.433
+     }
+    },
+    "Thu": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 3.447,
+      "sharpe": 0.415,
+      "worstDropPct": 25.779,
+      "worstFiveSessionsPct": -15.463
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 3.509,
+      "sharpe": 0.373,
+      "worstDropPct": 27.342,
+      "worstFiveSessionsPct": -14.735
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 3.483,
+      "sharpe": 0.461,
+      "worstDropPct": 23.111,
+      "worstFiveSessionsPct": -13.525
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 3.524,
+      "sharpe": 0.44,
+      "worstDropPct": 24.696,
+      "worstFiveSessionsPct": -13.878
+     }
+    },
+    "Fri": {
+     "Hold": {
+      "aboveTbillsPctPerYear": 3.491,
+      "sharpe": 0.439,
+      "worstDropPct": 24.26,
+      "worstFiveSessionsPct": -15.286
+     },
+     "TP50": {
+      "aboveTbillsPctPerYear": 3.348,
+      "sharpe": 0.377,
+      "worstDropPct": 25.44,
+      "worstFiveSessionsPct": -15.145
+     },
+     "DTE21": {
+      "aboveTbillsPctPerYear": 3.523,
+      "sharpe": 0.497,
+      "worstDropPct": 20.73,
+      "worstFiveSessionsPct": -13.29
+     },
+     "TP50_DTE21": {
+      "aboveTbillsPctPerYear": 3.106,
+      "sharpe": 0.423,
+      "worstDropPct": 21.956,
+      "worstFiveSessionsPct": -14.094
+     }
+    }
+   }
+  }
+ }
+}
