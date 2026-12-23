@@ -156,7 +156,8 @@ export function holdingChoices(p, now = Date.now()) {
     p.kind === 'equity' && p.currency === 'USD' && p.free ? ['Sell CC', 'Hedge'] : ['Hedge'];
 }
 
-function holdingActions(p, onAction) {
+/** `label` tells apart the buttons of two contracts on one ticker, which share a name. */
+function holdingActions(p, onAction, label) {
   const actions = node('div', undefined, 'holding-actions');
   const choices = holdingChoices(p);
   const menu = node('div', undefined, 'holding-menu');
@@ -183,16 +184,24 @@ function holdingActions(p, onAction) {
     (i ? menu : actions).append(button);
   }
   actions.append(more, menu);
+  if (label) {
+    label.id = 'holding-' + p.index;
+    for (const button of actions.querySelectorAll('button')) button.setAttribute('aria-describedby', label.id);
+  }
   return actions;
 }
 
-function trackHolding(row, legs, movedOnly) {
+function trackHolding(row, legs, movedOnly, cell = row) {
   const changes = legs.filter(moved);
   row.dataset.tracked = '1';
   row.dataset.moves = String(changes.length);
   if (changes.length) {
     row.dataset.moved = '1';
-    row.classList.add(changes[0].change > 0 ? 'pos-tick-up' : 'pos-tick-down');
+    const change = changes.reduce((total, p) => total + p.change, 0), up = change > 0;
+    row.classList.add(up ? 'pos-tick-up' : 'pos-tick-down');
+    const tag = node('small', (up ? '▲ ' : '▼ ') + money(Math.abs(change), changes[0].currency), 'pos-delta-tag ' + (up ? 'pos-delta-up' : 'pos-delta-down'));
+    tag.title = 'Change in market value since last broker sync';
+    cell.append(tag);
   } else if (movedOnly()) row.classList.add('pos-unmoved-hidden');
 }
 
@@ -207,16 +216,17 @@ function contractRow(p, onAction, movedOnly) {
     badge(!Number.isFinite(p.dte) ? '—' : p.dte < 0 ? 'Expired' : !p.dte ? 'Expires today' : p.dte + ' DTE',
       p.dte <= 7 ? 'warning' : ''), node('small', p.ticker + ' · ' + p.account));
   const mark = p.units && p.size > 0 && p.value != null ? Math.abs(p.value / (p.units * p.size)) : null;
-  const actions = holdingActions(p, onAction);
+  const actions = holdingActions(p, onAction, label), marked = holdingMetric('Broker mark', money(mark, p.currency));
+  row.dataset.key = p.key;
   row.append(label, holdingMetric('Qty', number(p.units)), holdingMetric(p.units < 0 ? 'Avg credit' : 'Avg cost',
-    money(p.basis == null ? null : Math.abs(p.basis), p.currency)), holdingMetric('Broker mark', money(mark, p.currency)),
+    money(p.basis == null ? null : Math.abs(p.basis), p.currency)), marked,
     holdingMetric('Option P&L', money(p.pnl, p.currency), tone(p.pnl)), actions);
   const stats = actions.querySelector('[aria-label^="Stats "]');
   if (stats) {
     row.classList.add('inspectable');
     row.onclick = e => { if (!e.target.closest('button,a,input,select,summary,[popover]')) stats.click(); };
   }
-  trackHolding(row, [p], movedOnly);
+  trackHolding(row, [p], movedOnly, marked);
   return row;
 }
 
@@ -289,11 +299,17 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
     const row = node('div', undefined, 'holding-line holding-parent');
     const identity = node('div', undefined, 'holding-identity');
     const label = node('div', undefined, 'holding-name');
-    label.append(node('strong', g.ticker || 'Unknown'), node('small', g.account));
+    const ticker = node('strong', g.ticker || 'Unknown');
+    ticker.setAttribute('role', 'heading');
+    ticker.ariaLevel = 3;
+    label.append(ticker, node('small', g.account));
+    row.dataset.key = g.key;
     const children = node('div', undefined, 'holding-legs');
     if (g.stocks.length > 1) for (const stock of g.stocks) {
       const item = node('div', undefined, 'holding-account');
-      item.append(node('span', stock.account + ' · ' + number(stock.units) + ' shares'), holdingActions(stock, onAction));
+      const name = node('span', stock.account + ' · ' + number(stock.units) + ' shares');
+      item.dataset.key = stock.key;
+      item.append(name, holdingActions(stock, onAction, name));
       children.append(item);
     }
     if (types.value !== 'equity') for (const p of g.options) children.append(contractRow(p, onAction, movedOnly));
@@ -323,7 +339,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
     row.append(identity, holdingMetric('Shares', number(g.units)), holdingMetric('Avg cost', money(g.basis, g.currency)),
       value, holdingMetric('Net unrealized', money(g.pnl, g.currency), tone(g.pnl)));
     if (g.stocks.length === 1) row.append(holdingActions(g.stocks[0], onAction));
-    trackHolding(row, g.legs, movedOnly);
+    trackHolding(row, g.legs, movedOnly, value);
     row.dataset.moves = String((types.value === 'equity' ? g.legs : g.shares).filter(moved).length);
     group.append(row, children);
     return group;
@@ -507,10 +523,16 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       riskRoot.append(risk);
       const stress = stressPanel(accounts, view);
       const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
+      const rowKey = focused && document.activeElement.closest('[data-key]')?.dataset.key;
       stopStress = stress.stop;
       const holdings = holdingsTable(accounts, onAction, previous, movedOnly, view);
       root.replaceChildren(holdings.panel, stress.panel, marks, accountsDetails);
-      if (focused) [...root.querySelectorAll('[aria-label]')].find(element => element.getAttribute('aria-label') === focused)?.focus();
+      if (focused) {
+        const scope = [...root.querySelectorAll('[data-key]')].find(row => row.dataset.key === rowKey) ?? root;
+        const target = [...scope.querySelectorAll('[aria-label]')].find(element => element.getAttribute('aria-label') === focused);
+        // The menu is closed after a redraw, so its button takes the focus.
+        (target?.closest('[popover]')?.previousElementSibling ?? target)?.focus();
+      }
       stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; holdings.updateDays(rows); paint(); }, optionQuotes, current.usd.netLiquidity, view);
     },
     telemetry(telemetry, snapshotTime) {

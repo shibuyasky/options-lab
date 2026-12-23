@@ -228,7 +228,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .strike-table .strike-status .wheel-score-pill { white-space:normal; padding-inline:2px }
   .strike-table .strike-status .strategy-chip { display:block; margin-bottom:3px }
   .lb:not([hidden]) { gap:8px }
-  .lb :is(.lb-weeks button,.lb-horizons :is(button,select)) { flex:none; border-radius:20px; padding-inline:14px }
+  .lb :is(.lb-weeks button,.lb-horizons :is(button,select)) { flex:none; border-radius:20px; padding-inline:14px; outline-offset:-3px }
   .lb .lb-filters { justify-content:space-between; align-items:center; padding-inline:14px }
   .lb-filters[aria-expanded=false] + .lb-criteria { display:none }
   .lb-info:has(+ .lb-filters[aria-expanded=false]) > small:last-child { display:none } /* The method note opens with Filters, so the first contract shows without scrolling. */

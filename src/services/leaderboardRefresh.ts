@@ -74,7 +74,8 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
   const [sp,nd,vx]=await Promise.all(['^GSPC','^IXIC','^VIX'].map(s=>retry(()=>index(s),signal)));
   const pulse={sp500:sp?.price??null,sp500Pct:sp?.pct??null,nasdaq:nd?.price??null,nasdaqPct:nd?.pct??null,
     vix:vx?.price??null,vixPct:vx?.pct??null};
-  let partial=false, listed=0, missing=0;
+  // Each ticker's last attempt only: a date that loads on a retry or from the next provider is not missing.
+  const holes=new Map<string,{listed:number; missing:number}>();
   const dte=(date:string)=>daysUntil(date,time);
   async function allDates(ticker:string, all:string[], load:(date:string)=>Promise<FeedContract[]>) {
     const dates=[...new Set(all)].filter(date=>validDte(daysUntil(date,time))).sort();
@@ -82,21 +83,23 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     study.delete(ticker);
     // Five symbols at once, four dates per symbol, below the shared host concurrency ceiling.
     for(let i=0;i<dates.length;i+=4) {
-      if(signal.aborted) { partial=true; break; }
+      if(signal.aborted) break;
       const chains=await Promise.all(dates.slice(i,i+4).map(async date=>{
         const read=async()=>(await load(date).catch(()=>[])).filter(c=>c.expiration===date);
         let matching=await read();
-        // The feed remembers a failure for five seconds.
+        // The feed remembers a failure for five seconds, and an empty answer for a minute.
         if(!matching.length && !fast && !signal.aborted) {
           await delay(retryMs,undefined,{signal}).catch(()=>{});
           matching=await read();
         }
-        listed++;
-        if(!matching.length) { partial=true; missing++; empty.add(date); }
+        if(!matching.length) empty.add(date);
         return matching;
       }));
       contracts.push(...chains.flat());
+      // The provider is down: leave the time for the next one.
+      if(!contracts.length) { dates.forEach(date=>empty.add(date)); break; }
     }
+    if(dates.length) holes.set(ticker,{listed:dates.length,missing:empty.size});
     const wanted=studyDates(dates,dte);
     if(!signal.aborted && !wanted.some(date=>empty.has(date))) study.set(ticker,wanted);
     return contracts;
@@ -126,7 +129,9 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     if(env.ALPACA_MARKET_DATA_KEY && env.ALPACA_MARKET_DATA_SECRET){
       const picks=await retry(async()=>{
         const data=await alpaca.chain(ticker,time);
-        study.set(ticker,studyDates([...new Set(data.contracts.map(c=>c.expiration))].filter(date=>validDte(dte(date))),dte));
+        const loaded=new Set(data.contracts.map(c=>c.expiration)), wanted=studyDates([...new Set(data.calendar)].filter(date=>validDte(dte(date))),dte);
+        if(wanted.every(date=>loaded.has(date))) study.set(ticker,wanted); else study.delete(ticker);
+        if(data.quote && loaded.size) holes.delete(ticker);
         return rows('Alpaca',data.quote,data.contracts);
       },signal);
       if(picks) return picks;
@@ -144,8 +149,9 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     for(const picks of batch) if(picks) entries.push(...picks);
   }
   // Too many holes to rank fairly: publish nothing, and the next scheduled run tries again.
+  const [listed,missing]=[...holes.values()].reduce(([a,b],h)=>[a+h.listed,b+h.missing],[0,0]);
   if(!fast && missing>listed*.2) return [];
-  return snapshots(entries,pulse,time,partial || signal.aborted || new Set(entries.map(r=>r.ticker)).size<symbols.length);
+  return snapshots(entries,pulse,time,missing>0 || signal.aborted || new Set(entries.map(r=>r.ticker)).size<symbols.length);
 }
 
 /** Whether a finished scan may replace what is stored for this week. */

@@ -83,7 +83,7 @@ test('a study date that fails to load is retried, then leaves its ticker out ins
   const start=now;
   t.mock.method(Date,'now',()=>now);
   const day=(d:number)=>new Date(start+d*864e5).toISOString().slice(0,10);
-  const scan=async(fails:number[],down?:number)=>{
+  const scan=async(fails:number[],down?:number,lost=0)=>{
     const study=new Map<string,string[]>(), asked:Record<string,number>={};
     const batch=await scanMarket({study,retryMs:40,symbols:['SPY'],env:{TRADIER_API_TOKEN:'fixture'},fetcher:async input=>{
       const {pathname,searchParams}=new URL(String(input));
@@ -93,7 +93,7 @@ test('a study date that fails to load is retried, then leaves its ticker out ins
         const date=searchParams.get('expiration')!;
         asked[date]=(asked[date] ?? 0)+1;
         // An outage: the clock moves past the feed's five-second memory of it.
-        if(down!==undefined && date===day(down) && asked[date]===1){ setTimeout(()=>{now+=6000;},5); return new Response('',{status:404}); }
+        if(down!==undefined && (lost ? Object.values(asked).reduce((a,b)=>a+b)<=lost : date===day(down) && asked[date]===1)){ setTimeout(()=>{now+=6000;},5); return new Response('',{status:404}); }
         return Response.json({options:{option:fails.map(day).includes(date) ? [] : {symbol:'SPY',root_symbol:'SPY',contract_size:100,option_type:'put',
           strike:90,bid:1.5,ask:1.55,open_interest:600,volume:80,greeks:{delta:-.25,mid_iv:.3}}}});
       }
@@ -104,6 +104,9 @@ test('a study date that fails to load is retried, then leaves its ticker out ins
   assert.deepEqual((await scan([])).study,[day(25),day(18)]);
   const once=await scan([],25);
   assert.deepEqual([once.study,once.asked[day(25)]],[[day(25),day(18)],2],'one outage is retried');
+  // The first eight requests fail, so the first attempt at the ticker finds nothing and the second finds everything.
+  const later=await scan([],0,8);
+  assert.deepEqual([later.study,later.status],[[day(25),day(18)],'ready'],'dates that load on a later attempt are not missing');
   const other=await scan([4]);
   assert.deepEqual([other.study,other.status?.startsWith('partial')],[[day(25),day(18)],true],'a hole elsewhere does not touch the study');
   assert.equal((await scan([25])).study,undefined);

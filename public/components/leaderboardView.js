@@ -413,7 +413,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       else if(document.activeElement!==input) input.value=value(k);
     }
     for(const b of horizons.querySelectorAll('button')) b.setAttribute('aria-pressed',
-      String(b.dataset.minDte===value('minDte') && b.dataset.maxDte===value('maxDte')));
+      String(!value('expiry') && b.dataset.minDte===value('minDte') && b.dataset.maxDte===value('maxDte')));
     expiry.value=value('expiry');
     for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
     for(const b of strategy.children) b.setAttribute('aria-pressed',String(value('strategy')===b.dataset.strategy));
