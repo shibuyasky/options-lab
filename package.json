@@ -49,17 +49,15 @@
   "license": "MIT",
   "overrides": {
     "axios": "^1.21.0",
-    "vercel": {
-      "tar": "^8.1.12",
-      "undici": "^6.29.2",
-      "path-to-regexp@4 - 6": "^6.3.0",
-      "path-to-regexp@8": "^8.4.0",
-      "ajv": "^8.18.0",
-      "semver": "^7.8.6",
-      "js-yaml": "^4.3.3",
-      "minimatch": "^11.0.22",
-      "smol-toml": "^1.9.1",
-      "@fastify/busboy": "^3.2.7"
-    }
+    "tar": "^8.1.12",
+    "undici": "^6.29.2",
+    "path-to-regexp@4 - 6": "^6.3.0",
+    "path-to-regexp@8": "^8.4.0",
+    "ajv": "^8.18.0",
+    "semver": "^7.8.6",
+    "js-yaml": "^4.3.3",
+    "minimatch": "^11.0.22",
+    "smol-toml": "^1.9.1",
+    "@fastify/busboy": "^3.2.7"
   }
 }
