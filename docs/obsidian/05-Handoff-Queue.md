@@ -23,7 +23,7 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] Mig-018 · Run `018_ranked_corporate_actions.sql` on Neon (it is in `npm run db:migrate`). Until then nobody can join Top 10 Traders, dividends wait and a split pauses the account. It changes no existing row and passes Production's health check locally. Afterwards do not roll back to `9735275` or older 6.4 code once a dividend or split is stored · **Acceptance:** joining works on Preview and both `/api/health` say `rls: ok`.
+- [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
 - [ ] Ranked-pause · An uneven or reverse split ends a ranked account, because it has no reset. Way out: settle that ticker in cash at the last close before the split, and decide whether those cycles count · `src/services/userLeaderboard.ts` · **Acceptance:** a 3-for-2 split no longer ends an account.
 - [ ] Job-role · The site's database role can publish ranking results, so a leaked credential could forge one. Give the daily job its own role · `database/` · **Acceptance:** the site's role cannot call `ul_publish_run`.
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.
