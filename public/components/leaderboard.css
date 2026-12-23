@@ -217,10 +217,12 @@
 .lb td .lb-expiration { font-weight:600; color:var(--ink) }
 .lb td span.lb-days { margin:3px 0 0 4px; background:#213448; color:#d4dfec; border-radius:5px; padding:2px 5px; white-space:nowrap; font-weight:600 }
 .lb td span.lb-weekly { color:var(--mint); background:var(--nav-active) }
+@container (max-width: 885px) {
+  .lb td span.lb-days[data-label] { display:inline-block; margin-top:4px }
+  .lb td span.lb-days[data-label]::before { content:none }
+}
 @container (max-width: 530px) {
   .lb-horizons { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
   .lb-horizons button { font-size:12px; padding-inline:3px }
   .lb-horizons select { grid-column:1/-1; width:100% }
-  .lb td span.lb-days[data-label] { display:inline-block; margin-top:4px }
-  .lb td span.lb-days[data-label]::before { content:none }
 }

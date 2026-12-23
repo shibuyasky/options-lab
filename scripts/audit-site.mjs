@@ -987,7 +987,8 @@ try{
     await checkRibbon('Live');
     await checkOwnerDrawer();
     await auditHoldings();
-    await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
+    // The holdings fixture shows NVDA up on the day. Its once-per-session alert must still be unused for the covered call step.
+    await browserPage.evaluate(()=>['paper-page','options-lab.cc-toast'].forEach(key=>sessionStorage.removeItem(key)));
     await browserPage.goto('about:blank');
     assert.equal(report.errors.length,0,'Leaderboard console, network or layout failures');
   }
