@@ -93,3 +93,6 @@ Both use real bid, ask, IV and delta. As in the earlier study: earnings exempt, 
 - **Model A2** uses the coefficients stored in `data/score-v2-study.json`, not a new fit.
 - **Descriptive only, no mark:** model B prices at the fund's own volatility index (VIX, VXN, RVX) with the same skew. Model Q prices at the file's own IV and must land near the real mid; it checks our arithmetic and the file, not a model.
 - The interval resamples whole weeks, all funds together.
+
+### 2. No volatility index for IWM (2026-12-22, before any result)
+The first run stopped with no output because Yahoo answers 404 for `^RVX`. Model B, which has no mark, now covers SPY and QQQ only.

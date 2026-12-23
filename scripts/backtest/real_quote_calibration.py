@@ -8,7 +8,7 @@ Needs numpy and pyarrow. Prices come from Yahoo and are kept in the same folder.
 import bisect, datetime as dt, json, math, os, sys, urllib.parse, urllib.request
 import numpy as np
 
-FUNDS = {'SPY': '^VIX', 'QQQ': '^VXN', 'IWM': '^RVX'}
+FUNDS = {'SPY': '^VIX', 'QQQ': '^VXN', 'IWM': None}  # Yahoo no longer serves ^RVX.
 START, CHECK_FROM, SPREAD, SKEW, REPS, BLOCK = '2012-01-01', '2020-01-01', .05, .35, 5000, 8
 MODELS = ('A', 'A2', 'B', 'Q')
 cdf = lambda x: .5 * math.erfc(-x / math.sqrt(2))
@@ -64,7 +64,7 @@ def chains(folder, fund, entries):
 
 def rows_of(folder, fund, fit, counts):
     import pyarrow.parquet as pq
-    close, index, rates, vix = (yahoo(n, folder) for n in (fund, FUNDS[fund], '^IRX', '^VIX'))
+    close, index, rates, vix = (yahoo(n, folder) if n else {} for n in (fund, FUNDS[fund], '^IRX', '^VIX'))
     own = pq.read_table(os.path.join(folder, fund + '_underlying.parquet'), columns=['date', 'close']).to_pydict()
     own = {str(d)[:10]: c for d, c in zip(own['date'], own['close'])}
     days = sorted(close); logs = [0.] + [math.log(close[b] / close[a]) for a, b in zip(days, days[1:])]
