@@ -875,8 +875,8 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.pos-delta-up { color: var(--mint); background: var(--positive-bg); }
-.pos-delta-down { color: var(--negative); background: var(--negative-bg); }
+.pos-delta-up, small.pos-delta-up { color: var(--mint); background: var(--positive-bg); }
+.pos-delta-down, small.pos-delta-down { color: var(--negative); background: var(--negative-bg); }
 .pos-unmoved-hidden { display: none; }
 #toggle-moved-only[aria-pressed="true"], #toggle-live-stream[aria-pressed="true"] { font-weight: 600; border-color: currentColor; }
 /* === OPTIONS_LAB_LIVE_SYNC_END === */

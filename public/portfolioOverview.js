@@ -198,6 +198,8 @@ function trackHolding(row, legs, movedOnly, cell = row) {
   if (changes.length) {
     row.dataset.moved = '1';
     const change = changes.reduce((total, p) => total + p.change, 0), up = change > 0;
+    // A covered call can cancel out its shares: the row moved, but its value did not.
+    if (Math.abs(change) < .005) return;
     row.classList.add(up ? 'pos-tick-up' : 'pos-tick-down');
     const tag = node('small', (up ? '▲ ' : '▼ ') + money(Math.abs(change), changes[0].currency), 'pos-delta-tag ' + (up ? 'pos-delta-up' : 'pos-delta-down'));
     tag.title = 'Change in market value since last broker sync';
@@ -528,8 +530,8 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       const holdings = holdingsTable(accounts, onAction, previous, movedOnly, view);
       root.replaceChildren(holdings.panel, stress.panel, marks, accountsDetails);
       if (focused) {
-        const scope = [...root.querySelectorAll('[data-key]')].find(row => row.dataset.key === rowKey) ?? root;
-        const target = [...scope.querySelectorAll('[aria-label]')].find(element => element.getAttribute('aria-label') === focused);
+        const scope = [...root.querySelectorAll('[data-key]')].find(row => row.dataset.key === rowKey) ?? (rowKey ? null : root);
+        const target = [...scope?.querySelectorAll('[aria-label]') ?? []].find(element => element.getAttribute('aria-label') === focused);
         // The menu is closed after a redraw, so its button takes the focus.
         (target?.closest('[popover]')?.previousElementSibling ?? target)?.focus();
       }
