@@ -155,3 +155,17 @@ test('a price-shock exit replaces the plain 50% alert and Snooze Today hides it'
   assert.doesNotMatch(list[0].reason,/50% profit target/);
   assert.equal(attention([{...shock,exitSnooze:day}],now).length,0);
 });
+
+test('attention flags a strike within 2% and three days or fewer to expiration, and nothing just outside either',()=>{
+  const far={...put,expiration:'2027-02-19',review:false,profit:false};
+  const reasons=(change:object)=>attention([{...far,...change}],now).map(({reason}:any)=>reason);
+  // Cushion is (spot - strike) / spot for a put and (strike - spot) / spot for a call.
+  assert.deepEqual(reasons({spot:102}),['Within 2% of strike']);
+  assert.deepEqual(reasons({spot:102.1}),[]);
+  assert.deepEqual(reasons({spot:100}),['ITM / ATM']);
+  assert.deepEqual(reasons({kind:'CALL',spot:98.1}),['Within 2% of strike']);
+  assert.deepEqual(reasons({kind:'CALL',spot:98}),[]);
+  assert.deepEqual(reasons({expiration:'2026-12-17'}),['3 DTE · expiration risk']);
+  assert.deepEqual(reasons({expiration:'2026-12-18'}),[]);
+  assert.deepEqual(reasons({expiration:day}),['Expires today']);
+});
