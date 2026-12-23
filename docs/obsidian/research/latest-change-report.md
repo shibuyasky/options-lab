@@ -1,13 +1,13 @@
 ---
 title: latest-change-report
 updated: 2026-12-23
-owner: Codex
+owner: Claude
 tags: [options-lab, handoff]
 ---
 
 # Live Overview and Weekly Contract Picks
 
-**Local only** on `feat/options-lab-6-4-overhaul` at base `9262b3f`. Windows blocked Chromium startup. The release gate failed. No commit, push, deployment, alias change, production action or Neon write occurred.
+Built by Codex, finished and released to Preview by Claude on `feat/options-lab-6-4-overhaul`. All eight checks below pass. Production was not deployed and nothing was written to Neon by hand. Deployment: `options-nj0vimbas` (`da1f034`)
 
 ## What moved and where to find it
 
@@ -28,32 +28,45 @@ Both scan modes now request every distinct eligible date within their time and r
 
 ## How Kevin can personally test it after deployment
 
-1. Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). Choose Leaderboard → Weekly Contract Picks → This Week → All (1–45d). Confirm descending scores and open a score to check the five factors on a new v2 row.
-2. Choose Weekly, Mid and Monthly in turn. Expect 1–14, 15–30 and 31–45 days. Select an expiration and confirm all rows share it. An empty bucket can reflect the stored ranking or other active filters. Open a finished week and check Show All Tracked.
+1. Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). Choose Leaderboard → Weekly Contract Picks → This Week → All (1–45d). Confirm descending scores and open a score to check the five factors on a new v2 row. During market hours live prices can change a score without moving its row, so small order differences are normal.
+2. Choose Weekly, Mid and Monthly in turn. Expect 1–14, 15–30 and 31–45 days. Select an expiration and confirm all rows share it. An empty bucket can reflect the stored ranking or other active filters. Open a finished week and check Show All Tracked. Until the new scan is published, Weekly (1–14d) should be empty and say "No matches".
 3. Sign in with a broker-linked account. Select Live → Overview. Check the Synced and Broker timestamps, then expand a ticker with a short call. Check covered and free lots against that account. Press Enter on ··· and Escape to dismiss it. Reopen it and select Stats. Inspect the collapsed small balances using Holding type.
 4. Compare the four cards with the header and expand Details & quote sources. An incomplete underlying keeps its broker value. Missing estimates read —. If option closes are missing, the day card identifies a shares-only calculation.
 
 ## AI agent trading verification
 
-| Command | Exit | Fresh evidence |
-|---|---:|---|
-| `npm run typecheck` | 0 | App and wheel engine passed |
-| `npm test` | 0 | App 621 passed, 0 failed, 25 skipped. Wheel engine 12 passed, 0 failed. Total 633 passed, 0 failed, 25 database skips |
-| `npm run build` | 0 | TypeScript, public asset checks and engine build passed |
-| `npm run audit:site` | 1 | 0 checks, 1 browser startup error at 1440 |
-| `npm run audit:mobile` | 1 | 0 checks, 2 startup errors at 390 and 360 |
-| `npm run qa:full` | 1 | 0 checks, 6 viewport startup errors at 1920, 1440, 1280, 1024, 390 and 360 plus 1 account runner startup failure |
-| `npm run agent:paper-trade -- --local` | 1 | 1 startup failure, 0 verified fills, 0 management pairs and 0 journal entries |
+| Command | Result | Evidence |
+|---|---|---|
+| `npm run typecheck` | PASS | App and wheel engine |
+| `npm test` | PASS | App 628 passed, 0 failed, 25 skipped (need a database). Wheel engine 12 passed |
+| `npm run test:db` | PASS | The same suite on a throwaway local PostgreSQL: 704 passed, 0 failed, 0 skipped |
+| `npm run build` | PASS | |
+| `npm run audit:site` | PASS | 1440px, 0 errors |
+| `npm run audit:mobile` | PASS | 390px and 360px, 0 errors |
+| `npm run qa:full` | PASS | 1920, 1440, 1280 and 1024: 108 checks each. 390 and 360: 110 each. Accounts: 475. 0 errors |
+| `npm run agent:paper-trade -- --local` | PASS | 1440, 390 and 360: stock, covered call, short put, close, spread, journal and CSV, reconciled to the cent |
 
-Windows returned `spawn EPERM` for Playwright. Chrome also reported denied IPC access. Sandbox policy rejected elevated launch. Rerun all seven commands in order in a browser-capable environment before shipping. Raw logs are under `dist/audit/verify-*.log`. Browser layout, zero overflow, native popover keyboard handling, live broker sync and authenticated feeds remain unverified.
+Found and fixed after Codex stopped:
 
-Local DOM fixtures exercised grouping, 19/50 coverage, short and long options, collapse state, dust filtering, action callbacks, idle stale-price expiry and header reset, DTE and exact date filtering, and the five factors. Mock Tradier and Yahoo scans exercised multiple dates. File-backed settlement tests distinguished a Wednesday close from Friday and verified later carry-over. These checks used synthetic inputs.
+- **Expiration day:** Roll, Close, Stats and Manage disappeared on the day a contract expires. They now stay until the closing bell, 1 PM ET on Christmas Eve.
+- **Phones:** the new filters pushed the first contract below the screen. They now take one row you can swipe.
+- **1024px:** the new date and day badges made Weekly Picks rows too tall.
+- **Expiration menu:** picking a date clears the day filter, which could leave an empty table.
+- **Moved only:** a ticker held in several accounts left rows without a ticker name. The whole group now hides.
+- **Row menu:** a click between two menu items opened Stats. It now does nothing.
+- **Weekly scan:** a date that fails to load is tried once more. A scan missing over a fifth of its dates publishes nothing.
+- **Score study:** a study date that failed to load was silently replaced by the next one. The ticker is now left out.
+- **Audit only:** the holdings step used up NVDA's once-per-session alert before the covered call step looked for it. No assertion was changed.
+
+A full live scan without saving (2026-12-23, 15:14 ET, Yahoo Delayed, no keys) took 3.1 minutes: 62 of 62 tickers, 488 requests, none failed. Short puts by days to expiration: 25 in 1–7, 43 in 8–14, 56 in 15–30, 26 in 31–45. The ten best were at 8, 16 and 23 days.
+
+These checks use fixtures and simulated fills. Not checked: a signed-in broker account on Preview, and option quotes from Tradier.
 
 ## Data source and sign-in requirements
 
 Signed-out visitors can inspect the public archive and use Paper. Sample Snapshot is simulated. Yahoo is delayed and modeled deltas are labeled. Live holdings require an authenticated account and a connected brokerage. Market marks depend on provider coverage and option quote access. Live execution stays disabled. No trades were submitted.
 
-[Preview](https://optionslab-preview.vercel.app) remains unchanged. No post-deploy health check or Gemini run was performed. The files below are older December 22 artifacts and do not show this change.
+Contact sheets and brief, made from the deployed Preview, signed out:
 
 - `dist/gemini-brief/01-desktop-views.png`
 - `dist/gemini-brief/02-desktop-modals.png`

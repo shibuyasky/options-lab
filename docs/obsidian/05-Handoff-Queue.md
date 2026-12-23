@@ -8,15 +8,15 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex · Windows browser audits and Preview release on `feat/options-lab-6-4-overhaul` (2026-12-23).
+**Code owner:** none (2026-12-23). Take it here before editing.
 
-Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
+Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-buwibqpca` (`b24c37a`). Undo: `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-nj0vimbas` (`da1f034`). Undo: `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -29,9 +29,9 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [x] Mig-018 · 2026-12-22: 018 ran on Neon with the owner's approval. No row changed, no policy added, and both `/api/health` say `rls: ok`. Joining Top 10 Traders is open. Once a dividend or split is stored, do not roll back to `9735275` or older 6.4 code: it cannot read it. **Not yet checked:** a real member joining on Preview.
 - [x] Mig-020 · 2026-12-22: `020_score_samples.sql` ran on Neon with the owner's approval. The table is empty and the site's roles cannot read it.
 - [x] Mig-021 · 2026-12-23: `021_score_sample_version.sql` ran alone on Neon with the owner's approval. `score_version` is required, the table is empty, the site's roles still cannot read it · [[research/14-weekly-recorder-analysis-plan]]
-- [ ] Recorder-harden · 2026-12-23: the hardened recorder and the final plan are committed locally on `feat/astra-6-3-revamp` in `options-lab-sweep`. Owner's order: Codex pushes its work first, then this is merged on top and checked again. It must be on GitHub **before Monday 28 December**, or Week 1 is recorded by the older recorder · [[research/14-weekly-recorder-analysis-plan]]
+- [ ] Recorder-harden · **User decision:** push `feat/astra-6-3-revamp` (`e78b2ce`, four commits, recorder and plan only) to GitHub **before Monday 28 December**, or the older recorder takes the Week 1 sample. The wider scan is not in it. There the scan asks only for the two study dates, so no other date can stand in · [[research/14-weekly-recorder-analysis-plan]] · **Acceptance:** GitHub shows `e78b2ce` on the default branch.
 - [ ] Mig-022 · `022_score_sample_version_check.sql` is in `migrate.mjs` and tested locally, not on Neon. Optional: the recorder already refuses such rows · **Acceptance:** constraint `score_samples_version_known` exists.
-- [x] Scan-expirations · 2026-12-23: Codex widens the weekly scan to every expiration from 1 to 45 days. `studyPool` keeps the recorder on each ticker's two expirations nearest 24 days, so the study does not change with it · `scoreSamples.ts` · [[research/14-weekly-recorder-analysis-plan]], amendment 4
+- [x] Scan-expirations · 2026-12-23: Codex widens the weekly scan to every expiration from 1 to 45 days. `studyDates` keeps the recorder on each ticker's two listed expirations nearest 24 days, and a ticker whose study date fails to load is left out, so the study does not change with it · `scoreSamples.ts` · [[research/14-weekly-recorder-analysis-plan]], amendment 4
 - [ ] Samples-start · 2026-12-23: 6.4 with `score_version` (`3f141c1`) is on the default branch, on the owner's instruction. The weekly job now scores Weekly Picks with v2; the 300 rows already frozen this week stay as they were. Nothing was deployed · **Remaining:** the test week is stored (50 rows, 2026-12-23). Confirm 50 rows again for Week 1, the week of 28 December · [[research/14-weekly-recorder-analysis-plan]]
 - [ ] Job-role · **User decision:** code and `019_ul_job_role.sql` are ready and tested locally. On Neon: create `options_lab_job` in SQL, set `JOB_DATABASE_URL` in Vercel, deploy, then `npm run db:migrate -- --job-role`. In another order the daily ranking stops publishing · [[01-Architecture]] · **Acceptance:** the site's role cannot call `ul_publish_run`, and a board still appears.
 - [x] Ranked-pause · 2026-12-22: an uneven or reverse split settles the ticker in cash; no account is paused for good · `rankedPaper.ts`, `userLeaderboard.ts`
@@ -47,7 +47,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
-- [ ] Overview-QA · Rerun all seven commands in [[research/latest-change-report]] where Playwright can launch Chrome. Verify zero overflow and keyboard actions on the requested widths. Release only on green. Obtain approval before any Neon refresh or default-branch change.
+- [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
+- [ ] Scan-publish · **User decision:** put the 1–45 day scan on the default branch. The next in-session job then publishes shorter expirations to This Week, on Preview and on Production, which read the same ranking. No migration · `leaderboardRefresh.ts` · **Acceptance:** This Week lists contracts under 15 days.
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
 - [x] Plan-rest · 2026-12-22: QA-13, 15–18, SEC-04, SEC-15 and PERF-06–11 are done, with tests or audit steps. SEC-04 caps upstream loads per server instance; WAF-rate still adds the limit at the edge.
 - [x] Test-db · 2026-12-22: `npm run test:db` gives each group its own database. 689 pass, 0 skipped.
@@ -81,7 +82,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
-- [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser verification and Preview release remain open under Overview-QA.
+- [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser checks were finished under Overview-QA.
 - [x] 2026-12-22 · Codex · OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-20 · Claude · LB-cc-rate resolved (Kevin): covered calls scored by the position's realized ROC. Backfill rerun (backup of 662 rows kept locally); production `options-hm8fkyec1`.

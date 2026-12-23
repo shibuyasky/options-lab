@@ -9,11 +9,11 @@ tags: [options-lab, changelog]
 ## 2026-12-23 · Claude · Score recorder and its plan hardened before Week 1
 - Fixed: a run without a commit no longer records, equal scores are split between the fifths at random, a sample needs 95% of the tickers, and two runs cannot mix one week. The plan's test now uses a long-run variance, 12-week blocks and t cutoffs ([[research/14-weekly-recorder-analysis-plan]], amendments 2 and 3).
 - Evidence: 696 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; typecheck and build pass. Without its fix, each of the tests for the commit, the ties and the lock fails. The browser audits were not run: nothing in `public/` changed.
-- Open: committed locally only, to go on top of Codex's work before Monday 28 December. `022` is not on Neon. See Recorder-harden, Mig-022 and Scan-expirations in [[05-Handoff-Queue]].
+- Open: these commits are on the Preview branch, not yet on the default branch, where the weekly job runs. They must be there before Monday 28 December. `022` is not on Neon. See Recorder-harden and Mig-022 in [[05-Handoff-Queue]].
 ## 2026-12-23 · Codex · Live Overview and multi-expiry picks
 - Grouped holdings, separated crypto and dust, summarized fresh estimates and expanded Weekly Picks to 1–45 DTE with v2 ranking per ticker and horizon. See [[research/latest-change-report]].
-- Typecheck and build passed. Tests passed 633, failed 0, skipped 25. Playwright startup failed at site (1), mobile (2), full QA (6 viewports and 1 account runner) and Paper (1). Zero browser assertions ran.
-- Windows denied Chromium startup. No push, Preview deploy or Neon write. Rerun the full gate before release. A new in-session worker scan with this code is needed for live dates.
+- Finished by Claude: Roll and Close stay until the bell on expiration day, Weekly Picks fit at 1024px and on phones, a failed date is retried once, a scan missing over a fifth of its dates publishes nothing, and the score study never swaps a failed date for another. Evidence: 704 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; both browser audits, full QA at six widths and Paper 0 errors. Preview `options-nj0vimbas` (`da1f034`).
+- Open: This Week shows the new expirations only after an in-session job runs this code. That needs the owner's approval, because Production reads the same ranking. See Scan-publish in [[05-Handoff-Queue]].
 ## 2026-12-23 · Claude · Score samples record the code version
 - Added: `score_version` on every weekly score sample, the commit the job ran (`021_score_sample_version.sql`, `scoreSamples.ts`), and the locked analysis plan [[research/14-weekly-recorder-analysis-plan]].
 - Evidence: 693 tests on local PostgreSQL, 0 fail, 0 skipped; typecheck and build pass. 021 was rehearsed on an empty table, on one with rows (refused, nothing lost) and twice in a row. Both browser audits 0 errors.
