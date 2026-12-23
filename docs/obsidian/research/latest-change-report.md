@@ -1,50 +1,61 @@
 ---
 title: latest-change-report
-updated: 2026-12-22
-owner: Claude
+updated: 2026-12-23
+owner: Codex
 tags: [options-lab, handoff]
 ---
-# IV Rank block becomes a warning · 2026-12-22
 
-[[05-Handoff-Queue]] · [[04-Known-Issues-and-Changelog]] · [[03-Wheel-Invariants]] · [[research/11-ivr-gate-real-quotes-results]] · branch `feat/options-lab-6-4-overhaul`
+# Live Overview and Weekly Contract Picks
 
-**Status:** Preview only: `options-buwibqpca` (`b24c37a`) on https://optionslab-preview.vercel.app. Production is unchanged. Undo: `options-dea68a7th` (`7561531`). The report for the rest of 6.4 is in [`3674223`](https://github.com/shibuyasky/options-lab/blob/3674223/docs/obsidian/research/latest-change-report.md).
+**Local only** on `feat/options-lab-6-4-overhaul` at base `9262b3f`. Windows blocked Chromium startup. The release gate failed. No commit, push, deployment, alias change, production action or Neon write occurred.
 
-**Why:** on real SPY, QQQ and IWM quotes from 2013 to 2025, allowing trades only at IV Rank 30–70 did not improve results. The block had been adopted from simulated markets. Single stocks are untested.
+## What moved and where to find it
 
-## 1. What Moved & Where to Find It
-| Feature | Old Location | New Location | What Changed |
+| Feature | Old location | New location | What changed |
 |---|---|---|---|
-| Contract pick | Strategy Builder card: "No pick" outside IV Rank 30–70 | Same card | The pick stays. A warning on the card says "IV Rank 12 outside 30–70". |
-| Wheel Radar | "No pick" row outside 30–70 | Same table | The ticker ranks normally, with the warning in its Status. |
-| Scan market | Left out tickers outside 30–70 before loading chains | Same button | All screened stocks are scanned, 10 at a time. A rate-limited ticker now shows as such instead of disappearing. |
-| Autopilot | No Wheel proposal outside 30–70 | Insights → Autopilot | The proposal appears with an IV Rank warning among its checks. Credit spreads still need IV Rank 50 or higher. |
-| Covered-call alerts | Warning on the alert; score sheet said "Not eligible" | Same | The warning stays. The score sheet no longer calls the contract ineligible for IV Rank. |
-| Journal advice | Named IV Rank 30–70 as a rule | Live → Journal, new entries | Names only the delta and expiration rules. |
+| Positions | Live → Overview, flat list | Position & Option Holdings | One parent per ticker and currency, masked account labels and lot counts calculated separately per account. Expanded contracts show calendar DTE, signed quantity, entry, broker mark and P&L. Use the chevron to collapse. |
+| Small balances and actions | Main rows and repeated buttons | Crypto & Small Balances and the ··· menu | Crypto and standalone USD positions below $25 start collapsed without Hedge or Sell CC. Short options lead with Roll. Free lots expose Sell CC. Stats, Manage, Close, Hedge and Inspect remain available where applicable. |
+| Estimates | Overview quote table | Market-Priced Holding Estimates | Four cards show broker-based estimated value and change, day move, signed option value and estimated P&L, plus source freshness and ET time. Details & quote sources contains individual marks, missing prices and methodology. |
+| Contracts | Leaderboard → This Week | Weekly Contract Picks → This Week | All, Weekly, Mid and Monthly controls plus exact expiry. Each scored row opens its Wheel Score explanation. Older scores retain their historical explanation limits. |
 
-Unchanged: strict gate of 65, delta at most 0.30, 1 to 45 days, all quote checks, and the Paper yield limits.
+### Why January 15 dominated
 
-## 2. How Kevin Can Personally Test It (Step-by-Step)
-1. Open https://optionslab-preview.vercel.app/#paper and sign in, because signed-out practice cannot read IV Rank. Switch to **Live**.
-2. Open **Strategy Builder** and search a ticker whose IV Rank is below 30 or above 70. The card shows the warning, and a pick if a contract passes the other checks.
-3. Open **Wheel Radar** and scan the same ticker during market hours. Its Status shows the warning, not "No pick".
-4. Click **Scan market**. The status line no longer mentions IV Rank.
-5. Open **Insights** and click **Harvest 30-DTE Wheel Premium**. A proposal outside 30–70 lists IV Rank as a warning.
+Tradier and Yahoo first filtered to 1–45 DTE, sorted by distance from 24 DTE, then kept one expiration in fast scans or two in the worker. On December 23, January 15 was 23 DTE. Multiple strikes on that date could take many ranks. Alpaca already fetched a wider chain. This is the code path that favored January 15. No live archive query was made.
 
-## 3. AI Agent Trading Verification
-Rerun with `npm run agent:paper-trade -- --local` and `npm run qa:full`.
-- PASS `npm run typecheck` and `npm run build`, wheel engine included
-- PASS `npm test`: 617 pass, 0 fail, 25 skipped because they need a database, plus 12 in the wheel engine
-- PASS `npm run audit:site`: 104 checks, 0 errors, with new checks that an IV Rank of 12 keeps its pick and shows the warning. The first run stopped on a mistake in that new audit step; the rerun passed
-- PASS `npm run audit:mobile`: 106 checks at 390 and 106 at 360, 0 errors
-- PASS `npm run qa:full`: 628 checks at six widths and 475 account checks, 0 errors
-- PASS `npm run agent:paper-trade -- --local` at 1440, 390 and 360: shares, covered call, cash-secured put, winning close, spread, journal, CSV
-- PASS Preview: health ok, the new code is served, Gemini brief 18 steps, 0 failed, 0 warnings
-- All but the Preview line use sample data (fixtures).
-- NOT TESTED: the 25 database tests (no database code changed), signed-in pages on Preview with real quotes, Safari and Firefox
+Both scan modes now request every distinct eligible date within their time and rate budgets. New picks require |Δ| ≤ 0.30, a standard contract, bid ≥ $0.05, spread ≤ 25%, open interest ≥ 100 and volume ≥ 10. Keep the best bid-based v2 score per strategy and ticker for 1–7, 8–14, 15–30 and 31–45 days. Rank those winners by score, up to 150 per strategy. Display filters, including 12% minimum annualized yield and earnings, still apply. No horizon has a guaranteed slot. A partial fast scan cannot replace an in-session ranking. Display ticks leave snapshot ranks fixed.
 
-## 4. Data Source & Sign-In Requirements
-- **Signed out:** practice cannot read IV Rank, so it shows "unavailable" as before.
-- **Signed in:** IV Rank comes from the market overview. Radar picks still need live quotes under two minutes old.
-- **Broker:** nothing here places an order. Paper fills are simulated.
-- **Research data:** the option quotes behind the study have no documented origin. They stay on this computer, outside git, and are not used by the app.
+**Neon needs a new successful in-session refresh** to populate missing dates. Preview alone cannot add contracts to stored rankings. After approval, run the full worker on the updated ref or sync the change to the default branch for its next scheduled run. No migration is required. Preserve frozen opening rows and previous weeks. At week-end the worker uses a midweek contract’s own expiration close. Later contracts stay `carried_over` until their own closing price is available and settle into the original week. No same-day annualization.
+
+## How Kevin can personally test it after deployment
+
+1. Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). Choose Leaderboard → Weekly Contract Picks → This Week → All (1–45d). Confirm descending scores and open a score to check the five factors on a new v2 row.
+2. Choose Weekly, Mid and Monthly in turn. Expect 1–14, 15–30 and 31–45 days. Select an expiration and confirm all rows share it. An empty bucket can reflect the stored ranking or other active filters. Open a finished week and check Show All Tracked.
+3. Sign in with a broker-linked account. Select Live → Overview. Check the Synced and Broker timestamps, then expand a ticker with a short call. Check covered and free lots against that account. Press Enter on ··· and Escape to dismiss it. Reopen it and select Stats. Inspect the collapsed small balances using Holding type.
+4. Compare the four cards with the header and expand Details & quote sources. An incomplete underlying keeps its broker value. Missing estimates read —. If option closes are missing, the day card identifies a shares-only calculation.
+
+## AI agent trading verification
+
+| Command | Exit | Fresh evidence |
+|---|---:|---|
+| `npm run typecheck` | 0 | App and wheel engine passed |
+| `npm test` | 0 | App 621 passed, 0 failed, 25 skipped. Wheel engine 12 passed, 0 failed. Total 633 passed, 0 failed, 25 database skips |
+| `npm run build` | 0 | TypeScript, public asset checks and engine build passed |
+| `npm run audit:site` | 1 | 0 checks, 1 browser startup error at 1440 |
+| `npm run audit:mobile` | 1 | 0 checks, 2 startup errors at 390 and 360 |
+| `npm run qa:full` | 1 | 0 checks, 6 viewport startup errors at 1920, 1440, 1280, 1024, 390 and 360 plus 1 account runner startup failure |
+| `npm run agent:paper-trade -- --local` | 1 | 1 startup failure, 0 verified fills, 0 management pairs and 0 journal entries |
+
+Windows returned `spawn EPERM` for Playwright. Chrome also reported denied IPC access. Sandbox policy rejected elevated launch. Rerun all seven commands in order in a browser-capable environment before shipping. Raw logs are under `dist/audit/verify-*.log`. Browser layout, zero overflow, native popover keyboard handling, live broker sync and authenticated feeds remain unverified.
+
+Local DOM fixtures exercised grouping, 19/50 coverage, short and long options, collapse state, dust filtering, action callbacks, idle stale-price expiry and header reset, DTE and exact date filtering, and the five factors. Mock Tradier and Yahoo scans exercised multiple dates. File-backed settlement tests distinguished a Wednesday close from Friday and verified later carry-over. These checks used synthetic inputs.
+
+## Data source and sign-in requirements
+
+Signed-out visitors can inspect the public archive and use Paper. Sample Snapshot is simulated. Yahoo is delayed and modeled deltas are labeled. Live holdings require an authenticated account and a connected brokerage. Market marks depend on provider coverage and option quote access. Live execution stays disabled. No trades were submitted.
+
+[Preview](https://optionslab-preview.vercel.app) remains unchanged. No post-deploy health check or Gemini run was performed. The files below are older December 22 artifacts and do not show this change.
+
+- `dist/gemini-brief/01-desktop-views.png`
+- `dist/gemini-brief/02-desktop-modals.png`
+- `dist/gemini-brief/03-mobile-tour.png`
+- `dist/gemini-brief/GEMINI-BRIEF.md`

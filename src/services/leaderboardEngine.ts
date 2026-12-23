@@ -24,20 +24,23 @@ export function activeWeek(time = Date.now()) {
 }
 export const daysUntil = (date:string, now:number) => (Date.parse(date)-Date.parse(marketDate(now)))/DAY_MS;
 
+export const validDte = (days:number) => Number.isInteger(days) && days>=1 && days<=45;
+export const MAX_PICK_DELTA = .30;
+
 // Snapshot yields use the midpoint and the v2 score uses the quoted bid. Strict Wheel picks and execution still use the quoted bid.
 export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'previousClose'|'pctChange'|'quoteAt'> & Partial<Pick<FeedQuote,'dataSource'>>,
     c:FeedContract, er:string|null, now:number, source:Source, retrievedAt:string|null=null) {
   const {strike,bid,ask,expiration,kind} = c;
   const spot = quote.price, dte = daysUntil(expiration,now);
   if (bid == null || ask == null || ![bid,ask,spot,strike,dte].every(Number.isFinite) ||
-      bid <= 0 || ask < bid || spot <= 0 || strike <= 0 || dte < 1 || c.multiplier !== 100) return null;
+      bid <= 0 || ask < bid || spot <= 0 || strike <= 0 || !validDte(dte) || c.multiplier !== 100) return null;
   const put = kind === 'PUT', strategy:Strategy = put ? 'csp' : 'cc';
   const otm = (put ? spot-strike : strike-spot)/spot*100;
   if (otm < 0) return null;
   const {delta,deltaSource} = contractDetails({...c,iv:c.iv && c.iv>0 && Number.isFinite(c.iv) ? c.iv : null},spot,dte/365);
   if (delta == null || !Number.isFinite(delta) || Math.abs(delta)>1 || (put ? delta>0 : delta<0)) return null;
   const mark = (bid+ask)/2, spread = (ask-bid)/mark*100;
-  const roc = mark/(put ? strike : spot)*100, annual = roc*365/Math.max(1,dte);
+  const roc = mark/(put ? strike : spot)*100, annual = roc*365/dte;
   const days = er ? daysUntil(er,now) : NaN;
   const days_to_er = Number.isInteger(days) && days>=0 ? days : null;
   const earnings_safe = funds.has(ticker) || (days_to_er !== null && days_to_er>dte);
@@ -77,9 +80,20 @@ export type Outcome = {
 export type Row = Omit<Entry,'bid'|'ask'|'spread_pct'> & {bid:number|null; ask:number|null; spread_pct:number|null} & Partial<Outcome>;
 export const TRACKED = 150;
 export function rank(entries:Entry[], strategy:Strategy) {
-  return entries.filter(row=>row.strategy===strategy)
+  // Keep the best eligible contract per symbol and horizon before applying the archive limit.
+  // Splitting the weekly horizon lets consecutive Fridays compete independently.
+  const used = new Set<string>();
+  return entries.filter(r=>r.strategy===strategy && validDte(r.dte) && Math.abs(r.delta)<=MAX_PICK_DELTA &&
+      r.bid>=.05 && r.spread_pct<=25 && (r.open_interest??0)>=100 && (r.volume??0)>=10)
     .sort((a,b)=>b.wheel_score-a.wheel_score || a.spread_pct-b.spread_pct || a.ticker.localeCompare(b.ticker)
       || a.dte-b.dte || a.strike-b.strike)
+    .filter(row=>{
+      const bucket=row.dte<=7 ? 7 : row.dte<=14 ? 14 : row.dte<=30 ? 30 : 45;
+      const key=row.ticker+'|'+bucket;
+      if(used.has(key)) return false;
+      used.add(key);
+      return true;
+    })
     .slice(0,TRACKED).map((row,i)=>({...row,rank_index:i+1}));
 }
 
@@ -96,6 +110,7 @@ export function queryEntries(entries:Row[], q:URLSearchParams, settled=false) {
     return raw && Number.isFinite(+raw) ? +raw : fallback;
   };
   const inRange = (x:number, key:string) => x>=number('min'+key,0) && x<=number('max'+key,Infinity);
+  const expiry = settled ? null : q.get('expiry');
   const search = q.get('search')?.trim().toLowerCase();
   const wanted = q.get('sortBy');
   const sort = settled ? settledSorts.find(key=>key===wanted) ?? 'realized_roc_pct' : sorts.find(key=>key===wanted) ?? 'wheel_score';
@@ -107,7 +122,8 @@ export function queryEntries(entries:Row[], q:URLSearchParams, settled=false) {
   const direction = q.get('sortDir')==='asc' ? 1 : -1;
   const filtered = entries.filter(r=>(!winnersOnly || r.is_winner) && inRange(price(r),'StockPrice') && inRange(r.strike,'Strike') && inRange(r.dte,'Dte')
     && (r.open_interest??0)>=number('minOi',settled?0:100) && annual(r)>=number('minAnnualYield',settled?-Infinity:12)
-    && Math.abs(r.delta)<=number('maxDelta',settled?1:.4)
+    && (settled || (validDte(r.dte) && Math.abs(r.delta)<=MAX_PICK_DELTA && (!expiry || r.expiration_date===expiry)))
+    && Math.abs(r.delta)<=number('maxDelta',settled?1:MAX_PICK_DELTA)
     && (settled || r.days_to_er===null || ((q.get('excludeEarningsInDte')==='false' || r.days_to_er>r.dte)
       && (q.get('excludeEarnings31d')!=='true' || r.days_to_er>31)))
     && (!search || (r.ticker+' '+r.company_name).toLowerCase().includes(search)));

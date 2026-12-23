@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** free (2026-12-22). `claude/backlog-sweep` is merged into `feat/options-lab-6-4-overhaul`. `feat/oss-readiness` is merged into the default branch and into 6.4.
+**Code owner:** Codex · Windows browser audits and Preview release on `feat/options-lab-6-4-overhaul` (2026-12-23).
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for local verification, the release gate and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -47,6 +47,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
+- [ ] Overview-QA · Rerun all seven commands in [[research/latest-change-report]] where Playwright can launch Chrome. Verify zero overflow and keyboard actions on the requested widths. Release only on green. Obtain approval before any Neon refresh or default-branch change.
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
 - [x] Plan-rest · 2026-12-22: QA-13, 15–18, SEC-04, SEC-15 and PERF-06–11 are done, with tests or audit steps. SEC-04 caps upstream loads per server instance; WAF-rate still adds the limit at the edge.
 - [x] Test-db · 2026-12-22: `npm run test:db` gives each group its own database. 689 pass, 0 skipped.
@@ -80,6 +81,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser verification and Preview release remain open under Overview-QA.
 - [x] 2026-12-22 · Codex · OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].
 - [x] 2026-12-20 · Claude · LB-cc-rate resolved (Kevin): covered calls scored by the position's realized ROC. Backfill rerun (backup of 662 rows kept locally); production `options-hm8fkyec1`.

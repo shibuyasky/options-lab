@@ -1,6 +1,6 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-22
+updated: 2026-12-23
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
@@ -61,7 +61,13 @@ Options Scanner and Research use `cspWorkspace.js` and keep the 5–10% "Best ta
 - **Paper:** a roll must clear the highest original entry of its locked lots (`validCallRoll`). An assigned put is valued at the expiration close, stamped at that close, unless a newer quote exists.
 - **Live badge:** stock, option and retrieval times must all be ≤ 120 s old and ≤ 5 s ahead. Estimates stop across sessions, under 1 calendar day, and above a 20% spread.
 
+## Overview estimates
+
+Broker positions, account totals and the sync clock remain broker snapshots. Reprice a USD underlying only when all its legs have fresh marks. Live quotes allow five seconds of forward skew and last at most 120 seconds. Delayed quotes last at most 20 minutes. Missing marks clear the affected estimates. Shares today uses the previous close, and the day card identifies shares-only estimates when option closes are missing. Never pool covered-call capacity across accounts.
+
 ## Weekly Leaderboard research
+
+Scan every available expiration from 1 through 45 New York calendar days. New rankings require a standard contract, |Δ| ≤ 0.30, bid ≥ $0.05, spread ≤ 25%, OI ≥ 100 and volume ≥ 10. For each ticker and strategy take the best v2 score in each range (1–7, 8–14, 15–30 and 31–45), then keep the top 150 per strategy across the universe. The Weekly filter combines the first two ranges. The minimum annualized yield and earnings filters still apply at display time. A live tick can change a displayed mark or clear a score. Snapshot ranks stay fixed until refresh. Exclude same-day expiries and never annualize zero days.
 
 The weekly leaderboard is a public archive, independent of holdings. New rows carry Wheel Score v2, on the bid, from stored fields only (IV edge is therefore neutral). Rows scored before 6.4 keep their old number and have no breakdown. ROC and annualized yield columns still use the midpoint, for research only. DTE and earnings distance are measured at snapshot time. Unknown earnings dates stay visible and receive no verified earnings badge. Feed labels and Est. Δ distinguish delayed or modeled data. Review has no order or fill actions. For covered calls, Paper basis requires full eligible FIFO coverage. Verify current quotes and personal basis in Builder. Strict bid, freshness, IV Rank and execution rules above remain unchanged.
 

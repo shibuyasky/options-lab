@@ -2,6 +2,7 @@ import {exerciseDesk} from './desk-flow.mjs';
 import {checkLifecycle,checkPartialClose,checkRollCards,checkScoreSheet,checkStress,checkTraders,staleLifecycle} from './cockpit-check.mjs';
 import {checkAutoSync,checkLastClose,checkMarketOpen,checkWorkspace} from './workspace-check.mjs';
 import {chromium} from 'playwright';
+import {launchAuditBrowser} from './audit-browser.mjs';
 import {existsSync} from 'node:fs';
 import {mkdir, writeFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
@@ -986,16 +987,17 @@ async function save(){
   await writeFile(report,lines.join('\n'));
   console.log(report);
 }
-let browser;
+let session;
 try {
-  browser=await chromium.launch({executablePath,env,headless:true});
+  session=await launchAuditBrowser({executablePath,env,headless:true});
+  const browser=session.instance;
   for(const width of only ? [only] : [1440,390,360])await audit(browser,width);
 }catch(e){
   fatal=true;
   bug(phase,'Browser run stopped.','Check local Chromium availability, Preview access and the paper-mode boundary.',0);
   console.error('Paper discovery stopped at',phase,e.name,/spawn EPERM/.test(e.message) ? 'spawn EPERM' : e.message==='Stop paper run' ? '' : where(e));
 }finally{
-  await browser?.close();
+  await session?.close();
   if(blocked.size)bug('Request guard',blocked.size+' unexpected routes were blocked.','Review all non-paper network requests.',0);
   await save();
   if(fatal||blocked.size||runs.some(r=>r.errors||r.runtime||!r.radar||!r.closing||(local&&(!r.queue||!r.partial||!r.expired||r.rolls.length!==2||r.rollCards.length!==2||r.scoreSheet==null||!r.traders||r.dismissed.length!==4||!r.heldRoll))||r.fills.length!==2||r.managed!==2||r.logged!==2)||[...findings.values()].some(f=>f.level===0))process.exitCode=1;

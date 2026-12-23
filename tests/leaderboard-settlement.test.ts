@@ -278,6 +278,7 @@ test('a scan replaces the week only when it is current, in session and deep enou
   assert.equal(mayReplace(scan(shut),undefined,false,week),true,'but they may fill an empty week');
   assert.equal(mayReplace(scan(open),old,false,'2026-12-28'),false,'the week ended during the scan');
   assert.deepEqual([47,48].map(n=>mayReplace(scan(open,n,'partial'),old,false,week)),[false,true]);
+  assert.equal(mayReplace(scan(open,60,'partial'),old,true,week),false,'missing expirations despite full ticker count');
   assert.equal(mayReplace(scan(open,59,'partial'),old,true,week),false);
   assert.equal(mayReplace(scan(open,30,'partial'),{...old,refreshed_at:shut},false,week),true,'a pre-open ranking never blocks a session run');
 });
@@ -313,3 +314,18 @@ test('estimated marks have no path to the archive',async()=>{
     assert.doesNotMatch(await text(writer),/from '\.\/(liveOptionEstimator|leaderboardLive|marketDataRouter)/,writer);
   assert.doesNotMatch(await text('leaderboardLive'),/save(Snapshots|Settled)/);
 });
+
+test('midweek expiration settles from its own close even when Friday reverses the outcome',()=>scratch(async file=>{
+  const expiry='2026-12-16';
+  const r=opened('csp',90,expiry);
+  await saveSnapshots([{...head,total_contracts:1,rows:[{...r,rank_index:1}]}],monday,file);
+  const fetcher:typeof fetch=async()=>{
+    const timestamp=['2026-12-11',expiry,friday].map(d=>Date.parse(d+'T14:30Z')/1000);
+    const close=[100,88,105];
+    return Response.json({chart:{result:[{timestamp,indicators:{quote:[{open:close,close}]}}]}});
+  };
+  await settleFinishedWeeks({now:Date.parse('2026-12-18T22:00Z'),quotes:false,fetcher,env:{},file});
+  const [saved]=await load(file);
+  assert.deepEqual([saved.rows[0].exit_stock_price,saved.rows[0].exit_mark,saved.rows[0].outcome_status],[88,2,'assigned_or_loss']);
+  assert.equal(settleRow({...r,entry_at:expiry+'T14:30Z'},expiry,95).realized_annualized_yield_pct,null);
+}));

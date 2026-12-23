@@ -278,3 +278,14 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   #lab-ladder[data-kind=PUT] tr > :not([colspan],:nth-child(8),:nth-child(9),:nth-child(10),:nth-child(12)) { display:none }
   #lab-ladder :is(td,th,button) { font-size:12px; padding-inline:1px }
 }
+
+@container (max-width: 560px) {
+  .holdings-panel .holdings-filters > * { width:100%; min-width:0 }
+  .holding-line { grid-template-columns:repeat(2,minmax(0,1fr)); padding:.85rem .25rem }
+  .holding-line :is(.holding-identity,.holding-contract-label,.holding-actions) { grid-column:1/-1; grid-row:auto }
+  .holding-line .holding-actions { justify-content:start }
+  .holding-line .holding-actions button, .holding-chevron { min-height:44px; min-width:44px }
+  .holding-account { flex-wrap:wrap }
+  .holding-contract { padding-inline:1rem .5rem }
+  .holding-contract-label { padding:0 }
+}

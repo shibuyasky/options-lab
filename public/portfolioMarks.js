@@ -1,7 +1,9 @@
-import {dataTable, money, node} from './ui.js';
+import {marketSession} from './components/sessionHours.js';
+import {money, node} from './ui.js';
 import {accountLabel} from './formatters.js';
 
 export function markHoldings(accounts, quotes, now = Date.now()) {
+  const closed = marketSession(now).state !== 'open';
   const prices = new Map(quotes.map(q => [q.symbol, q]));
   return accounts.flatMap(a => a.positions.map(p => {
     const option = p.kind === 'option';
@@ -14,9 +16,16 @@ export function markHoldings(accounts, quotes, now = Date.now()) {
       ['live', 'delayed'].includes(q?.dataSource) && Number.isFinite(price) && price > 0 &&
       Number.isFinite(multiplier) && multiplier > 0 &&
       age >= -5000 && age <= (q?.dataSource === 'live' ? 120000 : 20 * 60 * 1000);
-    return {account: accountLabel(a.account), ticker: p.symbol ?? p.ticker,
-      value: eligible ? Number(p.quantity) * multiplier * price : null,
-      asOf: eligible ? q.asOf : null, source: eligible ? q.dataSource : 'unavailable'};
+    const amount = Number(p.quantity) * multiplier;
+    const value = eligible ? amount * price : null;
+    const basis = String(p.averageCost ?? '').trim() ? Math.abs(Number(p.averageCost)) : NaN;
+    return {account:accountLabel(a.account), ticker:p.symbol ?? p.ticker, value,
+      option:option && p.currency === 'USD', stock:p.kind === 'equity' && p.currency === 'USD',
+      day:eligible && Number.isFinite(q.previousClose) && q.previousClose > 0 ? (price - q.previousClose) * amount : null,
+      pnl:eligible && Number.isFinite(basis) ? value - basis * amount : null,
+      provider:q?.provider, closed:!!q && (q.marketState ? q.marketState !== 'open' : closed),
+      until:eligible ? Date.parse(q.asOf) + (q.dataSource === 'live' ? 120000 : 1200000) : null,
+      asOf:eligible ? q.asOf : null, source:eligible ? q.dataSource : 'unavailable'};
   }));
 }
 
@@ -53,8 +62,46 @@ export function liveNetLiquidity(brokerNet, accounts, rows, currency = 'USD') {
   return marked ? {value: brokerNet + change, change, marked, total, asOf: latest} : null;
 }
 
+const sum = values => values.length && values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null;
+const eastern = new Intl.DateTimeFormat('en-US', {timeZone:'America/New_York', hour:'numeric', minute:'2-digit', second:'2-digit'});
+const clock = stamp => stamp ? eastern.format(new Date(stamp)) + ' ET' : '—';
+
+export function markSummary(brokerNet, accounts, rows) {
+  const live = liveNetLiquidity(brokerNet, accounts, rows);
+  const valid = rows.filter(r => r.asOf);
+  const options = rows.filter(r => r.option);
+  const stocks = rows.filter(r => r.stock);
+  const delayed = valid.filter(r => r.source === 'delayed');
+  const providers = [...new Set(delayed.map(r => r.provider?.replace('Yahoo Finance', 'Yahoo')))];
+  const status = rows.some(r => r.closed) && valid.every(r => r.closed) ? 'Market Closed' :
+    !valid.length ? 'Unavailable' : delayed.length ? 'Delayed' +
+      (providers.length === 1 && providers[0] ? ' · ' + providers[0] : '') : 'Live';
+  const asOf = valid.map(r => Date.parse(r.asOf));
+  const day = sum([...stocks, ...options].map(r => r.day));
+  const sharesOnly = day == null && options.length > 0;
+  return {live, status, time:asOf.length ? clock(Math.min(...asOf)) : '—',
+    day:sharesOnly ? sum(stocks.map(r => r.day)) : day, sharesOnly,
+    optionValue:sum(options.map(r => r.value)), optionPnl:sum(options.map(r => r.pnl))};
+}
+
+function summaryCards(summary) {
+  const {live, status, time, day, sharesOnly, optionValue, optionPnl} = summary;
+  const card = (label, value, note) => {
+    const item = node('div', undefined, 'estimate-card');
+    item.append(node('small', label), typeof value === 'string' ? node('strong', value) : value, node('small', note));
+    return item;
+  };
+  return [
+    card('Live Est. Portfolio Value', money(live?.value), money(live?.change) + ' vs broker sync' +
+      (live && live.marked < live.total ? ' · partial' : '')),
+    card('Estimated Day Move', money(day), sharesOnly ? 'Shares only · vs prior close' : 'USD holdings · vs prior close'),
+    card('Open Options Value', money(optionValue), 'Est. P&L ' + money(optionPnl)),
+    card('Quote Freshness', node('span', status, 'badge'), time)
+  ];
+}
+
 let optionsResumeAt = 0;
-export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
+export function startPortfolioMarks(root, accounts, onRows, optionQuotes, brokerNet, view = {}) {
   let stopped = false, timer, request, delay = 5000;
   let previous = [];
   const symbols = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'equity' && p.currency === 'USD')
@@ -63,12 +110,48 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
   const options = [...new Set(accounts.flatMap(a => a.positions.filter(p => p.kind === 'option' && p.currency === 'USD')
     .map(p => String(p.symbol ?? '').replaceAll(' ', '')).filter(s => /^[A-Z]{1,6}\d{6}[CP]\d{8}$/.test(s))))];
   const table = node('div');
-  root.append(node('h2', 'Market-priced holdings estimates'), node('p',
-    'Stock values use last trades; option estimates use the bid/ask midpoint, which is not a guaranteed execution price. Cash and quantities remain broker-confirmed snapshots. Quote times and feeds are shown; stale prices are excluded.'), status, table);
+  const cards = node('div', undefined, 'estimate-cards');
+  const details = node('details', undefined, 'estimate-details');
+  details.open = view.quotesOpen ?? false;
+  details.ontoggle = () => { if (details.isConnected) view.quotesOpen = details.open; };
+  details.append(node('summary', 'Details & quote sources'), node('p',
+    'USD estimates use last stock trades and option bid/ask midpoints. These are indicative prices. Cash and quantities come from the broker. An underlying keeps its synced value if any leg lacks a fresh quote. Day move uses previous closes. Crypto is excluded from day move. Times show the oldest available quote in ET.'), status, table);
+  root.append(node('h2', 'Market-Priced Holding Estimates'), cards, details);
+  let expiry;
+  function display(quotes, message) {
+    clearTimeout(expiry);
+    const now = Date.now();
+    const rows = markHoldings(accounts, quotes ?? [], now);
+    const summary = markSummary(brokerNet, accounts, rows);
+    cards.replaceChildren(...summaryCards(summary));
+    const missing = rows.filter(r => r.value == null).length;
+    status.textContent = message + (missing ? ' · ' + missing + ' missing, unsupported or stale' : '') +
+      (summary.live ? ' · ' + summary.live.marked + ' of ' + summary.live.total + ' USD holdings repriced' : '');
+    table.replaceChildren(...rows.map((r, index) => {
+      const line = node('div', undefined, 'estimate-line');
+      const cell = node('strong', money(r.value));
+      const prior = previous[index]?.value;
+      if (Number.isFinite(prior) && Number.isFinite(r.value) && Math.abs(r.value - prior) >= .005) {
+        const up = r.value > prior;
+        const tick = node('small', (up ? '▲ ' : '▼ ') + money(Math.abs(r.value - prior)),
+          'pos-delta-tag ' + (up ? 'pos-delta-up' : 'pos-delta-down'));
+        tick.title = 'Estimated change since the preceding quote';
+        cell.append(tick);
+      }
+      line.append(node('span', r.ticker + ' · ' + r.account), cell,
+        node('small', [r.source, r.provider, clock(r.asOf)].filter(Boolean).join(' · ')));
+      return line;
+    }));
+    previous = rows;
+    onRows?.(quotes ? rows : null);
+    const deadline = Math.min(...rows.map(r => r.until ?? Infinity));
+    if (Number.isFinite(deadline)) expiry = setTimeout(() => display(quotes, message), Math.max(1, deadline - Date.now() + 1));
+  }
+  cards.append(...summaryCards(markSummary(brokerNet, accounts, [])));
   async function poll() {
     if (stopped) return;
     // Nobody can see the table: skip the request, and clear the estimate so an old one is never shown as current.
-    if (document.hidden || !root.getClientRects().length) { onRows?.(null); timer = setTimeout(poll, document.hidden ? 15000 : 5000); return; }
+    if (document.hidden || !root.getClientRects().length) { display(null, 'Waiting for prices'); timer = setTimeout(poll, document.hidden ? 15000 : 5000); return; }
     delay = 5000;
     request = new AbortController();
     const timeout = setTimeout(() => request.abort(new DOMException('Quote refresh timed out', 'TimeoutError')), 10000);
@@ -110,33 +193,16 @@ export function startPortfolioMarks(root, accounts, onRows, optionQuotes) {
       }
       request.signal.throwIfAborted();
       if (stopped) return;
-      const rows = markHoldings(accounts, quotes);
-      table.replaceChildren(dataTable('Price estimates', ['Account', 'Holding', 'Estimated value', 'Quote time', 'Feed'],
-        rows.map((r, index) => {
-          const cell = node('span', money(r.value));
-          const prior = previous[index]?.value;
-          if (Number.isFinite(prior) && Number.isFinite(r.value) && Math.abs(r.value - prior) >= .005) {
-            const up = r.value > prior;
-            const tick = node('small', (up ? '▲ ' : '▼ ') + money(Math.abs(r.value - prior)),
-              'pos-delta-tag ' + (up ? 'pos-delta-up' : 'pos-delta-down'));
-            tick.title = 'Estimated change since the preceding quote';
-            cell.append(tick);
-            cell.dataset.tick = up ? 'up' : 'down';
-          }
-          return [r.account, r.ticker, cell, r.asOf ? new Date(r.asOf).toLocaleString() : '—', r.source];
-        }), {numeric: [2]}));
-      previous = rows;
-      status.textContent = 'Checked ' + new Date().toLocaleTimeString() + ' · refresh every 5 seconds' + optionError;
-      onRows?.(rows);
+      display(quotes, 'Checked ' + clock(Date.now()) + ' · refresh every 5 seconds' + optionError);
     } catch (error) {
       if (request.signal.aborted) error = request.signal.reason;
       if (error?.name === 'AbortError') return;
-      if (!stopped) { table.replaceChildren(); onRows?.(null); status.textContent = 'Market prices unavailable: ' + error.message + ' Retrying automatically; broker snapshots remain below.'; }
+      if (!stopped) display(null, 'Market prices unavailable · ' + error.message + ' · Retrying automatically');
     } finally {
       clearTimeout(timeout);
       if (!stopped) timer = setTimeout(poll, delay);
     }
   }
   void poll();
-  return () => { stopped = true; clearTimeout(timer); request?.abort(); };
+  return () => { stopped = true; clearTimeout(expiry); clearTimeout(timer); request?.abort(); };
 }

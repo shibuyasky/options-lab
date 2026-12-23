@@ -33,12 +33,13 @@ export function settleRow(r:Row, end:string, exit_stock_price:number|null, exitM
   const outcome_status=put ? (intrinsic===0 ? 'won_expired_otm' : 'assigned_or_loss')
     : profit<=0 ? 'assigned_or_loss' : intrinsic===0 ? 'won_expired_otm' : 'won_called_away';
   const called=!put && intrinsic>0;
+  const days=r.entry_at ? daysUntil(r.expiration_date,Date.parse(r.entry_at)) : r.dte;
   const roc=profit/(put ? r.strike : stock)*100;
   return {...r,...marks,exit_mark:intrinsic,
     // Called away, all the time value is gone even though the option ends in the money.
     decay_pct:called ? 100 : Math.max(-100,Math.min(100,(entry-intrinsic)/entry*100)),
     realized_profit_per_contract:profit*100,realized_roc_pct:roc,
-    realized_annualized_yield_pct:roc*365/Math.max(1,r.entry_at ? daysUntil(r.expiration_date,Date.parse(r.entry_at)) : r.dte),
+    realized_annualized_yield_pct:days>=1 ? roc*365/days : null,
     outcome_status,is_winner:outcome_status!=='assigned_or_loss',settled_in_week:weekOf(r.expiration_date)};
 }
 

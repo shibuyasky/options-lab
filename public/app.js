@@ -558,10 +558,10 @@ function movementPill(label, change, suffix = '') {
 }
 
 function applyMovedOnlyFilter() {
-  const rows = document.querySelectorAll('#broker-tables table tbody tr');
+  const rows = document.querySelectorAll('#broker-tables [data-tracked]');
   // Only rows with a tracked value can be hidden; headers, notes and empty states stay visible.
   rows.forEach(tr => tr.classList.toggle('pos-unmoved-hidden', movedOnly && tr.dataset.tracked === '1' && tr.dataset.moved !== '1'));
-  return Array.from(rows).filter(tr => tr.dataset.moved === '1').length;
+  return Array.from(rows).reduce((n, row) => n + Number(row.dataset.moves || 0), 0);
 }
 
 /** Record fresh telemetry from a sync and show how it moved since the last one. */

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {evaluateContract,queryEntries,settledSorts,sorts,weekStart} from '../src/services/leaderboardEngine.ts';
+import {evaluateContract,queryEntries,rank,settledSorts,sorts,weekStart} from '../src/services/leaderboardEngine.ts';
 import {sampleSnapshots,scanMarket} from '../src/services/leaderboardRefresh.ts';
 import {pageFrom,readSnapshots,saveSnapshots} from '../src/services/leaderboardStore.ts';
 import type {Snapshot} from '../src/services/leaderboardStore.ts';
@@ -49,7 +49,7 @@ const samples=sampleSnapshots(time);
 test('all sort keys order both ways with stable ties and nulls last',()=>{
   for(const sortBy of sorts) for(const sortDir of ['asc','desc']){
     const values=sortBy==='ticker'?['ZZZ','AAA']:sortBy==='expiration_date'?['2027-02-01','2027-01-01']:
-      sortBy==='delta'?[-.1,-.3]:[200,120];
+      sortBy==='delta'?[-.1,-.3]:sortBy==='dte'?[45,1]:[200,120];
     const rows=values.map((value,i)=>({...put,[sortBy]:value,rank_index:sortBy==='rank_index'?Number(value):i+1}));
     const result=queryEntries(rows,new URLSearchParams({sortBy,sortDir,excludeEarningsInDte:'false'}));
     assert.deepEqual(result.rows.map(r=>r[sortBy]),sortDir==='desc'?values:values.reverse());
@@ -97,7 +97,7 @@ test('Tradier chain and reported greeks use existing parser',async()=>{
     if(pathname.endsWith('quotes')) return Response.json({quotes:{quote:{last:100,prevclose:98}}});
     if(pathname.endsWith('expirations')) return Response.json({expirations:{date:[expiration]}});
     if(pathname.endsWith('chains')) return Response.json({options:{option:{symbol:'SPY',root_symbol:'SPY',contract_size:100,
-      option_type:'put',strike:90,bid:1,ask:1.1,greeks:{delta:-.2,mid_iv:.3}}}});
+      option_type:'put',strike:90,bid:1,ask:1.1,open_interest:500,volume:30,greeks:{delta:-.2,mid_iv:.3}}}});
     return Response.json({chart:{result:[{meta:{regularMarketPrice:20},indicators:{quote:[{close:[19,20]}]}}]}});
   }});
   assert.equal(batch[0].data_source,'Tradier');
@@ -179,4 +179,40 @@ test('every sort key the page offers is one the server sorts',async()=>{
     assert.ok(keys.length>10,name);
     assert.deepEqual(keys.filter(k=>!(allowed as readonly string[]).includes(k)),[],name);
   }
+});
+
+test('full and fast sweeps evaluate every distinct eligible date and rank v2 across horizons',async t=>{
+  t.mock.method(Date,'now',()=>time);
+  const date=(d:number)=>new Date(time+d*86400000).toISOString().slice(0,10);
+  const valid=[1,5,12,23,45];
+  for(const fast of [false,true]){
+    const seen:string[]=[];
+    const entries:import('../src/services/leaderboardEngine.ts').Entry[]=[];
+    const [board]=await scanMarket({fast,entries,symbols:['SPY'],env:{TRADIER_API_TOKEN:'fixture'},fetcher:async input=>{
+      const {pathname,searchParams}=new URL(String(input));
+      if(pathname.endsWith('quotes')) return Response.json({quotes:{quote:{last:100,prevclose:98}}});
+      if(pathname.endsWith('expirations')) return Response.json({expirations:{date:[46,0,5,...valid].map(date)}});
+      if(pathname.endsWith('chains')){
+        const expiration=searchParams.get('expiration')!;
+        seen.push(expiration);
+        const option={symbol:'SPY',root_symbol:'SPY',contract_size:100,option_type:'put',strike:90,
+          bid:1.5,ask:1.55,open_interest:600,volume:80,greeks:{delta:expiration===date(1)?-.31:-.25,mid_iv:.3}};
+        return Response.json({options:{option:[option,{...option,strike:91,ask:4}]}});
+      }
+      return Response.json({chart:{result:[{meta:{regularMarketPrice:20},indicators:{quote:[{close:[19,20]}]}}]}});
+    }});
+    assert.deepEqual(seen.sort(),valid.map(date));
+    assert.equal(entries.length,10);
+    assert.ok(entries.filter(r=>r.strike===91).every(r=>r.wheel_score<=44));
+    assert.deepEqual(board.rows.map(r=>r.dte).sort((a,b)=>a-b),[5,12,23,45]);
+    assert.ok(board.rows.every((r,i)=>!i || r.wheel_score<=board.rows[i-1].wheel_score));
+    for(const [min,max,want] of [[1,14,[5,12]],[15,30,[23]],[31,45,[45]]] as const){
+      const result=pageFrom([board],new URLSearchParams({minDte:String(min),maxDte:String(max)}));
+      assert.deepEqual(result.rows.map(r=>r.dte).sort((a,b)=>a-b),want);
+    }
+    assert.deepEqual(pageFrom([board],new URLSearchParams({expiry:date(12)})).rows.map(r=>r.dte),[12]);
+  }
+  for(const d of [0,46]) assert.equal(evaluateContract('NVDA',quote,{...contract,expiration:date(d)},null,time,'Tradier'),null);
+  assert.deepEqual(rank([put,{...put,wheel_score:95,dte:21},{...put,wheel_score:99,delta:-.31},
+    {...put,wheel_score:99,volume:0},{...put,wheel_score:99,open_interest:1}], 'csp').map(r=>r.wheel_score),[95]);
 });

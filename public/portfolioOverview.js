@@ -93,6 +93,128 @@ function riskPanels(telemetry, usd) {
   return grid;
 }
 
+const sumKnown = values => values.every(Number.isFinite) ? values.reduce((a, b) => a + b, 0) : null;
+const moved = p => Math.abs(p.change) >= .005;
+
+export function groupHoldings(positions) {
+  const groups = new Map(), small = [];
+  const options = positions.filter(p => p.isOption);
+  for (const p of positions) {
+    const dust = !p.isOption && p.currency === 'USD' && p.value != null && Math.abs(p.value) < 25 &&
+      !options.some(o => o.owner === p.owner && o.ticker === p.ticker);
+    if (p.crypto || dust) { small.push(p); continue; }
+    const key = JSON.stringify([p.ticker, p.currency]);
+    const group = groups.get(key) ?? {key, ticker:p.ticker, currency:p.currency, shares:[], options:[]};
+    (p.isOption ? group.options : group.shares).push(p);
+    groups.set(key, group);
+  }
+  const main = [];
+  for (const g of groups.values()) {
+    const legs = [...g.shares, ...g.options];
+    const units = sumKnown(g.shares.map(p => p.units));
+    const value = sumKnown(legs.map(p => p.value));
+    let lots = 0, free = 0, covered = 0, unknown = false;
+    const accounts = [...new Set(legs.map(p => p.owner))];
+    const stocks = [];
+    for (const owner of accounts) {
+      const shares = g.shares.filter(p => p.owner === owner);
+      const calls = options.filter(p => p.ticker === g.ticker && p.owner === owner && p.optionKind !== 'PUT' && !(p.units > 0));
+      const locked = sumKnown(calls.map(p => p.units < 0 && p.size > 0 ? -p.units * p.size : null));
+      const qty = sumKnown(shares.map(p => p.units));
+      const count = Math.floor(Math.max(0, qty) / 100);
+      const available = locked == null ? 0 : Math.floor(Math.max(0, qty - locked) / 100);
+      if (count && locked == null) unknown = true;
+      lots += count;
+      free += available;
+      covered += Math.min(count, Math.floor((locked ?? 0) / 100));
+      if (shares.length) {
+        const book = sumKnown(shares.map(p => p.book));
+        stocks.push({...shares[0], units:qty, basis:qty && book != null ? book / qty : null,
+          value:sumKnown(shares.map(p => p.value)), free:available});
+      }
+    }
+    const book = sumKnown(g.shares.map(p => p.book));
+    main.push({...g, units, value, lots, free, covered, unknown, stocks, legs,
+      basis:units && book != null ? book / units : null, pnl:sumKnown(legs.map(p => p.pnl)),
+      account:accounts.length === 1 ? legs[0].account : accounts.length + ' accounts',
+      dte:Math.min(...g.options.map(p => Number.isFinite(p.dte) ? p.dte : Infinity))});
+  }
+  return {main, small};
+}
+
+function holdingMetric(label, text, tone = '') {
+  const cell = node('div', undefined, 'holding-metric');
+  cell.append(node('small', label), node('span', text, tone));
+  return cell;
+}
+
+function holdingActions(p, onAction) {
+  const actions = node('div', undefined, 'holding-actions');
+  const valid = p.isOption && p.currency === 'USD' && p.size === 100 && Number.isInteger(p.units) && p.units !== 0 &&
+    p.dte > 0 && p.strike > 0 && ['CALL', 'PUT'].includes(p.optionKind) && /^[A-Z][A-Z0-9.\-]{0,14}$/.test(p.ticker);
+  const choices = valid ? ['Roll', ...(p.units < 0 ? ['Stats', 'Manage'] : []), 'Close', 'Hedge'] :
+    p.kind === 'equity' && p.currency === 'USD' && p.free ? ['Sell CC', 'Hedge'] : ['Hedge'];
+  const menu = node('div', undefined, 'holding-menu');
+  menu.popover = 'auto';
+  const more = node('button', '···');
+  more.type = 'button';
+  more.setAttribute('aria-label', 'More actions ' + p.ticker);
+  more.popoverTargetElement = menu;
+  menu.ontoggle = () => {
+    if (!menu.matches(':popover-open')) return;
+    const box = more.getBoundingClientRect();
+    menu.style.left = Math.max(6, box.right - menu.offsetWidth) + 'px';
+    menu.style.top = Math.max(6, Math.min(innerHeight - menu.offsetHeight - 6,
+      box.bottom + menu.offsetHeight + 8 < innerHeight ? box.bottom + 4 : box.top - menu.offsetHeight - 4)) + 'px';
+  };
+  for (const [i, action] of [...choices, 'Inspect'].entries()) {
+    const button = node('button', action);
+    button.type = 'button';
+    button.setAttribute('aria-label', action + ' ' + p.ticker);
+    button.onclick = () => {
+      if (menu.matches(':popover-open')) { menu.hidePopover(); more.focus(); }
+      onAction(action, p);
+    };
+    (i ? menu : actions).append(button);
+  }
+  actions.append(more, menu);
+  return actions;
+}
+
+function trackHolding(row, legs, movedOnly) {
+  const changes = legs.filter(moved);
+  row.dataset.tracked = '1';
+  row.dataset.moves = String(changes.length);
+  if (changes.length) {
+    row.dataset.moved = '1';
+    row.classList.add(changes[0].change > 0 ? 'pos-tick-up' : 'pos-tick-down');
+  } else if (movedOnly()) row.classList.add('pos-unmoved-hidden');
+}
+
+const tone = value => value > 0 ? 'holding-gain' : value < 0 ? 'holding-loss' : '';
+function contractRow(p, onAction, movedOnly) {
+  const row = node('div', undefined, 'holding-line holding-contract');
+  const label = node('div', undefined, 'holding-contract-label');
+  const side = p.units < 0 ? 'Short ' : p.units > 0 ? 'Long ' : '';
+  const kind = p.optionKind === 'CALL' ? 'Call' : p.optionKind === 'PUT' ? 'Put' : 'Option';
+  const date = dateLabel(p.expiry);
+  label.append(node('strong', side + kind + ' ' + money(p.strike, p.currency) + ' · ' + date),
+    badge(!Number.isFinite(p.dte) ? '—' : p.dte < 0 ? 'Expired' : !p.dte ? 'Expires today' : p.dte + ' DTE',
+      p.dte <= 7 ? 'warning' : ''), node('small', p.ticker + ' · ' + p.account));
+  const mark = p.units && p.size > 0 && p.value != null ? Math.abs(p.value / (p.units * p.size)) : null;
+  const actions = holdingActions(p, onAction);
+  row.append(label, holdingMetric('Qty', number(p.units)), holdingMetric(p.units < 0 ? 'Avg credit' : 'Avg cost',
+    money(p.basis == null ? null : Math.abs(p.basis), p.currency)), holdingMetric('Broker mark', money(mark, p.currency)),
+    holdingMetric('Option P&L', money(p.pnl, p.currency), tone(p.pnl)), actions);
+  const stats = actions.querySelector('[aria-label^="Stats "]');
+  if (stats) {
+    row.classList.add('inspectable');
+    row.onclick = e => { if (!e.target.closest('button,a,input,select,summary')) stats.click(); };
+  }
+  trackHolding(row, [p], movedOnly);
+  return row;
+}
+
 function holdingsTable(accounts, onAction, previous, movedOnly, view) {
   const panel = node('section', undefined, 'surface holdings-panel');
   const search = node('input');
@@ -101,7 +223,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
   search.setAttribute('aria-label', 'Filter holdings');
   const types = node('select');
   types.setAttribute('aria-label', 'Holding type');
-  for (const [value, label] of [['all', 'All holdings'], ['equity', 'Equity positions'], ['option', 'Option positions']]) {
+  for (const [value, label] of [['all', 'All holdings'], ['equity', 'Equity positions'], ['option', 'Option positions'], ['small', 'Crypto & Small Balances']]) {
     const option = node('option', label);
     option.value = value;
     types.append(option);
@@ -125,7 +247,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
   const table = node('div');
   panel.append(node('h2', 'Position & Option Holdings'), controls, table);
   const now = Date.now();
-  const positions = accounts.flatMap(({account, account_id, positions}) => positions.map(position => {
+  const positions = accounts.flatMap(({account, account_id, positions}, owner) => positions.map(position => {
     const {kind, quantity, averageCost, currency, marketValue, strike, expiration, multiplier, putCall} = position;
     const ticker = String(position.ticker ?? '').trim().toUpperCase();
     const isOption = kind === 'option';
@@ -133,93 +255,108 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
     const size = isOption ? finite(multiplier) : 1;
     const book = basis != null && units != null && size > 0 ? Math.abs(basis) * units * size : null;
     const pnl = value != null && book != null ? value - book : null;
-    const dte = isOption && expiration ? expiryDays(expiration, now) : NaN;
-    return {ticker, account: accountLabel(account), accountId: account_id, kind, isOption, units, value, basis,
+    const dte = isOption && expiration ? calendarDays(expiration, now) : NaN;
+    const crypto = !isOption && /crypto|digital asset/i.test([kind, account?.name, account?.type].join(' '));
+    return {ticker, owner, crypto, account: accountLabel(account), accountId: account_id, kind, isOption, units, value, basis,
       size, strike: finite(strike), optionKind: String(putCall ?? '').toUpperCase(), expiry: expiration, dte, pnl, book, currency};
   }));
   for (const p of positions) {
-    const key = JSON.stringify([p.accountId, p.ticker, p.kind, p.optionKind, p.strike, p.expiry, p.currency]);
+    const key = JSON.stringify([p.accountId ?? p.owner, p.ticker, p.kind, p.optionKind, p.strike, p.expiry, p.currency]);
     const prior = previous.get(key);
     p.change = Number.isFinite(prior) && Number.isFinite(p.value) ? p.value - prior : null;
     p.key = key;
   }
   previous.clear();
   for (const p of positions) previous.set(p.key, p.value);
+  const indexed = positions.map((p, index) => ({...p, index}));
+  let marks = null;
+  const dayCells = new Map();
+  function updateDays(rows) {
+    marks = rows;
+    for (const [cell, g] of dayCells) {
+      const day = sumKnown(g.shares.map(p => rows?.[p.index]?.day));
+      cell.textContent = 'Shares today ' + money(day, g.currency);
+      cell.className = tone(day);
+    }
+  }
+  function parent(g) {
+    const group = node('article', undefined, 'holding-group');
+    const row = node('div', undefined, 'holding-line holding-parent');
+    const identity = node('div', undefined, 'holding-identity');
+    const label = node('div', undefined, 'holding-name');
+    label.append(node('strong', g.ticker || 'Unknown'), node('small', g.account));
+    const children = node('div', undefined, 'holding-legs');
+    if (g.stocks.length > 1) for (const stock of g.stocks) {
+      const item = node('div', undefined, 'holding-account');
+      item.append(node('span', stock.account + ' · ' + number(stock.units) + ' shares'), holdingActions(stock, onAction));
+      children.append(item);
+    }
+    if (types.value !== 'equity') for (const p of g.options) children.append(contractRow(p, onAction, movedOnly));
+    if (children.childElementCount) {
+      const toggle = node('button', '›', 'holding-chevron');
+      toggle.type = 'button';
+      toggle.setAttribute('aria-label', 'Toggle holdings ' + g.ticker);
+      function expand(show) {
+        children.hidden = !show;
+        toggle.setAttribute('aria-expanded', String(show));
+        if (show) view.collapsed.delete(g.key); else view.collapsed.add(g.key);
+      }
+      toggle.onclick = () => expand(children.hidden);
+      expand(!view.collapsed.has(g.key));
+      identity.append(toggle);
+    }
+    identity.append(label);
+    if (g.lots) label.append(badge(g.unknown ? 'Coverage unknown' : g.covered + '/' + g.lots + ' covered' + (g.free ? ' · ' + g.free + ' free' : ''),
+      g.free ? 'positive' : ''));
+    const value = holdingMetric('Current value', money(g.value, g.currency));
+    value.title = 'Broker value including options';
+    if (g.shares.length) {
+      const day = node('small');
+      dayCells.set(day, g);
+      value.append(day);
+    }
+    row.append(identity, holdingMetric('Shares', number(g.units)), holdingMetric('Avg cost', money(g.basis, g.currency)),
+      value, holdingMetric('Net unrealized', money(g.pnl, g.currency), tone(g.pnl)));
+    if (g.stocks.length === 1) row.append(holdingActions(g.stocks[0], onAction));
+    trackHolding(row, g.legs, movedOnly);
+    row.dataset.moves = String((types.value === 'equity' ? g.legs : g.shares).filter(moved).length);
+    group.append(row, children);
+    return group;
+  }
   function render() {
     Object.assign(view, {search: search.value, type: types.value, sort: sort.value});
     const filter = search.value.trim().toUpperCase();
-    const matches = positions.filter(item => (item.ticker.includes(filter) || item.account.toUpperCase().includes(filter)) &&
-      (types.value === 'all' || (types.value === 'option') === item.isOption));
-    // Compare amounts only within each currency.
-    matches.sort((a, b) => (sort.value === 'pnl' ? String(a.currency).localeCompare(String(b.currency)) ||
-      (b.pnl ?? -Infinity) - (a.pnl ?? -Infinity) :
-      sort.value === 'dte' ? (Number.isFinite(a.dte) ? a.dte : Infinity) - (Number.isFinite(b.dte) ? b.dte : Infinity) :
-      0) || a.ticker.localeCompare(b.ticker));
-    const rows = matches.map(p => {
-      const identity = node('div', undefined, 'holding-name');
-      identity.append(node('strong', p.ticker || 'Unknown'), node('small', p.account));
-      const contract = p.isOption ? [p.optionKind === 'CALL' ? 'Call' : p.optionKind === 'PUT' ? 'Put' : 'Option',
-        money(p.strike, p.currency), dateLabel(p.expiry)].join(' · ') : p.kind.replaceAll('_', ' ');
-      const dte = Number.isFinite(p.dte) ? badge(p.dte <= 0 ? 'Expired' : Math.ceil(p.dte) + ' DTE',
-        p.dte <= 7 ? 'warning' : '') : '—';
-      const profit = node('div', undefined, 'holding-pnl');
-      profit.append(node('span', money(p.pnl, p.currency)));
-      if (p.pnl != null && Math.abs(p.book) > 0) {
-        profit.dataset.tone = p.pnl >= 0 ? 'positive' : 'negative';
-        const bar = node('span', undefined, 'holding-pnl-bar');
-        const fill = node('span');
-        fill.style.width = Math.min(100, 100 * Math.abs(p.pnl / p.book)) + '%';
-        bar.append(fill);
-        bar.setAttribute('aria-hidden', 'true');
-        profit.title = pct(100 * p.pnl / Math.abs(p.book)) + ' of entry value';
-        profit.append(bar);
+    const {main, small} = groupHoldings(indexed.filter(p => p.ticker.includes(filter) || p.account.toUpperCase().includes(filter)));
+    const groups = main.filter(g => types.value === 'all' || (types.value === 'option' && g.options.length) ||
+      (types.value === 'equity' && g.shares.length));
+    groups.sort((a, b) => (sort.value === 'pnl' ? String(a.currency).localeCompare(String(b.currency)) ||
+      (b.pnl ?? -Infinity) - (a.pnl ?? -Infinity) : sort.value === 'dte' ? a.dte - b.dte : 0) || a.ticker.localeCompare(b.ticker));
+    dayCells.clear();
+    table.replaceChildren(...groups.map(parent));
+    updateDays(marks);
+    if (small.length && ['all', 'small'].includes(types.value)) {
+      const dust = node('details', undefined, 'holding-small');
+      const total = sumKnown(small.map(p => p.currency === 'USD' ? p.value : null));
+      dust.append(node('summary', 'Crypto & Small Balances (' + money(total) + ' · ' + small.length +
+        (small.length === 1 ? ' position)' : ' positions)')));
+      dust.open = types.value === 'small' || view.smallOpen;
+      dust.ontoggle = () => { if (dust.isConnected && types.value === 'all') view.smallOpen = dust.open; };
+      for (const p of small) {
+        const row = node('div', undefined, 'holding-account');
+        row.append(node('span', (p.ticker || 'Unknown') + ' · ' + p.account + ' · ' + number(p.units)), node('strong', money(p.value, p.currency)));
+        trackHolding(row, [p], movedOnly);
+        dust.append(row);
       }
-      const actions = node('div', undefined, 'holding-actions');
-      const valid = p.currency === 'USD' && p.size === 100 && Number.isInteger(p.units) && p.units !== 0 && p.dte > 0 && p.strike > 0 &&
-        ['CALL', 'PUT'].includes(p.optionKind) && /^[A-Z][A-Z0-9.\-]{0,14}$/.test(p.ticker);
-      const reserved = positions.filter(other => other.accountId === p.accountId && other.ticker === p.ticker &&
-        other.optionKind === 'CALL' && other.units < 0).reduce((total, call) => total - call.units * (call.size || Infinity), 0);
-      const canCover = p.kind === 'equity' && p.currency === 'USD' && p.units - reserved >= 100;
-      const choices = valid ? [...(p.units < 0 ? ['Stats', 'Manage'] : []), 'Roll', 'Close', 'Hedge'] : canCover ? ['Sell CC', 'Hedge'] : ['Hedge'];
-      for (const action of choices) {
-        const button = node('button', action);
-        button.type = 'button';
-        button.setAttribute('aria-label', action + ' ' + p.ticker);
-        button.onclick = () => onAction(action, p);
-        actions.append(button);
-      }
-      const value = node('span', money(p.value, p.currency));
-      if (Math.abs(p.change) >= .005) {
-        const tick = node('small', (p.change > 0 ? '▲ ' : '▼ ') + money(Math.abs(p.change), p.currency),
-          'pos-delta-tag ' + (p.change > 0 ? 'pos-delta-up' : 'pos-delta-down'));
-        tick.title = 'Change in market value since last broker sync';
-        value.append(tick);
-      }
-      return [identity, contract, number(p.units), money(p.basis, p.currency), value, profit, dte, actions];
-    });
-    table.replaceChildren(rows.length ? dataTable('Synced holdings',
-      ['Ticker', 'Position', 'Quantity', 'Avg. cost', 'Market value', 'Unrealized P&L', 'Expiry', 'Actions'], rows,
-      {level: 'h3', numeric: [2, 3, 4, 5]}) : emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3',
+      table.append(dust);
+    }
+    if (!table.childElementCount) table.append(emptyState('No matching holdings', 'Change the filters to see other positions.', 'h3',
       ['Reset filters', () => { search.value = ''; types.value = 'all'; render(); }]));
-    table.querySelectorAll('tbody tr').forEach((row, index) => {
-      const stats = row.querySelector('button[aria-label^="Stats "]');
-      if (stats) {
-        row.classList.add('inspectable');
-        row.onclick = e => { if (!e.target.closest('button,a,input,select,summary')) stats.click(); };
-      }
-      const change = matches[index].change;
-      row.dataset.tracked = '1';
-      if (Math.abs(change) >= .005) {
-        row.dataset.moved = '1';
-        row.classList.add(change > 0 ? 'pos-tick-up' : 'pos-tick-down');
-      } else if (movedOnly()) row.classList.add('pos-unmoved-hidden');
-    });
   }
   search.addEventListener('input', render);
   types.addEventListener('change', render);
   sort.addEventListener('change', render);
   render();
-  return panel;
+  return {panel, updateDays};
 }
 
 /** Market-shock estimate: how many short puts go in the money, cash to take assignment, and the net liquidity hit. */
@@ -328,7 +465,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
   let risk;
   let stopMarks, stopStress;
   // A broker sync redraws everything below, so the user's choices live here.
-  const fresh = () => ({search: '', type: 'all', sort: 'ticker', shock: SHOCKS[1], accountsOpen: false});
+  const fresh = () => ({search: '', type: 'all', sort: 'ticker', collapsed: new Set(), smallOpen:false, shock: SHOCKS[1], accountsOpen: false});
   let view = fresh();
   let current = {accounts: [], synced: null, usd: null, rows: null};
   function paint() {
@@ -343,6 +480,7 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       risk = node('div', undefined, 'overview-live-risk');
       current = {accounts, synced, usd: {netLiquidity:synced?.net, optionsBuyingPower:synced?.buyingPower}, rows: null};
       riskRoot.replaceChildren();
+      onLiveNet?.(null);
       if (!accounts.length) {
         previous.clear();
         root.replaceChildren(empty);
@@ -365,9 +503,10 @@ export function setupPortfolioOverview(root, onAction, onLiveNet, movedOnly = ()
       const stress = stressPanel(accounts, view);
       const focused = root.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
       stopStress = stress.stop;
-      root.replaceChildren(holdingsTable(accounts, onAction, previous, movedOnly, view), stress.panel, marks, accountsDetails);
+      const holdings = holdingsTable(accounts, onAction, previous, movedOnly, view);
+      root.replaceChildren(holdings.panel, stress.panel, marks, accountsDetails);
       if (focused) [...root.querySelectorAll('[aria-label]')].find(element => element.getAttribute('aria-label') === focused)?.focus();
-      stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; paint(); }, optionQuotes);
+      stopMarks = startPortfolioMarks(marks, accounts, rows => { current.rows = rows; holdings.updateDays(rows); paint(); }, optionQuotes, current.usd.netLiquidity, view);
     },
     telemetry(telemetry, snapshotTime) {
       const usd = {...telemetry?.currencies.find(row => row.currency === 'USD'), ...current.usd};

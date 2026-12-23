@@ -25,7 +25,7 @@ const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_called_away:['Ca
   won_theta_decay:['Theta Decay · Won','teal'],carried_over:['Carried Over · Open','amber'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
 const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
   minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
-const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.40',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
+const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.30',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
 const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20,winnersOnly:'true'};
 const settledFilters=['minStockPrice','maxStockPrice','minStrike','maxStrike','search'];
 const shortDate=value=>new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
@@ -134,8 +134,9 @@ function cell(key,r){
   else if(['stock_price','strike','mark_price'].includes(key)) text=money(value);
   else if(key==='day_change_pct'){text=signed(value);cls=tone(value);}
   else if(key.endsWith('_pct')) text=pct(value);
-  else if(key==='expiration_date') text=shortDate(value);
-  else if(key==='dte'||key==='days_to_er') text=Math.round(value)+'d';
+  else if(key==='expiration_date'){text=shortDate(value);cls='lb-expiration';}
+  else if(key==='dte'){text=value+' DTE';cls='lb-days'+(value<=14?' lb-weekly':'');}
+  else if(key==='days_to_er') text=Math.round(value)+'d';
   else if(key==='delta') text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
   else if(key==='open_interest') text=value.toLocaleString('en-US');
   if(key==='wheel_score' && value!=null) cls='score-open score '+(value>=80?'up':value>=65?'cool':'muted');
@@ -274,7 +275,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const sortBy=k=>update({sortBy:k,sortDir:k===value('sortBy')?direction():'desc'});
   const strategy=box('lb-line segmented');
   for(const [key,title] of [['csp','Short Puts (CSPs)'],['cc','Covered Calls (CCs)']]){
-    const b=button(title,()=>update({strategy:key}));
+    const b=button(title,()=>update({strategy:key,expiry:''}));
     b.dataset.strategy=key;
     strategy.append(b);
   }
@@ -287,7 +288,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       Object.fromEntries(['sortBy','sortDir','winnersOnly',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
     // Keep the visible table and its column headings together until the page commits.
     settled=finished;
-    update({...reset,week:next?.current?'':week});
+    update({...reset,expiry:'',week:next?.current?'':week});
   }
   const weeks=select('Week',[],openWeek);
   const tabs=box('lb-line lb-weeks');
@@ -335,6 +336,18 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     if(!settledFilters.includes(key)) wrapper.dataset.liveOnly='';
     return wrapper;
   }
+  const horizons=box('lb-line lb-horizons');
+  horizons.dataset.liveOnly='';
+  horizons.setAttribute('role','group');
+  horizons.setAttribute('aria-label','Days to expiration');
+  for(const [name,min,max] of [['All (1–45d)','',''],['Weekly (1–14d)','1','14'],['Mid (15–30d)','15','30'],['Monthly (31–45d)','31','45']]){
+    const choice=button(name,()=>update({minDte:min,maxDte:max,expiry:''}));
+    choice.dataset.minDte=min;
+    choice.dataset.maxDte=max;
+    horizons.append(choice);
+  }
+  const expiry=select('Expiration date',[],date=>update({expiry:date}));
+  horizons.append(expiry);
   const pills=box('lb-line');
   for(const [name,min,max] of [['All','',''],['Under $50','','49.99'],['$50–$150','50','150'],['$150+','150','']]){
     const b=button(name,()=>update({minStockPrice:min,maxStockPrice:max}));
@@ -342,12 +355,15 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   }
   const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
     box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
-    box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries(Object.keys(inputs).map(k=>[k,'']))))));
+    box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries([...Object.keys(inputs),'expiry'].map(k=>[k,'']))))));
   const filters=button('Filters ▾',()=>{
     const expanded=filters.getAttribute('aria-expanded')!=='true';
     filters.setAttribute('aria-expanded',String(expanded));
     filters.textContent=expanded?'Filters ▴':'Filters ▾';
   },'phone-only lb-filters');
+  inputs.maxDelta.max='0.30';
+  inputs.minDte.min=inputs.maxDte.min='1';
+  inputs.minDte.max=inputs.maxDte.max='45';
   criteria.id=root.id+'-filters';
   filters.setAttribute('aria-controls',criteria.id);
   filters.setAttribute('aria-expanded','false');
@@ -381,7 +397,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     }
     head.append(node('th','Action'));
     note.textContent=settled?'Finished week, priced at real closing prices. Winners are listed by default; Show All Tracked adds losses and contracts still open. Past results do not predict the next week.':
-      'Market research at midpoint. Rankings ignore personal holdings. Yield is annualized without compounding. ER dates may be estimates. Unknown dates (—) stay visible.';
+      'Wheel Score v2 ranks snapshot bids across 1–45 DTE. ROC and annualized yield use the midpoint. Holdings are excluded. ER dates may be estimates. Unknown dates (—) stay visible.';
   }
   layout();
   const status=node('p');
@@ -389,13 +405,16 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const footer=box('lb-line lb-footer');
   const tableBox=box('lb-table',table);
   tableBox.hidden=true;
-  root.append(tabs,box('lb-top',info,filters,criteria),scorecard,toolbar,status,tableBox,footer);
+  root.append(tabs,box('lb-top',info,filters,criteria),horizons,scorecard,toolbar,status,tableBox,footer);
 
   function sync(){
     for(const [k,input] of Object.entries(inputs)){
       if(input.type==='checkbox') input.checked=value(k)==='true';
       else if(document.activeElement!==input) input.value=value(k);
     }
+    for(const b of horizons.querySelectorAll('button')) b.setAttribute('aria-pressed',
+      String(b.dataset.minDte===value('minDte') && b.dataset.maxDte===value('maxDte')));
+    expiry.value=value('expiry');
     for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
     for(const b of strategy.children) b.setAttribute('aria-pressed',String(value('strategy')===b.dataset.strategy));
     for(const b of shown.children) b.setAttribute('aria-pressed',String(value('winnersOnly')===b.dataset.winners));
@@ -407,8 +426,10 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       b.setAttribute('aria-pressed',String(active));
     }
   }
-  function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks}){
+  function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks,expirations=[]}){
     archive=availableWeeks;
+    expiry.replaceChildren(new Option('All expirations',''),...expirations.map(date=>new Option(shortDate(date),date)));
+    if(value('expiry') && !expirations.includes(value('expiry'))) expiry.add(new Option(shortDate(value('expiry')),value('expiry')));
     settled=s?.snapshot_mode==='settled';
     if(root.dataset.mode!==(settled?'settled':'active')) layout();
     sync();

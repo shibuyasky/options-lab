@@ -4,7 +4,7 @@ import {funds,universe} from '../config/leaderboardUniverse.ts';
 import {createAlpacaMarketData} from './alpacaMarketData.ts';
 import {createMarketFeeds, marketDataFeeds,positive} from './marketDataFeeds.ts';
 import type {FeedContract,FeedQuote} from './marketDataFeeds.ts';
-import {activeWeek,daysUntil,evaluateContract} from './leaderboardEngine.ts';
+import {activeWeek,daysUntil,evaluateContract,validDte} from './leaderboardEngine.ts';
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
 import type {Snapshot} from './leaderboardStore.ts';
@@ -18,10 +18,10 @@ export function sampleSnapshots(now=Date.now()){
     const price=20+(i*37)%320;
     for(const kind of ['CALL','PUT'] as const) for(let j=0;j<4;j++){
       const strike=Math.round(price*(1+(kind==='PUT'?-1:1)*(.06+j*.022)));
-      const bid=Math.round(price*(1.9-j*.18))/100;
+      const bid=Math.round(price*[.55,1.05,1.85,2.55][j])/100;
       const row=evaluateContract(ticker,{price,pctChange:(i%17-8)*.32},{
         symbol:ticker,kind,strike,bid,ask:bid+.05,volume:32+i*3,openInterest:350+i*23,
-        expiration:new Date(monday+(18+7*j)*DAY_MS).toISOString().slice(0,10),
+        expiration:new Date(monday+[4,11,25,39][j]*DAY_MS).toISOString().slice(0,10),
         multiplier:100,last:null,iv:.39+i%7*.03,delta:null,gamma:null,theta:null,vega:null,rho:null
       },null,now,'Sample Snapshot');
       if(row) entries.push(row);
@@ -43,7 +43,24 @@ async function retry<T>(work:()=>Promise<T|null>,signal:AbortSignal) {
 export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe),entries=[] as Entry[]}={}) {
   const time=Date.now(), signal=AbortSignal.timeout(fast?5500:15*60_000);
   const send:typeof fetch=(url,init)=>fetcher(url,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
-  const get=marketDataFeeds(send,Date.now,fast?1700:5000);
+  const request=marketDataFeeds(send,Date.now,fast?1700:5000);
+  // Daily expirations make a fixed ticker batch an unreliable proxy for the feed's 120 requests/minute.
+  const windows=new Map<string,{until:number; count:number}>();
+  async function get<T>(...args:Parameters<typeof request>):Promise<T|null> {
+    const host=args[0].hostname;
+    while(!fast && !signal.aborted) {
+      const now=Date.now();
+      let window=windows.get(host);
+      if(!window || now>=window.until) {
+        window={until:now+61000,count:0};
+        windows.set(host,window);
+      }
+      if(window.count<115) { window.count++; break; }
+      await delay(window.until-now,undefined,{signal});
+    }
+    signal.throwIfAborted();
+    return request<T>(...args);
+  }
   const feeds=createMarketFeeds({...env,OPTION_CHAIN_PROVIDER:'tradier'},get,send);
   const alpaca=createAlpacaMarketData(env,send);
   async function index(symbol:string){
@@ -57,8 +74,23 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
   const [sp,nd,vx]=await Promise.all(['^GSPC','^IXIC','^VIX'].map(s=>retry(()=>index(s),signal)));
   const pulse={sp500:sp?.price??null,sp500Pct:sp?.pct??null,nasdaq:nd?.price??null,nasdaqPct:nd?.pct??null,
     vix:vx?.price??null,vixPct:vx?.pct??null};
-  const dates=(all:string[])=>all.filter(d=>daysUntil(d,time)>=1 && daysUntil(d,time)<=45)
-    .sort((a,b)=>Math.abs(daysUntil(a,time)-24)-Math.abs(daysUntil(b,time)-24)).slice(0,fast?1:2);
+  let partial=false;
+  async function allDates(all:string[], load:(date:string)=>Promise<FeedContract[]>) {
+    const dates=[...new Set(all)].filter(date=>validDte(daysUntil(date,time))).sort();
+    const contracts:FeedContract[]=[];
+    // Five symbols at once, four dates per symbol, below the shared host concurrency ceiling.
+    for(let i=0;i<dates.length;i+=4) {
+      if(signal.aborted) { partial=true; break; }
+      const chains=await Promise.all(dates.slice(i,i+4).map(async date=>{
+        const chain=await load(date).catch(()=>[]);
+        const matching=chain.filter(c=>c.expiration===date);
+        if(!matching.length) partial=true;
+        return matching;
+      }));
+      contracts.push(...chains.flat());
+    }
+    return contracts;
+  }
 
   async function scan(ticker:string){
     const event=funds.has(ticker)?null:(await feeds.nasdaq(ticker,false,time).catch(()=>null))?.earningsDate;
@@ -67,7 +99,6 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
       if(!quote) return null;
       const retrievedAt=new Date().toISOString();
       const picks=contracts.flatMap(c=>{
-        if(daysUntil(c.expiration,time)>45) return [];
         const r=evaluateContract(ticker,quote,c,er,time,source,retrievedAt);
         return r?[r]:[];
       });
@@ -77,8 +108,7 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
       const picks=await retry(async()=>{
         const quote=await feeds.tradierQuote(ticker,time);
         if(!quote) return null;
-        const contracts:FeedContract[]=[];
-        for(const d of dates(await feeds.tradierDates(ticker))) contracts.push(...await feeds.tradierChain(ticker,d));
+        const contracts=await allDates(await feeds.tradierDates(ticker),d=>feeds.tradierChain(ticker,d));
         return rows('Tradier',quote,contracts);
       },signal);
       if(picks) return picks;
@@ -93,21 +123,16 @@ export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbo
     return retry(async()=>{
       const first=await feeds.yahooChain(ticker,null);
       if(!funds.has(ticker)) er ??= first.earningsDate;
-      const contracts:FeedContract[]=[];
-      for(const d of dates(first.expirations)){
-        const chain=first.contracts.some(c=>c.expiration===d)?first:await feeds.yahooChain(ticker,d);
-        contracts.push(...chain.contracts.filter(c=>c.expiration===d));
-      }
+      const contracts=await allDates(first.expirations,async d=>first.contracts.some(c=>c.expiration===d)
+        ? first.contracts : (await feeds.yahooChain(ticker,d)).contracts);
       return rows('Yahoo Delayed',first.quote,contracts);
     },signal);
   }
-  // The shared feed caps each host at 120 requests/min. Pace full sweeps in 20-symbol windows.
   for(let i=0;i<symbols.length&&!signal.aborted;i+=5){
     const batch=await Promise.all(symbols.slice(i,i+5).map(scan));
     for(const picks of batch) if(picks) entries.push(...picks);
-    if(!fast && i+5<symbols.length && entries.length && (i+5)%20===0) await delay(61000);
   }
-  return snapshots(entries,pulse,time,new Set(entries.map(r=>r.ticker)).size<symbols.length);
+  return snapshots(entries,pulse,time,partial || signal.aborted || new Set(entries.map(r=>r.ticker)).size<symbols.length);
 }
 
 /** Whether a finished scan may replace what is stored for this week. */
@@ -120,7 +145,7 @@ export function mayReplace(batch:Pick<Snapshot,'week_start'|'status'|'universe_c
   // A stored pre-open ranking must never block the week's first real one.
   if(marketState(Date.parse(current.refreshed_at))!=='open') return true;
   // A short HTTP scan must not displace a deeper run. A worker run may miss a few tickers, not a fifth of them.
-  return !(batch[0].status.startsWith('partial') && batch[0].universe_count<current.universe_count*(fast ? 1 : .8));
+  return !batch[0].status.startsWith('partial') || (!fast && batch[0].universe_count>=current.universe_count*.8);
 }
 
 /** Whether a scan is complete enough to be the week's random sample. No lower bar late in the week: the job runs five times every

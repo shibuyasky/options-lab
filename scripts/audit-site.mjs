@@ -1,5 +1,5 @@
 // Run from the repository root. Browser traffic stays on loopback with synthetic accounts.
-import {chromium} from 'playwright';
+import {launchAuditBrowser} from './agents/audit-browser.mjs';
 import {spawn, spawnSync} from 'node:child_process';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
@@ -117,6 +117,8 @@ const api=(route,q)=>{
         buyingPower:13000,putCollateral:5200,unreservedCash:10000},accounts:[{account_id:'fixture',synced_at:syncedAt,account:{id:'fixture',name:'Test USD',number:'****8855',
           dataFreshness:{balancesAsOf:syncedAt,positionsAsOf:new Date(Date.now()-86400000).toISOString()}},
       positions:[{kind:'stock',ticker:'NVDA',currency:'USD',quantity:dayChange == null ? 100 : 350,averageCost:48,marketValue:5500},
+        ...(figr?.overview ? [{kind:'crypto',ticker:'BTC',currency:'USD',quantity:.001,marketValue:80},
+          {kind:'stock',ticker:'DUST',currency:'USD',quantity:.1,marketValue:5.5}] : []),
         ...(figr ? [{kind:'stock',ticker:'FIGR',currency:'USD',quantity:200,averageCost:25,marketValue:5438}] : []),
         ...(figr?.short ? [{kind:'option',ticker:'FIGR',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:29,expiration:dates[0],averageCost:1.2,marketValue:-100}] : []),
         ...(dayChange == null ? [] : [{kind:'option',ticker:'NVDA',currency:'USD',quantity:-1,multiplier:100,putCall:'CALL',strike:65,expiration:dates[1],marketValue:-100,averageCost:1}])],
@@ -170,7 +172,7 @@ const api=(route,q)=>{
       // Same limit as the server: one call carries at most 10 symbols.
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
-    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,pctChange:dayChange,sparkline:[54,55],asOf:new Date().toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,pctChange:dayChange,...(figr?.overview?{marketState:'open',previousClose:54}:{}),sparkline:[54,55],asOf:new Date(Date.now()-(figr?.stale?125000:0)).toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
       analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
       chainRequests++;
@@ -238,7 +240,7 @@ const server=createServer(async(req,res)=>{
   }catch(e){addError(u.pathname,e.message);res.writeHead(404);res.end();}
 });
 const profile=await mkdtemp(path.join(tmpdir(),'options-audit-'));
-let chrome,context,ws,step='Browser startup';
+let chrome,context,session,ws,step='Browser startup';
 try{
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const origin=preview?.origin ?? 'http://127.0.0.1:'+server.address().port;
@@ -248,8 +250,9 @@ try{
   if(preview){
     chrome=spawn(executable,['--headless','--no-first-run','--user-data-dir='+profile,...args,'about:blank'],{windowsHide:true,stdio:'ignore'});
   }else{
-    context=await chromium.launchPersistentContext(profile,{executablePath:executable,headless:true,
-      args:[...args,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']});
+    session=await launchAuditBrowser({executablePath:executable,headless:true,
+      args:[...args,'--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1']},profile);
+    context=session.instance;
   }
   let port;for(let i=0;i<100&&!port;i++){await wait(80);try{port=(await readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]}catch{}}
   const [page]=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
@@ -412,6 +415,26 @@ try{
     assert.ok(await evaluate(root+".querySelector('.lb-table').scrollWidth<="+root+".querySelector('.lb-table').clientWidth"));
     assert.ok(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
     assert.ok(await evaluate(root+".querySelector('tbody tr').checkVisibility({visibilityProperty:true})"));
+    if(!preview && source==='Sample Snapshot'){
+      assert.equal(await evaluate(root+".querySelectorAll('.lb-horizons button').length"),4);
+      assert.ok(await evaluate(root+".querySelectorAll('.lb-horizons option').length>=4"));
+      for(const [min,max] of [[1,14],[15,30],[31,45]]){
+        const selector='.lb-horizons [data-min-dte="'+min+'"]';
+        await click(selector);
+        const days=await evaluate("Array.from("+root+".querySelectorAll('tbody .lb-days'),e=>Number(e.dataset.value))");
+        assert.ok(days.length && days.every(d=>d>=min && d<=max),'DTE horizon '+min+'–'+max);
+        assert.equal(await evaluate(root+".querySelectorAll('tbody button[data-field=wheel_score]').length"),days.length);
+      }
+      await click('.lb-horizons button:first-child');
+      const date=await evaluate("(()=>{const s="+root+".querySelector('.lb-horizons select');s.selectedIndex=1;s.dispatchEvent(new Event('change'));return s.value})()");
+      await ready();
+      assert.ok(await evaluate("[..."+root+".querySelectorAll('tbody [data-field=expiration_date]')].every(e=>e.dataset.value==="+JSON.stringify(date)+")"));
+      await click('.lb-horizons button:first-child');
+      await evaluate(root+".querySelector('tbody button[data-field=wheel_score]').click()");
+      await until("document.querySelectorAll('dialog[open] .score-factors [data-factor]').length===5");
+      await evaluate("document.querySelector('.score-factors').closest('dialog').close()");
+      report.checks.push('Leaderboard horizons, exact expiry and Wheel Score v2 · '+mode);
+    }
     for(const key of ['stock_price','annualized_yield_pct','otm_pct','wheel_score']){
       for(const desc of [true,false]){
         const sel='[data-sort='+key+']';
@@ -796,6 +819,62 @@ try{
       await escape('second');
       report.checks.push(step);
     };
+    const auditHoldings=async()=>{
+      step='Overview · grouped holdings, small balances, keyboard actions and stale price fallback';
+      figr={short:true,overview:true};
+      await browserPage.goto(origin+'/?overview=1');
+      await browserPage.locator('body[data-account=owner]').waitFor();
+      await browserPage.locator('#tab-portfolio').evaluate(tab=>tab.click());
+      const panel=browserPage.locator('.holdings-panel');
+      const group=panel.locator('.holding-group').filter({hasText:'FIGR'});
+      const leg=group.locator('.holding-contract');
+      await leg.waitFor({timeout:6000});
+      assert.equal(await group.locator('.holding-parent').count(),1);
+      assert.match(await group.locator('.holding-parent').innerText(),/1\/2 covered · 1 free/);
+      assert.ok(await group.getByRole('button',{name:'Sell CC FIGR'}).isVisible());
+      assert.match(await leg.innerText(),/Short Call \$29\.00/);
+      assert.ok(await leg.getByRole('button',{name:'Roll FIGR'}).isVisible());
+      const toggle=group.locator('.holding-chevron');
+      await toggle.click();
+      assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+      assert.ok(await leg.isHidden());
+      await toggle.press('Enter');
+      assert.ok(await leg.isVisible());
+      const small=panel.locator('.holding-small');
+      assert.match(await small.locator('summary').innerText(),/Crypto & Small Balances \(\$85\.50 · 2 positions\)/);
+      assert.equal(await small.evaluate(e=>e.open),false);
+      await panel.locator('[aria-label="Holding type"]').selectOption('small');
+      assert.equal(await panel.locator('.holding-group').count(),0);
+      assert.ok(await small.evaluate(e=>e.open));
+      assert.match(await small.innerText(),/BTC/);
+      assert.equal(await small.locator('button').count(),0);
+      await panel.locator('[aria-label="Holding type"]').selectOption('all');
+      const more=leg.getByRole('button',{name:'More actions FIGR'});
+      await more.focus();
+      await more.press('Enter');
+      assert.deepEqual(await leg.locator('.holding-menu:popover-open button').allTextContents(),['Stats','Manage','Close','Hedge','Inspect']);
+      await browserPage.keyboard.press('Escape');
+      assert.ok(await leg.locator('.holding-menu').isHidden());
+      await more.click();
+      await leg.getByRole('button',{name:'Manage FIGR'}).click();
+      await browserPage.locator('.position-drawer[open]').waitFor();
+      await browserPage.keyboard.press('Escape');
+      const cards=browserPage.locator('.estimate-card');
+      await cards.last().getByText('Live',{exact:true}).waitFor({timeout:11000});
+      assert.equal(await cards.count(),4);
+      assert.equal(await cards.first().locator('strong').innerText(),await browserPage.locator('#account-net').innerText());
+      assert.equal(await browserPage.locator('.estimate-details').evaluate(e=>e.open),false);
+      await browserPage.locator('.estimate-details summary').click();
+      assert.match(await browserPage.locator('.estimate-details').innerText(),/Audit fixture/);
+      assert.equal(await browserPage.evaluate(()=>Math.max(0,...[document.documentElement,...document.querySelectorAll('.holding-line,.estimate-card')].map(e=>e.scrollWidth-e.clientWidth))),0);
+      await renderCheck(step);
+      figr.stale=true;
+      await cards.last().getByText('Unavailable',{exact:true}).waitFor({timeout:11000});
+      assert.deepEqual(await cards.locator('strong').allTextContents(),['—','—','—']);
+      assert.match(await browserPage.locator('.estimate-details').innerText(),/missing, unsupported or stale/);
+      figr=null;
+      report.checks.push(step);
+    };
     step='Leaderboard · signed-out entry';
     signedOut=true;
     if(mobile) await checkPaperStrip();
@@ -907,6 +986,7 @@ try{
     await auditTraders('#panel-leaderboard',true);
     await checkRibbon('Live');
     await checkOwnerDrawer();
+    await auditHoldings();
     await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
     await browserPage.goto('about:blank');
     assert.equal(report.errors.length,0,'Leaderboard console, network or layout failures');
@@ -1516,7 +1596,9 @@ try{
   await until("document.querySelector('#wheel-cat-cc').getAttribute('aria-pressed')==='true' && document.querySelector('#wheel-cost-basis').value==='48'");
   report.checks.push(step);
   step='Manage a short option: 50% take-profit and 21 DTE alerts prefilled';
-  await evaluate("document.querySelector('#tab-portfolio').click();document.querySelector('[aria-label=\"Manage AMD\"]').click()");
+  await evaluate("document.querySelector('#tab-portfolio').click()");
+  await context.pages()[0].locator('.holding-contract [aria-label="More actions AMD"]').click();
+  await context.pages()[0].locator('.holding-menu:popover-open [aria-label="Manage AMD"]').click();
   await until("document.querySelector('.position-drawer').open && /50% of the opening credit/.test(document.querySelector('.position-drawer').textContent)");
   await evaluate("document.querySelector('.position-drawer .button-primary').click()");
   await until("!document.querySelector('#panel-alerts').hidden && document.querySelector('#alert-form').elements.kind.value==='profit' && !document.querySelector('#alert-fields').disabled");
@@ -1745,7 +1827,8 @@ try{
   const statsDrawer="document.querySelector('dialog.trade-stats[open]')", statsReady=()=>until(statsDrawer+"?.dataset.state==='ready'");
   const statsButtons="[...document.querySelectorAll('#broker-tables button')].filter(b=>b.textContent==='Stats'&&/FIGR/.test(b.ariaLabel))";
   await until(statsButtons+".length===1");
-  await evaluate(statsButtons+"[0].click()");
+  await context.pages()[0].locator('.holding-contract [aria-label="More actions FIGR"]').click();
+  await context.pages()[0].locator('.holding-menu:popover-open [aria-label="Stats FIGR"]').click();
   await statsReady();
   const statsText=await evaluate(statsDrawer+".innerText");
   assert.match(await evaluate(statsDrawer+".querySelector('header').innerText"),/BUY TO CLOSE · CLOSE SHORT CALL/i);
@@ -2117,7 +2200,7 @@ try{
   }
 }catch(e){addError(step,e.message);}
 finally{
-  ws?.close();chrome?.kill();await context?.close();server.closeAllConnections();server.close();
+  ws?.close();chrome?.kill();await session?.close();server.closeAllConnections();server.close();
   await rm(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200}).catch(()=>{});
 }
 await mkdir('dist/audit',{recursive:true});

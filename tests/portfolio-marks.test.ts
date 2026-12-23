@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 // @ts-ignore Browser module exercised directly by Node.
-import {liveNetLiquidity,markHoldings,startPortfolioMarks} from '../public/portfolioMarks.js';
+import {liveNetLiquidity,markHoldings,markSummary,startPortfolioMarks} from '../public/portfolioMarks.js';
 test('market marks use real timestamped quotes without mutating broker holdings',()=>{
  const now=Date.now();
  const accounts=[{account:{name:'Broker'},positions:[
@@ -96,4 +96,38 @@ test('holdings marks skip a hidden panel and honour a tape Retry-After (PERF-05)
   t.mock.timers.tick(1000); await flush();
   assert.equal(urls.length,2);
   stop();
+});
+
+// @ts-ignore Browser module exercised directly by Node.
+import {groupHoldings} from '../public/portfolioOverview.js';
+
+test('ticker totals preserve account boundaries, short call reservations, tiny options and dust',()=>{
+  const share={ticker:'ABC',owner:0,units:5000,book:100000,value:120000,pnl:20000,currency:'USD'};
+  const short={...share,units:-19,isOption:true,optionKind:'CALL',size:100,value:-12,pnl:38};
+  const {main:[g],small}=groupHoldings([share,short,{...share,owner:1,units:50},
+    {...share,ticker:'BTC',crypto:true},{...share,ticker:'XYZ',units:.3,value:24.99}]);
+  assert.deepEqual([g.units,g.lots,g.covered,g.free,g.options.length,g.pnl],[5050,50,19,31,1,40038]);
+  assert.equal(groupHoldings([{...share,units:100},{...short,currency:null}]).main[0].free,0);
+  assert.equal(groupHoldings([{...share,units:200,value:24}]).small.length,1);
+  assert.equal(groupHoldings([share,{...short,size:null}]).main[0].free,0);
+  assert.equal(groupHoldings([{...share,units:50},{...share,owner:1,units:50}]).main[0].free,0);
+  assert.deepEqual(small.map((p:typeof share)=>p.ticker),['BTC','XYZ']);
+});
+
+test('summary uses broker USD net and signed option P&L, expires live marks before delayed shares',()=>{
+  const now=Date.now(), asOf=new Date(now).toISOString();
+  const positions=[{kind:'equity',ticker:'ABC',quantity:100,currency:'USD',marketValue:1000},
+    {kind:'option',ticker:'ABC',symbol:'ABC270115C00012000',quantity:-1,averageCost:2,multiplier:100,currency:'USD',marketValue:-120}];
+  const accounts=[{positions}];
+  const quotes=[{symbol:'ABC',marketState:'open',price:11,previousClose:10,asOf,dataSource:'delayed',provider:'Yahoo Finance'},
+    {symbol:positions[1].symbol,bid:.9,ask:1.1,asOf,dataSource:'live',marketState:'open'}];
+  const summary=(age:number)=>markSummary(5000,accounts,markHoldings(accounts,quotes,now+age));
+  const close=Date.parse('2026-12-24T18:03Z');
+  const after=markHoldings(accounts,quotes.map(q=>({...q,marketState:undefined,asOf:new Date(close-180000).toISOString()})),close);
+  assert.equal(markSummary(5000,accounts,after).status,'Market Closed');
+  assert.equal(markSummary(5000,accounts,after).optionValue,null);
+  const a=summary(120000);
+  assert.deepEqual([a.live.value,a.day,a.sharesOnly,a.optionValue,a.optionPnl,a.status],[5120,100,true,-100,100,'Delayed · Yahoo']);
+  assert.deepEqual([summary(120001).live,summary(120001).optionValue,summary(120001).optionPnl],[null,null,null]);
+  assert.deepEqual([summary(1200001).day,summary(1200001).status],[null,'Unavailable']);
 });

@@ -103,7 +103,7 @@ try {
     await page.waitForFunction(() => !/Syncing/.test(document.querySelector('#sync-broker').textContent), null, {timeout: 60000});
     check('Sync finishes and the button is ready again', await sync.isEnabled());
   } else check('A connected broker can be synced', Boolean(target), target ? 'No broker is connected, so this run uses the manual preview' : 'Sync stayed disabled');
-  const rows = page.locator('#broker-tables tr').filter({has: page.getByRole('button', {name: 'Stats ' + symbol, exact: true})}), wanted = await page.evaluate(([s, date, k]) => [s, new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}), k], [symbol, expiry, strike]);
+  const rows = page.locator('#broker-tables .holding-contract').filter({has: page.getByRole('button', {name: 'Stats ' + symbol, exact: true, includeHidden:true})}), wanted = await page.evaluate(([s, date, k]) => [s, new Date(date + 'T00:00:00Z').toLocaleDateString('en-US', {month: 'short', day: 'numeric', timeZone: 'UTC'}), k], [symbol, expiry, strike]);
   const pick = async (list, needs) => { for (const item of await list.all()) { const words = await item.innerText(); if (needs.every(word => words.includes(word))) return item; } return null; };
   const overviewRow = await pick(rows, [symbol, wanted[1], String(strike)]), where = [];
   if (overviewRow) where.push('Overview');
@@ -128,6 +128,7 @@ try {
   await begin('Open Live Trade Stats');
   if (overviewRow) {
     await click(page.locator('#tab-portfolio'), 'Back to the Overview');
+    await click(overviewRow.getByRole('button', {name: 'More actions ' + symbol, exact: true}), 'Opening contract actions');
     await click(overviewRow.getByRole('button', {name: 'Stats ' + symbol, exact: true}), 'Opening Stats for the contract');
   } else {
     await say('Not in the synced positions, so opening the manual preview link');

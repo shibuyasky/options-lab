@@ -1,7 +1,7 @@
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {chainDte, marketState} from './marketCalendar.ts';
 import {liveTime} from './marketDataFeeds.ts';
-import {daysUntil, evaluateContract} from './leaderboardEngine.ts';
+import {daysUntil, evaluateContract, MAX_PICK_DELTA, validDte} from './leaderboardEngine.ts';
 import type {Row} from './leaderboardEngine.ts';
 import type {Snapshot} from './leaderboardStore.ts';
 import {estimateMark} from './liveOptionEstimator.ts';
@@ -33,7 +33,7 @@ export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketCont
     if (!Number.isFinite(anchorAt) || marketDate(anchorAt) !== sessionDate || anchorAt > now + 5000) continue;
     const calendarDte = daysUntil(r.expiration_date, now);
     const captured = Date.parse(r.option_quote_at ?? r.retrieved_at ?? snapshot.refreshed_at);
-    if (!Number.isFinite(captured) || captured > now + 5000 || !(calendarDte >= 1)) continue;
+    if (!Number.isFinite(captured) || captured > now + 5000 || !validDte(calendarDte)) continue;
     const yearsNow = chainDte(r.expiration_date, now, r.ticker) / 365;
     const yearsAtAnchor = chainDte(r.expiration_date, captured, r.ticker) / 365;
     if (!(yearsNow > 0) || !(yearsAtAnchor > 0)) continue;
@@ -60,7 +60,7 @@ export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketCont
     const next = evaluateContract(r.ticker, {price: spot.price, previousClose, pctChange: null}, contract, er, now, r.source);
     updates[contractKey(r)] = {
       stock_price: spot.price, mark_price: est.mark, bid: est.bid, ask: est.ask, delta: est.delta,
-      ...(next ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
+      ...(next && Math.abs(next.delta)<=MAX_PICK_DELTA ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
         day_change_pct: previousClose === null ? null : next.day_change_pct, wheel_score: next.wheel_score, dte: next.dte,
         reason_summary: next.reason_summary, days_to_er: next.days_to_er} : {
         wheel_score:null, roc_pct:null, annualized_yield_pct:null, spread_pct:null, reason_summary:null,

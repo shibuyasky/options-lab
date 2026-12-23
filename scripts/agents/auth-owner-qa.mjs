@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import {mkdir, readFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import path from 'node:path';
-import {chromium} from 'playwright';
+import {launchAuditBrowser} from './audit-browser.mjs';
 import {inspect} from './full-site-qa.mjs';
 
 const ownerCode = 'qa-owner-setup-code', password = 'wayne-manor-1';
@@ -37,7 +37,7 @@ await once(server, 'listening');
 const origin = 'http://127.0.0.1:' + server.address().port;
 process.env.APP_ORIGIN = origin;
 await mkdir('dist/audit', {recursive: true});
-const browser = await chromium.launch({channel: 'chrome', headless: true});
+const {instance:browser,close:closeBrowser} = await launchAuditBrowser({channel: 'chrome', headless: true});
 let checks = 0;
 const check = (value, message) => { assert.ok(value, message); checks++; };
 
@@ -303,6 +303,6 @@ try {
   console.error('Accounts FAILED after', checks, 'checks:', error.stack);
   process.exitCode = 1;
 } finally {
-  await browser.close();
+  await closeBrowser();
   server.close();
 }

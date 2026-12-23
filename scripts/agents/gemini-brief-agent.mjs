@@ -12,6 +12,7 @@ import {mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
+import {launchAuditBrowser} from './audit-browser.mjs';
 
 const args = process.argv.slice(2);
 const local = args.includes('--local');
@@ -437,7 +438,7 @@ await mkdir(raw, {recursive: true});
 const executablePath = [process.env.CHROME_PATH, chromium.executablePath(), 'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(p => p && existsSync(p));
-const browser = await chromium.launch({headless: !args.includes('--headed'), slowMo, executablePath});
+const {instance:browser,close:closeBrowser} = await launchAuditBrowser({headless: !args.includes('--headed'), slowMo, executablePath});
 const sheets = [path.join(out, '01-desktop-views.png'), path.join(out, '02-desktop-modals.png'), path.join(out, '03-mobile-tour.png')];
 let health = 'unreachable';
 try {
@@ -453,7 +454,7 @@ try {
   await sheet(browser, sheets[1], 'Sheet 2 · Desktop modals, drawers & states (1440×900)', steps.filter(s => s.sheet === 'desktop-modals'), 1800, 2);
   await sheet(browser, sheets[2], 'Sheet 3 · Mobile tour (390×844)', steps.filter(s => s.sheet === 'mobile-tour'), 1260, 3);
 } finally {
-  await browser.close();
+  await closeBrowser();
   server?.close();
 }
 const report = path.join(out, 'GEMINI-BRIEF.md');
