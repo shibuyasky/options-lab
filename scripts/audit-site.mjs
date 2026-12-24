@@ -23,6 +23,7 @@ const report={scope:preview ? preview.origin : 'Local Chromium, fixture market a
 const addError=(where,message)=>report.errors.push({where,message:String(message).slice(0,600)});
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
+const tapePrices={OSCR:23.56};
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
 let spyChain=false;
 let signedOut=false, burst=false;
@@ -172,7 +173,7 @@ const api=(route,q)=>{
       // Same limit as the server: one call carries at most 10 symbols.
       if(q.get('symbols').split(',').length>10)throw Error('Overview called with more than 10 symbols');
     // falls through
-    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:symbol==='OSCR'?23.56:55,pctChange:dayChange,...(figr?.overview?{marketState:'open',previousClose:54}:{}),sparkline:[54,55],asOf:new Date(Date.now()-(figr?.stale?125000:0)).toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
+    case 'market/tape':return {dataSource:'live',quotes:q.get('symbols').split(',').map(symbol=>({symbol,dataSource:'live',price:tapePrices[symbol]??55,pctChange:dayChange,...(figr?.overview?{marketState:'open',previousClose:54}:{}),sparkline:[54,55],asOf:new Date(Date.now()-(figr?.stale?125000:0)).toISOString(),provider:'Audit fixture',earnings:{date:dates[1],status:'estimated'},
       analyticsSource:'delayed',ivRank:symbol==='LOWIV'?12:symbol==='KKK'?null:62.4,ivPercentile:70,iv30:38.2,hv30:31,ivHistoryDays:symbol==='KKK'?0:180}))};
     case 'market/chain':{
       chainRequests++;
@@ -1950,8 +1951,12 @@ try{
   assert.doesNotMatch(await evaluate("document.body.innerText"),/Sign in for quotes/);
   report.checks.push(step);
   step='Paper tickets: full width, compact source times, no overflow or crushed cells';
+  // At $55 no ticker has a practice ticket on some evenings. AMD at $195 has one at any hour,
+  // shortcut: except on the evening before a holiday Friday (4 a year), rerun the next day.
+  tapePrices.AMD=195;
   await evaluate("document.querySelector('#paper-source').value='paper';document.querySelector('#paper-scan').click()");
   await until("document.querySelector('#paper-candidates .ticket-row button[data-ticket]')!==null && document.querySelector('#paper-candidates .ticket-metrics:not([hidden]) .decision-panel')!==null");
+  delete tapePrices.AMD;
   const tickets=await evaluate(`(() => {
     const box=document.querySelector('#paper-candidates'), card=box.querySelector('.data-card'), scroll=box.querySelector('.table-scroll');
     const wide=el=>el.scrollWidth>el.clientWidth+1, inside=(el,outer)=>{const a=el.getBoundingClientRect(),b=outer.getBoundingClientRect();
