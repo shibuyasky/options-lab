@@ -10,8 +10,10 @@ import {yahooSymbol} from './equityTape.ts';
 import {lastRegularClose, tapeSession} from './marketCalendar.ts';
 import {riskFreeRate} from './marketDataEngine.ts';
 import {marketDataFeeds, positive} from './marketDataFeeds.ts';
-import {appendEvents, contractKey, lastClose, lockAccount, looksSplit, readEvents, replay, STARTING_CENTS} from './rankedPaper.ts';
+import {appendEvents, botMarks, contractKey, lastClose, lockAccount, looksSplit, MAX_SPREAD, readEvents, replay, requireBot, saveBotStatus, spreadOf, STARTING_CENTS} from './rankedPaper.ts';
 import type {FillQuote, LedgerEvent, NewEvent} from './rankedPaper.ts';
+import type {LegFill, QuoteMark, StrategyPosition} from './botTypes.ts';
+import {intrinsicCents, settleStrategy, strategyValue} from './rankedStrategies.ts';
 import {AccountError} from './userAuthStore.ts';
 import {aggregateCycles, maxDrawdown, MIN_PUBLIC_COHORT, scoreCohort, timeWeightedReturn} from './userLeaderboardScoring.ts';
 import type {Window} from './userLeaderboardScoring.ts';
@@ -110,7 +112,8 @@ const nameKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '').r
 const OFFICIAL = ['admin', 'moderat', 'support', 'system', 'staff', 'official', 'owner', 'optionslab', 'optionlab'].map(nameKey);
 const officialName = (name: string) => {
   const key = nameKey(name).replace(/5/g, 's');
-  return OFFICIAL.some(word => key.includes(word)) || /^(mods?|root)$/.test(key);
+  // Only the seeded accounts carry a bot's name.
+  return OFFICIAL.some(word => key.includes(word)) || /^(mods?|root)$/.test(key) || /(^|[^a-z])(ai)?b[o0]ts?($|[^a-z])/i.test(name);
 };
 
 export async function setPreferences(userId: string, {mode, optIn, pseudonym}: {mode: Mode; optIn: boolean; pseudonym?: string | null}) {
@@ -208,7 +211,6 @@ function fittedVolatility(u: Marked, quote: FillQuote) {
   }
   return high;
 }
-const intrinsicCents = (u: Marked, close: number) => Math.max(0, u.kind === 'PUT' ? u.strikeCents - close : close - u.strikeCents);
 /**
  * What it costs to buy the contract back at the close, in cents. The model is fitted to a real quote, so its own errors (it knows no
  * dividends or early exercise) never pay the seller. When it cannot be, the contract stays at that quote until a new fill or its
@@ -222,6 +224,23 @@ export function optionMark(u: Marked, close: number, until: number, quote?: Fill
 
 const back = (date: string, sessions: number) => { for (let i = 0; i < sessions; i++) date = shiftSession(date, -1); return date; };
 const splitOn = (page: Page, date: string) => page.splits.reduce((ratio, s) => s.date === date ? ratio * s.ratio : ratio, 1);
+
+/** The fill quotes of a ledger, or what the bot runner has read since then. Nothing from before a split or a lowered strike of the ticker. */
+function newestQuotes(state: ReturnType<typeof replay>, marks: QuoteMark[], until: number) {
+  const changed = new Map(state.steps.filter(({event: e}) => e.type === 'SPLIT' || e.type === 'ADJUST').map(({event: e}) => [e.ticker, e.at.getTime()]));
+  for (const {bid, ask, spot, at, ...contract} of marks) {
+    const key = contractKey(contract), saved = state.quotes.get(key);
+    if (at <= until && at >= (changed.get(contract.ticker) ?? 0) && !(saved && saved.at >= at) && spreadOf(bid, ask) <= MAX_SPREAD) state.quotes.set(key, {mid: (bid + ask) / 2, bid, spot, at});
+  }
+  return state.quotes;
+}
+/** A STRAT_SETTLE or STRAT_ADJUST that no order made. */
+function strategySettlement(s: StrategyPosition, type: 'STRAT_SETTLE' | 'STRAT_ADJUST', legs: LegFill[], netCents: number, at: number, evidence: LedgerEvent['evidence']): NewEvent {
+  const key = ['strategy', evidence.date, s.id].join(':'), [first] = legs;
+  return {id: randomUUID(), type, ticker: s.ticker, kind: first.kind, strikeCents: first.strikeCents, expiration: first.expiration, contracts: s.contracts,
+    priceCents: Math.round(Math.abs(netCents) / (100 * s.contracts)), feeCents: 0, rollOf: null, evidence, at: new Date(at), strategyType: s.type, positionId: s.id,
+    legs, netCents, key, requestHash: hash(key)};
+}
 
 /** Why an account waits. A later run gets past it. */
 type Stop = {reason: string};
@@ -237,15 +256,16 @@ function dividendsOf(page: Page) {
  * and a spin-off leave contracts that no longer stand for 100 shares, so the ticker is settled in cash at the last close before them. So is
  * one listed after its old contracts were closed or settled. Its cycles close at that result, win or loss.
  */
-function corporateActions(events: LedgerEvent[], prices: Prices, day: string, session: string, recordable: boolean): NewEvent[] | Stop {
+function corporateActions(events: LedgerEvent[], prices: Prices, day: string, session: string, recordable: boolean, botQuotes: QuoteMark[]): NewEvent[] | Stop {
   const added: NewEvent[] = [];
   for (const ticker of new Set(events.map(e => e.ticker))) {
     const page = prices.get(ticker);
     if (!page) continue;
     // Whoever holds at the opening bell of the effective date has held since the day before: nothing fills or settles in between.
     const heldAt = (date: string) => {
-      const at = hoursOf(date).open, {units, lots, quotes} = replay([...events, ...added].filter(e => e.at.getTime() <= at));
-      return {quotes, units: units.filter(u => u.ticker === ticker), lots: lots.filter(l => l.ticker === ticker)};
+      const at = hoursOf(date).open, state = replay([...events, ...added].filter(e => e.at.getTime() <= at)), {units, lots, strategies} = state;
+      return {quotes: newestQuotes(state, botQuotes, at), units: units.filter(u => u.ticker === ticker), lots: lots.filter(l => l.ticker === ticker),
+        strategies: strategies.filter(s => s.ticker === ticker)};
     };
     // The feed may correct a date: the same one again within a week is not a new one. Weekly payers are 7 days apart.
     const known = (type: LedgerEvent['type'], date: string, size: number, cycleId?: string) => [...events, ...added].some(e =>
@@ -258,17 +278,35 @@ function corporateActions(events: LedgerEvent[], prices: Prices, day: string, se
         rollOf: null, evidence: {...evidence, date, ...(cycleId && {cycleId})}, at: new Date(hoursOf(date).open), key, requestHash: hash(key)});
     };
     const works = () => { try { replay([...events, ...added]); return true; } catch { return false; } };
+    /** The newest close of the 6 sessions before a date. */
+    const closeBefore = (date: string) => {
+      let eve = shiftSession(date, -1), close = closeCents(prices, ticker, eve);
+      for (let i = 0; close === null && i < 5; i++) close = closeCents(prices, ticker, eve = shiftSession(eve, -1));
+      return close === null ? null : {eve, close};
+    };
+    /** A position of several legs is never carried over a split or a lowered strike: it ends in cash at the close before. */
+    const settleStrategies = (date: string) => {
+      const {strategies, quotes} = heldAt(date), last = strategies.length ? closeBefore(date) : null;
+      if (strategies.length && !last) return false;
+      for (const s of strategies) {
+        const priceOf = (leg: StrategyPosition['legs'][number]) => optionMark({...leg, priceCents: leg.entryPriceCents}, last!.close, closeOf(last!.eve), quotes.get(contractKey({ticker, ...leg})));
+        const legs = s.legs.map(({entryPriceCents: _, ...leg}, i): LegFill => ({...leg, action: 'SETTLE', priceCents: priceOf(s.legs[i]), quoteSource: 'model'}));
+        added.push(strategySettlement(s, 'STRAT_SETTLE', legs, strategyValue(s, priceOf), hoursOf(date).open, {date, close: last!.close / 100, reason: 'corporate action', quoteSource: 'model'}));
+      }
+      return true;
+    };
     /** Closes everything held of the ticker, contracts at the value a recorded day gives them. False when no close is known. */
     const settleInCash = (type: 'SPLIT' | 'ADJUST', date: string, evidence: {ratio?: number; perLot?: number}) => {
       const {units, quotes} = heldAt(date);
-      let eve = shiftSession(date, -1), close = closeCents(prices, ticker, eve);
-      for (let i = 0; close === null && i < 5; i++) close = closeCents(prices, ticker, eve = shiftSession(eve, -1));
-      if (close === null) return false;
+      const last = closeBefore(date);
+      if (!last) return false;
+      const {eve, close} = last;
       const price = Math.round(type === 'ADJUST' ? close / splitOn(page, date) : close);
       record(type, date, price, 1, price, {...evidence, settled: Object.fromEntries(units.map(u => [contractKey(u), optionMark(u, price, closeOf(eve), quotes.get(contractKey(u)))]))});
       return true;
     };
     for (const {date, ratio} of page.splits.filter(s => s.date <= day).sort((a, b) => a.date < b.date ? -1 : 1)) {
+      if (!settleStrategies(date)) return {reason: `no ${ticker} close before its split on ${date}`};
       const {units, lots} = heldAt(date);
       if ((!units.length && !lots.length) || known('SPLIT', date, ratio)) continue;
       if (!recordable) return {reason: `${ticker} split on ${date}; migration 018 is needed to record it`};
@@ -282,12 +320,14 @@ function corporateActions(events: LedgerEvent[], prices: Prices, day: string, se
     // Without migration 018 dividends wait here, and are credited once it has run.
     for (const [date, perShare] of recordable ? dividendsOf(page) : []) {
       if (date > day) continue;
-      const {units, lots, quotes} = heldAt(date), eve = shiftSession(date, -1), eveClose = closeCents(prices, ticker, eve);
-      if (!units.length && !lots.length) continue;
+      const {units, lots, quotes, strategies} = heldAt(date), eve = shiftSession(date, -1), eveClose = closeCents(prices, ticker, eve);
+      if (!units.length && !lots.length && !strategies.length) continue;
       if (eveClose === null) return {reason: `no ${ticker} close for ${eve}, the day before its dividend`};
       const cents = perShare * 100, perLot = Math.round(perShare * 10_000), before = eveClose / splitOn(page, date);
       // The exchange lowers strikes by a special dividend. Over 5% of the price stands in for "special", which the feed does not say.
       const special = cents > before * .05, cut = Math.round(cents);
+      if (special) settleStrategies(date);
+      if (!units.length && !lots.length) continue;
       if (special && units.length) {
         const size = added.length, fits = units.every(u => u.strikeCents > cut);
         if (fits) record('ADJUST', date, units[0].strikeCents, 1, cut, {perLot, eveClose: before / 100});
@@ -311,8 +351,8 @@ function corporateActions(events: LedgerEvent[], prices: Prices, day: string, se
       }
     }
     if (page.splits.some(s => s.date > session)) {
-      const {units, lots} = replay(events);
-      if ([...units, ...lots].some(h => h.ticker === ticker)) return {reason: `${ticker} has a split ahead, and its listed prices may or may not include it`};
+      const {units, lots, strategies} = replay(events);
+      if ([...units, ...lots, ...strategies].some(h => h.ticker === ticker)) return {reason: `${ticker} has a split ahead, and its listed prices may or may not include it`};
     }
   }
   return added;
@@ -336,41 +376,53 @@ function maybeSplit(prices: Prices, marks: Record<string, number>, ticker: strin
 /** The tickers this account's missing sessions need, in the order they need them, each with its first trade date. A day trade needs none. */
 async function neededCloses(c: PoolClient, accountId: string, session: string) {
   const events = await readEvents(c, accountId);
+  if (!events.length) return new Map<string, string>();
   const {rows: [{last}]} = await c.query('SELECT max(nav_date)::text AS last FROM public.ul_daily_nav WHERE account_id=$1', [accountId]);
   const tickers = new Set<string>();
   // Shares of the last week too, so a dividend listed late still finds shares that have left since.
   let day = last ?? marketDate(events[0].at.getTime());
   if (last) day = back(day, 5);
+  // A strategy closed on the day of a split or special dividend, before the feed listed it, is settled as of that morning after all.
+  for (const e of events) if (e.strategyType && !(last && marketDate(e.at.getTime()) <= last)) tickers.add(e.ticker);
   // A broken ledger is reported once, by bringForward.
   try {
     for (; day <= session; day = shiftSession(day, 1)) {
-      const until = closeOf(day), {units, lots} = replay(events.filter(e => e.at.getTime() <= until));
-      for (const held of last && day <= last ? lots : [...units, ...lots]) tickers.add(held.ticker);
+      const until = closeOf(day), {units, lots, strategies} = replay(events.filter(e => e.at.getTime() <= until));
+      for (const held of last && day <= last ? lots : [...units, ...lots, ...strategies]) tickers.add(held.ticker);
     }
   } catch { /* reported there */ }
   return new Map([...tickers].map(ticker => [ticker, marketDate(events.reduce((first, e) => e.ticker === ticker ? Math.min(first, e.at.getTime()) : first, Infinity))]));
 }
 
-/** Settles and values every finished session this account still lacks. Stops at the first missing price and keeps what is done. */
-async function bringForward(c: PoolClient, userId: string, prices: Prices, session: string, recordable: boolean) {
+/** The first session that ends after a moment. */
+const firstSession = (at: number) => {
+  const date = marketDate(at);
+  return sessionHours(Date.parse(date)) && closeOf(date) >= at ? date : shiftSession(date, 1);
+};
+/**
+ * Settles and values every finished session this account still lacks. Stops at the first missing price and keeps what is done.
+ * A bot's account counts from the day it was opened, with or without a trade, and says why it waits instead of logging it: its log is public.
+ */
+async function bringForward(c: PoolClient, userId: string, prices: Prices, session: string, recordable: boolean, bot = false) {
   const account = await lockAccount(c, userId), events = await readEvents(c, account.id);
   const {rows: [{last}]} = await c.query('SELECT max(nav_date)::text AS last FROM public.ul_daily_nav WHERE account_id=$1', [account.id]);
   let navRows = 0, settled = 0;
   const pause = async (stop: Stop | null) => {
     // Releases before cash settlement paused an account for good. Bringing it forward ends that.
-    if (!stop && account.paused) await c.query('UPDATE public.ul_accounts SET paused=NULL WHERE id=$1', [account.id]);
-    if (stop) console.warn(JSON.stringify({event: 'ranked_account_waiting', accountId: account.id, ...stop}));
-    return {navRows, settled, complete: !stop};
+    if (!stop && account.paused && !bot) await c.query('UPDATE public.ul_accounts SET paused=NULL WHERE id=$1', [account.id]);
+    if (stop && !bot) console.warn(JSON.stringify({event: 'ranked_account_waiting', accountId: account.id, ...stop}));
+    return {navRows, settled, complete: !stop, waiting: stop?.reason ?? null};
   };
+  const botQuotes = bot ? await botMarks(c, account.id) : [];
   let {marks} = await lastClose(c, account.id);
-  for (let day = last ? shiftSession(last, 1) : marketDate(events[0].at.getTime()); day <= session; day = shiftSession(day, 1)) {
+  for (let day = last ? shiftSession(last, 1) : bot ? firstSession(account.openedAt.getTime()) : marketDate(events[0].at.getTime()); day <= session; day = shiftSession(day, 1)) {
     const until = closeOf(day), past = () => replay(events.filter(e => e.at.getTime() <= until));
     // A day is recorded as a whole or not at all, so a missing price never leaves new shares beside old marks.
-    const actions = corporateActions(events, prices, day, session, recordable), noPrice = (ticker: string) => pause({reason: `no ${ticker} close for ${day}`});
+    const actions = corporateActions(events, prices, day, session, recordable, botQuotes), noPrice = (ticker: string) => pause({reason: `no ${ticker} close for ${day}`});
     if ('reason' in actions) return pause(actions);
     events.push(...actions);
     const start = past(), due = new Map<string, LedgerEvent>();
-    const jumped = [...start.units, ...start.lots].find(h => maybeSplit(prices, marks, h.ticker, day, session));
+    const jumped = [...start.units, ...start.lots, ...start.strategies].find(h => maybeSplit(prices, marks, h.ticker, day, session));
     if (jumped) return pause({reason: `${jumped.ticker} moved like a split on ${day} and none is listed`});
     for (const u of start.units.filter(u => lastSession(u.expiration) <= day)) {
       const key = contractKey(u), last = lastSession(u.expiration), close = closeCents(prices, u.ticker, last);
@@ -381,10 +433,18 @@ async function bringForward(c: PoolClient, userId: string, prices: Prices, sessi
         type: u.kind === 'PUT' && close < u.strikeCents ? 'ASSIGN' : u.kind === 'CALL' && close > u.strikeCents ? 'CALLED' : 'EXPIRE',
         priceCents: 0, feeCents: 0, rollOf: null, evidence: {close: close / 100, date: last, provider: 'official close'}, at: new Date(closeOf(last))});
     }
-    const settlements = [...due].map(([key, e]) => ({...e, key: 'settle:' + key, requestHash: hash(key)}));
+    const settlements: NewEvent[] = [...due].map(([key, e]) => ({...e, key: 'settle:' + key, requestHash: hash(key)}));
+    for (const s of start.strategies) {
+      const over = s.legs.map(l => lastSession(l.expiration)).filter(end => end <= day).sort();
+      if (!over.length) continue;
+      const close = closeCents(prices, s.ticker, over[0]);
+      if (close === null) return noPrice(s.ticker);
+      const {type, legs, netCents} = settleStrategy(s, close, expiration => lastSession(expiration) === over[0]);
+      settlements.push(strategySettlement(s, type, legs, netCents, closeOf(over[0]), {date: over[0], close: close / 100, reason: 'expiration', quoteSource: 'official close'}));
+    }
     events.push(...settlements);
 
-    const {cash, lots, units, quotes, cycles} = past();
+    const state = past(), {cash, lots, units, strategies, cycles} = state, quotes = newestQuotes(state, botQuotes, until);
     marks = {};
     let nav = cash;
     for (const lot of lots) {
@@ -401,11 +461,20 @@ async function bringForward(c: PoolClient, userId: string, prices: Prices, sessi
       marks[key] ??= optionMark(u, close, until, quotes.get(key));
       nav -= marks[key] * 100;
     }
+    for (const s of strategies) {
+      const close = closeCents(prices, s.ticker, day);
+      if (close === null) return noPrice(s.ticker);
+      marks[s.ticker] = close;
+      nav += strategyValue(s, leg => {
+        const key = contractKey({ticker: s.ticker, ...leg});
+        return marks[key] ??= optionMark({...leg, priceCents: leg.entryPriceCents}, close, until, quotes.get(key));
+      });
+    }
     if (actions.length || settlements.length) await appendEvents(c, account, userId, [...actions, ...settlements]);
     settled += settlements.length;
     // A dividend is part of the value and never a flow, so it counts as return.
     await c.query(`INSERT INTO public.ul_daily_nav(account_id,user_id,nav_date,nav_cents,estimated,marks_jsonb) VALUES($1,$2,$3,$4,$5,$6)`,
-      [account.id, userId, day, Math.round(nav), units.length > 0, JSON.stringify(marks)]);
+      [account.id, userId, day, Math.round(nav), units.length > 0 || strategies.length > 0, JSON.stringify(marks)]);
     navRows++;
     const closed = aggregateCycles(cycles).filter(k => k.status === 'closed')
       .map(k => ({cycle_id: k.id, pnl_cents: Math.round(k.pnl! * 100), win: k.win}));
@@ -413,8 +482,24 @@ async function bringForward(c: PoolClient, userId: string, prices: Prices, sessi
       SELECT cycle_id,$1,$2,$3,pnl_cents,win FROM jsonb_to_recordset($4) AS k(cycle_id uuid, pnl_cents bigint, win boolean)
       ON CONFLICT ${recordable ? `(cycle_id) DO UPDATE SET pnl_cents=excluded.pnl_cents, win=excluded.win
       WHERE ul_closed_cycles.pnl_cents<>excluded.pnl_cents` : 'DO NOTHING'}`, [account.id, userId, day, JSON.stringify(closed)]);
+    if (bot) await saveBotStatus(c, account, userId, events, botQuotes, new Date(until), null);
   }
   return pause(null);
+}
+
+/** Brings one bot's account up to the last finished session. With `complete` false it lacks a price, and nothing may trade on it. */
+export async function settleBot(userId: string, {now = Date.now, closes = yahooCloses()}: {now?: () => number; closes?: CloseSource} = {}) {
+  const {date: session} = finishedSession(now()), today = marketDate(now()), done = {navRows: 0, settled: 0, complete: true, waiting: null as string | null};
+  const need = await asUser(userId, async c => {
+    await requireBot(c, userId);
+    const {rows: [account]} = await c.query(`SELECT a.id, EXISTS (SELECT 1 FROM public.ul_daily_nav n WHERE n.account_id=a.id AND n.nav_date>=$2) AS valued
+      FROM public.ul_accounts a WHERE a.user_id=$1 AND a.mode='paper'`, [userId, session]);
+    return account && !account.valued ? neededCloses(c, account.id, session) : null;
+  });
+  if (!need) return done;
+  const prices: Prices = new Map();
+  for (const [ticker, day] of need) prices.set(ticker, await closes(ticker, day, today).catch(() => null));
+  return asUser(userId, c => bringForward(c, userId, prices, session, true, true));
 }
 
 async function publish(session: string, close: number) {

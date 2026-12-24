@@ -23,6 +23,8 @@ if (!url || !['postgres:', 'postgresql:'].includes(url.protocol) ||
     for (const file of ['migrate_all.sql', '010_user_accounts.sql', '011_user_state.sql', '012_member_brokers.sql', '013_wheel_realized_stock.sql', '014_user_insights.sql',
       '015_leaderboard_provenance.sql', '017_user_leaderboard.sql', '018_ranked_corporate_actions.sql', '020_score_samples.sql', '021_score_sample_version.sql',
       '022_score_sample_version_check.sql',
+      // After 017 and 018, which on every run define the daily job's functions again without it.
+      '023_strategy_bots.sql',
       // Deployments older than 6.3 Phase 4 read saved Paper trades without a session and would see none.
       ...(stateRls ? ['016_user_state_rls.sql'] : []), ...(jobRole ? ['019_ul_job_role.sql'] : [])]) {
       await client.query(await readFile(new URL('../database/' + file, import.meta.url), 'utf8'));

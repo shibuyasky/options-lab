@@ -11,7 +11,7 @@ import {fileURLToPath} from 'node:url';
 import pg from 'pg';
 
 /** What Production runs. Change it when Production is promoted. */
-const deployed = process.env.DEPLOYED_RELEASE ?? '966ce46';
+const deployed = process.env.DEPLOYED_RELEASE ?? 'a1e41d7';
 const root = fileURLToPath(new URL('..',import.meta.url));
 const [admin,auth,app] = ['RELEASE_ADMIN_DATABASE_URL','LEADERBOARD_AUTH_DATABASE_URL','LEADERBOARD_APP_DATABASE_URL'].map(name => URL.parse(process.env[name] ?? ''));
 
@@ -46,8 +46,18 @@ await note('journal',me,'POST',{ticker:'ABC',tradedOn:'2026-12-18',note:'x'});
 for (const path of ['journal','wheel','alerts','portfolio','brokers','broker/status','strategies','strategies/list','portfolio/snapshots','orders/list','opportunities/list','journal/list','alerts/status','brokers/accounts','trades/proposals','leaderboard','leaderboard/weeks']) await note(path,me);
 for (const path of ['admin/users','admin/users/'+id+'/trades']) await note(path,boss.cookie);
 await note('admin/users/'+id+'/status',boss.cookie,'PATCH',{status:'active'});
+// One order and one evening of this release's own daily job, beside a bot account.
+const [{placeRankedOrder},{runUserLeaderboard}] = await Promise.all([import('./src/services/rankedPaper.ts'),import('./src/services/userLeaderboard.ts')]);
+const noon = Date.parse('2026-12-07T16:00:00Z');
+await note('leaderboard/users/preferences',me,'PATCH',{mode:'paper',optIn:true,pseudonym:'Theta '+process.env.OWNER_USERNAMES});
+await placeRankedOrder(id,{idempotencyKey:crypto.randomUUID(),action:'STO',ticker:'SPY',kind:'PUT',strike:500,expiration:'2027-01-15',contracts:1},{now:() => noon,closes:async () => null,
+  chain:async (ticker,expiration) => ({dataSource:'live',provider:'Tradier',spot:510,calls:[],puts:[{symbol:'X',kind:'PUT',strike:500,expiration,bid:2.1,ask:2.2,openInterest:500,iv:.3,delta:-.25,multiplier:100,
+    quoteAt:new Date(noon-10_000).toISOString()}]})});
+const {status:jobStatus,accounts,navRows,skipped,published} = await runUserLeaderboard({now:() => Date.parse('2026-12-07T22:00:00Z'),closes:async () => ({splits:[],closes:{'2026-12-07':510}})});
+const board = (await note('leaderboard/users?window=weekly')).data, ranked = (await note('ranked-paper/account',me)).data;
 await note('auth/logout',me,'POST',{});
-process.stdout.write(JSON.stringify({database:checks.database,rls:checks.rls,live:core.live,watchlist:state.watchlist,answers,failures}));
+process.stdout.write(JSON.stringify({database:checks.database,rls:checks.rls,live:core.live,watchlist:state.watchlist,answers,failures,
+  job:{jobStatus,accounts,navRows,skipped,published},board:board.status,ranked:[ranked.status,ranked.positions.length,ranked.netLiqAsOf]}));
 process.exit(0);
 `;
 
@@ -77,36 +87,50 @@ test('a database with every migration still serves the release on Production', {
     await t.test('migrated by an owner '+owner, async t => {
       const name = `sw_qa_rel_${process.pid}_${n++}`;
       await server.query(`CREATE ROLE ${name} LOGIN ${attributes} PASSWORD '${name}'`);
-      t.after(async () => { await server.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await server.query(`DROP ROLE ${name}`); });
+      const database = Object.assign(new URL(on(admin!,name,name)),{password:name}).href, owner = new pg.Client({connectionString:database});
+      t.after(async () => { await owner.end(); await server.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); await server.query(`DROP ROLE ${name}`); });
       await server.query(`CREATE DATABASE ${name} OWNER ${name}`);
-      const database = Object.assign(new URL(on(admin!,name,name)),{password:name}).href;
-      // Twice, because every deployment runs all of them again.
-      for (let pass = 0; pass < 2; pass++) {
-        const run = spawnSync(process.execPath,['scripts/migrate.mjs',...flags],{cwd:root,encoding:'utf8',env:{...process.env,DATABASE_URL:database}});
+      const script = (...args:string[]) => {
+        const run = spawnSync(process.execPath,['--experimental-strip-types','--no-warnings',...args],{cwd:root,encoding:'utf8',
+          env:{...process.env,DATABASE_URL:database,BOT_ACCOUNT_PASSWORD:'bot-password-for-tests'}});
         assert.equal(run.status, 0, run.stderr);
-      }
+      };
+      await owner.connect();
+      script('scripts/migrate.mjs',...flags);
+      // A bot that holds a plain put, which every release can read, and a spread, which only this one can.
+      script('scripts/seed-strategy-bots.mjs');
+      await owner.query(`WITH bot AS (UPDATE ul_accounts SET opened_at='2026-12-01',event_seq=2
+          WHERE user_id=(SELECT id FROM app_users WHERE username='bot_wheel_v2') RETURNING id,user_id),
+        ids AS (SELECT gen_random_uuid() put,gen_random_uuid() spread)
+        INSERT INTO ul_events(id,account_id,user_id,seq,idempotency_key,request_hash,type,ticker,kind,strike_cents,expiration,contracts,price_cents,fee_cents,quote_evidence_jsonb,at,strategy_type,position_id,legs,net_cents)
+        SELECT put,bot.id,user_id,1,'put',repeat('a',64),'STO','SPY','PUT',50000,'2026-12-07'::date,1,210,65,'{}'::jsonb,'2026-12-04T16:00Z'::timestamptz,NULL::text,NULL::uuid,NULL::jsonb,NULL::bigint FROM bot,ids
+        UNION ALL SELECT spread,bot.id,user_id,2,'spread',repeat('a',64),'STRAT_OPEN','SPY','PUT',50000,'2027-01-15',1,100,130,'{}','2026-12-04T16:00Z','bull_put_spread',spread,
+          '[{"side":"SHORT"},{"side":"LONG"}]',10000 FROM bot,ids`);
+      // Again, because every deployment runs all of them.
+      script('scripts/migrate.mjs',...flags);
       const ask = (cwd:string, i:number) => {
         const run = spawnSync(process.execPath,['--experimental-strip-types','--no-warnings','--input-type=module','-e',probe],{cwd,encoding:'utf8',timeout:120_000,env:{...process.env,
-          AUTH_DATABASE_URL:on(auth!,name),APP_DATABASE_URL:on(app!,name),APP_ORIGIN:'https://options.example',OWNER_USERNAMES:'own'+i,OWNER_SIGNUP_CODE:'owner-setup-code-for-tests',
+          AUTH_DATABASE_URL:on(auth!,name),APP_DATABASE_URL:on(app!,name),
+          JOB_DATABASE_URL:(flags as readonly string[]).includes('--job-role') ? on(app!,name,'options_lab_job') : '',APP_ORIGIN:'https://options.example',OWNER_USERNAMES:'own'+i,OWNER_SIGNUP_CODE:'owner-setup-code-for-tests',
           OWNER_EMAILS:'',VERCEL:'',VERCEL_ENV:'',OPTION_CHAIN_PROVIDER:'',OPTION_CHAIN_API_KEY:'',UPSTASH_REDIS_REST_URL:'',UPSTASH_REDIS_REST_TOKEN:''}});
         assert.equal(run.status, 0, run.stderr.slice(-2000));
         return JSON.parse(run.stdout);
       };
       for (const [release,cwd] of [['this release',root],[deployed,old]] as const) {
         const seen = ask(cwd,cwd === root ? 1 : 2);
-        // Production's own query rejects any second policy, and an owner without BYPASSRLS needs one. Neon's owner has it.
-        const closed = release === deployed && attributes === 'NOBYPASSRLS';
-        assert.deepEqual([seen.database,seen.rls,seen.live], closed ? ['ok','failed',false] : ['ok','ok',true], release+' health');
-        if (release === deployed && (flags as readonly string[]).includes('--state-rls')) {
-          // 016 hides saved Paper trades from a release that does not name its session. If this fails, Production can take 016 now.
-          assert.deepEqual([seen.answers['PUT account/state'],seen.watchlist], [503,undefined], '016 has to wait until Production is promoted');
-          continue;
-        }
+        assert.deepEqual([seen.database,seen.rls,seen.live], ['ok','ok',true], release+' health');
         assert.deepEqual(seen.failures, [], release);
         assert.deepEqual(seen.watchlist, ['ABC'], release);
         const wrong = Object.entries(seen.answers).filter(([,status]) => ![status].flat().every(s => s === 200 || s === 201));
-        // Only this release has the owner's page of one member's trades.
-        assert.deepEqual(wrong, release === deployed ? [['GET admin/users/:id/trades','no such route']] : [], release);
+        assert.deepEqual(wrong, [], release);
+        // The job values and publishes the one person who traded, and leaves the bot to its own runner.
+        assert.deepEqual(seen.job, {jobStatus:'ok',accounts:1,navRows:1,skipped:0,published:3}, release+' job');
+        assert.deepEqual([seen.board,seen.ranked], ['cohort_building',['open',1,'2026-12-07']], release);
+        const {rows:[bot]} = await owner.query(`SELECT count(DISTINCT e.id)::int events,count(DISTINCT n.nav_date)::int days,count(DISTINCT r.run_id)::int results,
+            count(DISTINCT c.cycle_id)::int cycles,bool_or(j.account_id IS NOT NULL) in_job FROM app_users u JOIN ul_accounts a ON a.user_id=u.id
+          LEFT JOIN ul_events e ON e.account_id=a.id LEFT JOIN ul_daily_nav n ON n.account_id=a.id LEFT JOIN ul_results r ON r.account_id=a.id LEFT JOIN ul_closed_cycles c ON c.account_id=a.id
+          LEFT JOIN auth_api.ul_job_members('paper','2026-12-07','2026-12-07T21:00Z') j ON j.account_id=a.id WHERE u.is_bot`);
+        assert.deepEqual(bot, {events:2,days:0,results:0,cycles:0,in_job:false}, release+' bot');
       }
     });
   }

@@ -18,7 +18,9 @@ export class AccountError extends Error {
 type Row = {id: string; username: string; display_name: string; email: string | null; password_hash: string;
   role: 'owner' | 'member'; status: 'active' | 'disabled'; created_at: Date; last_login_at: Date | null; login_count: number;
   // Absent until migration 014 has run.
-  last_seen_at?: Date | null; leaderboard_opt_in?: boolean};
+  last_seen_at?: Date | null; leaderboard_opt_in?: boolean;
+  // Absent until migration 023 has run. Only scripts/seed-strategy-bots.mjs sets them.
+  is_bot?: boolean; bot_strategy_id?: string | null; bot_strategy_label?: string | null};
 type Listed = Row & {active_sessions: number};
 type Saved = {data: object; revision: number; updated_at?: Date};
 type Live = {connected: boolean; last_synced_at: Date | null; closed_cycles: number; open_cycles: number; wins: number;
@@ -42,8 +44,10 @@ const ownerListed = (user: {username: string; email: string | null}) =>
 /** Owner needs both the stored role and a place on the server's owner list, so removing either one demotes at once. */
 const roleOf = (row: Row) => row.role === 'owner' && ownerListed(row) ? 'owner' as const : 'member' as const;
 const iso = (value: Date | null) => value && new Date(value).toISOString();
+const botOf = (row: Row) => row.is_bot ? {strategyId: row.bot_strategy_id!, strategyLabel: row.bot_strategy_label!} : null;
 const publicUser = (row: Row) => ({id: row.id, displayName: row.display_name, username: row.username, email: row.email,
-  role: roleOf(row), createdAt: iso(row.created_at), lastLoginAt: iso(row.last_login_at)});
+  role: roleOf(row), createdAt: iso(row.created_at), lastLoginAt: iso(row.last_login_at),
+  ...(row.is_bot && {bot: botOf(row)!})});
 export type Account = ReturnType<typeof publicUser>;
 
 type Session = {tokenHash: string; agent: string};
@@ -196,6 +200,8 @@ export async function register(input: {displayName: string; username: string; pa
   const invalid = (field: string, message: string) => new AccountError(400, 'invalid_account', message, field);
   if (display_name.length < 2 || display_name.length > 60 || /\p{C}/u.test(display_name)) throw invalid('displayName', 'Use 2 to 60 characters for the display name.');
   if (!/^[a-z0-9_.-]{3,24}$/.test(username)) throw invalid('username', 'Use 3 to 24 letters, numbers, dots, dashes or underscores.');
+  // Reserved for scripts/seed-strategy-bots.mjs.
+  if (/^bot[_.-]/.test(username)) throw taken('username');
   if (email && (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw invalid('email', 'Enter a valid email or leave it blank.');
   if (input.password.length < 8) throw invalid('password', 'Use at least 8 characters for the password.');
   const owner = ownerListed({username, email});
@@ -269,6 +275,12 @@ export async function writeState(id: string, data: object, revision: number, sec
 }
 export const signOut = (secret: string) => store().revoke(hash(secret));
 
+/** Null when the account is a person's or does not exist. */
+export async function botAccount(id: string) {
+  const row = await store().byId(id), bot = row && botOf(row);
+  return bot ? {id, ...bot} : null;
+}
+
 const sorts = ['created_at', 'last_login_at', 'display_name', 'username', 'login_count', 'last_seen_at'] as const;
 export async function listAccounts(params: URLSearchParams, now = Date.now()) {
   const all = await store().all();
@@ -284,7 +296,7 @@ export async function listAccounts(params: URLSearchParams, now = Date.now()) {
     },
     users: all.filter(u => !search || [u.username, u.display_name, u.email].some(value => value?.toLowerCase().includes(search)))
       .sort((a, b) => { const x = rank(a), y = rank(b); return (x < y ? -1 : x > y ? 1 : 0) * sign || a.username.localeCompare(b.username); })
-      .map(u => ({...publicUser(u), ...activity(u), status: u.status, loginCount: u.login_count, activeSessions: u.active_sessions})),
+      .map(u => ({...publicUser(u), ...activity(u), status: u.status, loginCount: u.login_count, activeSessions: u.active_sessions, bot: botOf(u)})),
   };
 }
 

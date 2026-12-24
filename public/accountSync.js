@@ -2,7 +2,7 @@
 const url = '/api/account/state';
 
 /** Loads what the server holds, then saves every change. Resolves with a function that waits for the last save. */
-export async function keepAccount({paper, terminal, onNote}) {
+export async function keepAccount({paper, terminal, onNote, bot = false}) {
   let revision, latest;
   try {
     const response = await fetch(url, {credentials: 'same-origin', cache: 'no-store'});
@@ -12,13 +12,17 @@ export async function keepAccount({paper, terminal, onNote}) {
     latest = state.paper ?? null;
     revision = state.revision;
     if (state.watchlist?.length) terminal.setWatchlist(state.watchlist);
+    if (bot) {
+      onNote('This account trades automatically. Changes you make here are not saved.');
+      return async () => {};
+    }
   } catch {
     onNote('Your saved trades could not be loaded, so nothing you do here is being saved. Reload to try again.', 'error');
     return async () => {};
   }
   let timer, sending = null, dirty = false, stopped = false;
   function queue(wait = 600) {
-    if (stopped) return;
+    if (stopped || bot) return;
     dirty = true;
     clearTimeout(timer);
     timer = setTimeout(flush, wait);

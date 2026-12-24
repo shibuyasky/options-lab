@@ -169,7 +169,8 @@ test('no response carries credentials, and the public board carries no identity'
   assert.deepEqual([board.data.status,board.data.rows.length], ['published',10], 'the check has something to read');
   assert.deepEqual(leaks(board.data,[credentialKeys,identityKeys],[...secrets,...identities,'ZZTOP']), []);
   assert.doesNotMatch(JSON.stringify(board.data), /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i, 'no UUID of any kind');
-  assert.deepEqual(Object.keys(board.data).sort(), ['asOf','eligibleCount','minCohort','mode','rows','status','window']);
+  assert.deepEqual(Object.keys(board.data).sort(), ['asOf','bots','eligibleCount','minCohort','mode','rows','status','window']);
+  assert.deepEqual(board.data.bots, [], 'people never appear as bots');
   for (const row of board.data.rows) assert.deepEqual(Object.keys(row).sort(), ['closedCycles','maxDrawdownPct','pseudonym','rank','score','twrPct','winRatePct']);
 
   // A member with a linked brokerage. The feed sends the full number; only its masked form may be kept.

@@ -30,10 +30,11 @@ import {settleFinishedWeeks} from '../src/services/leaderboardSettlement.ts';
 import {LIVE_ROW_LIMIT,repriceRows} from '../src/services/leaderboardLive.ts';
 import {marketDataRouter} from '../src/services/marketDataRouter.ts';
 import {marketState} from '../src/services/marketCalendar.ts';
-import {AccountError,accountWorkspace,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
+import {AccountError,accountWorkspace,botAccount,listAccounts,manageAccount,readAccount,readState,register,SESSION_DAYS,signIn,signOut,writeState} from '../src/services/userAuthStore.ts';
 import {accountNameLimiter,quoteLimit,quotePaths,publicMarketLimiter,registerLimiter,signInLimiter,createTenantLimiter,edgeLimit,tenantLimit,Throttled,clientIP,failureLimit,publicTapeLimit} from '../src/rate-limit.ts';
 import {boardQuery,myStanding,publicBoard,runUserLeaderboard,setPreferences} from '../src/services/userLeaderboard.ts';
 import {placeRankedOrder,rankedAccount} from '../src/services/rankedPaper.ts';
+import {botBoard} from '../src/services/botBoard.ts';
 import type {RankedOrder} from '../src/services/rankedPaper.ts';
 import {hash,ValidationError} from '../src/security.ts';
 import {canRead} from '../src/risk.ts';
@@ -190,9 +191,9 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    rateLimitStore=await publicTapeLimit(req.headers,userBoardLimit);
    const query=boardQuery(url.searchParams);
    if(!query) return send(400,{error:'Choose paper or live, and weekly, monthly or all.',code:'invalid_query'});
-   const board=await publicBoard(query.mode,query.window);
+   const [board,bots]=await Promise.all([publicBoard(query.mode,query.window),query.mode==='paper' ? botBoard() : []]);
    res.setHeader('Cache-Control','public, max-age=10, stale-while-revalidate=20');
-   return send(200,board);
+   return send(200,{...board,bots});
   }
   if (route==='leaderboard/live-quotes') {
    // Same query as the visible page, so the ticks match its rows. Read-only: nothing here writes a snapshot.
@@ -259,6 +260,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   const account = await readAccount(accountSecret);
   if (path === 'auth/me') return send(200,{authenticated:Boolean(account),user:account});
+  // Signing out is above. Everything else a bot session can change, a brokerage link included, stays closed.
+  if (account?.bot && method !== 'GET') return send(403,{error:'This account trades automatically and is read-only.',code:'bot_account'});
   if (path.startsWith('admin/')) {
    if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
    if (account.role !== 'owner') return send(403,{error:'Owner access required',code:'owner_required'});
@@ -269,6 +272,11 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
     return send(200,await runUserLeaderboard());
    }
    if (route === 'admin/users/:id/trades') return send(200,await userInsights(accountSecret, adminUserId!));
+   if (route === 'admin/users/:id/ranked') {
+    // Bots only: the owner never reads a person's ranked positions.
+    const bot = await botAccount(adminUserId!);
+    return bot ? send(200,{...await rankedAccount(bot.id,true),bot:{strategyId:bot.strategyId,strategyLabel:bot.strategyLabel}}) : send(404,{error:'Account not found.',code:'account_missing'});
+   }
    const {status} = schema ? await readApiBody(req, route, schema) as {status?: 'active' | 'disabled'} : {};
    await manageAccount(account, adminUserId!, status);
    return send(200,{ok:true});
@@ -283,7 +291,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if (path.startsWith('leaderboard/users/') || path.startsWith('ranked-paper/')) {
    if (!account) return send(401,{error:'Authentication required',code:'authentication_required'});
    rateLimitStore = await (path === 'ranked-paper/orders' ? rankedOrderLimit : tenantLimit)(account.id);
-   if (path === 'ranked-paper/account') return send(200,await rankedAccount(account.id));
+   if (path === 'ranked-paper/account') return send(200,{...await rankedAccount(account.id,Boolean(account.bot)),...(account.bot && {bot:account.bot})});
    if (path === 'leaderboard/users/me') {
     const query = boardQuery(url.searchParams);
     return query ? send(200,await myStanding(account.id, query.mode, query.window))

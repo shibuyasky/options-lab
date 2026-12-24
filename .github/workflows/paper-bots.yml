@@ -1,0 +1,46 @@
+name: Strategy bots (Ranked Paper)
+# Simulated fills on real quotes in six bot accounts. It never places a broker order.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show the trades without saving them
+        type: boolean
+        default: true
+  schedule:
+    # The script takes the date and the hours from New York time, trades only from 09:45 to two minutes before the close, and does each
+    # action once a day (entries once before and once after 13:30). Extra, late or repeated starts are therefore harmless.
+    # GitHub has started this repository's schedules up to 7 hours late, so the first ones are early on purpose.
+    - cron: '17 11 * * 1-5'
+    - cron: '47 13 * * 1-5'
+    # 10:15 in winter (EST), 11:15 in summer (EDT).
+    - cron: '15 15 * * 1-5'
+    # 14:30 in winter, 15:30 in summer. In summer the next one is after the close.
+    - cron: '30 19 * * 1-5'
+    # 15:30 in winter, 16:30 in summer: then it only settles.
+    - cron: '30 20 * * 1-5'
+permissions:
+  contents: read
+concurrency:
+  group: strategy-bots
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: node --experimental-strip-types scripts/run-strategy-bots.mjs "$MODE"
+        env:
+          # A schedule has no inputs and trades on paper. A manual run is dry unless the box is cleared.
+          MODE: ${{ (github.event_name == 'schedule' || !inputs.dry_run) && '--live-paper' || '--dry-run' }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TRADIER_API_TOKEN: ${{ secrets.TRADIER_API_TOKEN }}
+          TRADIER_ACCESS_TOKEN: ${{ secrets.TRADIER_ACCESS_TOKEN }}
+          ALPACA_MARKET_DATA_KEY: ${{ secrets.ALPACA_MARKET_DATA_KEY }}
+          ALPACA_MARKET_DATA_SECRET: ${{ secrets.ALPACA_MARKET_DATA_SECRET }}

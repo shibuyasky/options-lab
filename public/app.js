@@ -1640,7 +1640,7 @@ void (async () => {
     visitorState: () => ({watchlist: terminal.watchlist(), paper: paper.activity()}),
     auth0Only: auth0Live,
   });
-  if (user) savePaper = await keepAccount({paper, terminal, onNote: (text, state) => feedback(document.getElementById('paper-saved'), text, state)});
+  if (user) savePaper = await keepAccount({paper, terminal, bot: Boolean(user.bot), onNote: (text, state) => feedback(document.getElementById('paper-saved'), text, state)});
   setupWelcome(user || auth0Live);
   if (auth0Live && user?.role !== 'owner') document.body.dataset.auth0 = '';
   if (user?.role === 'owner' || auth0Live) {

@@ -1,6 +1,7 @@
 import {badge, busy, dataTable, dateLabel, feedback, metricGrid, money, node, number, timeLabel} from '../ui.js';
+import {accountBook, accountFigures} from './rankedPortfolio.js';
 
-const filters = {all: 'All accounts', owner: 'Owners', member: 'Members', active: 'Active', disabled: 'Disabled'};
+const filters = {all: 'All accounts', owner: 'Owners', member: 'Members', bot: 'AI Bots', active: 'Active', disabled: 'Disabled'};
 
 const percent = value => value == null ? '—' : value.toFixed(1) + '%';
 const count = value => number(value ?? undefined);
@@ -27,6 +28,16 @@ function userSections({user, paper, live, trades = []}) {
     [metricGrid([['Net premium', money(live.netPremium)], ['Realized stock', money(live.realizedStock)], ['Win rate', percent(live.winRatePct)],
       ['Wins', count(live.wins)], ['Open / closed cycles', count(live.openCycles) + ' / ' + count(live.closedCycles)], ['Last sync', timeLabel(live.lastSyncedAt)]])];
   return [about, section('Paper', 'Simulated', ...simulated), section('Live', 'Totals only', ...totals)];
+}
+
+/** The Ranked Paper account of a bot, read-only: the same portfolio and journal the bot sees when it signs in. */
+function botSections(user, account) {
+  const about = node('p', undefined, 'ranked-note');
+  about.append(badge('AI Bot', 'positive'), ' ' + user.bot.strategyLabel + ' · Ranked Paper, simulated · trades automatically');
+  if (account.status === 'unavailable') return [about, node('p', 'Ranked Paper is not available right now.')];
+  const view = {...account, bot: user.bot}, book = node('section');
+  book.append(...accountBook(view));
+  return [about, ...accountFigures(view), book];
 }
 
 /** Owner-only account list. The server checks the role on every request; `expired` runs when it says no. */
@@ -77,7 +88,7 @@ export function createOwnerAdmin(root, me, expired) {
     return button;
   }
   function render() {
-    const shown = users.filter(user => filter.value === 'all' || [user.role, user.status].includes(filter.value));
+    const shown = users.filter(user => filter.value === 'all' || [user.role, user.status, user.bot && 'bot'].includes(filter.value));
     const head = node('thead'), body = node('tbody'), titles = head.insertRow();
     for (const label of ['Name', 'Email', 'Role', 'Status', 'Joined', 'Last seen', 'Logins', 'Actions']) {
       const cell = node('th', label);
@@ -87,19 +98,19 @@ export function createOwnerAdmin(root, me, expired) {
     }
     for (const user of shown) {
       const row = body.insertRow(), name = node('span', undefined, 'admin-name'), actions = node('span', undefined, 'admin-actions');
-      name.append(node('strong', user.displayName), node('small', '@' + user.username));
+      name.append(node('strong', user.displayName), node('small', '@' + user.username + (user.bot ? ' · ' + user.bot.strategyLabel : '')));
       const disabled = user.status === 'disabled', owner = user.role === 'owner';
       const toggle = action(disabled ? 'Enable' : 'Disable', user, () => call('/' + user.id + '/status', 'PATCH', {status: disabled ? 'active' : 'disabled'}));
       const revoke = action('Sign Out User', user, () => call('/' + user.id + '/revoke-sessions', 'POST'));
       toggle.disabled = user.id === me.id;
       revoke.disabled = user.id === me.id || !user.activeSessions;
-      const view = node('button', 'Trades');
+      const label = user.bot ? 'Portfolio' : 'Trades', view = node('button', label);
       view.type = 'button';
       view.dataset.user = user.id;
-      view.setAttribute('aria-label', 'Trades: ' + user.username);
+      view.setAttribute('aria-label', label + ': ' + user.username);
       view.onclick = () => void openUser(user);
       actions.append(view, toggle, revoke);
-      for (const [label, value] of [['Name', name], ['Email', user.email ?? '—'], ['Role', badge(owner ? 'Owner' : 'Member', owner ? 'positive' : '')],
+      for (const [label, value] of [['Name', name], ['Email', user.email ?? '—'], ['Role', user.bot ? badge('AI Bot', 'positive') : badge(owner ? 'Owner' : 'Member', owner ? 'positive' : '')],
         ['Status', badge(disabled ? 'Disabled' : 'Active', disabled ? 'warning' : 'positive')], ['Joined', timeLabel(user.createdAt)],
         ['Last seen', timeLabel(user.lastSeenAt ?? user.lastLoginAt)], ['Logins', number(user.loginCount)], ['Actions', actions]]) {
         const cell = row.insertCell();
@@ -120,17 +131,17 @@ export function createOwnerAdmin(root, me, expired) {
     opened = user.id;
     const close = node('button', '×', 'review-close'), head = node('div', undefined, 'drawer-heading'), title = node('h2', user.displayName + ' · @' + user.username);
     close.type = 'button';
-    close.setAttribute('aria-label', 'Close user trades');
+    close.setAttribute('aria-label', user.bot ? 'Close bot portfolio' : 'Close user trades');
     close.onclick = () => drawer.close();
     title.id = titleId;
     head.append(title, close);
-    const note = node('p', 'Loading trades…', 'feedback');
+    const note = node('p', user.bot ? 'Loading portfolio…' : 'Loading trades…', 'feedback');
     note.setAttribute('role', 'status');
     content.replaceChildren(head, note);
     if (!drawer.open) drawer.showModal();
     try {
-      const data = await call('/' + user.id + '/trades', 'GET', undefined, signal);
-      if (!signal.aborted) content.replaceChildren(head, ...userSections(data));
+      const data = await call('/' + user.id + (user.bot ? '/ranked' : '/trades'), 'GET', undefined, signal);
+      if (!signal.aborted) content.replaceChildren(head, ...(user.bot ? botSections(user, data) : userSections(data)));
     } catch (error) {
       if (!signal.aborted) feedback(note, error.message, 'error');
     }

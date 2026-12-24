@@ -761,7 +761,8 @@ async function audit(browser,width) {
   }
   try{
     await step('Open Paper',async()=>{
-      await page.goto(preview+(local?'/#paper':'/'),{waitUntil:'domcontentloaded',timeout:30000});
+      // Preview shows its sign-in at / by design. The site audit checks where / leads.
+      await page.goto(preview+'/#paper',{waitUntil:'domcontentloaded',timeout:30000});
       await page.locator('#paper-workspace').waitFor();
       await page.waitForFunction(()=>document.body.dataset.account||!document.querySelector('[data-account-only]'),null,{timeout:15000});
       await assertPaper(page);

@@ -32,7 +32,35 @@ const boardReads=[];
 const traders={status:'cohort_building',me:{optedIn:false,pseudonym:null,cooldownUntil:null},failOrder:false,positions:[]}, rankedOrders=[];
 const rankedAccount=()=>({status:traders.positions.length || rankedOrders.length ? 'open' : 'not_opened',startingCash:100000,cash:100209.35,reserved:50000,buyingPower:50209.35,netLiq:99999.35,
   positions:traders.positions,shares:[{ticker:'AMD',shares:100,available:100,costBasis:52}],recent:[],paused:traders.paused??null,corporateActions:traders.paused?[{id:'a',type:'ADJUST',ticker:'AMD',date:'2026-12-01',shares:null,cash:null,ratio:null,strikeCut:10,settledAt:null},{id:'b',type:'SPLIT',ticker:'KO',date:'2026-12-02',shares:null,cash:null,ratio:null,strikeCut:null,settledAt:90}]:[]});
-function tradersApi(route,body){
+// Three strategy bots: one on delayed quotes with a loss, one without a closed trade. `traders.bots` stays unset to stand for an older server.
+const botRows=[
+  {strategyId:'wheel_v2',strategyLabel:'Wheel Score v2',name:'Wheel v2 Bot',equity:103420.55,totalReturnPct:3.42,return30dPct:1.9,days:44,maxDrawdownPct:2.1,winRatePct:78.6,closedTrades:14,openPositions:4,quoteSource:'Tradier',delayed:false,asOf:'2026-12-23T20:31:00Z'},
+  {strategyId:'debit_trend',strategyLabel:'Trend Debit Spreads',name:'Trend Bot',equity:100000,totalReturnPct:0,return30dPct:0,days:0,maxDrawdownPct:0,winRatePct:null,closedTrades:0,openPositions:0,quoteSource:null,delayed:false,asOf:null},
+  {strategyId:'iron_condor',strategyLabel:'Iron Condors',name:'Condor Bot',equity:97610.2,totalReturnPct:-2.39,return30dPct:-2.39,days:12,maxDrawdownPct:3.4,winRatePct:33.3,closedTrades:3,openPositions:2,quoteSource:'Yahoo Delayed',delayed:true,asOf:'2026-12-23T20:31:00Z'}];
+// The bot's own Ranked Paper account: an iron condor, a PMCC without a mark yet, a put, and one journal entry of every kind.
+const legs=(...rows)=>rows.map(([side,kind,strike,expiration,entryPrice,mark])=>({side,kind,strike,expiration,contracts:2,entryPrice,mark}));
+const condor=legs(['LONG','PUT',560,'2027-01-29',1.1,.9],['SHORT','PUT',570,'2027-01-29',1.95,1.6],['SHORT','CALL',630,'2027-01-29',2.05,1.75],['LONG','CALL',640,'2027-01-29',1.05,.85]);
+const fills=(rows,actions)=>rows.map(({entryPrice,mark,...leg},i)=>({...leg,action:actions[i],price:actions[i]==='SETTLE'?0:entryPrice}));
+const botAccount=()=>({...rankedAccount(),status:'open',cash:97120.4,reserved:52000,buyingPower:45120.4,netLiq:97610.2,netLiqAsOf:'2026-12-23',netLiqEstimated:true,shares:[],
+  positions:[{id:'csp',ticker:'KO',kind:'PUT',strike:60,expiration:'2027-01-15',contracts:1,entryPrice:.85,openedAt:'2026-12-21T15:16:00Z',mark:.6,unrealized:24.35}],
+  recent:[],paused:null,corporateActions:[],
+  strategies:[{id:'ic',type:'iron_condor',ticker:'SPY',contracts:2,openedAt:'2026-12-22T15:16:00Z',net:370,fees:5.2,maxRisk:1630,mark:-320,unrealized:50,legs:condor},
+    {id:'pmcc',type:'pmcc_diagonal',ticker:'AAPL',contracts:1,openedAt:'2026-12-23T20:30:00Z',net:-5215,fees:1.3,maxRisk:5215,mark:null,unrealized:null,
+      legs:legs(['LONG','CALL',220,'2027-06-18',54.4,null],['SHORT','CALL',285,'2027-01-22',2.25,null]).map(leg=>({...leg,contracts:1}))}],
+  journal:[
+    {id:'j6',positionId:'pmcc',at:'2026-12-23T20:30:00Z',event:'open',strategy:'pmcc_diagonal',ticker:'AAPL',contracts:1,net:-5215,fees:1.3,realized:null,quoteSource:'Yahoo Delayed',reason:'Trend above the 50-day average, long call delta 0.80',
+      legs:fills(legs(['LONG','CALL',220,'2027-06-18',54.4],['SHORT','CALL',285,'2027-01-22',2.25]),['BTO','STO']).map(leg=>({...leg,contracts:1}))},
+    {id:'j5',positionId:'ic',at:'2026-12-22T15:16:00Z',event:'open',strategy:'iron_condor',ticker:'SPY',contracts:2,net:370,fees:5.2,realized:null,quoteSource:'Yahoo Delayed',reason:'Entry rules met',legs:fills(condor,['BTO','STO','STO','BTO'])},
+    {id:'j4',positionId:'old',at:'2026-12-21T20:30:00Z',event:'adjust',strategy:'pmcc_diagonal',ticker:'MSFT',contracts:1,net:-40,fees:1.3,realized:null,quoteSource:'Yahoo Delayed',reason:'Short call at 21 days left',
+      legs:fills(legs(['SHORT','CALL',520,'2027-01-08',2.6],['SHORT','CALL',525,'2027-02-05',2.2]),['BTC','STO']).map(leg=>({...leg,contracts:1}))},
+    {id:'j3',positionId:'ic0',at:'2026-12-18T21:00:00Z',event:'settle',strategy:'iron_condor',ticker:'QQQ',contracts:2,net:0,fees:0,realized:212.4,quoteSource:'official close',reason:'Expired',legs:fills(condor,['SETTLE','SETTLE','SETTLE','SETTLE'])},
+    {id:'j2',positionId:'bps',at:'2026-12-17T15:16:00Z',event:'close',strategy:'bull_put_spread',ticker:'IWM',contracts:2,net:-610,fees:2.6,realized:-395.2,quoteSource:'Yahoo Delayed',reason:'Loss limit reached',legs:fills(condor.slice(0,2),['STC','BTC'])},
+    {id:'j1',positionId:'sh',at:'2026-12-16T21:00:00Z',event:'open',strategy:'shares',ticker:'KO',contracts:1,net:-6000,fees:0,realized:null,quoteSource:'official close',reason:null,
+      legs:[{action:'ASSIGN',side:'SHORT',kind:'PUT',strike:60,expiration:'2026-12-16',contracts:1,price:0}]}]});
+function tradersApi(route,body,q){
+  if(route==='leaderboard/users' && traders.bots && q.get('mode')==='paper')return {...tradersApi(route,body,new URLSearchParams()),bots:traders.bots};
+  if(route==='admin/users/condor/ranked')return botAccount();
+  if(route==='ranked-paper/account' && traders.bot)return {...botAccount(),bot:traders.bot};
   if(route==='leaderboard/users')return {mode:'paper',window:'weekly',status:traders.status,asOf:'2026-12-18T21:30:00Z',minCohort:10,eligibleCount:traders.status==='published'?12:4,
     rows:traders.status==='published'?Array.from({length:10},(_,i)=>({rank:i+1,pseudonym:i?'Trader '+(i+1):'<b>ThetaFox</b>',score:90-i,twrPct:3.1-i,maxDrawdownPct:1.2,winRatePct:71,closedCycles:9})):[]};
   if(route==='leaderboard/users/me')return {mode:'paper',window:'weekly',status:traders.status,...traders.me,rank:null,score:null,
@@ -53,6 +81,8 @@ function tradersApi(route,body){
 }
 // Owner drawer and Leaderboard sync checks: a held trades reply, and pinned fields on the live tick.
 let tradesGate=null, heldTrades=0, liveFixture=null;
+// Error answers the fixture gave on purpose. Chrome may report one after the step has already moved to its next fixture.
+let liveErrors=0;
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
@@ -97,7 +127,8 @@ const api=(route,q)=>{
     case 'account/state':return {revision:0};
     case 'admin/users':return {stats:{totalUsers:1,activeUsers:1,membersCount:0,ownersCount:1,newLast7Days:1,activeLast24Hours:1},
       users:[{id:'owner',username:'owner',displayName:'Owner',email:null,role:'owner',status:'active',createdAt:'2026-12-01T15:00:00Z',lastLoginAt:'2026-12-10T15:00:00Z',loginCount:1,activeSessions:1},
-        {id:'second',username:'second',displayName:'Second',email:null,role:'member',status:'active',createdAt:'2026-12-02T15:00:00Z',lastLoginAt:null,loginCount:0,activeSessions:0}]};
+        {id:'second',username:'second',displayName:'Second',email:null,role:'member',status:'active',createdAt:'2026-12-02T15:00:00Z',lastLoginAt:null,loginCount:0,activeSessions:0,bot:null},
+        {id:'condor',username:'bot_iron_condor',displayName:'AI Bot - Iron Condors',email:null,role:'member',status:'active',createdAt:'2026-12-02T15:00:00Z',lastLoginAt:null,loginCount:0,activeSessions:0,bot:{strategyId:'iron_condor',strategyLabel:'Iron Condors'}}]};
     // The owner has Live totals; the second user's are null (migration 014 not run).
     case 'admin/users/owner/trades':case 'admin/users/second/trades':{
       const owner=route==='admin/users/owner/trades';
@@ -228,8 +259,8 @@ const server=createServer(async(req,res)=>{
       if(tradesGate && u.pathname==='/api/admin/users/owner/trades'){heldTrades++;await tradesGate;}
       const route=u.pathname.slice(5);
       let sent='';if(req.method!=='GET' && /^(leaderboard\/users|ranked-paper)\//.test(route))for await(const part of req)sent+=part;
-      let out=tradersApi(route,sent && JSON.parse(sent)) ?? api(route,u.searchParams);
-      if(out?.status>=400){res.statusCode=out.status;out=out.body;}
+      let out=tradersApi(route,sent && JSON.parse(sent),u.searchParams) ?? api(route,u.searchParams);
+      if(out?.status>=400){if(route==='leaderboard/live-quotes')liveErrors++;res.statusCode=out.status;out=out.body;}
       res.setHeader('Content-Type','application/json');res.end(JSON.stringify(out));return;
     }
     const filename=path.resolve(root,'.'+u.pathname+(u.pathname.endsWith('/')?'index.html':''));
@@ -267,7 +298,7 @@ try{
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Log.entryAdded'&&/Content Security Policy|Refused to (load|execute|apply)/i.test(p.entry.text))addError(step,'CSP: '+p.entry.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
-    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync')&&!(p.response.status===503&&new URL(p.response.url).pathname==='/api/ranked-paper/orders')&&!(liveFixture?.status&&new URL(p.response.url).pathname==='/api/leaderboard/live-quotes'))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
+    if(m.method==='Network.responseReceived'&&p.response.status>=400&&!(syncFailure&&new URL(p.response.url).pathname==='/api/brokers/sync')&&!(p.response.status===503&&new URL(p.response.url).pathname==='/api/ranked-paper/orders')&&!(new URL(p.response.url).pathname==='/api/leaderboard/live-quotes'&&liveErrors-->0))addError(step,p.response.status+' '+new URL(p.response.url).pathname);
     if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
       const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
       headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
@@ -488,7 +519,14 @@ try{
     await ready();
     await evaluate(root+".querySelector('.lb-live').click()");
     await ready();
-    for(const [week,label] of [['2026-12-14','Dec 14–18'],['2026-12-07','Dec 7–11'],['2026-11-30','Nov 30–Dec 4']]){
+    // Only the newest four weeks have a tab. A deployed site says which of them are finished with settled contracts.
+    const day=date=>new Date(date).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
+    const finishedWeeks=preview ? (await evaluate("fetch('/api/leaderboard/weeks').then(r=>r.json())")).slice(0,4)
+      .filter(w=>!w.current && w.snapshot_mode==='settled' && w.summary_stats?.settledCount!==0)
+      .map(w=>[w.week_start,day(w.week_start)+'–'+(w.week_end.slice(5,7)===w.week_start.slice(5,7)?String(Number(w.week_end.slice(8,10))):day(w.week_end)),w]) :
+      [['2026-12-14','Dec 14–18'],['2026-12-07','Dec 7–11'],['2026-11-30','Nov 30–Dec 4']];
+    assert.ok(finishedWeeks.length,'at least one finished week has a tab');
+    for(const [week,label,deployed] of finishedWeeks){
       step='Leaderboard finished week '+label+' · '+mode;
       assert.equal(await evaluate(root+".querySelector('[data-week=\""+week+"\"]').getAttribute('aria-label')"),label+' · Winners ✓');
       await evaluate(root+".querySelector('[data-week=\""+week+"\"]').click()");
@@ -498,7 +536,7 @@ try{
         "rows:r.querySelectorAll('tbody tr').length,fits:t.scrollWidth<=t.clientWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth}})()");
       assert.equal(view.mode,'settled');
       for(const name of ['Weekly Win Rate','Winning Contracts','Avg Time Decay Captured','Top Realized ROC']) assert.ok(view.score.includes(name),name);
-      assert.ok(view.stamp.includes('Dec Backfill · Real Market Close (Est. Mon Entry)'));
+      assert.ok(view.stamp.includes(deployed?.settlement_source==='live_tracked' ? 'Verified Live Settlement' : 'Dec Backfill · Real Market Close (Est. Mon Entry)'));
       assert.ok(view.outcomes.length===view.rows && view.outcomes.every(t=>/^(Expired OTM · Won|Called Away · Max Profit)$/.test(t)),'winners only');
       // Show All Tracked lists the losses beside the winners, then Winners Only hides them again.
       await evaluate(root+".querySelector('[data-winners=false]').click()");
@@ -508,7 +546,7 @@ try{
       assert.ok(fitsAll,'sideways scroll with every tracked contract');
       await sortBy('realized_roc_pct',false);
       const worst=await evaluate("Array.from("+root+".querySelectorAll('[data-field=outcome_status]'),e=>e.textContent)");
-      const losses=leaderboard.filter(s=>s.week_start===week && s.strategy==='csp').reduce((n,s)=>n+s.summary_stats_json.lossesCount,0);
+      const losses=deployed ? deployed.summary_stats.lossesCount : leaderboard.filter(s=>s.week_start===week && s.strategy==='csp').reduce((n,s)=>n+s.summary_stats_json.lossesCount,0);
       assert.equal(worst.includes('Assigned / Loss') || all.includes('Assigned / Loss'),losses>0,'losses appear with Show All Tracked');
       await evaluate(root+".querySelector('[data-winners=true]').click()");
       await ready();
@@ -520,9 +558,11 @@ try{
         const nums=await evaluate("Array.from("+root+".querySelectorAll('[data-field="+key+"]'),el=>Number(el.dataset.value))");
         assert.ok(nums.length>1 && nums.every((v,i)=>Number.isFinite(v)&&(!i||(desc?v<=nums[i-1]:v>=nums[i-1]))),key+' direction');
       }
-      await evaluate("Array.from("+root+".querySelectorAll('.lb-footer button')).find(b=>b.textContent==='2').click()");
-      await ready();
-      assert.equal(await evaluate(root+'.dataset.page'),'2');
+      if(!deployed || deployed.summary_stats.winnersCount>20){ // A real week may fit on one page.
+        await evaluate("Array.from("+root+".querySelectorAll('.lb-footer button')).find(b=>b.textContent==='2').click()");
+        await ready();
+        assert.equal(await evaluate(root+'.dataset.page'),'2');
+      }
       report.checks.push(step+' · '+view.score.replace(/\s+/g,' '));
     }
     await evaluate(root+".querySelector('tbody .lb-review').click()");
@@ -599,6 +639,79 @@ try{
       await browserPage.keyboard.press('Escape');
       await sheet.waitFor({state:'detached'});
       report.checks.push(step+' · '+factors+' factors');
+    };
+    // Bots and people are two lists. Runs after the four statuses, which stand for a server without bots.
+    const auditBots=async (selector,signedIn)=>{
+      step='Top 10 Traders · AI bots · '+selector;
+      const board=browserPage.locator(selector),ranking=board.locator('.traders-ranking'),book=board.locator('.traders-ranked');
+      const pills=board.getByRole('group',{name:'Traders',exact:true}),pill=name=>pills.getByRole('button',{name,exact:true});
+      const people=ranking.locator('ol.trader-list > li'),bots=ranking.locator('.bot-list > li');
+      const reload=async()=>{await board.locator('.lb-boards [data-board=picks]').click();await board.locator('.lb-boards [data-board=traders]').click();};
+      // Over CDP: a Playwright screenshot would drop the emulated phone width.
+      const shot=async(part,name)=>{
+        const clip=await board.locator(part).evaluate(e=>{const r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1};});
+        const {data}=await send('Page.captureScreenshot',{format:'png',clip,captureBeyondViewport:true});
+        await writeFile('dist/audit/'+name+(selector==='#stack-leaderboard'?'':'-live')+'-'+(mobile?phoneWidth:width||1440)+'.png',Buffer.from(data,'base64'));
+        if(mobile)assert.equal(await browserPage.evaluate(()=>innerWidth),phoneWidth,'phone viewport');
+      };
+      assert.equal(await pills.isVisible(),false,'a server without bots shows nothing new');
+      traders.bots=botRows;
+      await reload();
+      await bots.first().waitFor();
+      assert.equal(await pill('All').getAttribute('aria-pressed'),'true','All is the default');
+      if(mobile)for(const box of await pills.getByRole('button').evaluateAll(all=>all.map(b=>b.getBoundingClientRect().height)))assert.ok(box>=44,'pill is '+box+' px tall');
+      assert.deepEqual(await people.locator('.trader-rank').allInnerTexts(),Array.from({length:10},(_,i)=>'#'+(i+1)),'people keep their own numbers');
+      assert.equal(await bots.count(),3);
+      assert.equal(await ranking.locator('.bot-list .trader-rank').count(),0,'bots are never numbered with people');
+      const [wheel,trend,condorBot]=await bots.allInnerTexts();
+      for(const text of [wheel,trend,condorBot])assert.match(text,/AI Bot/);
+      assert.match(wheel,/Tradier[^]*\$103,420\.55[^]*\+3\.4%[^]*Last 30 days[^]*78\.6%/);
+      assert.match(trend,/No quote yet[^]*Since start[^]*Win rate\s*—/);
+      assert.match(condorBot,/Delayed[^]*-2\.4%[^]*Since start/);
+      assert.equal(await bots.last().getByText('Delayed',{exact:true}).getAttribute('title'),'Yahoo Delayed');
+      assert.match(await ranking.innerText(),/Past results do not predict future ones/);
+      assert.doesNotMatch(await ranking.innerText(),/target|guarantee|expected return/i,'no promised return');
+      await renderCheck(step);
+      await mkdir('dist/audit',{recursive:true});
+      await shot('.traders-ranking','bots-board');
+      await pill('AI Bots').focus();
+      await browserPage.keyboard.press('Enter');
+      assert.deepEqual([await people.count(),await bots.count(),await pill('AI Bots').getAttribute('aria-pressed')],[0,3,'true']);
+      await pill('Humans').click();
+      assert.deepEqual([await people.count(),await bots.count()],[10,0]);
+      await board.getByRole('button',{name:'Live',exact:true}).click();
+      await pills.waitFor({state:'hidden'});
+      assert.equal(await bots.count(),0,'bots trade Ranked Paper only');
+      await board.getByRole('button',{name:'Ranked Paper',exact:true}).click();
+      await pill('All').click();
+      traders.status='cohort_building';
+      await reload();
+      await ranking.getByText('4 of 10').waitFor();
+      assert.equal(await bots.count(),3,'bots are listed before the ranking of people opens');
+      await renderCheck(step+' · before the ranking opens');
+      report.checks.push(step);
+      if(signedIn){
+        step='Top 10 Traders · signed in as a bot · '+selector;
+        traders.bot={strategyId:'iron_condor',strategyLabel:'Iron Condors'};
+        await reload();
+        await book.getByText(/This account trades automatically: Iron Condors/).waitFor();
+        await board.locator('.traders-me').getByText(/trades automatically/).waitFor();
+        assert.equal(await board.locator('.traders form').count(),0,'a bot account has no order, roll or join form');
+        assert.equal(await board.locator('.traders').getByRole('button',{name:/Buy to Close|Sell to Open|Roll|Join|Leave/}).count(),0,'a bot account has no order controls');
+        const text=await book.innerText();
+        assert.match(text,/Iron condor · SPY[^]*Long 2 × \$560\.00 put · Jan 29, 2027[^]*Short 2 × \$570\.00 put[^]*Short 2 × \$630\.00 call[^]*Long 2 × \$640\.00 call[^]*Net credit\s*\$370\.00[^]*Max risk\s*\$1,630\.00/);
+        assert.match(text,/PMCC diagonal · AAPL[^]*Entry \$54\.40 · Mark —[^]*Net debit\s*\$5,215\.00[^]*Current value\s*—\s*Unrealized P&L\s*—/);
+        assert.match(text,/Trade journal \(6\)[^]*Opened · PMCC[^]*Adjusted · PMCC[^]*Settled · Iron condor[^]*Closed · Bull put spread[^]*Quotes: Yahoo Delayed[^]*-\$395\.20[^]*Loss limit reached[^]*Opened · Shares · KO[^]*Assigned 1 × \$60\.00 put[^]*At expiration/);
+        await renderCheck(step);
+        await shot('.traders-ranked','bot-account');
+        traders.bot=null;
+        await reload();
+        await book.getByRole('button',{name:'Sell to Open'}).waitFor();
+        await board.locator('.traders-me form').waitFor();
+        report.checks.push(step);
+      }
+      delete traders.bots;
+      traders.status='published';
     };
     const auditTraders=async (selector,signedIn)=>{
       const board=browserPage.locator(selector), pick=key=>board.locator('.lb-boards [data-board='+key+']').click();
@@ -685,6 +798,7 @@ try{
       }
       await renderCheck(step);
       report.checks.push(step);
+      await auditBots(selector,signedIn);
       await pick('picks');
       assert.ok(await board.locator('.lb-table').isVisible());
     };
@@ -801,7 +915,7 @@ try{
       assert.equal(await browserPage.evaluate(()=>{const d=document.querySelector('dialog.user-drawer[open]');
         return Math.max(0,document.documentElement.scrollWidth-innerWidth,d.scrollWidth-d.clientWidth);}),0,'drawer overflow');
       // Measure and capture after the slide-in, not during it.
-      await evaluate("Promise.all(document.querySelector('dialog.user-drawer').getAnimations().map(a=>a.finished))");
+      await evaluate("Promise.all(document.querySelector('dialog.user-drawer[open]').getAnimations().map(a=>a.finished))");
       await renderCheck(step);
       await capture('owner-drawer-'+(mobile?phoneWidth:width||1440));
       await escape('second');
@@ -818,6 +932,26 @@ try{
       assert.match(await drawer.locator('h2').innerText(),/@second/,'a late reply never replaces the open user');
       assert.doesNotMatch(await drawer.innerText(),/\$7,777|\$111/,'a late reply never replaces the open user');
       await escape('second');
+      report.checks.push(step);
+      step='Owner · bot portfolio drawer';
+      const admin=browserPage.locator('.owner-admin:visible');
+      await admin.getByLabel('Role or status').selectOption('bot');
+      assert.equal(await admin.locator('.admin-users tbody tr').count(),1,'the AI Bots filter lists bots only');
+      assert.match(await admin.locator('.admin-users tbody').innerText(),/Iron Condors[^]*AI Bot/);
+      const portfolio=admin.getByRole('button',{name:'Portfolio: bot_iron_condor'});
+      if(mobile)assert.ok((await portfolio.boundingBox()).height>=44,'Portfolio is a full touch target');
+      await portfolio.click();
+      await drawer.getByText('Iron condor · SPY',{exact:true}).waitFor({timeout:4000});
+      assert.match(await drawer.innerText(),/PMCC diagonal · AAPL[^]*KO \$60\.00 put[^]*Trade journal \(6\)/);
+      assert.equal(await drawer.locator('form,input,select').count(),0);
+      assert.deepEqual(await drawer.getByRole('button').evaluateAll(all=>all.map(b=>b.getAttribute('aria-label'))),['Close bot portfolio'],'the portfolio is read-only');
+      assert.equal(await browserPage.evaluate(()=>{const d=document.querySelector('dialog.user-drawer[open]');
+        return Math.max(0,document.documentElement.scrollWidth-innerWidth,d.scrollWidth-d.clientWidth);}),0,'drawer overflow');
+      await evaluate("Promise.all(document.querySelector('dialog.user-drawer[open]').getAnimations().map(a=>a.finished))");
+      await renderCheck(step);
+      await capture('owner-bot-drawer-'+(mobile?phoneWidth:width||1440));
+      await escape('condor');
+      await admin.getByLabel('Role or status').selectOption('all');
       report.checks.push(step);
     };
     const auditHoldings=async()=>{
@@ -999,12 +1133,17 @@ try{
     for(const path of ['/','/research/']){
       step='Open Preview '+path;
       await send('Page.navigate',{url:origin+path});
+      // The protected Preview shows the Auth0 sign-in at / by design, so Paper is opened by its own address there.
+      const auth0=path==='/' && await evaluate("fetch('/api/auth/session').then(r=>r.json()).then(s=>s.capabilities?.signIn===true)");
+      if(auth0) await send('Page.navigate',{url:origin+'/?audit=1#paper'});
       await until(path==='/'?"!!document.querySelector('#csp-workspace form')":"!!document.querySelector('#research-csp form')");
       await renderCheck(step);
       report.checks.push(step);
       if(path==='/'){
-        await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance' && !document.querySelector('[data-account-only]')");
-        report.checks.push('Visitors get no Live workspace');
+        if(!auth0){
+          await until("document.querySelector('#account-mode')?.textContent==='Demo / Practice Balance' && !document.querySelector('[data-account-only]')");
+          report.checks.push('Visitors get no Live workspace');
+        }
         await evaluate("document.querySelector('#open-option-lab').click()");
         for(const [id,label,sign] of [['csp','cash-secured put',-1],['cc','covered call',1]]){
           step='Wheel '+label+' and Good Contracts Only';

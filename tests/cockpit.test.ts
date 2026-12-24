@@ -7,7 +7,9 @@ import {paperCycles} from '../public/components/cockpit.js';
 // @ts-ignore Browser ES module
 import {heldShort} from '../public/paperManagement.js';
 // @ts-ignore Browser ES module
-import {actionText, fillText, standing, valueNote} from '../public/components/tradersBoard.js';
+import {standing} from '../public/components/tradersBoard.js';
+// @ts-ignore Browser ES module
+import {actionText, fillText, valueNote} from '../public/components/rankedPortfolio.js';
 
 const now = Date.parse('2026-12-14T16:00:00Z'), asOf = '2026-12-14T15:59:50Z', day = '2026-12-14';
 const put = {id: 'P1', ticker: 'NVDA', kind: 'PUT', strike: 153, bid: 1.33, spot: 158.75, contracts: 1, asOf, retrievedAt: asOf, expiration: '2026-12-18'};

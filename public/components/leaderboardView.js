@@ -214,7 +214,7 @@ const span=w=>{
   const end=shortDate(w.week_end);
   return shortDate(w.week_start)+'–'+(w.week_end.slice(5,7)===w.week_start.slice(5,7)?end.split(' ')[1]:end);
 };
-const weekName=w=>w.current?'This Week · Live Picks':span(w)+(w.snapshot_mode==='settled'?' · Winners ✓':' · Not settled');
+export const weekName=w=>w.current?'This Week · Live Picks':span(w)+(w.snapshot_mode==='settled' && w.summary_stats?.settledCount!==0?' · Winners ✓':' · Not settled');
 
 function outcomeRow(r,account,scan){
   const tr=node('tr');

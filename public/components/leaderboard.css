@@ -173,7 +173,7 @@
 .trader-list,.ranked-list {display:grid;gap:8px;margin:0;padding:0;list-style:none}
 .trader-list li {display:grid;grid-template-columns:2.6rem minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:10px 12px;border:1px solid var(--edge);border-radius:12px;background:#0e1929}
 .trader-list li:first-child {border-color:#287d6c}
-.trader-list li:hover,.ranked-list li:hover {background:#17293c}
+.trader-list li:hover,.ranked-list>li:hover {background:#17293c}
 .trader-rank {color:var(--mint);font-weight:600;font-size:15px}
 .trader-list strong {font-size:15px;font-weight:600;overflow-wrap:anywhere}
 .trader-score {font-size:18px;font-weight:600}
@@ -191,21 +191,39 @@
 .traders-form button,.traders-body>button {min-height:38px}
 .lb .traders .button-primary {background:var(--mint);border-color:var(--mint);color:#06231c;font-weight:600}
 .lb .traders .button-primary:not(:disabled):hover {color:#06231c;filter:brightness(1.08)}
-.ranked-list li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px 12px;border:1px solid var(--edge);border-radius:10px}
-.ranked-list li>:is(strong,span) {grid-column:1;font-weight:500}
-.ranked-list li>span {color:#9eafc6;font-size:12px}
-.ranked-list li>button {grid-area:1/2/span 2}
+.ranked-list>li {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;padding:9px 12px;border:1px solid var(--edge);border-radius:10px}
+.ranked-list>li>:is(strong,span) {grid-column:1;font-weight:500}
+.ranked-list>li>span {color:#9eafc6;font-size:12px}
+.ranked-list>li>button {grid-area:1/2/span 2}
 .lb .ranked-roll {grid-column:1/-1;padding:0;border:0;background:none}
 .lb .ranked-roll summary {display:inline-flex;align-items:center;min-height:32px;padding:0;color:var(--mint);cursor:pointer}
 .ranked-roll summary::after {content:'▾' / '';margin-left:5px}
 .ranked-roll[open] summary {margin-bottom:6px}
 .traders-ranked .traders-body>div {display:grid;gap:8px}
 .ranked-note {color:#cfdaeb}
+/* Bots have no rank column. */
+.trader-list.bot-list li {grid-template-columns:minmax(0,1fr) auto;border-color:var(--edge)}
+.bot-tags {display:flex;flex-wrap:wrap;justify-content:end;gap:4px}
+.trader-list.bot-list dl {grid-column:1/-1}
+/* A multi-leg position or journal entry. Also shown in the owner's drawer, outside .lb. */
+.user-drawer {--edge:var(--line)}
+.leg-list,.ranked-list .ranked-facts {grid-column:1/-1}
+.leg-list {display:grid;gap:4px;margin:6px 0;padding:0;list-style:none;font-size:13px}
+.leg-list li {display:flex;flex-wrap:wrap;gap:0 12px;padding-top:4px;border-top:1px solid var(--edge)}
+.leg-list li>span:first-child {flex:0 1 22rem}
+.leg-list li>span+span {color:#9eafc6}
+.ranked-facts {display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:6px 12px}
+.ranked-facts dt {color:#9eafc6;font-size:12px}
+.ranked-facts dd {margin:0;background:none}
+.trade-journal>.ranked-list {padding:0 10px 10px}
+.owner-admin .user-drawer .user-drawer-body>.payoff-metrics {grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))}
 @media (max-width:767px) {
   .traders {grid-template-columns:minmax(0,1fr)}
   .lb .traders :is(button,input,select),.lb .lb-boards button {min-height:44px}
   .traders-controls .segmented {width:100%}
   .trader-list dl {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .trader-list.bot-list li {grid-template-columns:minmax(0,1fr)}
+  .bot-tags {justify-content:start}
   .traders-form label {flex-basis:40%}
   .traders-form button {width:100%}
   .lb .ranked-roll summary {min-height:44px}

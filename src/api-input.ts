@@ -107,6 +107,7 @@ const routes = new Map<string, Methods>([
   ['admin/users/:id/status', {PATCH: z.strictObject({status: z.enum(['active', 'disabled'])})}],
   ['admin/users/:id/revoke-sessions', {POST: empty}],
   ['admin/users/:id/trades', {GET: null}],
+  ['admin/users/:id/ranked', {GET: null}],
   ['risk/status', {GET: null}],
   ['wheel', {GET: null, POST: empty, PATCH: z.strictObject({
     accountId: text(200), cycleId: z.string().regex(/^[a-f0-9]{64}$/), tracked: z.boolean(),
@@ -181,7 +182,7 @@ export function resolveApiRoute(path: string) {
   const journalPath = journalEntryRoute(path);
   const templatePath = strategyTemplatePath(path);
   const tradePath = tradeProposalRoute(path);
-  const adminUser = path.match(/^admin\/users\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(status|revoke-sessions|trades)$/);
+  const adminUser = path.match(/^admin\/users\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(status|revoke-sessions|trades|ranked)$/);
   let name = path;
   if (alertsPath?.action === 'rule') name = 'alerts/:id';
   else if (journalPath?.id) name = 'journal/:id';
