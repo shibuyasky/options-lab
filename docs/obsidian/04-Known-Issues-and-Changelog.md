@@ -1,11 +1,15 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-23
+updated: 2026-12-24
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-24 · Claude · 6.4 released to Production
+- Released `a1e41d7` as `options-hvpjb7j0w` with the owner's approval; undo `options-t7vh1ma1s` (`966ce46`). Built with `--skip-domain`, checked, then promoted.
+- Evidence: 704 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; both browser audits, `qa:full` (652 and 475 account checks) and Paper 0 errors. On Production, signed out at 1440 and 390: health ok, five views open, private routes answer 401. The deployed-site audit passed 7 checks, then stopped on an outdated week tab, so its last leaderboard and Research steps did not run there.
+- Open: signed-in Live and moving quotes on Production, from 2026-12-28. See Preview-audits and Week-label in [[05-Handoff-Queue]].
 ## 2026-12-23 · Claude · Score recorder and its plan hardened before Week 1
 - Fixed: a run without a commit no longer records, equal scores are split between the fifths at random, a sample needs 95% of the tickers, and two runs cannot mix one week. The plan's test now uses a long-run variance, 12-week blocks and t cutoffs ([[research/14-weekly-recorder-analysis-plan]], amendments 2 and 3).
 - Evidence: 696 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; typecheck and build pass. Without its fix, each of the tests for the commit, the ties and the lock fails. The browser audits were not run: nothing in `public/` changed.

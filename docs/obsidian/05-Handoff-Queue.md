@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-23
+updated: 2026-12-24
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -14,7 +14,7 @@ Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[re
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-t7vh1ma1s` (`966ce46`), undo `options-hm8fkyec1`. The 2026-12-21 merge gate stopped at Preview: see Accounts-setup and Snap-key. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-hvpjb7j0w` (6.4, `a1e41d7`) since 2026-12-24, with the owner's approval. Undo: `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
 **Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-nj0vimbas` (`da1f034`). Undo: `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
@@ -48,7 +48,9 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## Ready for Astra (implementation / QA)
 - [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
-- [ ] Scan-publish · 2026-12-23: the 1–45 day scan is on the default branch (`6aa5f1c`) with the owner's approval. **Remaining:** the next in-session weekly job publishes it to This Week, on Preview and on Production, which read the same ranking · **Acceptance:** This Week lists contracts under 15 days.
+- [x] Scan-publish · 2026-12-24: the 12:48 ET job scanned 62 of 62 tickers and published contracts at 7 days on Preview and Production.
+- [ ] Preview-audits · `audit-site.mjs` with `AUDIT_PREVIEW_URL` and `agent:paper-trade` without `--local` expect `/` to open Paper, but Preview shows the Auth0 sign-in there by design. The audit also looks for a Nov 30 week tab; only the dropdown lists that week now · **Acceptance:** both finish on Preview and Production.
+- [ ] Week-label · The Dec 21–24 tab says "Winners ✓" while all 150 contracts are carried over and none has settled · `leaderboardView.js` `weekName`
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
 - [x] Plan-rest · 2026-12-22: QA-13, 15–18, SEC-04, SEC-15 and PERF-06–11 are done, with tests or audit steps. SEC-04 caps upstream loads per server instance; WAF-rate still adds the limit at the edge.
 - [x] Test-db · 2026-12-22: `npm run test:db` gives each group its own database. 689 pass, 0 skipped.
