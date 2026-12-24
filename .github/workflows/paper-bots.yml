@@ -40,7 +40,7 @@ jobs:
           # A schedule has no inputs and trades on paper. A manual run is dry unless the box is cleared.
           MODE: ${{ (github.event_name == 'schedule' || !inputs.dry_run) && '--live-paper' || '--dry-run' }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-          TRADIER_API_TOKEN: ${{ secrets.TRADIER_API_TOKEN }}
-          TRADIER_ACCESS_TOKEN: ${{ secrets.TRADIER_ACCESS_TOKEN }}
+          # Its own secret: TRADIER_ACCESS_TOKEN would also switch the weekly leaderboard and its score study to Tradier.
+          TRADIER_API_TOKEN: ${{ secrets.BOTS_TRADIER_TOKEN }}
           ALPACA_MARKET_DATA_KEY: ${{ secrets.ALPACA_MARKET_DATA_KEY }}
           ALPACA_MARKET_DATA_SECRET: ${{ secrets.ALPACA_MARKET_DATA_SECRET }}
