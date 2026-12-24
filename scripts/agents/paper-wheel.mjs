@@ -65,9 +65,10 @@ export async function assertPaper(page) {
   if (new URL(page.url()).origin !== preview || await page.locator('#paper-workspace').evaluate(el => el.hidden) ||
       await page.locator('#workspace').isVisible() ||
       // For a visitor the Live button only opens sign-up, and the page must not contain the Live workspace.
+      // Preview (data-auth0) keeps it, hidden, because its sign-in is open to the team.
       await page.evaluate(() => document.querySelector('#mode-paper')?.getAttribute('aria-pressed') !== 'true' ||
         document.querySelector('#mode-live')?.getAttribute('aria-pressed') === 'true' ||
-        !document.body.dataset.account && Boolean(document.querySelector('[data-account-only]'))) ||
+        !document.body.dataset.account && document.body.dataset.auth0 == null && Boolean(document.querySelector('[data-account-only]'))) ||
       !/Demo \/ Practice Balance/i.test(await page.locator('#account-mode').innerText())) {
     throw new Error('Paper-only boundary lost');
   }

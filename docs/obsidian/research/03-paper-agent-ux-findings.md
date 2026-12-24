@@ -1,21 +1,23 @@
 ---
 title: Paper agent UX findings
-updated: 2026-12-20
+updated: 2026-12-24
 owner: astra
 tags: [options-lab, research, audit]
-base: d25fea8
+base: 5190bcb
 ---
 
 # Paper Wheel discovery
 [[00-Home]] · [[03-Wheel-Invariants]] · [[05-Handoff-Queue]]
 
-[Preview](https://optionslab-preview.vercel.app) · 2026-12-21T02:44:11.718Z · local runner base d25fea8 · npm run agent:paper-trade
+[Preview](https://optionslab-preview.vercel.app) · 2026-12-24T23:18:09.285Z · local runner base 5190bcb · npm run agent:paper-trade
 
-**Incomplete run.** 0 verified paper fills, 0 rule pairs verified, 0 journal entries reconciled.
+**Modeled practice trades exercised.** 6 verified paper fills, 6 rule pairs verified, 6 journal entries reconciled.
 
 | Width | Net equity | Cash | $100k cash | Radar results | Chain rows | Practice tickets | Fills | Manage pairs | Journal | Runtime errors | Failed steps |
 |---|---:|---:|---|---|---:|---:|---:|---:|---|---:|---:|
-| 1440 | unknown | unknown | Mismatch | No | 0 | unknown | 0 | 0 | Unavailable | 1 | 1 |
+| 1440 | $100,000.00 | $100,000.00 | Pass | Yes | 2940 | 3 | 2 | 2 | 2 | 0 | 0 |
+| 390 | $100,000.00 | $100,000.00 | Pass | Yes | 2940 | 3 | 2 | 2 | 2 | 0 | 0 |
+| 360 | $100,000.00 | $100,000.00 | Pass | Yes | 2940 | 3 | 2 | 2 | 2 | 0 | 0 |
 
 ## Contract screening
 
@@ -23,15 +25,42 @@ Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use 
 
 | Width | Symbol | Side | Spot | Rows | 0–45 DTE | Within delta | IVR 30–70 | Practice yield + collateral | Good filter | Missing quote time |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1440 | NVDA | PUT | $140.86 | 294 | 294 | 112 | Unverified | 1 | 9 | 0 |
+| 1440 | NVDA | CALL | $140.86 | 294 | 294 | 99 | Unverified | 0 | 4 | 0 |
+| 1440 | SPY | PUT | $739.84 | 294 | 294 | 104 | Unverified | 0 | 0 | 0 |
+| 1440 | SPY | CALL | $739.84 | 294 | 294 | 97 | Unverified | 0 | 0 | 0 |
+| 1440 | QQQ | PUT | $679.75 | 294 | 294 | 108 | Unverified | 0 | 0 | 0 |
+| 1440 | QQQ | CALL | $679.75 | 294 | 294 | 101 | Unverified | 0 | 0 | 0 |
+| 1440 | AAPL | PUT | $345.53 | 294 | 294 | 109 | Unverified | 0 | 0 | 0 |
+| 1440 | AAPL | CALL | $345.53 | 294 | 294 | 98 | Unverified | 0 | 0 | 0 |
+| 1440 | AMD | PUT | $479.70 | 294 | 294 | 113 | Unverified | 1 | 5 | 0 |
+| 1440 | AMD | CALL | $479.70 | 294 | 294 | 100 | Unverified | 0 | 1 | 0 |
+| 390 | NVDA | PUT | $140.86 | 294 | 294 | 112 | Unverified | 1 | 9 | 0 |
+| 390 | NVDA | CALL | $140.86 | 294 | 294 | 99 | Unverified | 0 | 4 | 0 |
+| 390 | SPY | PUT | $739.84 | 294 | 294 | 104 | Unverified | 0 | 0 | 0 |
+| 390 | SPY | CALL | $739.84 | 294 | 294 | 97 | Unverified | 0 | 0 | 0 |
+| 390 | QQQ | PUT | $679.75 | 294 | 294 | 108 | Unverified | 0 | 0 | 0 |
+| 390 | QQQ | CALL | $679.75 | 294 | 294 | 101 | Unverified | 0 | 0 | 0 |
+| 390 | AAPL | PUT | $345.53 | 294 | 294 | 109 | Unverified | 0 | 0 | 0 |
+| 390 | AAPL | CALL | $345.53 | 294 | 294 | 98 | Unverified | 0 | 0 | 0 |
+| 390 | AMD | PUT | $479.70 | 294 | 294 | 113 | Unverified | 1 | 5 | 0 |
+| 390 | AMD | CALL | $479.70 | 294 | 294 | 100 | Unverified | 0 | 1 | 0 |
+| 360 | NVDA | PUT | $140.86 | 294 | 294 | 112 | Unverified | 1 | 9 | 0 |
+| 360 | NVDA | CALL | $140.86 | 294 | 294 | 99 | Unverified | 0 | 4 | 0 |
+| 360 | SPY | PUT | $739.84 | 294 | 294 | 104 | Unverified | 0 | 0 | 0 |
+| 360 | SPY | CALL | $739.84 | 294 | 294 | 97 | Unverified | 0 | 0 | 0 |
+| 360 | QQQ | PUT | $679.75 | 294 | 294 | 108 | Unverified | 0 | 0 | 0 |
+| 360 | QQQ | CALL | $679.75 | 294 | 294 | 101 | Unverified | 0 | 0 | 0 |
+| 360 | AAPL | PUT | $345.53 | 294 | 294 | 109 | Unverified | 0 | 0 | 0 |
+| 360 | AAPL | CALL | $345.53 | 294 | 294 | 98 | Unverified | 0 | 0 | 0 |
+| 360 | AMD | PUT | $479.70 | 294 | 294 | 113 | Unverified | 1 | 5 | 0 |
+| 360 | AMD | CALL | $479.70 | 294 | 294 | 100 | Unverified | 0 | 1 | 0 |
 
 ## Bugs
 
 | Impact | Step | Evidence | Recommended change |
 |---|---|---|---|
-| Critical | Open Paper | Browser run stopped. | Check local Chromium availability, Preview access and the paper-mode boundary. |
-| High | Access | Preview requested a redirect. No credentials were forwarded. | Check Vercel Preview protection. |
-| High | Open Paper | Failed GET / | Inspect this step in a clean Paper session. |
-| High | Open Paper | Step did not complete at 1440 px. | Reproduce from the prior step and verify that the control is visible and actionable. |
+| — | — | None observed | — |
 
 ## Missing Data
 
@@ -47,6 +76,29 @@ Each viewport starts fresh at $100,000 cash. Wheel Finder diagnostics below use 
 
 ## Run evidence
 
-- 1440 px · 1 steps · slowest Open Paper 194 ms.
+- 1440 px · 45 / 90 / 180 / 365 DTE displayed 6 / 12 / 25 / 52 modeled expirations. First and last week filters and both reset controls passed.
+- 1440 px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.
+- 1440 px · Put assigned → 100 shares at $134.36 effective basis · cash $86,564.00 · equity $14,086.00 · net $100,650.00.
+- 1440 px · Called away → stock $1,200.00 + combined premiums $273.00 = realized $1,473.00.
+- 1440 px after settlement · cash $101,473.00 · reserved $0.00 · available $101,473.00.
+- 1440 px · 18 steps · slowest Paper Wheel lifecycle 2818 ms, NVDA PUT 2042 ms, Open Paper 1867 ms.
+- 1440 px · P-1 · NVDA · PUT · 2026-12-31 · $136.00 · credit $164.00 · 5.17% per 30 days · 7 DTE · modeled Δ -0.2813 · score 100 · reserve $13,600.00.
+- 1440 px · P-2 · NVDA · CALL · 2026-12-31 · $148.00 · credit $109.00 · 3.32% per 30 days · 7 DTE · modeled Δ 0.2264 · score 70 · reserve 100 shares.
+- 390 px · 45 / 90 / 180 / 365 DTE displayed 6 / 12 / 25 / 52 modeled expirations. First and last week filters and both reset controls passed.
+- 390 px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.
+- 390 px · Put assigned → 100 shares at $134.36 effective basis · cash $86,564.00 · equity $14,086.00 · net $100,650.00.
+- 390 px · Called away → stock $1,200.00 + combined premiums $273.00 = realized $1,473.00.
+- 390 px after settlement · cash $101,473.00 · reserved $0.00 · available $101,473.00.
+- 390 px · 18 steps · slowest Paper Wheel lifecycle 2720 ms, NVDA PUT 2179 ms, Open Paper 1574 ms.
+- 390 px · P-1 · NVDA · PUT · 2026-12-31 · $136.00 · credit $164.00 · 5.17% per 30 days · 7 DTE · modeled Δ -0.2813 · score 100 · reserve $13,600.00.
+- 390 px · P-2 · NVDA · CALL · 2026-12-31 · $148.00 · credit $109.00 · 3.32% per 30 days · 7 DTE · modeled Δ 0.2264 · score 70 · reserve 100 shares.
+- 360 px · 45 / 90 / 180 / 365 DTE displayed 6 / 12 / 25 / 52 modeled expirations. First and last week filters and both reset controls passed.
+- 360 px · R5 showed the missing-date reminder, flagged a hypothetical $2.50 dividend on an ITM call and restored the reminder after clearing it.
+- 360 px · Put assigned → 100 shares at $134.36 effective basis · cash $86,564.00 · equity $14,086.00 · net $100,650.00.
+- 360 px · Called away → stock $1,200.00 + combined premiums $273.00 = realized $1,473.00.
+- 360 px after settlement · cash $101,473.00 · reserved $0.00 · available $101,473.00.
+- 360 px · 18 steps · slowest Paper Wheel lifecycle 2800 ms, NVDA PUT 2139 ms, Open Paper 1097 ms.
+- 360 px · P-1 · NVDA · PUT · 2026-12-31 · $136.00 · credit $164.00 · 5.17% per 30 days · 7 DTE · modeled Δ -0.2813 · score 100 · reserve $13,600.00.
+- 360 px · P-2 · NVDA · CALL · 2026-12-31 · $148.00 · credit $109.00 · 3.32% per 30 days · 7 DTE · modeled Δ 0.2264 · score 70 · reserve 100 shares.
 - Only allowlisted GET requests to Preview were permitted. Blocked non-font routes 0. No broker session, real orders or production access.
 - A skipped fill, management pair or journal check is unverified. Wheel history alone cannot verify a journal entry.

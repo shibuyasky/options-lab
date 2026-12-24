@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-24 · Claude · Six strategy bots on Ranked Paper
+- Added: `023_strategy_bots.sql`, a multi-leg ledger, six automated $100,000 accounts, their runner and GitHub schedule, the AI Bots list on Top 10 Traders and a read-only bot portfolio ([[07-Strategy-Bots-Contract]]). A money review and a security review found nine issues. Seven are fixed, among them exits that filled on junk quotes and a bot session that could change more than orders; the other two are rules for the release, in Bots-start. Also fixed: Week-label and two outdated audit steps.
+- Evidence: 809 tests on local PostgreSQL, 0 fail, 1 skipped (it covers running without a database), plus 12 in the wheel engine; typecheck and build pass; site audit 114 checks, phones 116 each, 475 account checks, 0 errors; paper agent PASS. On Preview `options-5mqjc8578` (`5190bcb`): health ok, and for the first time both the site audit (1440, 390, 360) and the paper agent finish there with 0 errors.
+- Open: `023` and the seed are not on Neon and the schedule is not on the default branch, so nothing trades yet. No bot has filled during market hours. See Bots-start in [[05-Handoff-Queue]].
 ## 2026-12-24 · Claude · 6.4 released to Production
 - Released `a1e41d7` as `options-hvpjb7j0w` with the owner's approval; undo `options-t7vh1ma1s` (`966ce46`). Built with `--skip-domain`, checked, then promoted.
 - Evidence: 704 tests on local PostgreSQL, 0 fail, 0 skipped, plus 12 in the wheel engine; both browser audits, `qa:full` (652 and 475 account checks) and Paper 0 errors. On Production, signed out at 1440 and 390: health ok, five views open, private routes answer 401. The deployed-site audit passed 7 checks, then stopped on an outdated week tab, so its last leaderboard and Research steps did not run there.

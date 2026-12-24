@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** none (2026-12-23). Take it here before editing.
+**Code owner:** Claude (2026-12-24), strategy bots: [[07-Strategy-Bots-Contract]].
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,13 +16,15 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-hvpjb7j0w` (6.4, `a1e41d7`) since 2026-12-24, with the owner's approval. Undo: `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-nj0vimbas` (`da1f034`). Undo: `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-5mqjc8578` (`5190bcb`). Undo: `options-nj0vimbas` (`da1f034`), `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Bots-start · **User decision, in this order.** (1) Dry run in market hours, from 2026-12-28 09:45 ET: `node --experimental-strip-types scripts/run-strategy-bots.mjs --dry-run`. (2) Approve `023`: `npm run db:migrate` with the direct owner URL; it also runs Mig-022. (3) Seed: `node --experimental-strip-types scripts/seed-strategy-bots.mjs` with `BOT_ACCOUNT_PASSWORD` from a generator, e.g. `openssl rand -base64 24`, never in git. (4) Put the branch on GitHub's default branch: from then on `paper-bots.yml` trades on paper by itself on market days. Until Production has this release, do not sign in as a bot there: that code lets a bot place orders or leave the board. After `023`, never migrate from an older checkout · [[07-Strategy-Bots-Contract]] · **Acceptance:** `/api/health` says `rls: ok`, six bots on Top 10 Traders, and a second run the same day opens nothing.
+- [ ] Bots-rules · **User decision:** the request sets no limit for correlation, direction or earnings. On 2026-12-24 both wheel bots chose the same four tickers, all six debit spreads were bearish, and spreads and condors ignore earnings dates · `paperBots.ts`
 - [x] IVR-warning · 2026-12-22: merged into 6.4 and deployed to Preview with the owner's approval. IV Rank outside 30–70 warns and no longer blocks a pick · [[research/latest-change-report]]
 - [x] Audit-marker · 2026-12-22: the trade-marker step failed CI on `02fe721` and `b24c37a`. After one missed click the chart label was stale, so every retry clicked empty space. The step now waits for the label first: 40 of 40 clicks hit on phones and 17 of 20 on desktop, where it tries up to six times · `scripts/audit-site.mjs`
 - [ ] IVR-stocks · Test IV Rank on single stocks once their option history is available. DoltHub has it from February 2019 but needs a full local copy · [[research/10-real-quote-calibration-results]]
@@ -49,8 +51,8 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 ## Ready for Astra (implementation / QA)
 - [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
 - [x] Scan-publish · 2026-12-24: the 12:48 ET job scanned 62 of 62 tickers and published contracts at 7 days on Preview and Production.
-- [ ] Preview-audits · `audit-site.mjs` with `AUDIT_PREVIEW_URL` and `agent:paper-trade` without `--local` expect `/` to open Paper, but Preview shows the Auth0 sign-in there by design. The audit also looks for a Nov 30 week tab; only the dropdown lists that week now · **Acceptance:** both finish on Preview and Production.
-- [ ] Week-label · The Dec 21–24 tab says "Winners ✓" while all 150 contracts are carried over and none has settled · `leaderboardView.js` `weekName`
+- [x] Preview-audits · 2026-12-24: `audit-site.mjs` and `agent:paper-trade` allow for the Auth0 sign-in and the audit reads the weeks of a deployed site. Both finish on Preview with 0 errors, the audit on Production too.
+- [x] Week-label · 2026-12-24: a finished week without a settled contract now says "Not settled" · `leaderboardView.js` `weekName`
 - [x] LB-freeze · 2026-12-22: `/api/health` shows 300 frozen Monday rows. Before: the week of 2026-12-21 had 0. GitHub started the 15:00 and 19:30 UTC runs at 22:16 and 01:40 UTC, both after the close, so nothing could be captured in session. The next in-session run should freeze. Consider an earlier or extra trigger · `leaderboard-refresh.yml` · **Acceptance:** `/api/health` `frozenMondayRows` > 0.
 - [x] Plan-rest · 2026-12-22: QA-13, 15–18, SEC-04, SEC-15 and PERF-06–11 are done, with tests or audit steps. SEC-04 caps upstream loads per server instance; WAF-rate still adds the limit at the edge.
 - [x] Test-db · 2026-12-22: `npm run test:db` gives each group its own database. 689 pass, 0 skipped.

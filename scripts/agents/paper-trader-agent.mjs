@@ -764,7 +764,8 @@ async function audit(browser,width) {
       // Preview shows its sign-in at / by design. The site audit checks where / leads.
       await page.goto(preview+'/#paper',{waitUntil:'domcontentloaded',timeout:30000});
       await page.locator('#paper-workspace').waitFor();
-      await page.waitForFunction(()=>document.body.dataset.account||!document.querySelector('[data-account-only]'),null,{timeout:15000});
+      // Preview keeps the Live controls for a visitor, because its sign-in is open to the team.
+      await page.waitForFunction(()=>document.body.dataset.account||document.body.dataset.auth0!=null||!document.querySelector('[data-account-only]'),null,{timeout:15000});
       await assertPaper(page);
       result.net=amount(await page.locator('#account-net').innerText());
       result.cash=await paperCash(page);

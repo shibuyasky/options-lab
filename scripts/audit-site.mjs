@@ -302,7 +302,10 @@ try{
     if(m.method==='Fetch.requestPaused' && preview && new URL(p.request.url).origin===origin){
       const headers=Object.entries(p.request.headers).map(([name,value])=>({name,value}));
       headers.push({name:'x-vercel-trusted-oidc-idp-token',value:process.env.VERCEL_OIDC_TOKEN});
-      void send('Fetch.continueRequest',{requestId:p.requestId,headers}).catch(()=>addError(step,'Protected request failed'));
+      void send('Fetch.continueRequest',{requestId:p.requestId,headers}).catch(error=>{
+        // A page that moves on cancels its open requests, and Chrome no longer knows them.
+        if(!/Invalid InterceptionId/i.test(error.message))addError(step,'Protected request failed: '+error.message);
+      });
       return;
     }
     if(m.method==='Fetch.requestPaused')void send('Fetch.fulfillRequest',{requestId:p.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/css'}],body:''}).catch(e=>addError(step,e.message));
