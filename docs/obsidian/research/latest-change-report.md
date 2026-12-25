@@ -5,59 +5,51 @@ owner: Claude
 tags: [options-lab, handoff]
 ---
 
-# Six strategy bots on Ranked Paper
+# Robinhood quotes row: owner desktop only, connects by itself
 
-Built on `feat/options-lab-6-4-overhaul` and released to Preview only: `options-5mqjc8578` (`5190bcb`), undo `options-nj0vimbas` (`da1f034`). Nothing trades yet: migration `023` and the bot accounts are not on Neon, and GitHub runs a schedule only from the default branch. The 5–10% a month in the request is a design target. No test here shows that a strategy earns it.
+Built on `feat/options-lab-6-4-overhaul` and released to Preview only: `options-juuvnhtx4` (`9ccc578`), undo `options-5mqjc8578` (`5190bcb`). Neon and Production were not touched. The report for the six strategy bots is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/db3b92b/docs/obsidian/research/latest-change-report.md); its open steps are Bots-start in [[05-Handoff-Queue]].
 
 ## What moved and where to find it
 
 | Feature | Old location | New location | What changed |
 |---|---|---|---|
-| AI Bots | — | Leaderboard → Top 10 Traders, below the people | Six bots with an `AI Bot` badge, strategy, quote source, equity, total and 30-day return, drawdown, win rate and open positions. A list of their own: they never count toward the 10 people the ranking needs. |
-| All / Humans / AI Bots | — | Leaderboard → Top 10 Traders | Filter pills. They appear once the bots exist. |
-| Bot portfolio and journal | — | Users (Owner) → Portfolio, or sign in as the bot | Each leg with entry and mark, net credit or debit, max risk, unrealized and realized P&L, and every opening and closing trade with its reason. Read-only. |
-| Bot runs | — | `.github/workflows/paper-bots.yml` | Morning and afternoon entries on market days. A repeated run does nothing twice. |
-| Finished week, nothing settled | "Winners ✓" | Same tab | Now says "Not settled". |
+| Robinhood quotes | Live → Overview, for everyone signed in, with a long warning | Live → Overview, owner's desktop only | One closed row: **Not connected**, **Connected** or **Reconnect needed**. It opens only when clicked. |
+| Same row with a live server feed | Shown | Hidden | Hidden while Tradier or Alpaca gives the owner live option quotes. |
+| Connecting | A click in every tab | Automatic | The page finds a running connector that holds your session on load, on return to the tab and every five minutes. |
+| Scanner → Connect Robinhood quotes | Everyone signed in | Owner's desktop only | Same rule as the row. |
+| Startup script | — | `scripts/install-local-quotes-autostart.ps1` | Optional and not run. See `docs/ROBINHOOD-QUOTES.md`. |
 
 ## How Kevin can personally test it
 
-**Today, on Preview:**
-1. Open https://optionslab-preview.vercel.app/#paper. Paper works as before.
-2. Open **Leaderboard → Top 10 Traders**. You see the ranking of people and no bots, because the database has none yet.
-3. In the week tabs, Dec 21–24 says **Not settled** until its first contracts expire.
-
-**The bots' trades, from Monday 2026-12-28 after 9:45 AM ET, without saving anything:** in `C:\Users\user\projects\options-lab-v64` run `node --experimental-strip-types scripts/run-strategy-bots.mjs --dry-run`. Each bot lists its trades with legs, prices, risk and fees.
-
-**After you approve `023` and the seed** (steps under Bots-start in [[05-Handoff-Queue]]):
-1. Open **Leaderboard → Top 10 Traders → AI Bots**. Six bots at $100,000.
-2. Sign in as the owner and open **Users (Owner) → AI Bots → Portfolio**. This needs `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel.
-3. Or sign in on Preview as `bot_iron_condor` with the password you chose. The account has no order form.
+1. Open https://optionslab-preview.vercel.app/#paper on your PC, choose **Live** and sign in. **Overview** shows one line, **Robinhood quotes: Not connected**, and no warning text.
+2. Open the same page on your phone. The row is not there.
+3. On the PC, run `npm run quotes:local` in `C:\Users\user\projects\options-lab-v64`. Restart it if it was already running, because the old process cannot report expiry.
+4. Click the row, then **Connect Robinhood quotes**, and approve at Robinhood. Allow local network access if Chrome asks. The row says **Connected**.
+5. Open a new tab on the same address and choose **Live**. The row says **Connected** without a click.
+6. Stop the connector, then switch to another tab and back. The row says **Not connected**, nothing opens, and scans use the server's quotes.
 
 ## AI agent trading verification
 
 | Check | Result | Detail |
 |---|---|---|
 | `npm run typecheck`, `npm run build` | PASS | |
-| `npm test` | PASS | App 703 passed, 0 failed, 35 skipped (need a database). Wheel engine 12 passed |
-| `npm run test:db` | PASS | The same suite on a throwaway local PostgreSQL: 809 passed, 0 failed, 1 skipped (covers running without a database) |
-| `npm run audit:site`, `npm run audit:mobile` | PASS | 1440px, 390px and 360px, 0 errors |
-| `npm run qa:full` | PASS | 1920, 1440, 1280 and 1024: 114 checks each. 390 and 360: 116 each. Accounts: 475. 0 errors |
-| `npm run agent:paper-trade -- --local` | PASS | 1440, 390 and 360: stock, covered call, short put, close, spread, journal and CSV, reconciled to the cent |
-| `npm run agent:paper-trade` on Preview | PASS | 1440, 390 and 360: 2 simulated fills each, assignment and call-away reconciled, no bug found |
-| Site audit on Preview | PASS | 1440, 390 and 360, 0 errors, signed out |
+| `npm test` | PASS | App 709 passed, 0 failed, 35 skipped (need a database; no SQL changed). Wheel engine 12 passed |
+| Members and phones never get the row | PASS | Browser check at six widths, plus unit tests |
+| Closed by default, connects without a click, "Reconnect needed" | PASS | Browser check at 1920, 1440, 1280 and 1024, with a stand-in connector |
+| Hidden with a live Tradier or Alpaca feed | PASS | Unit tests for the rule, browser check for the page. A rejected or sandbox Tradier key does not count as live |
+| No Chrome permission prompt from a background check | PASS | Unit and browser check |
+| `npm run audit:site`, `npm run audit:mobile` | PASS | 0 errors |
+| `npm run qa:full` | PASS | 115 checks on each desktop width, 117 on each phone, 475 account checks, 0 errors. Two earlier runs timed out while other browser audits ran at the same time |
+| `npm run agent:paper-trade -- --local` | PASS | 1440, 390 and 360, reconciled to the cent |
+| Preview, signed out | PASS | Health ok; site audit at 1440 and 390 and the paper agent, 0 errors |
 
-**Bots, on a throwaway local PostgreSQL with modelled prices** (`tests/strategyBotsRun.test.ts`): seeded by the real script, six bots ran two sessions a day for ten weeks. Two runs at once and a third on the same date filled each order once. Every fill matches one log row, fees are $0.65 for each contract of each leg, and cash is never negative. Each bot then signed in and read its portfolio and journal; the owner saw the same.
+No trades belong to this change. Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
 
-**Dry run on real Yahoo quotes** (last prices of 2026-12-24, nothing saved): 31 trades, none refused. Wheel v2 and High-Yield 4 puts each (MSTR, CRWV, MARA, ASTS), 6 put spreads, 6 condors, 6 debit spreads (all bearish), 5 diagonals.
-
-Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`, and `node --experimental-strip-types scripts/run-strategy-bots.mjs --dry-run` (add `--allow-closed` outside market hours).
-
-**Not tested:** any bot fill during market hours, the workflow on GitHub, Tradier or Alpaca quotes for bots, and the bot screens against a deployed database. The browser checks use fixtures. Not modelled: early assignment of short options.
+**Not tested:** the real connector with a Robinhood sign-in, the signed-in row on the deployed Preview, the startup script (syntax only), and the five-minute timer. The browser checks answer for the connector with fixtures.
 
 ## Data source and sign-in requirements
 
-- **Signed out:** Paper, Scanner, Strategy Builder, the leaderboard and the public bot list.
-- **Signed in as a bot:** its portfolio and journal, read-only. No broker can be linked.
-- **Owner:** any bot's portfolio through Users (Owner). A person's ranked positions stay private.
-- **Bot quotes:** Tradier when its token is set in GitHub, otherwise real Yahoo chains, about 15 minutes late and tagged **Delayed**. Sample Snapshot and modelled chains are refused. Members' orders still need a live, time-stamped quote.
-- Every fill is simulated. No bot can send a broker order.
+- **Signed out, members and phones:** no change to quotes, and no row.
+- **Owner, desktop:** the row needs your Live sign-in. Robinhood quotes also need the connector on this PC and your approval at Robinhood, again after a restart, after eight hours, or after a new Options Lab sign-in.
+- **Tokens:** the Robinhood token stays in the connector's memory. The site stores only a yes/no choice for the tab.
+- **Brokerage sync** through SnapTrade is separate and unchanged. The connector reads quotes and has no order route.
