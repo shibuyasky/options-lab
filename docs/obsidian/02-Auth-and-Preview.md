@@ -48,6 +48,7 @@ This sprint authorizes Preview only. Never merge `main`. Market-hours quote refr
 ## Robinhood (quotes)
 - OAuth grants stay on localhost (`npm run quotes:local`).
 - GET `/api/quotes/robinhood/status` and POST `/api/quotes/robinhood/connect` provide session bindings. Auth0, brokerage sync and quote consent are separate.
+- `capabilities.localQuotes` in GET `/api/auth/session` decides who sees the row: the owner's Live session, on a registered origin, with no live server option feed (`offersLocalQuotes` in `src/bootstrap.ts`). The browser adds the 768px limit and never triggers Chrome's local network prompt by itself.
 - Allowed app origins are listed in `src/services/robinhoodSession.ts` and mirrored in `public/robinhoodLocal.js`.
 
 ## Database access

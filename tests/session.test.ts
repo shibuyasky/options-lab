@@ -80,7 +80,7 @@ test('session and logout routes handle absent cookies, authenticated users, and 
     const live = state === 'ready';
     assert.deepEqual(await response.json(), {authenticated: signedIn, mode: live ? 'live' : 'demo',
       user: signedIn ? user : null, workspace: {name: live ? 'Brokerage workspace' : 'Paper workspace', state},
-      capabilities: {paper: true, signIn, snaptrade, optionQuotes:false}});
+      capabilities: {paper: true, signIn, snaptrade, optionQuotes:false, localQuotes:false}});
   }
   await expectSession(await call(), 'signed-out');
   await expectSession(await call('[...route]?__path=auth%2Fsession&mode=demo'), 'paper');
@@ -324,7 +324,7 @@ test('the browser presents signed-out, degraded, and authenticated session state
     stackBoard: {hidden: true}, showStack(name: string) {stacks.push(name); return true;},
     robinhoodSelected: () => false, paperDesk: tool, paper: {open() {paperOpens++;}, preview() {}}, terminal: {setMode() {}, selectedSymbol() {return '';}},
     resetBrokerage() {}, async loadBrokerage() {}, scanner: tool, csp: tool, strategyBuilder: tool,
-    localQuotes: {async restore(){return false;}},
+    localQuotes: {forget() {}}, async checkLocalQuotes() {}, localQuotesShown: () => false,
     portfolioInsights: tool, wheelTracker: tool, tradeTicket: tool, workspaceTabs: tool,
     overview: tool, insightsAutopilot: tool,
     liveMode: {cancel() {}}, ccAlerts: {update() {}},

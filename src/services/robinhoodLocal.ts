@@ -23,10 +23,11 @@ type Session={binding:string;expires:number;access:string;tools?:Promise<QuoteTo
 // accessible as a general MCP proxy. Only the normalized chain can leave here.
 export function localQuotes(client:string,request=fetch,log:(event:string)=>void=()=>{}) {
   let pending:Pending|undefined,session:Session|undefined;
+  let lapsed=''; // The sign-in whose Robinhood session ran out, so the site can ask for a reconnect.
   let windowEnd=0,count=0,active=0;
   function expire() {
     if(pending && pending.expires<=Date.now()) pending=undefined;
-    if(session && session.expires<=Date.now()) { session=undefined; log('Authorization expired'); }
+    if(session && session.expires<=Date.now()) { lapsed=session.binding; session=undefined; log('Authorization expired'); }
   }
   const server=createServer(async(req,res)=>{
     expire();
@@ -85,6 +86,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
         if(!test.results?.some((row:any)=>row?.quote?.symbol==='NVDA' && row.quote.has_traded))
           throw new QuoteConnectionError('Robinhood did not return a verified NVDA quote.');
         session={binding:tx.binding,...grant,tools:Promise.resolve(read)};
+        lapsed='';
         log('Authorization and NVDA quote verified');
         // Return to the Options Lab site that started this connection.
         return redirect(tx.origin+'/?wheel=robinhood&symbol='+tx.symbol);
@@ -118,11 +120,13 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       }
       if(url.pathname==='/status') {
         z.strictObject({}).parse(input);
-        return send(200,{connected:session?.binding===binding});
+        const own=session?.binding===binding;
+        return send(200,{connected:own,expiresAt:own?session!.expires:null,expired:!own&&lapsed===binding});
       }
       if(url.pathname==='/disconnect') {
         z.strictObject({}).parse(input);
         if(pending?.binding===binding) pending=undefined;
+        if(lapsed===binding) lapsed='';
         if(session?.binding===binding) {session=undefined;log('Disconnected');}
         return send(200,{connected:false});
       }
@@ -152,7 +156,7 @@ export function localQuotes(client:string,request=fetch,log:(event:string)=>void
       } catch(error) {
         // Reinitialize on the next scan in case Robinhood ended the MCP session.
         if(current.tools===tools) current.tools=undefined;
-        if(current===session && error instanceof QuoteConnectionError && error.message.includes('HTTP 401')) session=undefined;
+        if(current===session && error instanceof QuoteConnectionError && error.message.includes('HTTP 401')) { lapsed=current.binding; session=undefined; }
         throw error;
       } finally {active--;}
     } catch(error) {

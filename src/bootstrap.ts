@@ -10,6 +10,12 @@ async function workspaceReady() {
   await appPool().query(probe);
 }
 
+/** The desktop Robinhood connector is for the owner's Live session, and only while no server feed has live option quotes. */
+export async function offersLocalQuotes(session: {mode: string; capabilities: {optionQuotes: boolean}}, owner: boolean, registered: boolean,
+  serverFeed: () => Promise<boolean>) {
+  return owner && registered && session.mode === 'live' && !session.capabilities.optionQuotes && !await serverFeed();
+}
+
 export async function bootstrap(cookie: string, paperRequested = false, {
   readIdentity = identity, checkWorkspace = workspaceReady,
 } = {}) {

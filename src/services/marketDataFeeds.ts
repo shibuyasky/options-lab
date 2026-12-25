@@ -376,6 +376,8 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
   return {
     yahooChain,
     tradierConfigured: () => Boolean(key && configured && (sandbox || environment === 'production')),
+    /** A production key that Tradier accepts right now. The market clock is its cheapest signed call. */
+    tradierLive: async () => !sandbox && await tradier('clock', {}, 5 * 60_000) !== null,
     /** Company-name and symbol search, ordered by Tradier by average volume. */
     async tradierSearch(query: string) {
       return securities(await tradier<{securities?: {security?: TradierSecurity | TradierSecurity[]} | null}>(

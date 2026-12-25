@@ -400,7 +400,7 @@ export function createMarketDataEngine({env = process.env, fetcher = fetch, now 
     return {available: true, rank, universe: rows.length, stocks: screenStocks(rows, rank, maxPrice), retrievedAt: new Date(now()).toISOString()};
   }
 
-  return {overview, chain, portfolioMarketData, symbols, screener};
+  return {overview, chain, portfolioMarketData, symbols, screener, tradierLive: feeds.tradierLive};
 }
 
 export const marketDataEngine = createMarketDataEngine();

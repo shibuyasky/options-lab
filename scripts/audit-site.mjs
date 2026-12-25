@@ -81,6 +81,8 @@ function tradersApi(route,body,q){
 }
 // Owner drawer and Leaderboard sync checks: a held trades reply, and pinned fields on the live tick.
 let tradesGate=null, heldTrades=0, liveFixture=null;
+// The server offers the desktop Robinhood connector only to the owner without a live server feed.
+let localQuotes=true, member=false;
 // Error answers the fixture gave on purpose. Chrome may report one after the step has already moved to its next fixture.
 let liveErrors=0;
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
@@ -122,8 +124,8 @@ const api=(route,q)=>{
     }
     case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
-    case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
-    case 'auth/me':return signedOut ? {authenticated:false,user:null} : {authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}};
+    case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true,localQuotes}};
+    case 'auth/me':return signedOut ? {authenticated:false,user:null} : member ? {authenticated:true,user:{id:'second',username:'second',displayName:'Second',role:'member'}} : {authenticated:true,user:{id:'owner',username:'owner',displayName:'Owner',role:'owner'}};
     case 'account/state':return {revision:0};
     case 'admin/users':return {stats:{totalUsers:1,activeUsers:1,membersCount:0,ownersCount:1,newLast7Days:1,activeLast24Hours:1},
       users:[{id:'owner',username:'owner',displayName:'Owner',email:null,role:'owner',status:'active',createdAt:'2026-12-01T15:00:00Z',lastLoginAt:'2026-12-10T15:00:00Z',loginCount:1,activeSessions:1},
@@ -957,6 +959,91 @@ try{
       await admin.getByLabel('Role or status').selectOption('all');
       report.checks.push(step);
     };
+    // The registered site address and the connector are both answered here, so this never leaves the machine.
+    const auditLocalQuotes=async()=>{
+      step='Overview · Robinhood quotes row';
+      const site='https://optionslab-preview.vercel.app', tab=await context.newPage();
+      await tab.setViewportSize({width:mobile?phoneWidth:width||1440,height:900});
+      const synced=syncCount; // Returning to the tab also syncs the broker fixture.
+      let status=null, probes=0;
+      const errors=[];
+      // Chrome itself notes a refused connection, and page code cannot silence that. The app must add nothing.
+      tab.on('console',m=>{if(m.type()==='error'&&!m.text().includes('ERR_CONNECTION_REFUSED'))errors.push(m.text());});
+      tab.on('pageerror',e=>errors.push(e.message));
+      await tab.addInitScript(()=>{const query=navigator.permissions.query.bind(navigator.permissions);
+        navigator.permissions.query=d=>d.name==='loopback-network'?Promise.resolve({state:window.name==='prompt'?'prompt':'granted'}):query(d);});
+      await tab.route('**/*',async route=>{
+        const url=new URL(route.request().url());
+        if(url.origin==='http://localhost:49176'){
+          probes++;
+          if(!status)return route.abort('connectionrefused');
+          return route.fulfill({json:status,headers:{'Access-Control-Allow-Origin':site}});
+        }
+        if(url.origin!==site)return route.abort();
+        const reply=await fetch(origin+url.pathname+url.search,{method:route.request().method(),...(route.request().postData()?{body:route.request().postData()}:{})});
+        return route.fulfill({status:reply.status,headers:Object.fromEntries(reply.headers),body:Buffer.from(await reply.arrayBuffer())});
+      });
+      const row=tab.locator('#rh-quotes'), pill=tab.locator('#rh-status');
+      const open=async()=>{
+        await tab.goto(site+'/?local='+Math.random());
+        // A new address starts in Paper; later loads may open Live directly.
+        await tab.locator('body[data-account=owner]').waitFor({timeout:8000});
+        await tab.waitForFunction(()=>!document.querySelector('#workspace').hidden||!document.querySelector('#paper-workspace').hidden,null,{timeout:8000});
+        if(await tab.locator('#workspace').evaluate(e=>e.hidden))await tab.locator('#mode-live').click({timeout:4000});
+        await tab.locator('#workspace:not([hidden])').waitFor({state:'attached',timeout:8000});
+        await tab.locator('#tab-portfolio').evaluate(e=>e.click());
+      };
+      try{
+        // The first sign-in on a new address reloads once, so settle it before counting.
+        await open();
+        if(mobile){
+          status={connected:true,expiresAt:Date.now()+8*3600_000};
+          await open();
+          await tab.waitForTimeout(500);
+          assert.equal(await row.isVisible(),false);
+          assert.equal(probes,0,'a phone never looks for the connector');
+        }else{
+          status={connected:false,expiresAt:null,expired:false};
+          await open();
+          await row.waitFor();
+          assert.equal(await row.evaluate(e=>e.open),false);
+          assert.equal(await pill.innerText(),'Not connected');
+          assert.ok((await row.boundingBox()).height<70,'one slim row');
+          status={connected:true,expiresAt:Date.now()+8*3600_000};
+          await tab.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+          await tab.locator('#rh-status[data-state=connected]').waitFor();
+          assert.equal(await pill.innerText(),'Connected');
+          assert.equal(await tab.locator('#wheel-access').textContent(),'Manage Robinhood');
+          assert.equal(await row.evaluate(e=>e.open),false,'connecting never opens the row');
+          status={connected:false,expiresAt:null,expired:true};
+          await tab.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+          await tab.locator('#rh-status[data-state=reconnect]').waitFor();
+          assert.equal((await row.locator('summary').innerText()).trim(),'Robinhood quotes: Reconnect needed');
+          assert.equal(await row.evaluate(e=>e.open),false);
+          await row.screenshot({path:path.join(tmpdir(),'options-local-quotes-'+(width||1440)+'.png')});
+          localQuotes=false;
+          const before=probes;
+          await open();
+          await tab.waitForTimeout(500);
+          assert.equal(await row.isVisible(),false,'a live server feed hides the row');
+          assert.equal(await tab.locator('#wheel-access').evaluate(e=>e.hidden),true);
+          assert.equal(probes,before,'and nothing looks for the connector');
+          localQuotes=true;
+          await tab.evaluate(()=>{sessionStorage.removeItem('rh-local-wheel');window.name='prompt';});
+          await open();
+          await row.waitFor();
+          await tab.waitForTimeout(500);
+          assert.equal(probes,before,'Chrome is never made to ask for local network access');
+        }
+        member=true;localQuotes=false;
+        await tab.goto(site+'/?local=member');
+        await tab.locator('body[data-account=member]').waitFor();
+        await tab.waitForTimeout(500);
+        assert.equal(await tab.locator('#rh-quotes').count(),0,'a member page does not contain the row');
+        assert.deepEqual(errors,[]);
+        report.checks.push(step);
+      }finally{await tab.close();member=false;localQuotes=true;syncCount=synced;}
+    };
     const auditHoldings=async()=>{
       step='Overview · grouped holdings, small balances, keyboard actions and stale price fallback';
       figr={short:true,overview:true};
@@ -1124,6 +1211,7 @@ try{
     await auditTraders('#panel-leaderboard',true);
     await checkRibbon('Live');
     await checkOwnerDrawer();
+    await auditLocalQuotes();
     await auditHoldings();
     // The holdings fixture shows NVDA up on the day. Its once-per-session alert must still be unused for the covered call step.
     await browserPage.evaluate(()=>['paper-page','options-lab.cc-toast'].forEach(key=>sessionStorage.removeItem(key)));
@@ -1195,8 +1283,12 @@ try{
   step='Open workspace and scanner';await send('Page.navigate',{url:origin});await until("document.querySelector('#workspace')?.hidden===false");await evaluate("document.querySelector('#tab-scanner').click()");report.checks.push(step);
   step='Wheel source settings and synced ticker selection';
   await until("document.querySelector('#wheel-holdings option[value=NVDA]')");
-  await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-access').click()");
-  await until("document.querySelector('#rh-connect').closest('details').open");
+  if(mobile)assert.deepEqual(await evaluate("[document.querySelector('#rh-quotes').hidden,document.querySelector('#wheel-access').hidden]"),[true,true],'a phone never shows the PC connector');
+  else{
+    assert.deepEqual(await evaluate("(e=>[e.hidden,e.open,e.innerText.trim()])(document.querySelector('#rh-quotes'))").then(v=>v.slice(0,2)),[false,false],'the owner sees one closed row');
+    await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-access').click()");
+    await until("document.querySelector('#rh-quotes').open");
+  }
   await evaluate("document.querySelector('#tab-strategy').click();document.querySelector('#wheel-holdings').value='NVDA';document.querySelector('#wheel-holdings').dispatchEvent(new Event('change'))");
   await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for NVDA')");
   assert.equal(await evaluate("document.querySelector('#wheel-cost-basis').value"),'48');

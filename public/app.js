@@ -266,6 +266,8 @@ function openPaper() {
 async function renderSession(message, requestedView, known) {
   resetWorkspace();
   const {signal} = brokerageSession;
+  localQuotesOffered = false;
+  localQuotesState = 'off';
   paperWorkspace.hidden = true;
   sessionGate.hidden = false;
   terminalHome.hidden = false;
@@ -320,9 +322,11 @@ async function renderSession(message, requestedView, known) {
   document.getElementById('connect-broker').hidden = !session.capabilities.snaptrade;
   document.getElementById('sync-broker').hidden = !session.capabilities.snaptrade;
   feedback(sessionFeedback, message, message ? 'error' : '');
-  let connectionError='';
-  try { await localQuotes.restore(signal); }
-  catch(error) { connectionError=error.message; }
+  localQuotesOffered = session.capabilities.localQuotes === true;
+  if (!localQuotesOffered) localQuotes.forget();
+  const localCheck = checkLocalQuotes(signal);
+  // Only a tab that already uses the connector waits for it. Otherwise it joins when it answers.
+  if (robinhoodSelected() || new URL(location.href).searchParams.get('wheel') === 'robinhood') await localCheck;
   if (signal.aborted) return;
   sessionGate.hidden = true;
   terminalHome.hidden = true;
@@ -332,7 +336,6 @@ async function renderSession(message, requestedView, known) {
   if (new URL(location.href).hash.split('?')[0] === '#leaderboard') document.getElementById('tab-leaderboard').click();
   if (location.hash === '#admin-users') document.getElementById('tab-admin')?.click();
   // Wait for loadBrokerage before classifying a pinned symbol as unheld.
-  if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
   const url = new URL(location.href);
   const requestedDraft = url.searchParams.get('proposal');
@@ -342,8 +345,8 @@ async function renderSession(message, requestedView, known) {
     url.searchParams.delete('symbol');
     history.replaceState(null,'',url);
     terminal.selectSymbol(/^[A-Z][A-Z0-9.-]{0,14}$/.test(ticker) ? ticker : 'NVDA');
-    if (robinhoodSelected()) openOptionLab();
-    else showRobinhoodSettings();
+    if (robinhoodSelected() || !localQuotesShown()) openOptionLab();
+    else showRobinhoodSettings(false);
   }
   if (/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestedDraft ?? '')) {
     document.getElementById('tab-ticket').click();
@@ -456,11 +459,28 @@ const rhConnect=document.getElementById('rh-connect'), rhDisconnect=document.get
 const rhStatus=document.getElementById('rh-status');
 const wheelAccess=document.getElementById('wheel-access');
 const wheelHoldings=document.getElementById('wheel-holdings');
-function showRobinhoodSettings() {
+const rhQuotes=document.getElementById('rh-quotes');
+// The server offers the connector to the owner only while it has no live option feed of its own. A phone cannot run it.
+let localQuotesOffered=false, localQuotesState='off';
+const desktop=matchMedia('(min-width: 768px)');
+const localQuotesShown=()=>localQuotesOffered && desktop.matches;
+async function checkLocalQuotes(signal=brokerageSession.signal) {
+  if(!localQuotesShown()) return;
+  const state=await localQuotes.check(signal);
+  if(signal.aborted) return;
+  localQuotesState=state;
+  showQuoteSource();
+}
+const recheckLocalQuotes=()=>{ if(!document.hidden && !workspace.hidden) void checkLocalQuotes(); };
+setInterval(recheckLocalQuotes,5*60_000);
+document.addEventListener('visibilitychange',recheckLocalQuotes);
+desktop.addEventListener('change',()=>{showQuoteSource();recheckLocalQuotes();});
+function showRobinhoodSettings(open=true) {
   document.getElementById('tab-portfolio').click();
-  rhConnect.closest('details').open=true;
-  rhConnect.focus();
-  rhConnect.scrollIntoView({block:'center'});
+  if(open) rhQuotes.open=true;
+  const target=open ? rhConnect : rhQuotes.querySelector('summary');
+  target.focus();
+  target.scrollIntoView({block:'center'});
 }
 wheelAccess.onclick=()=>workspace.hidden ? liveMode.open() : showRobinhoodSettings();
 wheelHoldings.onchange=()=>{
@@ -476,19 +496,22 @@ function robinhoodSelected() {
 }
 function showQuoteSource() {
   rhDisconnect.hidden = !robinhoodSelected();
-  rhStatus.textContent=rhDisconnect.hidden?' · Not connected':' · Local connector selected';
+  rhQuotes.hidden = !localQuotesShown();
+  rhStatus.textContent=localQuotesState==='reconnect' ? 'Reconnect needed' : robinhoodSelected() ? 'Connected' : 'Not connected';
+  rhStatus.dataset.state=localQuotesState;
   const signedIn=sessionAuthenticated;
+  wheelAccess.hidden=signedIn && !localQuotesShown();
   document.getElementById('wheel-feed-status').textContent=!paperWorkspace.hidden ? 'Practice chain · modeled exercises in Radar only. No market picks.' :
     !signedIn ? 'Practice chain · Simulated contracts cannot qualify.' :
     robinhoodSelected() ? 'Robinhood selected · Live during regular hours · Closing review after hours' :
-    'Robinhood quotes not connected · Portfolio sync is separate.';
+    localQuotesShown() ? 'Robinhood quotes not connected · Portfolio sync is separate.' : 'Quotes come from the server. Each chain names its feed.';
   wheelAccess.textContent=!signedIn ? 'Sign in for quotes' : robinhoodSelected() ? 'Manage Robinhood' : 'Connect Robinhood quotes';
 }
 showQuoteSource();
 rhConnect.onclick=async()=>{
   rhConnect.disabled=true;
   try {
-    rhStatus.textContent=' · Opening the local Robinhood connector…';
+    rhStatus.textContent='Opening the local connector…';
     await localQuotes.connect(document.getElementById('lab-symbol').value.trim().toUpperCase());
   } catch(e) {rhStatus.textContent=e.message;} finally {rhConnect.disabled=false;}
 };

@@ -100,7 +100,7 @@ test('registration requires the exact desktop redirect',async()=>{
 
 test('loopback consent, per-session isolation, quote verification and disconnect',async t=>{
   const redirect=localOrigin+'/callback';
-  let challenge='', exchanges=0;
+  let challenge='', exchanges=0, ttl=600;
   const upstream:typeof fetch=async (url,init)=>{
     if(String(url).endsWith('/register')) {
       const data=JSON.parse(String(init?.body));
@@ -113,7 +113,7 @@ test('loopback consent, per-session isolation, quote verification and disconnect
       assert.equal(form.get('redirect_uri'),redirect);
       assert.equal(form.get('client_id'),'desktop');
       assert.equal(createHash('sha256').update(form.get('code_verifier')!).digest('base64url'),challenge);
-      return Response.json({access_token:'only-in-memory',token_type:'Bearer',expires_in:600});
+      return Response.json({access_token:'only-in-memory',token_type:'Bearer',expires_in:ttl});
     }
     assert.equal(url,resource);
     assert.equal(new Headers(init?.headers).get('authorization'),'Bearer only-in-memory');
@@ -161,12 +161,23 @@ test('loopback consent, per-session isolation, quote verification and disconnect
   assert.equal(done.location,previewOrigin+'/?wheel=robinhood&symbol=NVDA');
   assert.equal((await call(path,'GET',alice,page.cookie)).status,400);
   assert.equal(exchanges,1);
-  assert.equal((await call('/status')).body,'{"connected":true}');
-  assert.equal((await call('/status','POST',bob)).body,'{"connected":false}');
+  assert.equal(JSON.parse((await call('/status')).body).connected,true);
+  assert.equal(JSON.parse((await call('/status','POST',bob)).body).connected,false);
+  assert.deepEqual(JSON.parse((await call('/status','POST',bob)).body),{connected:false,expiresAt:null,expired:false},'another sign-in learns nothing');
+  const left=JSON.parse((await call('/status')).body).expiresAt-Date.now();
+  assert.ok(left>590_000&&left<=600_000,'the site can see the expiry coming');
   assert.equal((await call('/chain','POST',bob)).status,401);
   assert.equal((await call('/order')).status,404);
   await call('/disconnect');
   assert.equal((await call('/chain')).status,401);
+  assert.equal(JSON.parse((await call('/status')).body).expired,false,'a chosen disconnect does not ask for a reconnect');
+  ttl=1;
+  const again=await call('/launch?id='+JSON.parse((await call('/connect')).body).launch,'GET'), next=new URL(again.location).searchParams;
+  challenge=next.get('code_challenge')!;
+  await call('/callback?code=example&state='+next.get('state'),'GET',alice,again.cookie);
+  await new Promise(resolve=>setTimeout(resolve,1100));
+  assert.deepEqual(JSON.parse((await call('/status')).body),{connected:false,expiresAt:null,expired:true});
+  assert.equal(JSON.parse((await call('/status','POST',bob)).body).expired,false);
 });
 
 test('loopback callback reports provider denial without exchanging and ignores extra provider parameters',async t=>{
@@ -215,12 +226,12 @@ test('loopback callback reports provider denial without exchanging and ignores e
   assert.equal(exchanges,0);
   assert.ok(events.includes('Robinhood returned OAuth error: access_denied'));
   assert.ok(!events.some(event=>event.includes('said')));
-  assert.equal((await call('/status')).body,'{"connected":false}');
+  assert.equal(JSON.parse((await call('/status')).body).connected,false);
   tx=await consent();
   const done=await call('/callback?code=example&scope=internal&iss='+encodeURIComponent(resource)+'&state='+tx.state,'GET',tx.cookie);
   assert.equal(done.location,previewOrigin+'/?wheel=robinhood&symbol=NVDA');
   assert.equal(exchanges,1);
-  assert.equal((await call('/status')).body,'{"connected":true}');
+  assert.equal(JSON.parse((await call('/status')).body).connected,true);
   assert.ok(events.includes('Token exchange succeeded'));
   for(const secret of ['example','mem',tx.state,tx.cookie.split('=')[1],'BAD']) assert.ok(!events.some(event=>event.includes(secret)));
 });
@@ -323,7 +334,7 @@ test('connector serves only the registered Preview and production sites and retu
   const state=new URL(page.location).searchParams.get('state');
   const done=await call('/callback?code=example&state='+state,'','GET',page.cookie);
   assert.equal(done.location,productionOrigin+'/?wheel=robinhood&symbol=AAPL');
-  assert.equal((await call('/status',productionOrigin)).body,'{"connected":true}');
+  assert.equal(JSON.parse((await call('/status',productionOrigin)).body).connected,true);
 });
 
 test('review keeps 4:15 PM ET option quotes (SPY 16:14:55) and a closing cross stamped seconds after 4:00; live tolerates 5 s skew',async()=>{

@@ -518,7 +518,9 @@ kbd { padding: .14rem .38rem; border: 1px solid var(--line); border-radius: .3re
 .wheel-feed > span { flex:1 1 15rem; }
 .wheel-feed :is(button, select) { width:auto; max-width:100%; font-size:12px; }
 .quote-settings p { margin-block: .8rem; color: var(--muted); max-width: 75ch; }
-#rh-status { color: var(--mint); }
+#rh-status { color: var(--muted); }
+#rh-status[data-state=connected] { color: var(--mint); }
+#rh-status[data-state=reconnect] { padding: .1rem .55rem; border: 1px solid currentColor; border-radius: 99px; color: var(--warning); }
 .position-drawer[open] { display: grid; align-content: start; gap: 1.4rem; }
 .position-drawer strong { font: 600 1.4rem var(--mono); }
 .chart-controls, .chart-controls label { display: flex; gap: .65rem; align-items: center; color: var(--muted); }

@@ -419,7 +419,7 @@
           </div>
           <div id="live-sync-telemetry" class="surface live-telemetry-strip" aria-live="polite" hidden></div>
           <div id="overview-risk"></div>
-          <details class="quote-settings"><summary>Robinhood Wheel quotes <span id="rh-status" role="status"></span></summary>
+          <details class="quote-settings" id="rh-quotes" data-owner-only hidden><summary>Robinhood quotes: <span id="rh-status" role="status">Not connected</span></summary>
             <p>Use this PC’s local connector for the Wheel scanner. Allow local network access if prompted. Robinhood’s consent can include trading permissions. Options Lab reads market data only. Your Robinhood token stays in memory on this PC for up to eight hours.</p>
             <button type="button" id="rh-connect">Connect Robinhood quotes</button>
             <button type="button" id="rh-disconnect" hidden>Disconnect quotes</button>

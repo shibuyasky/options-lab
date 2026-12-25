@@ -44,7 +44,7 @@ import {equityTape} from '../src/services/equityTape.ts';
 import {usesAlpaca, alpacaMarketData, AlpacaDataError} from '../src/services/alpacaMarketData.ts';
 import {chartQuery, equityChart} from '../src/services/equityChart.ts';
 import {health} from '../src/health.ts';
-import {bootstrap} from '../src/bootstrap.ts';
+import {bootstrap,offersLocalQuotes} from '../src/bootstrap.ts';
 import type {ServerResponse} from 'node:http';
 
 const securityHeaders = {
@@ -338,7 +338,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if (path === 'auth/session' && method === 'GET') {
    const session = await bootstrap(auth0 ? cookie : account ? accountSecret : '', url.searchParams.get('mode') === 'demo',
     auth0 ? {} : {readIdentity:accountWorkspace});
-   return send(200, auth0 ? session : {...session,capabilities:{...session.capabilities,signIn:false}});
+   const localQuotes = await offersLocalQuotes(session, auth0, appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? ''), marketDataEngine.tradierLive);
+   return send(200,{...session,capabilities:{...session.capabilities,localQuotes,...(auth0 ? {} : {signIn:false})}});
   }
   if (boardJob && !owner) return ownerOnly();
   const open = openMarket.has(path) && !usesAlpaca();
