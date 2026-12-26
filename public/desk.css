@@ -64,6 +64,7 @@
 .pd-strip #paper-attention meter {max-width:86px}
 #paper-risk:empty {display:none}
 #paper-risk .payoff-metrics {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
+#paper-workspace #paper-journal .payoff-metrics dd {white-space:normal}
 #paper-journal .journal-toolbar {display:flex;flex-wrap:nowrap;align-items:center;gap:6px;overflow-x:auto}
 #paper-journal .journal-toolbar > * {flex:none;width:auto;margin:0;outline-offset:-3px}
 #paper-workspace #paper-journal .payoff-metrics {grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}

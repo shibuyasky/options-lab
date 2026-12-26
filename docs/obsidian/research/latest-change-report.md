@@ -1,4 +1,4 @@
-**Sprint 1 · Preview only.** Kevin requested a Preview deployment after reviewing the Windows browser startup failure. Branch `feat/astra-truthful-data` starts from `c27c2f1`. The GitHub workflow checks the desktop and two mobile widths independently. No production changes, migrations or live orders.---
+---
 title: latest-change-report
 updated: 2026-12-25
 owner: Astra
@@ -7,7 +7,7 @@ tags: [options-lab, handoff]
 
 # Sprint 1 · Truthful data
 
-**Implemented locally. Release blocked by browser startup.** The shared worktree was clean. Windows denied Git’s branch lock there, and the sandbox disallowed escalation. I created `feat/astra-truthful-data` from `c27c2f1` in a separate local repository at `%TEMP%\options-lab-astra\truthful-data`. Only the required ownership commit `5dcbb33` was made. The implementation remains uncommitted. No push, deployment, alias change, migration or live order occurred.
+**Sprint 1 · Preview only.** Kevin requested a Preview deployment after reviewing the Windows browser startup failure. Branch `feat/astra-truthful-data` starts from `c27c2f1`. The GitHub workflow checks the desktop and two mobile widths independently. No production changes, migrations or live orders.
 
 ## What Moved & Where to Find It
 

@@ -819,6 +819,11 @@ try{
       for(const name of ['positions','trade','scanner','reinvest','journal']){
         await browserPage.goto(origin+'/?sub='+name+'#paper/'+name); // a click would scroll the tab into view itself
         await browserPage.locator('[data-desk='+name+']').waitFor();
+        if(name==='journal'){
+          const fees=browserPage.locator('#paper-journal .payoff-metrics dd').last();
+          assert.equal(await fees.textContent(),'Not simulated · about $0.65 per contract');
+          assert.ok(await fees.evaluate(el=>el.scrollWidth<=el.clientWidth && document.documentElement.scrollWidth<=innerWidth),'Practice fee disclosure must fit the phone');
+        }
         await wait(400); // the tab row may scroll itself smoothly
         assert.deepEqual(await browserPage.locator('.pd-tabs').evaluate((nav,name)=>{
           const tabs=[...nav.querySelectorAll('button')].filter(b=>b.offsetWidth), r=nav.querySelector('[data-paper='+name+']').getBoundingClientRect(), n=nav.getBoundingClientRect();
@@ -1437,7 +1442,7 @@ try{
   await evaluate("document.querySelector('#tab-scanner').click()");
   step='Scan AAPL across expirations';await evaluate("document.querySelector('#csp-workspace form').requestSubmit()");await until("document.querySelectorAll('#csp-workspace tbody tr').length===2");
   const winnerText = "Array.from(document.querySelector('#csp-workspace tbody tr').cells, cell => cell.querySelector('summary')?.textContent ?? cell.textContent).join('')";
-  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$260.*5\.20%10\.4% \/ 30d89% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review\d+$/); // 89%: from the fixture's IV, 15 days out and 9% below the stock.
+  const winner=await evaluate(winnerText);assert.match(winner,/AAPL \$50 Put.*\$260.*5\.20%10\.40% at target · 10\.00% at the bid89% safe0\.25Δ.*Top Pick(Earnings Inside DTE)?Review\d+$/); // 89%: from the fixture's IV, 15 days out and 9% below the stock.
   {const scores=await evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody .score-open'),b=>Number(b.textContent))");assert.ok(scores[0]>=scores[1],'inside the target the higher Wheel Score comes first: '+scores);}
   {const badge=await evaluate("document.querySelector('#csp-workspace tbody .score-open').click(),document.querySelector('dialog.score-sheet').innerText");
     for(const [known,text] of await evaluate("[...document.querySelectorAll('.score-sheet [data-factor]')].map(f=>[f.dataset.known,f.innerText])"))assert.match(text,known==='true'?/\d/:/not known/i,'a factor has a number or says it is not known');assert.match(badge,/Yield[^]*IV Edge[^]*Safety[^]*Liquidity[^]*Portfolio Fit/i);
@@ -1451,7 +1456,7 @@ try{
   await evaluate("document.querySelector('#csp-workspace tbody tr').cells[2].click()");await until(scanDrawer+"?.textContent.includes('AAPL $50.00 Put')");await closeDrawer();
   await verifyScannerTable('#csp-workspace',step);report.checks.push(step);
   const returns=()=>evaluate("Array.from(document.querySelectorAll('#csp-workspace tbody tr'),row=>row.cells[2].textContent)");
-  assert.deepEqual(await returns(),['5.20%10.4% / 30d','5.00%5.0% / 30d'],'target pricing by default');
+  assert.deepEqual(await returns(),['5.20%10.40% at target · 10.00% at the bid','5.00%5.0% / 30d'],'target pricing by default');
   assert.match(await evaluate("document.querySelectorAll('#csp-workspace tbody tr')[0].innerText"),/\$2\.60 \/ sh · bid \$2\.50/,'a target never hides the bid');
   await evaluate("document.querySelector('#csp-workspace [data-pricing=bid]').click()");
   assert.deepEqual(await returns(),['5.00%10.0% / 30d','5.00%5.0% / 30d'],'bid pricing, same ranking');
@@ -2433,7 +2438,7 @@ try{
   await until("document.querySelector('#research-csp tbody')?.textContent.includes('Fits cash · 2x')");
   await evaluate("document.querySelector('#research-csp tbody button').click()");await until(scanDrawer);
   assert.match(await evaluate(scanDrawer+".textContent"),/Broker snapshot as of .+Stale\. Sync before relying on capacity/);
-  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5\.20%10\.4% \/ 30d.*Top Pick/);
+  assert.match(await evaluate(winnerText.replace('#csp-workspace','#research-csp')),/5\.20%10\.40% at target · 10\.00% at the bid.*Top Pick/);
   await closeDrawer();await verifyScannerTable('#research-csp',step);
   report.checks.push(step);
   await verifyScannerFreshness('#research-csp');
