@@ -135,6 +135,12 @@ export function ruleStatus(trade, ask, now = Date.now()) {
 const PAPER_STRATEGY = {PUT:'Cash-secured put', CALL:'Covered call'};
 // Older fills have no confirmation time and use their trade date. Display strings are never compared.
 const openedAt = t => { const time = Date.parse(t.confirmedAt ?? t.opened); return Number.isFinite(time) ? time : null; };
+export function journalStats(entries,realized) {
+  const settled=entries.filter(t=>Number.isFinite(t.settlement?.pnl));
+  return [['Total trades',entries.length],['Win rate',settled.length?(100*settled.filter(t=>t.settlement.pnl>0).length/settled.length).toFixed(1)+'%':'—'],
+    ['Realized P&L',money(realized)],['Commissions / fees','Not simulated · about $0.65 per contract']];
+}
+
 /**
  * The Live journal's six sorts for paper fills (newest first in `entries`): the key with NULLS LAST, then creation order.
  * Open trades and assignments have no realized P&L, so they sort last by profit.
@@ -349,9 +355,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
         money(stock?-t.price*t.quantity:-t.cost/100),stock||t.closed?'—':money(t.reserve/100),'—',stock?'Paper':t.source,
         Number.isFinite(t.pnl)?'Realized '+money(t.pnl):stock?'Filled':'Open']});
     }
-    const settled=deskEntries.filter(t=>Number.isFinite(t.settlement?.pnl));
-    const stats=metricGrid([['Total trades',deskEntries.length],['Win rate',settled.length?(100*settled.filter(t=>t.settlement.pnl>0).length/settled.length).toFixed(1)+'%':'—'],
-      ['Realized P&L',money(account.realized)],['Commissions / fees','$0.00']]);
+    const stats=metricGrid(journalStats(deskEntries,account.realized));
     for(const [field,key] of [[tickerFilter,'ticker'],[strategyFilter,'strategy']]){
       const previous=field.value;
       field.replaceChildren(new Option(key==='strategy'?'All strategies':'All tickers',''),...[...new Set(deskEntries.map(t=>t[key]))].map(v=>new Option(v,v)));

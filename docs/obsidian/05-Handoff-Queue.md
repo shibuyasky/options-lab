@@ -51,6 +51,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
+- [ ] Sprint 1 · Kevin requested Preview after the Windows browser startup failure. Verify GitHub browser checks on `feat/astra-truthful-data` and rerun the paper agent and UX scout on a browser-capable runner. Compare SPY and NVDA to tape within 2%. See [[research/latest-change-report]].
 - [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
 - [x] Scan-publish · 2026-12-24: the 12:48 ET job scanned 62 of 62 tickers and published contracts at 7 days on Preview and Production.
 - [x] Preview-audits · 2026-12-24: `audit-site.mjs` and `agent:paper-trade` allow for the Auth0 sign-in and the audit reads the weeks of a deployed site. Both finish on Preview with 0 errors, the audit on Production too.
@@ -82,12 +83,16 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
 
 
+## Ready for Opus Review
+- [ ] Claude · Verify Sprint 1 on Preview after the browser checks pass. Review the separate Yahoo cache while the study dependencies are frozen. See [[research/15-astra-next-sprint-brief]].
+
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? The repair call was adopted 2026-12-13; the IVR 30–70 gate became a warning on 2026-12-22 · [[research/02-wheel-backtest-results]]
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-25 · Astra · Sprint 1 implementation and eight regression tests on `feat/astra-truthful-data`. See [[research/latest-change-report]].
 - [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser checks were finished under Overview-QA.
 - [x] 2026-12-22 · Codex · OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].

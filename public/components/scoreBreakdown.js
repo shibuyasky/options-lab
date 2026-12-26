@@ -22,7 +22,9 @@ export function accountFit(account, {ticker, kind, spot}) {
 }
 
 /** v2 score of a site contract row. `context` holds what the row itself cannot know: volatility, earnings, dividend, account. */
-export function scoreRow(row, {side = row.kind, medianIv = null, atmIv = null, volatility, earnings = row.calendar, exDividend = row.exDividend, account, now = Date.now()} = {}) {
+export function scoreRow(row, {side = row.kind, medianIv = null, atmIv = null, volatility: reported, earnings = row.calendar, exDividend = row.exDividend, account, now = Date.now()} = {}) {
+  // Simulated volatility says nothing about a real quote.
+  const volatility = reported?.analyticsSource === 'simulated' && row.source !== 'simulated' ? null : reported;
   return scoreContract({kind: side, strike: row.strike, spot: row.spot, dte: calendarDays(row.expiration, now), bid: row.bid, ask: row.ask,
     delta: row.delta, gamma: row.gamma, theta: row.theta, iv: row.iv > 0 ? row.iv : null, openInterest: row.openInterest, volume: row.volume,
     ivRank: volatility?.ivRank, hv: volatility?.hv30 > 0 ? volatility.hv30 / 100 : null, chainMedianIv: medianIv,

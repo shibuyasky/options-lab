@@ -7,7 +7,7 @@ import {calendarDays, probOtm, PROB_OTM_NOTE} from './components/optionMath.js';
 import {ariaSort,nextSort,sortGlyph,sortRows} from './components/tableSort.js';
 import {liveLots} from './components/ccSignals.js';
 import {rowScoreButton,scoreRows} from './components/scoreBreakdown.js';
-import {breakeven,contractTitle,createContractDetails,liquidity,statusPill,WIDE_SPREAD} from './scannerReview.js';
+import {breakeven,contractTitle,createContractDetails,liquidity,maxLabel,statusPill,WIDE_SPREAD,yieldComparison} from './scannerReview.js';
 import {chainContract,cspCash,defaults,efficiencyPick,estimatedDelta,MAX_DELTA,putHistory,quoteBadge,rankPuts,relaxedLimits,scanDiagnosis} from './csp.js';
 import {ALL_ACCOUNTS,accountOption,accountSummary,chosenAccounts,maxContracts,portfolioPlan,position,syncedPrices,wholeMoney} from './scannerPortfolio.js';
 import {MAX_TICKERS,tickerChips} from './tickerChips.js';
@@ -66,7 +66,7 @@ const FILTERS=[['low','Min target %',{min:0,step:'any'}],['high','Max target %',
 const TABLE=[
   ['Contract',r=>r.ticker+keyOf(r),r=>[contractTitle(r),dateLabel(r.expiration).replace(/, \d{4}$/,'')+' · '+r.dte+'d']],
   ['Profit (Credit)',r=>r.at.credit,r=>[r.at.credit===null?'—':wholeMoney(r.at.credit),(r.at.count>1?r.at.count+' × '+wholeMoney(r.premium)+' · ':'')+dollars(r.limit)+' / sh'+(r.limit>r.bid?' · bid '+dollars(r.bid):'')],'number','Cash collected at the price set by Pricing, before fees. A target is a limit to try, not a guaranteed fill.'],
-  ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
+  ['Return',r=>r.actual,r=>[pct(r.actual),r.monthly===null?'':yieldComparison(r) ?? r.monthly.toFixed(1)+'% / 30d'],'number','Return for this trade, and the same pace over 30 days'],
   ['Prob. OTM / Δ',probOtm,r=>[probOtm(r)===null?'Unknown':probOtm(r).toFixed(0)+'% safe',Number.isFinite(r.delta)?Math.abs(r.delta).toFixed(2)+'Δ'+(estimatedDelta(r)?' est.':''):''],'number','Chance the option expires worthless. '+PROB_OTM_NOTE],
   ['Your Position',null,r=>[r.at.text,r.at.note]]];
 
@@ -281,6 +281,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
     // Best contract per ticker first, then the next ranked ones. What the account can open goes ahead of what it cannot.
     const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(shownAt).map(r=>({r,open:opening(r)}));
     const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
+    const portfolio=practiceAccount() ?? accountSummary(chosen(),totals());
     cards.replaceChildren(...top.map(({r,open},i)=>{
       const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
       rank.title=r.kind==='CALL'?'Covered call':'Cash-secured put';
@@ -292,10 +293,10 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
       meter.setAttribute('aria-label','Bid-ask spread');
       spread.append(meter,' '+liquidity(r.spread)[0]+' · '+pct(r.spread));
       const list=node('dl');
-      list.append(metric('Max contracts',open.label),
+      list.append(metric('Max contracts',maxLabel(open.label,r,portfolio)),
         count?metric('Est. total credit',dollars(r.premium*count),dollars(r.limit)+' × 100 × '+plural(count,'contract')+', before fees. '+priceNote(r)):
           metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.limit)+' × 100, before fees. '+priceNote(r)),
-        metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
+        metric('30-day yield',yieldComparison(r) ?? (pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr'),'Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
         metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%',PROB_OTM_NOTE),
         metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
       const tags=node('div',undefined,'scan-tags');

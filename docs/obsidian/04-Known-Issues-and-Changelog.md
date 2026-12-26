@@ -1,11 +1,15 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-24
+updated: 2026-12-25
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-25 · Astra · Truthful data, Sprint 1 on `c27c2f1`
+- Changed the overview fallback, score inputs, Scanner yields and sizing, Practice fee disclosure and Leaderboard loads and DTE. Kevin requested Preview on `feat/astra-truthful-data`.
+- Typecheck and build passed. App tests passed 717 with 35 skipped, wheel engine 12 of 12. Local SPY and NVDA fixtures matched the tape. Browser checks stopped at launch.
+- Open work includes browser audits and the Preview price comparison. See [[research/latest-change-report]].
 ## 2026-12-24 · Claude · Robinhood quotes row: owner desktop only, connects by itself
 - Changed: the "Local connector unavailable" banner is gone. The owner's desktop shows one closed row, hidden when Tradier or Alpaca is live on the server; members, visitors and phones never get it. A running connector with a session is used without a click, and expiry shows "Reconnect needed". Optional Windows startup script, not run (`docs/ROBINHOOD-QUOTES.md`).
 - Evidence: 709 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 115 checks on four desktop widths, 117 on two phones, 475 account checks, 0 errors; paper agent PASS. Two earlier QA runs timed out while several browser audits ran at once; run `qa:full` alone. On Preview `options-juuvnhtx4` (`9ccc578`): health ok, the audit at 1440 and 390 and the paper agent 0 errors, signed out.
@@ -182,6 +186,7 @@ tags: [options-lab, changelog]
 - The root font is 14px, so the 12px floor is `.86rem` (not `.75rem`). 99 smaller sizes were raised, and `small` has a floor. The journal sort tap target is now a real 36px.
 - `renderCheck` now fails any screen where Inter isn't loaded, text ≤14px has weight ≥700, text is under 12px, or monospace appears outside `kbd`/`code`. Both audits ran 48 checks with 0 errors; 350 tests passed; the paper agent passed. Not done: retuning uppercase letter-spacing (still .08–.11em).
 ## Open issues
+- **Sprint 1 browser checks.** Windows denied Chrome IPC in the sandbox. Verify the separate Yahoo cache under provider limits on Preview after the local browser suite passes.
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].
 - **SnapTrade code `0000`.** It is not documented, so the reset rule may be too broad (A4).

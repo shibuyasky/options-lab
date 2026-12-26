@@ -115,7 +115,7 @@ export function rankPuts(contracts, limits=wheelLimits, now=Date.now(), horizon=
     const stress=priced && standard && c.spot>0 ? 100*(c.bid+(call ? Math.min(stressSpot,c.strike)-c.spot : -Math.max(0,c.strike-stressSpot))) : null;
     const downside=collateral && stress!==null ? Math.max(0,-stress/collateral) : Infinity;
     const distance=c.spot>0 ? Math.abs(c.strike/c.spot-1) : 0;
-    return {...c,freshUntil,lastClose,failed,relaxable:filters>0 && filters===reasons.length,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
+    return {...c,bidMonthly:monthly,targetLow:limits.low,targetHigh:limits.high,freshUntil,lastClose,failed,relaxable:filters>0 && filters===reasons.length,stress,downside,distance,dte,actual,monthly,spread,intrinsic,gap,status,reasons,collateral,premium:standard && priced ? c.bid*100 : null};
   });
   score?.(rows);
   rows.sort((a,b)=> Number(Boolean(a.reasons.length))-Number(Boolean(b.reasons.length)) || a.gap-b.gap ||

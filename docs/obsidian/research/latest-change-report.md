@@ -1,55 +1,45 @@
----
+**Sprint 1 · Preview only.** Kevin requested a Preview deployment after reviewing the Windows browser startup failure. Branch `feat/astra-truthful-data` starts from `c27c2f1`. The GitHub workflow checks the desktop and two mobile widths independently. No production changes, migrations or live orders.---
 title: latest-change-report
-updated: 2026-12-24
-owner: Claude
+updated: 2026-12-25
+owner: Astra
 tags: [options-lab, handoff]
 ---
 
-# Robinhood quotes row: owner desktop only, connects by itself
+# Sprint 1 · Truthful data
 
-Built on `feat/options-lab-6-4-overhaul` and released to Preview only: `options-juuvnhtx4` (`9ccc578`), undo `options-5mqjc8578` (`5190bcb`). Neon and Production were not touched. The report for the six strategy bots is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/db3b92b/docs/obsidian/research/latest-change-report.md); its open steps are Bots-start in [[05-Handoff-Queue]].
+**Implemented locally. Release blocked by browser startup.** The shared worktree was clean. Windows denied Git’s branch lock there, and the sandbox disallowed escalation. I created `feat/astra-truthful-data` from `c27c2f1` in a separate local repository at `%TEMP%\options-lab-astra\truthful-data`. Only the required ownership commit `5dcbb33` was made. The implementation remains uncommitted. No push, deployment, alias change, migration or live order occurred.
 
-## What moved and where to find it
+## What Moved & Where to Find It
 
-| Feature | Old location | New location | What changed |
+| Feature | Old Location | New Location | What Changed |
 |---|---|---|---|
-| Robinhood quotes | Live → Overview, for everyone signed in, with a long warning | Live → Overview, owner's desktop only | One closed row: **Not connected**, **Connected** or **Reconnect needed**. It opens only when clicked. |
-| Same row with a live server feed | Shown | Hidden | Hidden while Tradier or Alpaca gives the owner live option quotes. |
-| Connecting | A click in every tab | Automatic | The page finds a running connector that holds your session on load, on return to the tab and every five minutes. |
-| Scanner → Connect Robinhood quotes | Everyone signed in | Owner's desktop only | Same rule as the row. |
-| Startup script | — | `scripts/install-local-quotes-autostart.ps1` | Optional and not run. See `docs/ROBINHOOD-QUOTES.md`. |
+| 1.1 Quotes | Market overview | Same | Delayed Yahoo prices take priority over simulation when primary feeds fail. |
+| 1.2 Scoring | Score breakdown | Same | Real contracts ignore simulated IV Rank and realized volatility. |
+| 1.3 Earnings | Scanner event details | Same | A single Yahoo earnings date fills a missing estimate. |
+| 1.4 Yield | Scanner cards | Cards, table and review | When pricing crosses the target band, both yields appear. Qualification stays on the bid. |
+| 1.5 Sizing | Max contracts | Same | The maximum remains visible beside a 20% guide that deducts existing ticker exposure. Incomplete accounts omit the guide. |
+| 1.6 Fees | Practice Trade Journal | Same | The journal explains that Practice excludes fees. Balances are unchanged. |
+| 1.7 Requests | Leaderboard filters | Same | Repeated clicks leave an identical pending request running. |
+| 1.8 Expiration | Leaderboard DTE | Table, review and chart | New York days remaining appear by default. Hover for snapshot DTE, even after a live update. |
 
-## How Kevin can personally test it
+## How Kevin Can Personally Test It (Step-by-Step)
 
-1. Open https://optionslab-preview.vercel.app/#paper on your PC, choose **Live** and sign in. **Overview** shows one line, **Robinhood quotes: Not connected**, and no warning text.
-2. Open the same page on your phone. The row is not there.
-3. On the PC, run `npm run quotes:local` in `C:\Users\user\projects\options-lab-v64`. Restart it if it was already running, because the old process cannot report expiry.
-4. Click the row, then **Connect Robinhood quotes**, and approve at Robinhood. Allow local network access if Chrome asks. The row says **Connected**.
-5. Open a new tab on the same address and choose **Live**. The row says **Connected** without a click.
-6. Stop the connector, then switch to another tab and back. The row says **Not connected**, nothing opens, and scans use the server's quotes.
+Use the fixed alias below once it points to this sprint.
 
-## AI agent trading verification
+1. Open [Paper Workspace](https://optionslab-preview.vercel.app/#paper) and click **Trade Journal**. Under **Commissions / fees**, look for “Not simulated · about $0.65 per contract”.
+2. Choose **Options Scanner → Cash-Secured Puts → Target (Mid)**. Enter SOFI and click **Scan contracts**. On a fresh $100,000 account, a $13 strike should show 76 maximum and a 20% guide of 15. With six days left, a $0.13 target and $0.12 bid should show “5.00% at target · 4.62% at the bid” and **Below Target**. Open **Review Ticket** to compare. Available contracts vary.
+3. Open **Leaderboard**, filter the browser’s Network panel to `/api/leaderboard?`, then double-click **Covered Calls (CCs)**. Expect one pending request for that query. Compare DTE with **Strategy Builder** for the same expiration and hover over the count to see the original.
+4. Compare SPY and NVDA in [overview](https://optionslab-preview.vercel.app/api/market/overview?symbols=SPY,NVDA&includeClosed=true) and [tape](https://optionslab-preview.vercel.app/api/market/tape?symbols=SPY,NVDA). Each overview price should be within 2% of tape. Check the earnings status and open a Scanner score badge to inspect the volatility inputs.
 
-| Check | Result | Detail |
-|---|---|---|
-| `npm run typecheck`, `npm run build` | PASS | |
-| `npm test` | PASS | App 709 passed, 0 failed, 35 skipped (need a database; no SQL changed). Wheel engine 12 passed |
-| Members and phones never get the row | PASS | Browser check at six widths, plus unit tests |
-| Closed by default, connects without a click, "Reconnect needed" | PASS | Browser check at 1920, 1440, 1280 and 1024, with a stand-in connector |
-| Hidden with a live Tradier or Alpaca feed | PASS | Unit tests for the rule, browser check for the page. A rejected or sandbox Tradier key does not count as live |
-| No Chrome permission prompt from a background check | PASS | Unit and browser check |
-| `npm run audit:site`, `npm run audit:mobile` | PASS | 0 errors |
-| `npm run qa:full` | PASS | 115 checks on each desktop width, 117 on each phone, 475 account checks, 0 errors. Two earlier runs timed out while other browser audits ran at the same time |
-| `npm run agent:paper-trade -- --local` | PASS | 1440, 390 and 360, reconciled to the cent |
-| Preview, signed out | PASS | Health ok; site audit at 1440 and 390 and the paper agent, 0 errors |
+## AI Agent Trading Verification
 
-No trades belong to this change. Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
+- **PASS** — `npm run typecheck`, `npm test` and `npm run build`. App tests had 717 passes, 0 failures and 35 database skips. Wheel engine passed 12/12. All eight sprint regressions failed before implementation and passed afterward. An existing bot test now ignores unused process output because Windows denied its pipe. All four exit-status assertions remain.
+- **PASS with fixtures** — Local HTTP overview and tape matched exactly at SPY $740.23 and NVDA $141.83. NVDA earnings showed February 24, 2027 as estimated. Unit tests also covered KO, total feed failure, Nasdaq priority and mixed real and simulated rows.
+- **BLOCKED** — `npm run audit:site`, `npm run audit:mobile`, `npm run qa:full`, `npm run agent:paper-trade -- --local` and `npm run agent:ux-scout` each exited 1. Windows denied browser startup. Nine viewport reports recorded zero checks and one startup error each. **Zero paper fills, management rules or journal entries were verified by the agent.**
+- **Unchecked** — Preview price agreement, signed-in flows, market-hours quotes and physical phones. The compound checklist updated the architecture, invariants, changelog and queue. Three existing notes and the identical 62-line agent guides still exceed the checklist limits. The brief was copied byte for byte, including one diff context line flagged by Git for whitespace.
 
-**Not tested:** the real connector with a Robinhood sign-in, the signed-in row on the deployed Preview, the startup script (syntax only), and the five-minute timer. The browser checks answer for the connector with fixtures.
+## Data Source / Sign-In Requirements
 
-## Data source and sign-in requirements
+Signed-out visitors can scan delayed quotes, view the Leaderboard and practice locally. Guest trades reset on reload. Sign in to save Practice trades. Broker balances require a linked account, and authenticated market feeds require configured provider credentials. Practice fills are simulations.
 
-- **Signed out, members and phones:** no change to quotes, and no row.
-- **Owner, desktop:** the row needs your Live sign-in. Robinhood quotes also need the connector on this PC and your approval at Robinhood, again after a restart, after eight hours, or after a new Options Lab sign-in.
-- **Tokens:** the Robinhood token stays in the connector's memory. The site stores only a yes/no choice for the tab.
-- **Brokerage sync** through SnapTrade is separate and unchanged. The connector reads quotes and has no order route.
+The frozen Leaderboard imports `marketDataEngine.ts`, so I used a separate API overview service. All 27 frozen modules remain unchanged. The service has its own Yahoo cache, which can add requests and latency. Direct engine callers retain their existing behavior. SnapTrade recovery and sync indicators remain intact.

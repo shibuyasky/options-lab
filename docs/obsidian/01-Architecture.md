@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-23
+updated: 2026-12-25
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -65,6 +65,7 @@ The Node app imports the TypeScript source in packages/wheel-engine through the 
   - `GET /api/journal` takes `limit`, `cursor` and `source=all|auto|manual`, and returns `hasMore`, `nextCursor` and a full-history `summary`.
 - **Services:**
   - Brokerage and positions: `snaptrade.ts` (read-only sync), `portfolioAnalytics.ts`.
+  - `marketOverview.ts` adapts the public and authenticated overview responses. It keeps reported quotes ahead of delayed Yahoo, fills missing estimated earnings and uses real closes for HV30. Its Yahoo cache is separate from the frozen engine. Alpaca and closed-session opt-out keep their original responses.
   - Market data: `marketDataEngine.ts` (IV rank, IV percentile, expected move), `ivHistory.ts` (one Upstash batch per overview with IV30, local fallback), `optionChainProvider.ts`, `robinhoodChain.ts`.
   - Live ticks: `marketDataRouter.ts` (spot by role: broker → Alpaca IEX/SIP → Finnhub → Yahoo; never the owner's Tradier token, because signed-out visitors use it, 8 s shared cache, 429 backoff), `liveOptionEstimator.ts` (pass-through, delta-gamma or IV-anchored Black-Scholes), `leaderboardLive.ts` behind `POST /api/leaderboard/live-quotes` (≤ 25 This Week rows, read-only).
   - Chain order: Alpaca alone when configured, otherwise Tradier (`OPTION_CHAIN_API_KEY`, `TRADIER_ACCESS_TOKEN` or `TRADIER_API_TOKEN`) → Yahoo (`yahooSession.ts`: cookie and crumb in memory for 1 hour, refreshed once on 401) → Cboe. With no real feed, `unavailable.code` separates an outage from a ticker without options. The browser uses the local Robinhood connector first when connected.

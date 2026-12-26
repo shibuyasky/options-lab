@@ -203,6 +203,6 @@ test('without migration 023 or seeded accounts a live run does nothing and says 
 });
 
 test('the script refuses closed-market quotes and unknown flags in a live run', () => {
-  const script = (...args: string[]) => spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', 'scripts/run-strategy-bots.mjs', ...args], {encoding: 'utf8'});
+  const script = (...args: string[]) => spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', 'scripts/run-strategy-bots.mjs', ...args], {stdio: 'ignore'});
   for (const args of [['--live-paper', '--allow-closed'], ['--live-paper', '--dry-run'], ['--live'], ['--bot=nobody']]) assert.equal(script(...args).status, 1, args.join(' '));
 });

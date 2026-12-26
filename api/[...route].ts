@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {appOrigins} from '../src/services/robinhoodSession.ts';
 import {marketQuotes,brokerSummary,connectBroker,credentials,disconnectBroker,disconnected,readPortfolio,listBrokers,BrokerUnavailable,logBrokerError} from '../src/services/snaptrade.ts';
 import {createOptionChainProvider,OptionChainUnavailable} from '../src/services/optionChainProvider.ts';
+import {marketOverview} from '../src/services/marketOverview.ts';
 import {marketDataEngine,publicEnv,publicMarketEngine} from '../src/services/marketDataEngine.ts';
 import {scanPortfolio,scannerTemplates,syncedUnderlyingQuote} from '../src/services/strategyScanner.ts';
 import {brokers} from '../src/services/brokers.ts';
@@ -71,7 +72,7 @@ const openMarket = new Set(['market/chain','market/overview','market/screener','
 type Brokerage = Parameters<typeof marketDataEngine.overview>[1];
 async function marketRoute(engine: typeof marketDataEngine, path: string, params: URLSearchParams, brokerage?: Brokerage): Promise<[number, object]> {
  const includeClosed = params.get('includeClosed')==='true';
- if(path==='market/overview')return [200,await engine.overview(params.get('symbols'),brokerage,includeClosed)];
+ if(path==='market/overview')return [200,await marketOverview(engine,params.get('symbols'),brokerage,includeClosed)];
  if(path==='market/screener')return [200,await engine.screener(params.get('rank'),params.get('maxPrice'))];
  if(path==='market/symbols')return [200,await engine.symbols(params.get('q'),params.get('mode')==='typeahead')];
  // ?strikes=10|20|30|40|all returns an ATM-centered window plus counter metadata. Omitted: the full chain, which

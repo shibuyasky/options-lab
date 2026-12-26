@@ -3,6 +3,7 @@ import {latestRequest,readJson,pause} from '../lib/safeFetch.js';
 import {money,node} from '../ui.js';
 import {badgeLabel,scoreButton} from './scoreBreakdown.js';
 import {explainLeaderboardRow} from '../lib/wheelScoreV2.js';
+import {calendarDays} from './optionMath.js';
 import {decisionPanel} from '../contractReview.js';
 import {priceNegotiator} from './priceNegotiator.js';
 import {createTradingChart,fetchChart} from './tradingChart.js';
@@ -51,7 +52,12 @@ function select(title,items,change){
   return el;
 }
 
+export function expiryDisplay(r,now=Date.now()){
+  return {days:Math.max(0,calendarDays(r.expiration_date,now)),title:(r.snapshotDte ?? r.dte)+' DTE at snapshot'};
+}
+
 function openDetail(r,account,chartOnly,stage){
+  const expiry=expiryDisplay(r);
   const paper=!!account?.trades;
   const controller=new AbortController();
   const put=r.strategy==='csp';
@@ -61,8 +67,11 @@ function openDetail(r,account,chartOnly,stage){
   dialog.dataset.owner=paper?'paper':'live';
   const close=button('×',()=>dialog.close(),'review-close');
   close.setAttribute('aria-label','Close chart');
-  if(chartOnly) dialog.append(box('lb-line',node('h2',title),close),
-    node('p',r.source+' · '+r.expiration_date+' · '+(r.outcome_status && r.exit_mark!=null?'Finished week · ':r.dte+' DTE at snapshot · ')+(stage?'Paper draft':paper?'Archive review only':'Live review only')));
+  if(chartOnly){
+    const subtitle=node('p',r.source+' · '+r.expiration_date+' · '+(r.outcome_status && r.exit_mark!=null?'Finished week · ':expiry.days+' DTE · ')+(stage?'Paper draft':paper?'Archive review only':'Live review only'));
+    subtitle.title=expiry.title;
+    dialog.append(box('lb-line',node('h2',title),close),subtitle);
+  }
   let chart;
   const cover=put?null:account?.coverLots?.(r.ticker,r.strike,1);
   const basis=cover?cover.reduce((sum,{lot,count})=>sum+lot.basis*count,0)/10000:undefined;
@@ -77,14 +86,15 @@ function openDetail(r,account,chartOnly,stage){
     if(range.length) dialog.append(node('p','Range while open '+money(r.week_low_price)+' – '+money(r.week_high_price)));
     dialog.append(chart.root);
   } else {
-    const trade={...r,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,
+    const trade={...r,dte:expiry.days,kind:put?'PUT':'CALL',spot:r.stock_price,expiration:r.expiration_date,
       openInterest:r.open_interest,deltaSource:r.delta_source,reviewOnly:true};
-    const ticket=ticketHeader(trade,account,()=>dialog.close(),{snapshot:true});
+    const ticket=ticketHeader(trade,account,()=>dialog.close());
+    ticket.title.title=expiry.title;
     dialog.setAttribute('aria-label','Review Ticket · '+ticket.label);
     const impact=node('div');
     function update(limit) {
       ticket.update(limit);
-      const panel=decisionPanel(trade,!put && paper && !cover?null:account,r.dte,{limit,basis});
+      const panel=decisionPanel(trade,!put && paper && !cover?null:account,trade.dte,{limit,basis});
       const details=panel.querySelector('details');
       details.open=impact.querySelector('details')?.open ?? false;
       details.append(node('p',put?'One put reserves '+money(r.strike*100)+' before credit.':
@@ -128,7 +138,7 @@ function openDetail(r,account,chartOnly,stage){
 }
 
 function cell(key,r){
-  const value=r[key];
+  const value=key==='dte'?expiryDisplay(r).days:r[key];
   let text=value, cls='';
   if(value==null){text='—';cls='muted';}
   else if(['stock_price','strike','mark_price'].includes(key)) text=money(value);
@@ -147,11 +157,12 @@ export const contractKey=r=>[r.ticker,r.strategy,r.strike,r.expiration_date].joi
 // Live ticks rewrite numbers in place, so the table never re-renders, scrolls or loses focus.
 export function applyTick(tr,r,update){
   const before={...r};
+  r.snapshotDte ??= r.dte;
   // Null explicitly clears a metric when a contract is no longer eligible.
   for (const key of Object.keys(update)) r[key]=update[key];
   for(const el of tr.querySelectorAll('[data-field]')){
     const key=el.dataset.field;
-    if(!(key in update) || key==='ticker') continue;
+    if(key==='ticker' || (key!=='dte' && !(key in update))) continue;
     const [text,cls]=cell(key,r);
     if(key==='wheel_score'){el.title=r.reason_summary || '';if(el.ariaLabel) el.ariaLabel=badgeLabel(r.wheel_score);}
     if(key==='days_to_er') el.title=r.days_to_er==null?'No verified earnings date':'';
@@ -188,6 +199,7 @@ function row(r,account,stage){
       el.dataset.field=key;
       el.dataset.value=value??'';
       el.dataset.label=fields[key];
+      if(key==='dte') el.title=expiryDisplay(r).title;
       if(key==='wheel_score') el.title=r.reason_summary;
       if(key==='days_to_er' && value==null) el.title='No verified earnings date';
       if(key==='delta' && r.delta_source==='estimated_bs') el.title='Black–Scholes estimate';
@@ -255,10 +267,25 @@ function outcomeRow(r,account,scan){
   return tr;
 }
 
+// One active query per board. A duplicate must not abort the request it needs.
+export function leaderboardRequests(){
+  const requests=latestRequest();
+  let pending;
+  return {
+    start(key){
+      if(pending?.key===key) return null;
+      pending={...requests.start(),key};
+      return pending;
+    },
+    finish(request){if(request===pending) pending=null;},
+    cancel(){pending=null;requests.cancel();}
+  };
+}
+
 /** scan(ticker, kind) opens the Options Scanner on current contracts. */
 export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const hash='#leaderboard';
-  const requests=latestRequest(), cache=new Map();
+  const requests=leaderboardRequests(), cache=new Map();
   let params,visible=false,settled=false,displayed;
   const base=()=>settled?settledDefaults:defaults;
   const value=k=>params.get(k)??String(base()[k]??'');
@@ -570,14 +597,15 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   }
   document.addEventListener('visibilitychange',()=>{ if(document.hidden) stopTicks(); else if(tickRows.size && visible && autoSync) void tick(); });
   async function load(debounce=false){
-    stopTicks();
-    const request=requests.start();
     const query=new URLSearchParams(params);
     // Keep the interactive table paged by 20. The public archive API defaults to 50.
     if(!query.has('page')) query.set('page','1');
     if(!query.has('pageSize')) query.set('pageSize','20');
     query.sort();
     const key=query.toString();
+    const request=requests.start(key);
+    if(!request) return;
+    stopTicks();
     sync();
     body.inert=true;
     root.setAttribute('aria-busy','true');
@@ -619,6 +647,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
         void load();
       }));
     } finally {
+      requests.finish(request);
       if(request.current()){
         root.setAttribute('aria-busy','false');
         body.inert=false;
