@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 // @ts-ignore Browser module
 import {createPaperLedger} from '../public/paperLedger.js';
 // @ts-ignore Browser module
-import {sizeContracts,stress} from '../public/paperSizer.js';
+import {sizeContracts,sizeShares,stress} from '../public/paperSizer.js';
 // @ts-ignore Browser module
-import {allocate} from '../public/profitAllocator.js';
+import {allocate,bucketRoom,creditBlock} from '../public/profitAllocator.js';
 // @ts-ignore Browser module
 import {portfolioImpact} from '../public/portfolioImpact.js';
 // @ts-ignore Browser module
@@ -123,4 +123,47 @@ test('open spreads count toward ticker stress, the 20% cap and current marks',()
   assert.equal(p.mark,-44000,'stale rows never move a mark');
   markSpread(p,chain,now);
   assert.equal(p.mark,-100000);
+});
+
+test('an open spread shrinks the room for the next one, and the ledger agrees',()=>{
+  const at='2026-12-10T16:00:00Z',now=Date.parse(at),expiration='2027-01-15';
+  const l=createPaperLedger();
+  assert.ok(l.stock('XYZ',500,100) && l.stock('XYZ',-500,120)); // $10,000 of closed profit
+  const draft=(low:number,qty:number)=>{
+    const base={kind:'CALL',source:'simulated',qty,expiration,quoteAt:at};
+    const legs=[{...base,side:'buy',strike:low,bid:3.9,ask:4},{...base,side:'sell',strike:low+5,bid:2,ask:2.1}];
+    return {symbol:'XYZ',legs,snapshot:{symbol:'XYZ',spot:100,expiration,asOf:at,retrievedAt:at,dataSource:'simulated',calls:legs,puts:[]},ivRank:55};
+  };
+  const room=()=>bucketRoom(l.snapshot(),'Balanced Hybrid',55,2).room; // 20% of $10,000; one spread costs $200
+  assert.equal(room(),200000);
+  assert.ok(l.spread(draft(100,7),'Balanced Hybrid',now));
+  assert.equal(room(),60000);
+  assert.equal(l.spread(draft(110,4),'Balanced Hybrid',now),false);
+  assert.ok(l.spread(draft(110,3),'Balanced Hybrid',now));
+  assert.deepEqual(bucketRoom(l.snapshot(),'Balanced Hybrid',55,2),{room:0,reason:'in this bucket'});
+});
+
+test('bucket room names its limit and bull puts say why they are blocked',()=>{
+  const a={net:100000,power:50000,sweep:300,value:0};
+  assert.deepEqual(bucketRoom(a,[0,0,100,0],null,2),{room:30000,reason:'in this bucket'});
+  const debit={kind:'PUT',loss:10000};
+  assert.deepEqual(bucketRoom({...a,spreads:[debit]},[0,0,100,0],null,2),{room:20000,reason:'realized profit'});
+  assert.deepEqual(bucketRoom({...a,spreads:[{...debit,long:true},{...debit,closed:true}]},[0,0,100,0],null,2).room,30000);
+  // All open bull puts together stay within 2% of net.
+  assert.equal(bucketRoom({...a,sweep:9000,spreads:[{kind:'PUT',loss:150000}]},[0,0,0,100],60,3).room,50000);
+  assert.equal(creditBlock(a,null),'IV Rank unknown');
+  assert.equal(creditBlock(a,49),'IV Rank 49 is under 50');
+  assert.equal(creditBlock({...a,value:20001},60),'Shares are over 20% of net');
+  assert.equal(creditBlock(a,50),'');
+});
+
+test('suggested shares fill whole lots inside the ticker target and cash buffer',()=>{
+  const a={net:100000,power:100000,trades:[],holdings:[],spreads:[]};
+  assert.deepEqual(sizeShares('XYZ',55,a),{count:300,calls:3}); // 363 fit
+  assert.deepEqual(sizeShares('XYZ',250,a),{count:80,calls:0});
+  assert.deepEqual(sizeShares('XYZ',55,{...a,power:10000}),{count:0,calls:0});
+  const held={ticker:'XYZ',shares:50,lockedShares:0,price:55};
+  assert.deepEqual(sizeShares('XYZ',55,{...a,holdings:[held]}),{count:300,calls:3});
+  assert.equal(sizeShares('XYZ',55,{...a,trades:[{ticker:'XYZ',kind:'PUT',strike:200,contracts:1}]}).count,0);
+  assert.equal(sizeContracts({ticker:'XYZ',kind:'PUT',strike:118},a).reason,'20% ticker target · 1 = 11.8% of net · 2 = 23.6% of net');
 });

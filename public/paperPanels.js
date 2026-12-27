@@ -3,8 +3,8 @@ import {node, money, metricGrid, dataTable} from './ui.js';
 import {tickerForm} from './tickerSuggest.js';
 import {loadChain} from './components/chainData.js';
 import {calendarDays,marketDay} from './components/optionMath.js';
-import {sizeContracts} from './paperSizer.js';
-import {allocate,presets} from './profitAllocator.js';
+import {sizeContracts,sizeShares} from './paperSizer.js';
+import {allocate,bucketRoom,creditBlock,presets,TBILL} from './profitAllocator.js';
 import {readIvRanks} from './components/wheelRadar.js';
 import {vertical} from './paperLedger.js';
 import {estimatedDelta} from './csp.js';
@@ -94,14 +94,19 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
   }
   for(const ticker of ['SPY','QQQ','NVDA','AAPL','TSLA','COIN','AMD'])
     el('chips').append(button(ticker,()=>{clear();symbol.value=ticker;el('lookup').requestSubmit()}));
+  const suggest=button('Suggested');
   function impact(){
     el('limit-label').hidden=!order.selectedIndex;
     const sell=side.selectedIndex===1;
     el('buy').textContent=sell?'Sell shares':'Buy shares';
+    suggest.hidden=sell||!quote||stockBudget!=null;
     shares.step=unit.selectedIndex?'.01':'1';
     if(!quote)return;
     const price=quote.price, a=paper.snapshot(), h=a.holdings.find(h=>h.ticker===quote.symbol);
     const count=unit.selectedIndex?Math.floor(Math.round(+shares.value*100)/Math.round(price*100)):+shares.value;
+    const fit=sizeShares(quote.symbol,price,a);
+    suggest.textContent='Suggested '+fit.count+' sh'+(fit.calls?' · '+fit.calls+' CC lot'+(fit.calls===1?'':'s'):'');
+    suggest.disabled=!fit.count;
     const qty=count*(sell?-1:1),cost=qty*price,after=(h?.shares??0)+qty;
     const valid=Number.isSafeInteger(count)&&count>0&&(sell||stockBudget==null||cost<=Math.min(stockBudget,a.sweep)+.000001)&&cost<=a.power+.000001&&after>=(h?.lockedShares??0);
     const crosses=!order.selectedIndex || (+limit.value>0 && limit.checkValidity() && (sell?+limit.value<=price:+limit.value>=price));
@@ -111,6 +116,8 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     el('buy').disabled=!valid||!crosses;
     return qty;
   }
+  suggest.title='Keeps the ticker within 20% of net and 10% of net in cash';
+  suggest.onclick=()=>{if(!quote)return;shares.value=sizeShares(quote.symbol,quote.price,paper.snapshot()).count;unit.selectedIndex=0;impact()};
   for(const field of [side,order,unit,limit,shares])field.oninput=field.onchange=impact;
   for(const [label,n] of [['25 sh',25],['100 sh · 1 CC lot',100],['10%',.1],['20%',.2],['Max',1]])
     el('sizes').append(button(label,()=>{
@@ -121,6 +128,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       unit.selectedIndex=0;
       impact();
     }));
+  el('sizes').append(suggest);
   el('buy').onclick=()=>{
     const qty=impact();
     if(!active()||!quote||quote.symbol!==symbol.value||el('buy').disabled||Date.now()>quote.until||
@@ -209,8 +217,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
       const spread=verticalOrder&&other?vertical(draft(1)):null;
       if(verticalOrder&&!spread)continue;
       const cost=short?(idx===0?r.strike*100:c.spot*100):spread?spread.loss/100:r.ask*100;
-      const budget=spread?allocate(a,allocation(),c.ivRank)[idx===4?2:3]:Math.min(a.net*.2,a.power);
-      const rec=short?sizeContracts(row,a).count:cost>0?Math.floor(budget/cost):0;
+      const rec=short?sizeContracts(row,a).count:spread?Math.floor(bucketRoom(a,allocation(),c.ivRank,idx===4?2:3).room/spread.loss):cost>0?Math.floor(Math.min(a.net*.2,a.power)/cost):0;
       const allowed=short?Boolean(checkPaper(row,a)):rec>0;
       const monthly=dte>0&&short?r.bid*100/cost*3000:null;
       const values=[r.strike,r.bid,r.ask,(r.ask+r.bid)/2,r.delta,r.iv,monthly,cost,rec];
@@ -301,7 +308,7 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     el('source').value=p.source==='simulated'?'paper':'reported';
     void lookup(p.ticker,p.expiration,false,p);
   }
-  const names=['T-Bills / Cash (4.39%)','Core Index ETF (SPY)','Bull Call Debit Spread','Guarded Bull Put Spread'];
+  const names=['T-Bills / Cash ('+TBILL.rate+'%)','Core Index ETF (SPY)','Bull Call Debit Spread','Guarded Bull Put Spread'];
   for(const [name,list] of Object.entries(presets))el('presets').append(button(name,()=>{
     weights=[...list];inputs.forEach((v,i)=>v.value=weights[i]);plan();
   }));
@@ -320,12 +327,13 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     [...el('bar').children].forEach((v,i)=>v.style.width=(valid?weights[i]:0)+'%');
     el('buckets').replaceChildren();
     if(!valid)return;
-    const budgets=allocate(sample?{...a,sweep:2500,power:2500}:a,weights,sampleChain?.ivRank);
+    const pool=sample?{...a,sweep:2500,power:2500,distributed:0,spreads:[]}:a, ivr=sampleChain?.ivRank;
+    const budgets=allocate(pool,weights,ivr), blocked=creditBlock(pool,ivr);
     names.forEach((name,i)=>{
       const box=node('section',undefined,'data-card');
       box.append(node('h3',name+' · '+money(budgets[i])));
-      if(i===0)box.append(node('p','Cash reserve · illustrative annual rate'));
-      if(i===3)box.append(node('p','IVR ≥ 50 · ≤ 2% max loss · '+(budgets[i]?'Eligible':'Blocked · retained in cash')+(a.trades.some(t=>t.kind==='PUT')?' · Crisis Magnet · overlapping downside':''),'impact-warning'));
+      if(i===0)box.append(node('p','Cash reserve · '+TBILL.source+' · shown only, never added to P&L'));
+      if(i===3)box.append(node('p','IVR ≥ 50 · ≤ 2% max loss · '+(blocked?'Blocked · '+blocked+' · kept in cash':'Eligible')+(a.trades.some(t=>t.kind==='PUT')||a.holdings.length?' · Crisis Magnet · overlapping downside':''),'impact-warning'));
       if(i>0){
         let cost=sampleChain?.spot;
         if(i>=2&&sampleChain){
@@ -334,9 +342,10 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
           quotes.sort((a,b)=>Math.abs(a.low-a.spot)-Math.abs(b.low-b.spot));
           cost=(quotes.find(q=>q.loss<=budgets[i]*100)??quotes.sort((a,b)=>a.loss-b.loss)[0])?.loss/100;
         }
-        const qty=cost>0?Math.floor(budgets[i]/cost):0;
-        box.append(node('p',cost>0?(qty?qty+(i===1?' shares':' contracts')+' · SPY estimate':'Short by '+money(cost-budgets[i])+' for one '+(i===1?'share':'contract')):'SPY estimate unavailable'));
-        const b=button('Stage Trade →',()=>trade('SPY',i===1?-1:i+2,false,budgets[i]));
+        const {room,reason}=bucketRoom(pool,weights,ivr,i), each=Math.round(cost*100), qty=each>0?Math.floor(room/each):0;
+        if(room<Math.round(budgets[i]*100))box.append(node('p',money(room/100)+' free after open spreads'));
+        if(i<3||!blocked)box.append(node('p',cost>0?(qty?qty+(i===1?' share':' contract')+(qty===1?'':'s')+' · SPY estimate':'Need '+money((each-room)/100)+' more '+reason+' for one '+(i===1?'share':'contract')):'SPY estimate unavailable'));
+        const b=button('Stage Trade →',()=>trade('SPY',i===1?-1:i+2,false,room/100));
         b.disabled=sample||!qty;box.append(b);
       }
       el('buckets').append(box);

@@ -5,7 +5,7 @@ const units = t => t.contracts * 100;
 const proceeds = t => cents(t.strike) * units(t);
 const credit = t => cents(t.bid * units(t));
 
-import {allocate} from './profitAllocator.js';
+import {bucketRoom} from './profitAllocator.js';
 import {sessionHours} from './components/sessionHours.js';
 import {quotesFresh,calendarDays,expiryDays} from './components/optionMath.js';
 
@@ -350,12 +350,7 @@ export function createPaperLedger(start = 100000, saved) {
     }
     const account=snapshot();
     if (quote.loss>cents(account.power)) return false;
-    if (!quote.long) {
-    const budget=allocate(account,preset,draft.ivRank)[quote.kind==='CALL'?2:3];
-    const committed=spreads.filter(p=>!p.closed && !p.long && p.kind===quote.kind).reduce((sum,p)=>sum+p.loss,0);
-    const total=spreads.filter(p=>!p.closed && !p.long).reduce((sum,p)=>sum+p.loss,0);
-    if (quote.loss+total>cents(account.sweep) || quote.loss+committed>cents(budget)) return false;
-    }
+    if (!quote.long && quote.loss>bucketRoom(account,preset,draft.ivRank,quote.kind==='CALL'?2:3).room) return false;
     quote.expiration=chain.expiration;
     quote.confirmedAt=new Date(now).toISOString();
     cash-=quote.cost;

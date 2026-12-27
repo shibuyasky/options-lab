@@ -23,7 +23,7 @@ export async function exerciseDesk(page,spots){
   await page.fill('#paper-symbol','NVDA');
   await page.click('#paper-lookup button');
   await page.locator('#paper-quote').filter({hasText:/delayed/i}).waitFor();
-  await page.getByRole('button',{name:/100 sh · 1 CC lot/}).click();
+  await page.getByRole('button',{name:/^100 sh · 1 CC lot/}).click();
   await click('buy');
   let cash=10000000-1587500;
   const reconcile=async()=>assert.equal(cents(await paperCash(page)),cash);
