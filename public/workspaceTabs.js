@@ -466,13 +466,18 @@ function setupJournal(api, onStats) {
       box.dataset.tone = advice.tone ?? 'info';
       box.setAttribute('aria-label', 'Options Lab advice');
       box.append(node('h4', 'Options Lab Advice'), node('p', advice.verdict, 'journal-verdict'));
+      // Phones show the verdict and open the reasons on request.
+      const why = node('details');
+      why.open = !matchMedia('(max-width: 767px)').matches;
+      why.append(node('summary', 'Why and what next'));
       const items = [...(advice.takeaways ?? []), ...(advice.warnings ?? []).map(text => '⚠ ' + text)];
       if (items.length) {
         const ul = node('ul');
         ul.append(...items.map(text => node('li', text)));
-        box.append(ul);
+        why.append(ul);
       }
-      if (advice.nextStep) box.append(node('p', 'Next: ' + advice.nextStep, 'journal-next'));
+      if (advice.nextStep) why.append(node('p', 'Next: ' + advice.nextStep, 'journal-next'));
+      if (why.childElementCount > 1) box.append(why);
       left.append(box);
     }
     const userTags = (entry.tags ?? []).filter(tag => !journalPnlTag.test(tag));

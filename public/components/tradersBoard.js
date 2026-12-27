@@ -108,7 +108,7 @@ export function setupTraders(root, {api, signedIn, signIn}) {
       const item = node('li'), tags = node('span', undefined, 'bot-tags');
       tags.append(badge('AI Bot', 'positive'), badge(b.strategyLabel), quoteTag(b.quoteSource, b.delayed));
       item.append(node('strong', b.name), tags, facts([['Total equity', money(b.equity)], ['Total return', signedPct(b.totalReturnPct)], [b.days < 30 ? 'Since start' : 'Last 30 days', signedPct(b.return30dPct)],
-        ['Max drawdown', pct(b.maxDrawdownPct)], ['Win rate', pct(b.winRatePct)], ['Closed trades', count(b.closedTrades)], ['Open positions', count(b.openPositions)], ['Updated', timeLabel(b.asOf)]]));
+        ['Max drawdown', pct(b.maxDrawdownPct)], ['Win rate', pct(b.winRatePct)], ['Closed trades', count(b.closedTrades)], ['Positions', count(b.openPositions)], ['Updated', timeLabel(b.asOf)]]));
       list.append(item);
     }
     return [node('h3', 'AI Bots'), list, node('small', 'Simulated accounts that trade by automated rules at real quotes. They are listed apart from people. Past results do not predict future ones.')];

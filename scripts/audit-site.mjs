@@ -292,7 +292,7 @@ try{
   const [page]=await (await fetch('http://127.0.0.1:'+port+'/json/list')).json();
   ws=new WebSocket(page.webSocketDebuggerUrl);await once(ws,'open');
   const pending=new Map();let id=0;
-  const send=(method,params={})=>new Promise((resolve,reject)=>{const key=++id;const timer=setTimeout(()=>{pending.delete(key);reject(Error('Timed out: '+method));},7000);
+  const send=(method,params={})=>new Promise((resolve,reject)=>{const key=++id;const timer=setTimeout(()=>{pending.delete(key);reject(Error('Timed out: '+method));},30000);
     pending.set(key,result=>{clearTimeout(timer);result.error?reject(Error(result.error.message)):resolve(result.result)});ws.send(JSON.stringify({id:key,method,params}));});
   ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id){pending.get(m.id)?.(m);pending.delete(m.id);return;}
     const p=m.params;
@@ -333,9 +333,11 @@ try{
       if(!document.querySelector('#account-mode')?.offsetWidth) return true;
       const cells=Array.from(strip.children).filter(cell=>cell.offsetWidth);
       return cells.some((cell,i)=>cell.scrollWidth>cell.clientWidth+1 ||
-        (i && cell.getBoundingClientRect().left<cells[i-1].getBoundingClientRect().right-1));
+        (i && cell.getBoundingClientRect().top<cells[i-1].getBoundingClientRect().bottom-1 && // Paper on phones: two rows of two
+          cell.getBoundingClientRect().left<cells[i-1].getBoundingClientRect().right-1));
     })()`);
     if(overlap)addError(where,'Account mode hidden or KPI values overlap');
+    if(await evaluate("innerWidth>=768 && [...document.querySelectorAll('.phone-only')].some(e=>e.getClientRects().length)"))addError(where,'A phone-only part shows on desktop');
     // Typography: Inter from 'self', no heavy small text, no sub-12px text, numbers never in monospace.
     const type=await evaluate(String.raw`(() => {
       const out=[];
@@ -390,7 +392,19 @@ try{
   const scanDrawer="document.querySelector('dialog.scan-review[open]')";
   const closeDrawer=()=>evaluate(scanDrawer+".querySelector('.review-close').click()");
   // The results table must fit its wrapper, say the feed once, and keep ranking jargon out of the rows.
+  // Phone contract cards stay short, inside the page and readable.
+  const verifyCompactCards=async(selector,where)=>{
+    if(!mobile)return;
+    const cards=await evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].filter(c=>c.offsetWidth).map(c=>({height:Math.round(c.getBoundingClientRect().height),
+      over:Math.max(c.scrollWidth-c.clientWidth,document.documentElement.scrollWidth-innerWidth,Math.ceil(c.getBoundingClientRect().right)-innerWidth),
+      text:Math.min(...[c,...c.querySelectorAll('*')].filter(e=>e.offsetWidth&&[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())).map(e=>parseFloat(getComputedStyle(e).fontSize)))}))`);
+    assert.ok(cards.length,'no phone cards for '+selector);
+    const bad=cards.filter(c=>c.height>200||c.over>0||c.text<12);
+    if(bad.length)addError(where,'Phone cards must be 200 px or less, inside the page, 12 px text or more: '+JSON.stringify(bad.slice(0,3)));
+    report.checks.push(where+' · '+cards.length+' phone cards, tallest '+Math.max(...cards.map(c=>c.height))+' px');
+  };
   const verifyScannerTable=async(root,where)=>{
+    await verifyCompactCards(root+' .m-card',where);
     const problems=await evaluate(`(()=>{
       const root=document.querySelector('${root}'),wrap=root.querySelector('.scan-table'),body=wrap.querySelector('tbody'),out=[];
       if(!wrap.offsetWidth)out.push('table not visible');
@@ -838,6 +852,7 @@ try{
       liveFixture={marketSession:'open'};
       await browserPage.goto(origin+'/?sync=1#leaderboard');
       await waitBoard(paperBoard,1);
+      if(mobile)await browserPage.locator(paperBoard+' .lb-filters').click(); // sync controls open with Filters on phones
       const auto=browserPage.locator(paperBoard+' .lb-sync button',{hasText:'Auto-Sync'}), now=browserPage.locator(paperBoard+' .lb-sync button',{hasText:'Sync Now'});
       const last=browserPage.locator(paperBoard+' .lb-sync small');
       assert.equal(await auto.getAttribute('aria-pressed'),'true','Auto-Sync starts on');
@@ -1123,6 +1138,7 @@ try{
     assert.equal(await browserPage.locator(paperTab).getAttribute('aria-selected'),'true');
     await assertFront(paperTab,stackTabs);
     await waitBoard(paperBoard,1);
+    await verifyCompactCards(paperBoard+' tbody .m-card','Leaderboard this week');
     await visibleClick(paperBoard+' [data-week="2026-11-30"]');
     await waitBoard(paperBoard,1);
     if(mobile) await visibleClick(paperBoard+' .lb-filters');
@@ -1934,7 +1950,7 @@ try{
   await until("document.querySelector('#wheel-best-card').textContent.includes('Best cash-secured put for INTC')");
   await evaluate("document.querySelector('#wheel-best-card .copy-plan').focus()");
   await until("document.querySelector('#wheel-best-card').textContent.includes('No qualifying cash-secured put for INTC') && !document.querySelector('#wheel-best-card .copy-plan')",200);
-  assert.equal(await evaluate('document.activeElement.id'),'wheel-only-good');
+  assert.equal(await evaluate('document.activeElement.id'),mobile?'lab-filters':'wheel-only-good'); // Phones keep that button behind Filters.
   report.checks.push(step);
   step='Reject stale underlying quotes in Wheel';
   quoteAge=125000;

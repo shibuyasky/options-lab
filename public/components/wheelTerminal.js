@@ -731,7 +731,8 @@ export function setupWheelTerminal(root, inspect, shortCalls = () => [], review,
       }
       if (visible && focused && document.activeElement === document.body) {
         const control = selector && [...view.querySelectorAll(selector)].find(item => item.getClientRects().length);
-        (control || filter).focus({preventScroll: true});
+        // On phones the filter waits behind the Filters button.
+        (control || (filter.offsetWidth ? filter : document.getElementById('lab-filters'))).focus({preventScroll: true});
       }
     });
     if (!chain) {

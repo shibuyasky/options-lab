@@ -14,6 +14,13 @@ const fields = {
 };
 const columns=[['rank_index'],['ticker'],['stock_price','day_change_pct'],['strike','expiration_date','dte'],
   ['mark_price'],['roc_pct','annualized_yield_pct'],['otm_pct','delta'],['iv_pct','open_interest'],['days_to_er'],['wheel_score']];
+// Where each cell sits in the phone card (mobile.css), and its label there. Desktop ignores both.
+const place=(tr,cells)=>{tr.className='m-card';[...tr.cells].forEach((td,i)=>{[td.className,td.dataset.label='']=cells[i];});
+  tr.cells[0].classList.toggle('m-card-rank-long',tr.cells[0].textContent.trim().length>2);};
+const cardCells=[['m-card-head m-card-rank'],['m-card-head'],['m-card-meta'],['m-card-sub'],['m-card-grid-4','Mark'],['m-card-grid-4','ROC / Ann'],
+  ['m-card-grid-4','OTM / Δ'],['m-card-split'],['m-card-meta'],['m-card-score'],['m-card-actions']];
+const outcomeCells=[['m-card-head m-card-rank'],['m-card-head'],['m-card-sub'],['m-card-grid-4','Entry → Exit'],['m-card-meta'],['m-card-grid-4','Profit / 1x'],
+  ['m-card-grid-4','ROC / Ann'],['m-card-grid-4','OTM / Δ'],['m-card-meta'],['m-card-actions']];
 // Finished weeks swap the forward-looking columns for what actually happened.
 const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Close',exit_stock_price:'Exit stock price',strike:'Contract',expiration_date:'Expiry',
   entry_mark:'Entry',exit_mark:'Exit',decay_pct:'Time Decay',realized_profit_per_contract:'Profit / Contract',
@@ -97,7 +104,7 @@ function openDetail(r,account,chartOnly,stage){
     const quoteName=r.isEstimated?'Live Est. · stock live, option estimated from the snapshot chain':r.pricingSource==='live'?'Live quote':'Snapshot quote';
     const message=node('p',quoteName+(stage?' · Verify current Paper quote before staging':paper?' · Archive review only':' · Live review only'),'ticket-info');
     message.setAttribute('role','status');
-    dialog.append(ticket.header,ticket.obligation,message,node('small',r.source+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)));
+    dialog.append(ticket.header,ticket.obligation,message,node('small',(r.company_name?r.company_name+' · ':'')+r.source+' · '+(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(3)));
     if(!put && basis!=null) dialog.append(node('small','Eligible Paper basis '+money(basis)));
     if(stage){
       const submit=button('Check quote & stage Paper order',async()=>{
@@ -207,6 +214,7 @@ function row(r,account,stage){
   chart.innerHTML='<svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 2v16h16M5 13l4-5 3 2 6-7"/></svg>';
   actions.append(box('lb-line',button('Review',review,'lb-review'),chart));
   tr.append(actions);
+  place(tr,cardCells);
   return tr;
 }
 
@@ -252,6 +260,7 @@ function outcomeRow(r,account,scan){
   const current=button('Scan Current',()=>scan(r.ticker,r.strategy==='csp'?'PUT':'CALL'),'lb-scan');
   current.setAttribute('aria-label','Scan current '+r.ticker+' contracts');
   cell(box('lb-line',view,current));
+  place(tr,outcomeCells);
   return tr;
 }
 
@@ -356,10 +365,15 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
     box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
     box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries([...Object.keys(inputs),'expiry'].map(k=>[k,'']))))));
+  // The closed drawer still says how many filters are on.
+  const labelFilters=()=>{
+    const on=[...Object.keys(inputs),'expiry'].filter(k=>params?.has(k) && !(settled && !settledFilters.includes(k))).length;
+    filters.textContent='Filters'+(on?' ('+on+')':'')+(filters.getAttribute('aria-expanded')==='true'?' ▴':' ▾');
+  };
   const filters=button('Filters ▾',()=>{
     const expanded=filters.getAttribute('aria-expanded')!=='true';
     filters.setAttribute('aria-expanded',String(expanded));
-    filters.textContent=expanded?'Filters ▴':'Filters ▾';
+    labelFilters();
   },'phone-only lb-filters');
   inputs.maxDelta.max='0.30';
   inputs.minDte.min=inputs.maxDte.min='1';
@@ -415,6 +429,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     for(const b of horizons.querySelectorAll('button')) b.setAttribute('aria-pressed',
       String(!value('expiry') && b.dataset.minDte===value('minDte') && b.dataset.maxDte===value('maxDte')));
     expiry.value=value('expiry');
+    labelFilters();
     for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
     for(const b of strategy.children) b.setAttribute('aria-pressed',String(value('strategy')===b.dataset.strategy));
     for(const b of shown.children) b.setAttribute('aria-pressed',String(value('winnersOnly')===b.dataset.winners));

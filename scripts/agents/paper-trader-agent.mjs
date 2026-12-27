@@ -66,6 +66,7 @@ async function checkFinder(page) {
   assert.equal(await field.inputValue(),'45');
   const counts=[];
   for(const days of [45,90,180,365]){
+    if(!await field.isVisible())await page.locator('#lab-filters').click(); // Phones keep it behind Filters.
     if(days!==45)await field.selectOption(String(days));
     await card.filter({hasText:'0–'+days+' days · All in range'}).waitFor();
     assert.equal(await all.getAttribute('aria-pressed'),'true');
@@ -97,6 +98,7 @@ async function probeChain(page, symbol, side) {
   const button = page.locator(side==='PUT'?'#wheel-cat-csp':'#wheel-cat-cc');
   await button.click();
   const good=page.locator('#wheel-only-good');
+  if(!await good.isVisible())await page.locator('#lab-filters').click(); // Phones keep it behind Filters.
   const card=page.locator('#wheel-best-card'), compare=page.locator('#wheel-compare');
   await page.click('#wheel-tab-picks');
   await card.getByText(new RegExp('for '+symbol+'\\b','i')).first().waitFor({state:'visible'});

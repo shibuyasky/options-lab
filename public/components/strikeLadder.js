@@ -98,11 +98,16 @@ export function renderStrikeLadder(pane, options) {
     const name = node('th', price(row.strike), 'strike-strike');
     name.scope = 'row';
     if (!week) name.append(node('small', shortDay(row.expiration)));
-    if (row.earningsFlag) name.append(node('small','Earnings Inside DTE','event-warning'));
+    if (row.earningsFlag) {
+      const flag=node('small',undefined,'event-warning');flag.title='Earnings Inside DTE';
+      flag.append(node('span','Earnings Inside DTE','wide-label'),node('span','ER','phone-only'));name.append(flag);
+    }
     tr.append(name);
     const mid = Number.isFinite(row.bid) && Number.isFinite(row.ask) && row.bid >= 0 && row.ask >= row.bid ? (row.bid + row.ask) / 2 : null;
     for (const [field, text] of [['bid', price(row.bid)], ['ask', price(row.ask)], ['mid', price(mid)], ['delta', price(row.delta) + (!estimated && row.deltaSource === 'estimated_bs' ? ' est.' : '')], ['iv', row.iv > 0 ? (row.iv * 100).toFixed(1) + '%' : '—'],
       ['yield', Number.isFinite(row.monthly) ? row.monthly.toFixed(2) + '%' : '—'], ['depth', count(row.openInterest) + ' / ' + count(row.volume)]]) tr.append(node('td', text, 'strike-' + field));
+    const otm = 100 * (side === 'PUT' ? 1 : -1) * (1 - row.strike / spot);
+    if (spot > 0) tr.querySelector('.strike-delta').dataset.otm = otm.toFixed(Math.abs(otm) < 10 ? 1 : 0) + '%'; // phones show it under delta
     const status = node('td', undefined, 'strike-status'), action = node('td', undefined, 'strike-action');
     status.append(strategyChip(side), node('span', label, 'wheel-score-pill wheel-score-' + tone), rowScoreButton(row, {side}));
     const review = node('button', 'Review');

@@ -1201,7 +1201,7 @@ function inspectPosition(action, position) {
 const overview = setupPortfolioOverview(brokerTables, inspectPosition, updateLiveNetLiquidity, () => movedOnly);
 document.getElementById('scan-wheel').addEventListener('click', () =>
   openAutopilotScan({preset: 'wheel'}, 'Harvest 30-DTE Wheel Premium'));
-const paper = setupPaperWorkspace(account => terminal.setAccount(account), (ticker,basis) => {
+const paper = setupPaperWorkspace(account => terminal.setAccount({...account, risk: account.net > 0 ? (account.value + account.reserved) / account.net : undefined}), (ticker,basis) => {
   if (paperWorkspace.hidden || !workspace.hidden) return;
   showStack('finder');
   terminal.selectSymbol(ticker);

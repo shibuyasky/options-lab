@@ -322,6 +322,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       }), node('p', 'Last ask ' + money(t.mark) + ' · buyback target ≤ ' + money(Math.floor(t.bid * 50 + 1e-8)/100) +
         ' · ' + (ruleStatus(t,currentMark) || 'Check on rescan') + ' · ' + new Date(t.markAt).toLocaleString('en-US',{timeZone:'America/New_York'})+' ET'));
       box.append(node('p','Short × '+t.contracts+' · '+calendarDays(t.expiration,Date.now())+' DTE · Entry '+money(t.bid)+' · Mark '+money(t.mark)+' · P&L '+money((t.bid-t.mark)*100*t.contracts)),cockpit.actions(t),...settlement(t));
+      box.firstChild.append(node('span',(currentMark===null ? 'Last mark ' : 'Mark ')+money(t.mark)+' · P&L '+money((t.bid-t.mark)*100*t.contracts)+(currentMark===null ? ' · stale' : ''),'phone-only trade-mark'));
       const advice = paperExit(t);
       if (advice?.signal) box.append(Object.assign(button(exitBadge(advice),()=>cockpit.inspect(t)),{className:'exit-badge',title:advice.reason}));
       box.append(button(t.kind === 'PUT' ? 'Simulate Assignment' : 'Simulate Called Away', () => {
@@ -377,7 +378,9 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
       clear.onclick=()=>{tickerFilter.value='';strategyFilter.value='';render();};
       empty.append(' ',clear);
     }
-    journalBody.replaceChildren(stats,list.length?dataTable('Paper Trade Journal',headers,list.map(t=>t.cells)):empty);
+    const log=list.length?dataTable('Paper Trade Journal',headers,list.map(t=>t.cells)):empty;
+    for(const cell of log.querySelectorAll('td'))if(cell.textContent==='—')cell.className='cell-empty'; // phones leave these out
+    journalBody.replaceChildren(stats,log);
   }
   async function scan(tickers, target = el('candidates'), status = notice, selected, onlyKind) {
     if (!active()) return;
@@ -441,6 +444,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
         const sell = button('Review trade', () => {
           if (active() && !signal.aborted) openReview(r,{sell,signal});
         });
+        sell.replaceChildren('Review',node('span',' trade','wide-label'));
         sell.className = 'button-primary';
         sell.dataset.ticket = JSON.stringify(r);
         const term = decisionMetrics(r,r.dte).term;
@@ -451,7 +455,7 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     const ticketRows = [...table.querySelectorAll('tbody tr')];
     ticketRows.forEach((tr,i) => {
       const r = rows[i];
-      tr.className = 'ticket-row';
+      tr.className = 'ticket-row m-card';
       tr.cells[0].title = r.expiration;
       alignStrike(tr,r);
       tr.cells[0].append(strategyChip(r.kind));

@@ -1,5 +1,6 @@
 /* Shared ticket surfaces. A strategy category on a candidate never implies account coverage. */
-.phone-only, #stack-tabs svg { display:none }
+@media (min-width:768px) { .phone-only { display:none !important } }
+#stack-tabs svg { display:none }
 .strategy-chip, .ticket-mode {
   display:inline-flex; width:fit-content; align-items:center; padding:3px 7px; border-radius:6px;
   color:#8bd9ff; background:#122f47; font-size:12px; font-weight:600; line-height:1.35; white-space:nowrap;
@@ -74,6 +75,122 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
 .negotiator-playbook { font-size:12px }
 
 @media (max-width:767px) {
+  /* Shared contract card: name and actions, four figures, one muted line. Put .m-card on a row or article and a role on each cell.
+     12 columns, so figures line up from card to card and the muted line lines up under them. */
+  .m-card { display:grid !important; grid-template-columns:repeat(12,minmax(0,1fr)); gap:0; padding:10px 12px !important; margin:0 0 8px !important;
+    border:1px solid var(--line); border-radius:12px; background:#0e1929; font-variant-numeric:tabular-nums lining-nums }
+  .m-card > * { display:block; width:auto !important; min-width:0 !important; padding:0 !important; border:0 !important; text-align:left !important; line-height:1.35; white-space:normal; overflow-wrap:anywhere }
+  .m-card > .m-card-head { grid-area:1/2/2/7; padding-left:8px !important; min-height:24px }
+  .m-card > .m-card-rank::before { content:'#' } .m-card > .m-card-rank > span { display:inline !important }
+  .m-card > .m-card-rank { grid-column:1; padding:0 !important; color:var(--mint); font-weight:600; line-height:24px; white-space:nowrap }
+  .m-card > .m-card-rank-long { font-size:12px } .m-card > .m-card-rank-long::before { content:none } /* "#141" is wider than its column */
+  .m-card > .m-card-sub { grid-area:2/1/3/7; font-size:12px; font-weight:600 }
+  .m-card > .m-card-score { grid-area:1/7/3/9; justify-self:end; align-self:center }
+  .m-card > .m-card-actions { grid-area:1/9/3/-1; align-self:center }
+  .m-card > .m-card-actions:not(.m-card-score ~ *) { grid-column-start:7 }
+  .m-card > .m-card-grid-4, .m-card > .m-card-split > :first-child { display:block; grid-column:auto/span 3; grid-row:3; margin-top:7px; font-size:13px; font-weight:600; line-height:1.35 }
+  .m-card > .m-card-grid-4::before, .m-card > .m-card-split > :first-child::before {
+    content:attr(data-label); display:block; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap }
+  .m-card > .m-card-split { display:contents }
+  .m-card > .m-card-meta, .m-card > .m-card-split > :last-child { grid-column:auto/span 3; grid-row:4; margin-top:5px; color:var(--muted); font-size:12px; line-height:1.35 }
+  .m-card > .m-card-meta:not(.m-card-meta ~ *) { grid-column-end:span 6 }
+  /* Account figures: two by two. */
+  .m-card :is(.scan-row-actions,.scan-actions) { flex-wrap:nowrap; justify-content:end; gap:4px }
+  /* Scanner: one line to type and scan, one for the strategy, one for Filters and the presets. */
+  #stack-scanner .view-header h1, #panel-scanner > .view-header h1 { font-size:18px }
+  .scan-workspace .scan-form { grid-template-columns:minmax(0,1fr) auto; gap:6px }
+  .scan-tickers, .ticker-chips { flex-wrap:nowrap; min-width:0 }
+  .scan-tickers label { flex:1 1 9rem; min-width:9rem }
+  .ticker-chips { overflow-x:auto; scrollbar-width:none } .ticker-chip { flex:none }
+  .scan-form > .button-primary { grid-area:1/2 }
+  .scan-form > .scan-segments { grid-area:2/1/3/-1 }
+  .scan-form > .scan-row { gap:6px }
+  .scan-form .scan-row > .scan-pills { display:flex; flex-wrap:nowrap; flex:1 0 100%; grid-auto-columns:auto }
+  .scan-form .scan-row > .scan-filters { flex:none; justify-content:center; align-items:center; padding-inline:10px }
+  .scan-row:has(> .scan-filters[aria-expanded=false]) {
+    flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none;
+    > :not(.scan-filters,.scan-pills) { display:none }
+    > .scan-pills { flex:none }
+    .scan-pills button { flex:none; padding-inline:10px; white-space:nowrap; border-radius:20px; outline-offset:-3px }
+  }
+  :is(#stack-scanner,#panel-scanner) .view-header p { font-size:12px; line-height:1.35 }
+  body .surface:has(> :is(#csp-workspace,#research-csp)) { padding:0; border:0; background:none; box-shadow:none } /* Live and Research cards get the same width as Paper's */
+  .scan-cards { gap:0 } .scan-results > .scan-summary { gap:0 10px; margin:0 0 6px }
+  .scan-row:has(> .scan-filters[aria-expanded=true]) .scan-pills .wide-label { display:inline }
+  .scan-table .m-card input[type=checkbox] { margin:0 }
+  .scan-table .m-card > .m-card-head { grid-area:1/1/3/7; padding:0 !important }
+  .scan-table .m-card > .m-card-grid-4:nth-child(2) { grid-column-end:span 6 }
+  .scan-table .m-card > .m-card-grid-4:nth-child(4)::before { content:'P(OTM) / Δ' } /* the full label is wider than its column at 360 px */
+  .scan-table .m-card > .m-card-meta:nth-child(5) { grid-column-end:span 8 }
+  .scan-table .m-card > .m-card-meta:nth-child(6) { grid-column-end:span 4; justify-self:end }
+  .scan-table .m-card .scan-cell { gap:0; justify-items:start }
+  .scan-table .m-card .m-card-meta > .scan-cell { display:flex; flex-wrap:wrap; gap:0 6px }
+  .scan-table .m-card .scan-contract { gap:8px }
+  .scan-table .m-card .m-card-head strong { font-size:14px }
+  .m-card .score-open { order:-1; min-width:36px }
+  .scan-card.m-card {
+    > header, > dl, > .scan-tags { display:contents }
+    h3 { grid-area:1/1/2/7; padding-right:12px; font-size:13px; line-height:20px; margin:0 }
+    header > .strategy-chip { grid-area:2/1/3/3; align-self:center } header > p { grid-area:2/3/3/7; align-self:center; margin:0; white-space:nowrap }
+    header > .badge { grid-area:5/10/6/-1; white-space:nowrap; justify-self:end; margin:3px 0 0; padding:0; border:0; background:none }
+    header > .score-open { grid-area:1/6/3/8; justify-self:end; align-self:center }
+    > .scan-actions { display:flex; flex-wrap:nowrap; grid-area:1/8/3/-1; align-self:center; margin:0 }
+    > .scan-actions button { flex:none; padding-inline:8px; white-space:nowrap } > .scan-actions button:not(.button-primary) { width:44px; padding:0; justify-content:center; order:-1 }
+    dl > div { margin-top:6px; min-width:0; grid-area:3/auto/4/span 3 }
+    dl > div:nth-child(1) { grid-column:11/-1; justify-self:end } dl > div:nth-child(2) { grid-column:1/4 } dl > div:nth-child(3) { grid-column:4/9 } dl > div:nth-child(4) { grid-column:9/11 }
+    dl > div:nth-child(n+5) { grid-row:4; margin-top:3px; display:flex; gap:5px; font-size:12px; align-items:baseline }
+    dl > div:nth-child(5) { grid-column:1/6 } dl > div:nth-child(6) { grid-column:5/-1; justify-self:end } dl > div:nth-child(n+5) dd { white-space:nowrap }
+    dt { white-space:nowrap; line-height:1.35 } dd { margin:0; font-size:13px; line-height:1.35 } dl > div:nth-child(n+5) dd { font-size:12px; font-weight:500 }
+    meter { display:none }
+    &[data-kind=CALL] dl > div:nth-child(6) dt { position:absolute; clip-path:inset(50%) } /* "above avg cost" says it */
+    .scan-tags > * { grid-column:1/-1; margin-top:2px; line-height:1.35 }
+    .scan-tags > .badge { grid-area:5/1/6/11; padding:0; border:0; background:none; justify-self:start }
+    .event-guard { font-size:12px } .event-guard .badge { padding-block:0 }
+  }
+  /* Wheel Radar, live rows. Review and Metrics sit in the last cell. */
+  #wheel-radar-results caption { position:absolute; clip-path:inset(50%) } /* the heading above says it */
+  #wheel-radar-results tr.m-card[data-status] { grid-template-columns:repeat(12,minmax(0,1fr)); gap:0 }
+  #wheel-radar-results tr.m-card[data-status] > :is(td,th) { font-size:13px }
+  #wheel-radar-results tr.m-card[data-status] > th { grid-area:1/1/2/7; font-size:15px }
+  #wheel-radar-results tr.m-card[data-status] > td:nth-child(2) { grid-area:2/1/3/3; font-size:12px }
+  #wheel-radar-results tr.m-card[data-status] > td:nth-child(3) { grid-area:2/3/3/7; font-size:12px }
+  #wheel-radar-results tr.m-card[data-status] > td:nth-child(4) { grid-area:3/1/4/7; margin-top:7px }
+  #wheel-radar-results tr.m-card[data-status] > td:nth-child(5) { grid-area:3/7/4/-1; margin-top:7px }
+  #wheel-radar-results tr.m-card[data-status] > td:nth-child(6) { grid-area:1/7/3/9; justify-self:end }
+  #wheel-radar-results tr.m-card[data-status] > td:is(:nth-child(2),:nth-child(6))::before { content:none }
+  #wheel-radar-results tr.m-card[data-status] > td:last-child { display:contents }
+  #wheel-radar-results tr.m-card[data-status] > td:last-child > * { grid-column:1/-1; margin:4px 0 0; font-size:12px }
+  #wheel-radar-results tr.m-card[data-status] > td:last-child > .button-primary { grid-area:1/9/3/-1; margin:0; align-self:center; justify-self:end; width:auto; padding-inline:10px }
+  #wheel-radar-results tr.m-card[data-status]:not([data-status=pick]) > td:not(:last-child) { display:none }
+  /* Paper tickets: the same card, then the decision strip. */
+  .review-radar tr.ticket-row.m-card { grid-template-columns:repeat(12,minmax(0,1fr)) !important; gap:0 !important; margin:8px 0 0 !important; border-radius:12px 12px 0 0 !important }
+  :is(#wheel-radar-results,#paper-candidates) .review-radar tr.ticket-row.m-card {
+    > td { font-size:13px }
+    > td:nth-child(1) { grid-area:1/1/3/7; padding-right:10px !important; font-size:13px; line-height:1.4 }
+    > td:nth-child(8) { grid-area:1/7/3/9; justify-self:end; align-self:center }
+    > td:nth-child(8)::before { content:none }
+    > td:nth-child(2) { grid-area:3/1/4/5; margin-top:7px } > td:nth-child(3) { grid-area:3/5/4/8; margin-top:7px }
+    > td:nth-child(6) { grid-area:3/8/4/11; margin-top:7px } > td:nth-child(7) { grid-area:3/11/4/-1; margin-top:7px } .chip-tag { display:block; padding:0; margin:0; border:0; font-weight:500 }
+    > td:is(:nth-child(2),:nth-child(3),:nth-child(6),:nth-child(7))::before { content:attr(data-label); display:block; color:var(--muted); font-size:12px; font-weight:500; white-space:nowrap }
+    > td:nth-child(2) .review-mobile { font-size:12px; color:var(--muted) }
+    > td:nth-child(4) { grid-area:4/1/5/6; margin-top:5px; font-size:12px; color:var(--muted) } > td:nth-child(9) { grid-area:4/6/5/-1; margin-top:5px; font-size:12px }
+    > td:last-child { display:contents }
+    > td:last-child > details { grid-column:1/-1; margin:0; padding:0; border:0; background:none }
+    .ticket-source { flex-wrap:wrap; gap:0 6px } .ticket-source .chip { padding:0; border:0; background:none }
+    > td:last-child > .button-primary { grid-area:1/9/3/-1; align-self:center; justify-self:end; width:auto; padding-inline:10px }
+  }
+  .review-radar.data-card { padding:0; border:0; background:none; box-shadow:none } .review-radar.data-card > h2 { font-size:14px; margin:0 }
+  .review-radar .table-scroll { border:0 }
+  .review-radar .ticket-metrics > td { padding:0 0 4px !important }
+  .review-radar .ticket-metrics .decision-panel { gap:0 12px; padding:4px 12px; border-radius:0 0 12px 12px;
+    .chip { padding:0; border:0; background:none }
+    > details { flex-basis:auto } > details[open] { flex-basis:100% }
+  }
+  #paper-desk { margin-block:4px } #paper-desk > .desk-actions { display:flex; flex-wrap:nowrap; align-items:end; gap:6px; margin:0 }
+  #paper-desk > .desk-actions label { flex:1; min-width:0; font-size:12px } #paper-desk > .desk-actions select { width:100% } #paper-desk > .desk-actions button { flex:none }
+  #paper-notice { font-size:12px; line-height:1.35; margin-block:4px }
+  .m-kpi-grid-2 { display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:6px !important }
+  .m-kpi-grid-2 > * { min-width:0; padding:6px 10px !important }
   :root { --dock:calc(76px + env(safe-area-inset-bottom)); scroll-padding:10px 0 var(--dock) }
   #main-content { padding-bottom:var(--dock); min-width:0 }
   body .phone-only { display:inline-flex }
@@ -121,13 +238,17 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .account-summary > div { display:block; padding-inline:5px; min-width:max-content; line-height:1.3 }
   .account-summary > div:first-child { padding-left:0; border:0 }
   .account-summary dd { font-size:14px; line-height:1.3 }
+  /* Paper: two by two, each figure on one line. */
+  .account-summary:has(> .phone-only:not([hidden])) { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 16px }
+  .account-summary:has(> .phone-only:not([hidden])) > div { display:flex; justify-content:space-between; padding:0; border:0; min-width:0 }
+  .account-summary > .phone-only[hidden] { display:none }
   .watchlist .watch-item { align-items:center }
   .account-ribbon #manage-watch { display:none } /* the drawer button opens the same editor */
   /* Outside Paper the row folds to one line; the arrow opens the balances and the watchlist. */
   body:has(#main-content:not([data-mode=live],[data-stack=paper])) .account-ribbon {
     grid-template-columns:minmax(0,1fr) auto 44px; align-items:center; padding-block:0;
     #account-age, .account-summary > div:not(:first-child), #watchlist { display:none }
-    .account-summary > div { display:flex }
+    .account-summary { display:block } .account-summary > div:first-child { display:flex }
   }
   #watchlist,.lb .lb-weeks,.lb .lb-horizons,#paper-workspace .pd-tabs {
     display:flex; min-width:0; max-width:100%; gap:6px; flex-wrap:nowrap; overflow-x:auto; overscroll-behavior-x:contain; scrollbar-width:none;
@@ -171,28 +292,58 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .negotiator .review-metrics dd { font-size:14px }
   .negotiator header .badge { font-size:12px; padding:4px 6px }
   #paper-workspace { gap:6px }
+  /* One line: queue, risk and Details. The header has the four account figures; Details adds the rest and Reset. */
+  #leave-paper { display:none } /* the Live switch in the header does the same */
+  #paper-workspace .pd-strip { flex-wrap:wrap; padding:2px 10px }
+  #paper-workspace .pd-strip:not(:has(.paper-summary-more[open])) :is(#paper-summary > .payoff-metrics,#paper-reset) { display:none }
+  #paper-workspace .pd-strip #paper-attention meter { display:none }
   #paper-workspace .pd-strip #paper-attention { overflow-wrap:anywhere }
+  /* Alerts: name, reason and one row of buttons. Stats has the full reasoning. */
+  .pd-strip #paper-attention.attention { padding-top:4px }
+  .pd-strip #paper-attention .paper-alert { margin:0; padding:7px 10px; border-radius:10px; line-height:1.35;
+    > strong { font-size:13px; font-weight:600 } .exit-badge { margin:0 0 0 6px; padding-block:0; font-size:12px } .exit-reason { display:none }
+    > p { margin:2px 0 4px; font-size:12px; color:var(--muted) }
+    .paper-actions { flex-wrap:nowrap; gap:5px; margin:0 } .paper-actions button { flex:1 1 auto; padding-inline:5px; font-size:13px; white-space:nowrap }
+  }
   #paper-workspace #paper-attention > span { white-space:normal }
   #paper-workspace .pd-tabs button { flex:none; padding-inline:12px; font-size:13px; border-radius:9px }
   /* A fade at the right edge hints at more tabs. After the last tab it has its own space, so it covers nothing. */
   #paper-workspace .pd-tabs::after { content:''; position:sticky; right:-4px; flex:0 0 28px; align-self:stretch; pointer-events:none; background:linear-gradient(90deg,transparent,#0e1929) }
   #paper-workspace header { padding:0 0 4px; gap:4px }
   #paper-workspace #paper-journal .payoff-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
-  #paper-workspace #paper-journal .payoff-metrics > div { padding:4px 8px }
+  #paper-workspace #paper-journal .payoff-metrics > div { display:flex; justify-content:space-between; align-items:baseline; gap:4px; padding:4px 6px } #paper-journal .payoff-metrics dt { white-space:nowrap }
   #paper-workspace #paper-journal .payoff-metrics dd { font-size:14px }
   .welcome:not([hidden]) { margin:6px 10px 0; padding:4px 4px 4px 10px; gap:6px; font-size:12px }
   .welcome p { min-width:0; line-height:1.3 }
   .welcome #welcome-close { min-width:44px }
   .masthead #refresh-toggle { justify-content:center; width:44px; min-width:44px; flex:none; padding:0 }
   .lab-header .eyebrow, #lab-expiry-heading { display:none }
-  #option-lab .lab-header { padding:0; gap:6px }
-  #option-lab .lab-header h1 { font-size:18px; margin:0 }
+  /* Builder: pages, Radar and Filters on one line, ticker and side on the next, then the dates. The rest opens with Filters. */
+  #option-lab { grid-template-columns:repeat(12,minmax(0,1fr)); gap:6px;
+    > *, > .lab-header > *, > #wheel-terminal-controls > * { grid-column:1/-1; min-width:0; margin:0 }
+    > :is(.lab-header,#wheel-terminal-controls) { display:contents }
+    > .lab-header > div:first-child { position:absolute; clip-path:inset(50%) } /* the title stays for screen readers */
+    #lab-stacks { grid-area:1/1/2/7; display:flex; flex-wrap:nowrap; button { flex:1; padding-inline:6px } }
+    #wheel-radar:not([open]) { grid-area:1/7/2/10; padding:0; > summary { width:100%;  justify-content:center; text-align:center; padding-inline:4px; white-space:nowrap } }
+    #wheel-radar[open] { grid-row:3 }
+    #lab-filters { grid-area:1/10/2/-1; justify-content:center; align-items:center; padding-inline:4px; white-space:nowrap }
+    #lab-symbol-form { grid-area:2/1/3/9 }
+    #wheel-terminal-controls > .wheel-mode-switch { grid-area:2/9/3/-1; display:flex; flex-wrap:nowrap; button { flex:1; justify-content:center; padding-inline:4px } }
+    &:has(#lab-filters[aria-expanded=false]) #wheel-terminal-controls > :not(.wheel-mode-switch:first-child) { display:none }
+  }
+  #main-content[data-stack=chain]:not([data-mode=live]) #option-lab { #lab-filters { display:none } #lab-symbol-form { grid-column:1/-1 } #lab-stacks { grid-column-end:-1 } }
   #wheel-terminal-controls .wheel-filter-pills { flex-wrap:nowrap; min-width:0; max-width:100%; overflow-x:auto; scrollbar-width:none }
   #wheel-terminal-controls .wheel-filter-pills > * { flex:none; outline-offset:-3px }
-  #option-lab .lab-market { padding:4px 8px; gap:2px 8px }
-  #option-lab .lab-market dl { margin:0 }
-  #option-lab .lab-instrument { min-width:0; max-width:100% }
-  #option-lab .lab-company { flex:1; min-width:0; overflow-wrap:anywhere }
+  #option-lab .lab-market { display:grid; grid-template-columns:minmax(0,1fr) 44px; padding:4px 8px; gap:0 8px; line-height:1.4;
+    > * { grid-column:1; min-width:0 } > #lab-refresh { grid-area:1/2/4/3; align-self:center }
+    dl { order:0; width:auto; margin:0; gap:0 12px }
+    .lab-instrument { font-size:14px } .lab-instrument strong { padding:1px 6px }
+    .lab-company { flex:1; min-width:0; overflow:hidden; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:1 }
+  }
+  .wheel-best-header { gap:4px 8px; margin-bottom:4px } .wheel-best-header > h3 { flex:1 1 11rem; min-width:0 } .wheel-best-header > .wheel-badges { order:1; flex:1 0 100%; display:flex; flex-wrap:wrap; gap:4px }
+  .wheel-verdict .wheel-best-grid { gap:4px 10px; padding-block:6px; margin-bottom:6px }
+  .wheel-verdict .wheel-stat-box:first-child { grid-column:1/-1 }
+  .wheel-verdict .wheel-stat-box strong { font-size:14px; line-height:1.35 }
   .payoff-compare .compare-pickers { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
   .payoff-compare .compare-pickers select { padding-inline:2px }
   @media (max-width:379px) { .payoff-compare .compare-pickers { grid-template-columns:minmax(0,1fr) } } /* "Dec 24 · $725 Put" clips in half of 360 px */
@@ -201,60 +352,120 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   }
   :is(#paper-results,#paper-journal,#paper-management) thead { display:none }
   #paper-contracts thead { display:block; overflow-x:auto }
-  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody tr {
-    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; padding:12px;
-    background:#101d2d; border:1px solid #26394d; border-radius:14px; margin-block:8px;
+  :is(#paper-results,#paper-journal,#paper-contracts) tbody tr { margin-block:0 8px; padding:10px 12px; background:#0e1929; border:1px solid var(--line); border-radius:12px; font-variant-numeric:tabular-nums lining-nums }
+  :is(#paper-results,#paper-journal,#paper-contracts) tbody td { display:block; white-space:normal; overflow-wrap:anywhere; text-align:left; padding:0; border:0; min-width:0; font-size:12px; line-height:1.4 }
+  /* Shares: name, count, value and P&L; then prices and lots; then the two actions. */
+  #paper-results tbody tr { display:grid; grid-template-columns:repeat(24,minmax(0,1fr)); gap:2px 0;
+    td:is(:nth-child(-n+2),:nth-child(5),:nth-child(8)) { font-size:13px; font-weight:600 }
+    td:nth-child(1) { grid-area:1/1/2/5 } td:nth-child(2) { grid-area:1/5/2/10 } td:nth-child(2)::after { content:' sh' } td:nth-child(5) { grid-area:1/10/2/17; text-align:right } td:nth-child(8) { grid-area:1/17/2/-1; text-align:right }
+    td:is(:nth-child(3),:nth-child(4),:nth-child(7)) { grid-row:2; color:var(--muted) } td:nth-child(3) { grid-column:1/9 } td:nth-child(4) { grid-column:9/16 } td:nth-child(7) { grid-column:16/-1; text-align:right }
+    td:nth-child(3)::before { content:'Avg ' } td:nth-child(4)::before { content:'Last ' } td:nth-child(7)::before { content:'Locked ' } td:nth-child(8)::before { content:'P&L '; font-size:12px; font-weight:500; color:var(--muted) }
+    td:nth-child(6) { display:none } td:nth-child(9) { grid-area:3/1/4/-1; margin-top:4px }
+    .desk-actions { display:flex; flex-wrap:nowrap; gap:6px; margin:0 } .desk-actions button { flex:1; padding-inline:6px }
   }
-  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody td {
-    display:block; white-space:normal; overflow-wrap:anywhere; text-align:left; padding:0; border:0; min-width:0;
+  /* Journal: contract and result, then one muted line of facts. */
+  #paper-journal tbody tr { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px;
+    td { color:var(--muted) } td.cell-empty { display:none }
+    &::after { content:''; order:-1; flex:0 0 100% } /* the rest starts on line two */
+    td:nth-child(3) { order:-2; flex:1 1 50%; font-size:14px; font-weight:600; color:var(--ink) }
+    td:nth-child(8) { order:-2; flex:0 1 auto; max-width:46%; margin-left:auto; text-align:right; font-weight:600; color:var(--ink) }
+    td:nth-child(4)::before { content:'Cash ' } td:nth-child(5)::before { content:'Reserved ' }
   }
-  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) tbody td::before {
-    content:attr(data-label); display:block; color:var(--muted); font-size:12px; margin-bottom:3px;
-  }
-  :is(#paper-results,#paper-journal,#paper-contracts,#paper-management) td:has(button) { grid-column:1/-1 }
-  #paper-contracts td button { width:100% }
-  .scan-cards,.compare-cards,.wheel-beside { grid-template-columns:minmax(0,1fr) }
-  .scan-card .scan-actions { flex-direction:column; align-items:stretch }
-  .scan-card .scan-actions button, .wheel-verdict .review-wheel, .wheel-runner button { width:100% }
+  #paper-journal .data-card, #paper-results .data-card, :is(#paper-journal,#paper-results) .table-scroll { padding:0; border:0; background:none; box-shadow:none }
+  #paper-contracts tbody tr { display:grid; grid-template-columns:minmax(0,1.2fr) repeat(2,minmax(0,1fr)) minmax(0,1.35fr); gap:4px 6px; padding-inline:8px }
+  #paper-contracts tbody td { font-weight:600 } #paper-contracts tbody td:last-child { grid-column:2/-1 }
+  #paper-contracts tbody td::before { content:attr(data-label); display:block; color:var(--muted); font-size:12px; font-weight:500 }
+  /* Open contracts: two lines each. A tap opens Stats, Close, Compare rolls and the rules. */
+  #paper-management details { padding:0 } #paper-management details[open] { padding-bottom:8px }
+  #paper-management summary { font-size:13px; line-height:1.4; padding-block:8px } #paper-management label { margin:0 12px 0 0 }
+  #paper-management .trade-mark { display:block; color:var(--muted); font-size:12px }
+  #paper-contracts td button { width:100%; padding-inline:2px }
+  .compare-cards,.wheel-beside { grid-template-columns:minmax(0,1fr) }
+  .wheel-verdict .review-wheel { width:100% }
   .wheel-verdict .wheel-actions .review-wheel { flex:1 0 100% }
-  .wheel-runner { grid-template-columns:minmax(0,1fr); gap:7px; padding:12px 0 }
-  .wheel-runner button { grid-area:auto }
+  .wheel-runner { padding:6px 0 }
   .wheel-tab-row .wheel-tabs { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px }
   .wheel-tab-row .wheel-tabs button { padding:5px; white-space:normal; line-height:1.3; font-size:12px }
   .strike-scroll { max-height:max(18rem,calc(100dvh - 200px - var(--dock))) } /* Fills the screen under the tabs and strike controls. */
-  .strike-table { min-width:0; table-layout:auto }
-  .strike-table :is(th,td) { white-space:normal; padding-inline:1px }
-  .strike-table .strike-action button { width:100%; padding:2px }
-  .strike-table .strike-status .wheel-score-pill { white-space:normal; padding-inline:2px }
-  .strike-table .strike-status .strategy-chip { display:block; margin-bottom:3px }
-  .lb:not([hidden]) { gap:8px }
+  .strike-bar .strike-count > span { display:none } #strike-expiration { flex:1 1 7rem; width:auto; min-width:0 } .strike-bar .wheel-mode-switch { flex-wrap:nowrap } .strike-bar .wheel-mode-switch button { padding-inline:8px; white-space:nowrap }
+  /* Ladder: strike, bid / ask, delta over distance, 30-day yield, then score and Review. Two lines a row. */
+  .strike-table { display:block; min-width:0; font-size:12px;
+    thead, tbody { display:block } thead { position:sticky; top:0; z-index:1; background:#111c2e }
+    tr { display:grid; grid-template-columns:minmax(46px,1fr) minmax(38px,.8fr) minmax(45px,1fr) minmax(40px,.9fr) minmax(48px,1fr) 36px 52px; align-items:center; column-gap:2px; padding:1px 3px; border-bottom:1px solid #94a3b81f }
+    tr > :is(th,td) { display:block; min-width:0; padding:0; border:0; line-height:1.35; white-space:nowrap; text-align:right }
+    thead .strike-yield { white-space:normal }
+    /* Cells fill the header's height with their words at the bottom. */
+    thead tr { align-items:stretch; padding-block:0 } thead th { position:static; align-content:end; padding:5px 0; background:none }
+    tr > :is(.strike-mid,.strike-iv,.strike-depth), thead :is(.strike-status,.strike-action) { display:none }
+    .strike-strike .event-warning { display:inline; margin-left:3px } tr > .strike-strike { text-align:left } tbody .strike-strike { grid-row:1/3 }
+    tr > .strike-bid { grid-column:2 } tr > .strike-ask { display:block; grid-column:3; text-align:left } .strike-ask::before { content:'/ ' }
+    tbody :is(.strike-bid,.strike-ask) { align-self:end }
+    tr > .strike-delta { grid-column:4 } tr > .strike-yield { grid-column:5 } tbody :is(.strike-delta,.strike-yield) { grid-row:1/3 }
+    thead .strike-delta::after { content:'/ OTM'; display:block }
+    tbody tr:not(.strike-spot):hover { background:#afc7ef14 } tbody tr:not(.strike-spot) > :is(th,td) { background:none !important } td.strike-delta::after { content:attr(data-otm); display:block; color:var(--muted) }
+    td.strike-status { display:contents } .strike-status .strategy-chip { display:none }
+    .strike-status .wheel-score-pill { grid-area:2/2/3/4; justify-self:center; align-self:start; padding:0; background:none; border:0 }
+    .strike-status .score-open { grid-area:1/6/3/7; min-width:36px }
+    td.strike-action { grid-area:1/7/3/8 } .strike-action button { width:100%; padding:2px }
+    tr.strike-spot { padding:0 } .strike-spot td { grid-column:1/-1; padding:3px; text-align:center }
+  }
+  .lb:not([hidden]) { gap:8px; padding-top:8px }
+  /* One pill row, one row of strategy and Filters, then the market line. Everything else opens with Filters. */
   .lb :is(.lb-weeks button,.lb-horizons :is(button,select)) { flex:none; border-radius:20px; padding-inline:14px; outline-offset:-3px }
-  .lb .lb-filters { justify-content:space-between; align-items:center; padding-inline:14px }
-  .lb-filters[aria-expanded=false] + .lb-criteria { display:none }
-  .lb-info:has(+ .lb-filters[aria-expanded=false]) > small:last-child { display:none } /* The method note opens with Filters, so the first contract shows without scrolling. */
-  /* Title and week share a row, and so do the count and sort, so the first card shows above the tab bar. */
-  .lb-top { grid-template-columns:repeat(6,minmax(0,1fr)); gap:8px; padding:12px }
+  .lb .lb-filters { justify-content:center; align-items:center; padding-inline:8px }
+  .lb:has(.lb-filters[aria-expanded=false]) :is(.lb-criteria,.lb-horizons,.lb-sync,.lb-info > select,.lb-info > small:last-child) { display:none }
+  .lb-top { grid-template-columns:minmax(0,1fr) auto; gap:4px 8px; border:0; background:none }
   .lb-info { display:contents }
   .lb-top > *, .lb-info > * { grid-column:1/-1 }
-  .lb-info > :first-child { grid-column:1/span 3 }
-  .lb-info > select { grid-area:1/4/auto/-1; width:100% }
-  .lb-info > .lb-sync:not([hidden]) { grid-column:1/span 4 }
-  .lb-top > .lb-filters { order:1 } .lb-info > small { order:2 } .lb-top > .lb-criteria { order:3 }
-  .lb-top:has(.lb-sync:not([hidden])) > .lb-filters { grid-column:5/-1; align-self:start }
-  .lb-top > .lb-criteria { padding:12px 0 0 }
-  .lb .lb-info h2 { font-size:16px; margin:0 }
+  .lb-info > .lb-line:first-child { position:absolute; clip-path:inset(50%) } /* the title and archive tag stay for screen readers */
+  .lb-info > .segmented { grid-column:1; flex-wrap:nowrap }
+  .lb-top > .lb-filters { grid-area:1/2 }
+  .lb-top > .lb-criteria { order:1; padding:8px 0 0 }
+  .lb :is(.lb-pulse,.lb-info > .muted:not(.lb-sync)) { display:flex; flex-wrap:nowrap; gap:4px 12px; overflow-x:auto; scrollbar-width:none; white-space:nowrap }
+  .lb-pulse > div { display:flex; gap:5px; border:0; padding:0 }
+  .lb .lb-pulse strong { font-size:12px }
+  .lb-info > .muted > .lb-tag { padding-block:1px }
   .lb .lb-toolbar strong { flex:1; width:auto }
   .lb-sort-word { display:none } /* the select carries the same label for screen readers */
   .lb .lb-inputs { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .lb table tbody tr td:last-child .lb-line { justify-content:stretch }
-  .lb-review { flex:1 }
+  .lb-scorecard > div { padding:5px 10px; min-width:0 }
+  .lb .lb-scorecard strong { font-size:16px; line-height:1.25 }
+  .lb .m-card .symbol { width:auto; min-height:22px !important; font-size:15px; position:relative }
+  .lb .m-card .symbol::after { content:''; position:absolute; inset:-10px 0 -12px -8px }  /* a 44 px tap area on a 22 px line */
+  .lb .m-card > .m-card-head:not(.m-card-rank) { display:flex; align-items:center; gap:6px }
+  .lb .m-card .m-card-head small { display:none } /* the company name is in Review */
+  .lb .m-card :is(.lb-expiration,.lb-days) { font-size:12px }
+  .lb .m-card .m-card-sub > span { display:inline; margin:0; padding:0; background:none }
+  .lb .m-card .m-card-sub > span + span::before { content:'\a0·\a0' }
+  .lb .m-card .m-card-meta > span { display:inline }
+  .lb .m-card [data-field=stock_price]::before { content:'Spot ' }
+  .lb .m-card [data-field=open_interest]::before { content:'OI ' }
+  .lb .m-card [data-field=days_to_er]::before { content:'ER ' }
+  .lb .m-card [data-field=day_change_pct] { margin-left:5px }
+  .lb .m-card [data-field=days_to_er].warn { padding:0 5px }
+  .lb .m-card > .m-card-split > [data-field=iv_pct]::before { content:'IV' }
+  .lb .m-card .m-card-score .score { min-width:36px; padding:0 4px }
+  .lb .m-card .lb-line { justify-content:end; gap:4px }
+  .lb .m-card .lb-line button { padding-inline:8px; white-space:nowrap }
+  .lb[data-mode=settled] .lb-toolbar strong { flex-basis:100% }
+  .lb .lb-shown { flex-wrap:nowrap; flex:1 1 0; gap:4px }
+  .lb .lb-shown button { flex:1; padding-inline:4px }
+  .lb .m-card .lb-graph { order:-1; width:44px; padding:0 }
+  /* A finished week: the stock's move moves from the name to the last line. */
+  .lb[data-mode=settled] .m-card > .m-card-head:not(.m-card-rank) { display:contents }
+  .lb[data-mode=settled] .m-card .symbol { grid-area:1/2/2/5; padding-left:8px }
+  .lb[data-mode=settled] .m-card .strategy-chip { grid-area:1/5/2/7; align-self:center }
+  .lb[data-mode=settled] .m-card [data-field=stock_price] { grid-area:5/1/6/-1; font-size:12px; color:var(--muted) }
+  .lb[data-mode=settled] .m-card [data-field=stock_price]::before { content:'Stock ' }
+  .lb[data-mode=settled] .m-card > .m-card-meta { grid-column:auto/span 6 }
+  .lb[data-mode=settled] .m-card > .m-card-meta:nth-child(5) { order:1; text-align:right }
+  .lb[data-mode=settled] .m-card .lb-tag { padding:0; background:none }
   .lb .lb-footer .lb-line { gap:16px; justify-content:center }
   .lb .lb-footer button { min-width:78px }
   .lab-panel.lab-chain { overflow:clip }
   #option-lab:is([data-view=ladder],[data-view=payoff]) .wheel-view { min-height:80dvh } /* Room to scroll the tabs to the top while quotes load. */
   /* Chain view: only what picks the chain stays above it. Pricing and inputs belong to Wheel Picks. */
   #main-content[data-stack=chain]:not([data-mode=live]) :is(#wheel-terminal-controls,.wheel-tab-row) { display:none }
-  #main-content[data-stack=chain]:not([data-mode=live]) #lab-heading { position:absolute; clip-path:inset(50%) }
   #selected-contract { font-size:12px; padding-inline:8px }
   #lab-sheet[open] { padding-inline:6px }
   #lab-sheet .lab-chain { border:0; box-shadow:none }
@@ -290,3 +501,35 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .holding-contract { padding-inline:1rem .5rem }
   .holding-contract-label { padding:0 }
 }
+
+/* Live overview and journal on phones. After the holdings container rule, which it replaces there. */
+@media (max-width:767px) {
+  .view-header .eyebrow { display:none } .view-header h1 { font-size:18px }
+  .journal-filters button { flex:1 1 auto; padding-inline:8px } .journal-filters :is(select,input) { flex:1 1 40%; width:auto; min-width:0 }
+  .overview-kpi { gap:0; border-radius:10px } .overview-kpi h3 { font-size:12px; line-height:1.35 } .overview-kpi strong { font-size:16px } .overview-kpi small { line-height:1.35 }
+  .overview-kpi .portfolio-trend { display:none }
+  :is(#live-attention,.greeks-panel,#journal-metrics,#paper-risk) .payoff-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+  :is(#live-attention,.greeks-panel,#journal-metrics,#paper-risk) .payoff-metrics > div { padding:5px 10px; min-width:0 }
+  :is(#live-attention,.greeks-panel,#journal-metrics,#paper-risk) .payoff-metrics dd { margin:0; font-size:14px; line-height:1.35 }
+  .estimate-cards { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+  .estimate-card { gap:0; padding:6px 10px } .estimate-card strong { font-size:16px }
+  .holdings-panel .holdings-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+  .holding-line { grid-template-columns:.75fr .9fr 1.15fr 1.15fr; gap:4px; padding:8px 2px; align-items:start;
+    > :is(.holding-identity,.holding-contract-label) { grid-area:1/1/2/-1; min-width:0; margin-right:108px }
+    > .holding-actions { grid-area:1/1/2/-1; justify-self:end; flex-wrap:nowrap; gap:4px }
+    > .holding-metric { grid-row:2; min-width:0; gap:0; line-height:1.35; text-align:left; justify-items:start }
+    > .holding-metric > span { font-size:13px } > .holding-metric small { white-space:nowrap }
+  }
+  .holding-parent > .holding-identity { margin-right:126px }
+  .holding-parent .holding-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
+  .holding-contract { padding:6px 8px }
+  .holding-contract-label { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 6px }
+  .holding-line .holding-actions button { padding-inline:8px }
+  /* Journal: saved notes first, then the form. */
+  #panel-journal .workspace-columns > #journal-entries { order:-1 }
+  .journal-card { gap:8px; padding:10px 12px } .journal-trade, .journal-mine { gap:5px }
+  .journal-advice { gap:2px; padding:6px 10px } .journal-verdict { font-size:13px } .journal-advice summary { font-size:12px }
+  .journal-mine label { gap:2px } .journal-mine textarea { min-height:44px; height:44px; field-sizing:content }
+}
+@media (min-width:380px) and (max-width:767px) { body .scan-card dd .wide-label { display:inline } }
+@media (min-width:768px) { .journal-advice details[open] > summary { display:none } .journal-advice .journal-next { margin-top:calc(.4rem - 2px) } }

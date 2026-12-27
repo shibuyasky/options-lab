@@ -657,11 +657,13 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
 .scan-review-card .review-metrics { margin: 0; }
 .scan-review .scan-takeaway { color: var(--ink); }
 .scan-review .scan-warning { color: var(--warning); }
-/* Too narrow for seven columns: each contract becomes a card. */
+/* Too narrow for seven columns: each contract becomes a card. Phones use the shared .m-card in mobile.css. */
 @container (max-width: 820px) {
   .scan-table { max-height: none; border: 0; }
   .scan-table :is(table, tbody) { display: block; }
   .scan-table thead { display: none; }
+}
+@media (min-width: 768px) { @container (max-width: 820px) {
   .scan-table tbody tr { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem .6rem; padding: .8rem; margin-bottom: .6rem; border: 1px solid var(--line); border-radius: var(--radius); }
   .scan-table td { display: block; min-width: 0; padding: 0; border: 0; white-space: normal; text-align: left; }
   .scan-table td > .scan-cell { justify-items: start; }
@@ -672,7 +674,7 @@ input[type=range] { accent-color: var(--mint); cursor: pointer; }
   .scan-table td:last-child button { min-height: 2.75rem; }
   .scan-row-actions button:first-child { flex: 1; }
   .scan-row-actions .score-open { min-width: 2.75rem; }
-}
+} }
 .scan-compare { display: grid; gap: .5rem; min-width: 0; scroll-margin: 1rem; padding: .8rem; background: var(--elevated); border: 1px solid var(--control); border-radius: var(--radius); }
 .scan-compare :is(th, td) { padding: .35rem .6rem; }
 .scan-compare [data-better=true] { color: var(--mint); }

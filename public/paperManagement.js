@@ -367,7 +367,10 @@ export function setupManagement(paper,api,active,render,changed,openChart,onRefr
       if (exit) {
         card.classList.add('exit-alert');
         const buttons = node('div',undefined,'paper-actions');
-        buttons.append(action('Preview Close (BTC)',()=>manage(t,'Close',quote)),action('Preview Roll',()=>manage(t,'Compare rolls',quote)),
+        const close = action('',()=>manage(t,'Close',quote)), roll = action('',()=>manage(t,'Compare rolls',quote));
+        close.append(node('span','Preview ','wide-label'),'Close',node('span',' (BTC)','wide-label'));
+        roll.append(node('span','Preview ','wide-label'),'Roll');
+        buttons.append(close,roll,
           action('Snooze Today',()=>{ t.exitSnooze = marketDay(Date.now()); refresh(); }),action('Stats',()=>inspect(t)));
         card.append(node('strong',(t.kind==='PUT'?'CSP · ':'CC · ')+label(t)+' · '+days+' DTE'),node('span',exitTitle(exit),'exit-badge'),
           node('p',reason),node('p',exit.reason,'exit-reason'),buttons);

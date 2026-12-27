@@ -483,7 +483,7 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
     }
   });
 
-  function setAccount({net, power, free, marginDebit, collateral, active, realized, pnl, delta, theta, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
+  function setAccount({net, power, free, marginDebit, collateral, active, realized, pnl, delta, theta, risk, missingBeta = [], missingTheta = 0, scope = ''} = {}) {
     chart.redraw(); // Paper fills and settlements change the chart's trade markers and strike lines.
     byId('net-label').textContent = 'Net Liq' + scope;
     byId('net-label').title = 'Net liquidity' + (scope === ' · all' ? ' of all synced accounts' : scope);
@@ -514,6 +514,7 @@ export function setupTerminal({commands:quickCommands = () => [], showMarketHome
       byId('account-theta').title = 'Partial estimate. Some option positions could not be modeled.';
       byId('account-theta').textContent = '≈' + signedMoney(theta);
     }
+    byId('account-risk').textContent = (Number.isFinite(risk) ? (100 * risk).toFixed(1) + '%' : '—') + ' / ' + (Number.isFinite(theta) ? (missingTheta ? '≈' : '') + signedMoney(Math.round(theta)).replace('.00', '') : '—');
   }
 
   function setMode(next) {

@@ -120,6 +120,10 @@
   .lb-table {border:0;background:none}
   .lb table,.lb tbody {display:block}
   .lb thead {display:none}
+  .lb-footer>.lb-line {flex-basis:100%;justify-content:center;order:1}
+}
+/* Narrow desktop panes. Phones use the shared .m-card in mobile.css. */
+@media (min-width:768px) { @container (max-width:885px) {
   .lb tbody tr {
     display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 6px;
     background:#0e1929;border:1px solid var(--edge);border-radius:12px;padding:12px;margin-bottom:10px
@@ -134,8 +138,7 @@
   .lb td>span[data-label]::before {content:attr(data-label);display:block;color:#99aec5;font-size:12px;font-weight:400}
   .lb td .symbol {font-size:16px}
   .lb[data-mode=settled] td>span.lb-tag {padding:0;background:none}
-  .lb-footer>.lb-line {flex-basis:100%;justify-content:center;order:1}
-}
+} }
 @container (max-width:480px) {
   .lb-inputs {grid-template-columns:repeat(3,minmax(0,1fr))}
   .lb .lb-toolbar strong {width:100%}
@@ -145,8 +148,6 @@
   .lb-scorecard>div:nth-child(3) {border-left:0}
   .lb-scorecard>div:nth-child(n+3) {border-top:1px solid var(--edge)}
   .lb-pulse>div+div {padding-left:6px}
-  .lb table tbody tr {grid-template-columns:repeat(2,minmax(0,1fr))}
-  .lb table tbody tr td:nth-child(2),.lb table tbody tr td:last-child {grid-column:2}
   .lb .lb-footer button {padding:5px 7px}
 }
 #stack-leaderboard {padding-block:12px 24px}
@@ -220,10 +221,31 @@
 @media (max-width:767px) {
   .traders {grid-template-columns:minmax(0,1fr)}
   .lb .traders :is(button,input,select),.lb .lb-boards button {min-height:44px}
-  .traders-controls .segmented {width:100%}
-  .trader-list dl {grid-column:1/-1;grid-template-columns:repeat(2,minmax(0,1fr))}
-  .trader-list.bot-list li {grid-template-columns:minmax(0,1fr)}
-  .bot-tags {justify-content:start}
+  /* Account type and who to list share a line. */
+  .traders-controls {justify-content:space-between;gap:6px}
+  .traders-controls .segmented {flex:1 1 auto;flex-wrap:nowrap;gap:4px}
+  .traders-controls .segmented:nth-child(2) {order:1;flex-basis:100%}
+  .lb .traders-controls .segmented button {flex:1 1 auto;padding-inline:6px}
+  /* Two lines: rank, name and return, then four figures. A bot adds its badges and one muted line. */
+  .lb .trader-list li,.lb .trader-list.bot-list li {grid-template-columns:repeat(12,minmax(0,1fr));gap:5px 0;padding:10px 12px}
+  .lb .trader-list li {position:relative}
+  .lb .trader-list li dl {grid-area:3/3/4/-1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 8px}
+  .lb .trader-list.bot-list li dl {grid-column-start:1}
+  .traders>.data-card {padding:10px}
+  .trader-list li :is(dt,.trader-score::before) {font-size:12px;line-height:1.35;white-space:nowrap}
+  .trader-list li dd {font-size:13px;font-weight:600;line-height:1.35}
+  .trader-list li>strong {grid-area:1/1/2/8}
+  .trader-list:not(.bot-list) li>strong {grid-column:2/9;padding-left:8px}
+  .trader-list:not(.bot-list) li>.trader-rank {grid-area:1/1}
+  .trader-list:not(.bot-list) li dl>div:first-child,.trader-list.bot-list li dl>div:nth-child(2) {
+    position:absolute;top:10px;right:12px;display:flex;align-items:baseline;gap:6px;white-space:nowrap
+  }
+  .trader-list:not(.bot-list) li dl>div:first-child dd,.trader-list.bot-list li dl>div:nth-child(2) dd {font-size:15px}
+  .trader-list li>.trader-score {grid-area:3/1/4/3;font-size:13px;line-height:1.35}
+  .trader-list li>.trader-score::before {content:'Score';display:block;color:#9eafc6;font-weight:500}
+  .trader-list.bot-list li>.bot-tags {grid-area:2/1/3/-1;justify-content:start}
+  .trader-list.bot-list li dl>div:is(:nth-child(3),:nth-child(6),:nth-child(8)) {order:1;display:flex;gap:4px;margin-top:4px;color:#9eafc6}
+  .trader-list.bot-list li dl>div:is(:nth-child(3),:nth-child(6),:nth-child(8)) dd {font-size:12px;font-weight:500}
   .traders-form label {flex-basis:40%}
   .traders-form button {width:100%}
   .lb .ranked-roll summary {min-height:44px}

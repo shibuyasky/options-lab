@@ -456,6 +456,13 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
     }
   }
 
+  // Phones keep pricing, rules and inputs behind this button.
+  const filters = document.getElementById('lab-filters');
+  filters.onclick = () => {
+    const open = filters.getAttribute('aria-expanded') !== 'true';
+    filters.setAttribute('aria-expanded', String(open));
+    filters.textContent = 'Filters ' + (open ? '▴' : '▾');
+  };
   // Wheel Radar: rank in-target puts across a watchlist. Analysis only; picks expire with their 2-minute quote window.
   const radarForm = root.querySelector('#wheel-radar-form'), radarStatus = root.querySelector('#wheel-radar-status');
   const radarResults = root.querySelector('#wheel-radar-results');
@@ -480,8 +487,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
       const row = item.row;
       const cells = [item.ticker, row ? usd(row.strike) : '—', row ? dateLabel(row.expiration) : '—',
         row ? row.monthly.toFixed(2) + '%' : '—', row ? Math.abs(row.delta).toFixed(2) : '—', row ? rowScoreButton(row) : '—',
-        radarText[item.status] + (item.note ? ' · ' + item.note : '')];
-      const tr = node('tr');
+        node('span', radarText[item.status] + (item.note ? ' · ' + item.note : ''), 'radar-status')];
+      const tr = node('tr', undefined, 'm-card');
       tr.dataset.status = item.status;
       cells.forEach((value, i) => {
         const cell = node(i ? 'td' : 'th');
@@ -491,7 +498,8 @@ export function setupOptionStrategyLab(root, {api, onSymbol, onStage, referenceS
         tr.append(cell);
       });
       if (row) {
-        const action = node('button','Review trade','button-primary');
+        const action = node('button','Review','button-primary');
+        action.append(node('span',' trade','wide-label'));
         action.type = 'button';
         action.onclick = () => paperDesk.openReview(row);
         const details = node('details');

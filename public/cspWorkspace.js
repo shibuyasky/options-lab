@@ -16,6 +16,9 @@ import {pricedAt,priceNote,pricingToggle,targetPrice} from './components/priceNe
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2)+'%' : 'Unknown';
 const dollars = n => Number.isFinite(n) ? money(n) : 'Unknown';
+const CHART='<svg class="phone-only" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 2v16h16M5 13l4-5 3 2 6-7"/></svg>';
+// Phone card roles (mobile.css) for the seven result columns.
+const CARD_CELLS=['m-card-head','m-card-grid-4','m-card-grid-4','m-card-grid-4','m-card-meta','m-card-meta','m-card-actions'];
 const plural = (count,word) => count+' '+word+(count===1?'':'s');
 const PRICE_TTL=300000, PAGE_ROWS=50;
 // shortcut: one request per expiration, so a scan spends at most 48 of the 60 requests a session gets each minute. Raise it when the API returns several expirations per call.
@@ -95,7 +98,8 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
   const tickerBox=node('div',undefined,'scan-tickers'),tickerInput=node('input');
   tickerInput.placeholder='Ticker or company, e.g. Figure';tickerInput.spellcheck=false;
   field(tickerBox,'Tickers',tickerInput);
-  const scan=node('button','Scan contracts','button-primary');
+  const scan=node('button','Scan','button-primary');
+  scan.append(node('span',' contracts','wide-label'));
   const chips=tickerChips(tickerInput,{onChange:list=>{scan.dataset.ready=String(list.length>0);}});
   const strategies=group('Strategy','scan-segments');
   for(const [value,label] of STRATEGIES){const b=button(label,()=>{setStrategy(value);if(raw||active)void run();});b.dataset.value=value;strategies.append(b);}
@@ -103,7 +107,9 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
   account.dataset.scan='account';
   const second=node('div',undefined,'scan-row');
   const deltas=group('Maximum absolute delta presets'),windows=group('Days to expiration presets'),presets=[];
-  const preset=(parent,label,values)=>{const b=button(label,()=>{for(const [key,value] of Object.entries(values))inputs[key].value=value;restore=null;applyFilters();});presets.push([b,values]);parent.append(b);};
+  // Phones keep only the numbers until Filters opens.
+  const preset=(parent,label,values)=>{const b=button('',()=>{for(const [key,value] of Object.entries(values))inputs[key].value=value;restore=null;applyFilters();});
+    b.append(...label.split(/((?:≤ )?[\d.–]+[Δd])/).filter(Boolean).map((part,i)=>i===1?part:node('span',part,'wide-label')));presets.push([b,values]);parent.append(b);};
   for(const [value,label] of DELTAS)preset(deltas,label,{maxDelta:value});
   for(const [from,to,label] of WINDOWS)preset(windows,label,{from,to});
   const addFilter=(parent,key,label,attributes)=>{
@@ -111,6 +117,10 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
     Object.assign(input,{type:'number',required:true,value:defaults[key],...attributes});
     input.dataset.filter=key;input.oninput=markPresets;input.onchange=()=>{restore=null;applyFilters();};inputs[key]=input;
   };
+  // Phones keep the presets on one line and open the rest with this button.
+  const filters=button('Filters ▾',()=>{const open=filters.getAttribute('aria-expanded')!=='true';filters.setAttribute('aria-expanded',String(open));filters.textContent='Filters '+(open?'▴':'▾');},'phone-only scan-filters');
+  filters.setAttribute('aria-expanded','false');
+  second.append(filters);
   addFilter(second,'maxDelta','Max absolute delta',{min:.05,max:MAX_DELTA,step:.05});
   second.append(deltas,windows,pricingToggle(pricing,value=>{pricing=value;if(raw)render();}));
   field(second,'Account',account).parentElement.classList.add('scan-account');
@@ -234,7 +244,8 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
   }
   /** The header's own totals, when every account is selected. */
   const totals=()=>account.value===ALL_ACCOUNTS||accounts.length===1?synced:null;
-  function metric(label,value,title){const item=node('div');if(title)item.title=title;item.append(node('dt',label),value instanceof Node?value:node('dd',value));return item;}
+  /** short: the label a phone card has room for. */
+  function metric(label,value,title,short){const item=node('div'),name=node('dt',short?undefined:label);if(title)item.title=title;if(short)name.append(node('span',label,'wide-label'),node('span',short,'phone-only'));item.append(name,value instanceof Node?value:node('dd',value));return item;}
   function renderSnapshot(){
     const list=chosen();
     snapshot.hidden=!list.length;
@@ -282,27 +293,32 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
     const ranked=[...matches.filter(r=>r.pick),...matches.filter(r=>!r.pick)].map(shownAt).map(r=>({r,open:opening(r)}));
     const top=[...ranked.filter(x=>x.open.contracts!==0),...ranked.filter(x=>x.open.contracts===0)].slice(0,3);
     cards.replaceChildren(...top.map(({r,open},i)=>{
-      const card=node('article',undefined,'scan-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
+      const card=node('article',undefined,'scan-card m-card'),count=open.contracts ?? 0,head=node('header'),rank=node('p','#'+(i+1)+' · '+r.dte+' DTE');
+      card.dataset.kind=r.kind;
       rank.title=r.kind==='CALL'?'Covered call':'Cash-secured put';
-      const title=node('h3',r.ticker+' · '+contractName(r)+' ');title.append(strategyChip(r.kind));
-      head.append(title,rank,rowScoreButton(r,{gated:false}),toned(r.pick?statusPill(r):['Next best','']));
-      const spread=node('dd'),meter=node('meter'),[text,tone]=basisText(r),basis=node('dd',text);
+      const title=node('h3',r.ticker+' · '+contractName(r));
+      head.append(title,strategyChip(r.kind),rank,rowScoreButton(r,{gated:false}),toned(r.pick?statusPill(r):['Next best','']));
+      const spread=node('dd'),meter=node('meter'),[text,tone]=basisText(r),basis=node('dd',text.replace(/ below$/,''));
+      if(text.endsWith(' below'))basis.append(node('span',' below','wide-label'));
       basis.dataset.tone=tone;
       Object.assign(meter,{min:0,max:20,low:5,high:WIDE_SPREAD,optimum:0,value:Math.min(20,r.spread)});
       meter.setAttribute('aria-label','Bid-ask spread');
       spread.append(meter,' '+liquidity(r.spread)[0]+' · '+pct(r.spread));
       const list=node('dl');
-      list.append(metric('Max contracts',open.label),
-        count?metric('Est. total credit',dollars(r.premium*count),dollars(r.limit)+' × 100 × '+plural(count,'contract')+', before fees. '+priceNote(r)):
-          metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.limit)+' × 100, before fees. '+priceNote(r)),
+      list.append(metric('Max contracts',open.label,'','Max qty'),
+        count?metric('Est. total credit',dollars(r.premium*count),dollars(r.limit)+' × 100 × '+plural(count,'contract')+', before fees. '+priceNote(r),'Est. credit'):
+          metric('Est. credit (1x)',dollars(r.premium),'Per 100-share contract: '+dollars(r.limit)+' × 100, before fees. '+priceNote(r),'Credit (1x)'),
         metric('30-day yield',pct(r.monthly)+' · '+(annualized(r)?.toFixed(0) ?? '—')+'%/yr','Yield on the capital per contract, scaled to 30 days and to a year. Not compounded.'),
-        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%',PROB_OTM_NOTE),
-        metric('Spread quality',spread),metric(r.kind==='CALL'?'Your position':'Breakeven',basis));
+        metric('Est. prob. OTM',(probOtm(r)?.toFixed(0) ?? '—')+'%',PROB_OTM_NOTE,'Est. OTM'),
+        metric('Spread quality',spread,'','Spread'),metric(r.kind==='CALL'?'Your position':'Breakeven',basis,'',r.kind==='CALL'?'Position':'Breakeven'));
       const tags=node('div',undefined,'scan-tags');
       tags.append(badgeOf(r),node('small','Bid '+dollars(r.bid)+' · Target '+dollars(targetPrice(r))+' est. · '+pct(100*(r.kind==='CALL'?1:-1)*(r.strike/r.spot-1))+' OTM · '+(estimatedDelta(r)?'Est. Δ ':'Δ ')+(r.delta?.toFixed(2) ?? '—'),'contract-facts'),eventGuard(r));
-      const review=button('Review Ticket',()=>{opened=keyOf(r);details.open(r);},'button-primary');
+      const review=button('Review',()=>{opened=keyOf(r);details.open(r);},'button-primary');
+      review.append(node('span',' Ticket','wide-label'));
       const controls=actions(r,open);
       controls.querySelector('.button-primary')?.remove();
+      const chart=controls.firstChild;
+      if(chart){chart.setAttribute('aria-label','Open Chart '+r.ticker);chart.replaceChildren(node('span','Open Chart','wide-label'));chart.insertAdjacentHTML('beforeend',CHART);}
       controls.prepend(review);
       card.append(head,list,tags,controls);
       return card;
@@ -375,6 +391,7 @@ export function setupCsp(root,api,{onReview,onChart,paperAccount,imports,onImpor
       const action=tr.insertCell(),review=button('Review',open);action.dataset.align='number';
       review.setAttribute('aria-label','Review '+contractTitle(r)+' '+dateLabel(r.expiration));
       const actions=node('div',undefined,'scan-row-actions');actions.append(review,rowScoreButton(r,{gated:false}));action.append(actions);
+      tr.className='m-card';[...tr.cells].forEach((cell,i)=>{cell.className=CARD_CELLS[i];});
     });
     const scroller=node('div',undefined,'table-scroll scan-table');
     scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Ranked contracts');scroller.append(table);

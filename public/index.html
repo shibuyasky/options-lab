@@ -71,6 +71,7 @@
         <div><dt id="net-label">Net Liq</dt><dd id="account-net">—</dd></div>
         <div><dt id="power-label">Free BP</dt><dd><span id="account-free" hidden></span><span id="account-power">—</span></dd></div>
         <div><dt>Daily P&amp;L</dt><dd id="account-pnl">—</dd></div>
+        <div class="phone-only" data-account-demo><dt title="Portfolio risk and daily theta">Risk / Θ</dt><dd id="account-risk">—</dd></div>
       </dl>
       <div class="ribbon-watch">
         <div id="watchlist" class="watchlist" role="group" aria-label="Watchlist symbols"></div>
@@ -222,16 +223,17 @@
             <h1 id="lab-heading" tabindex="-1">Wheel contract finder</h1>
           </div>
           <div id="lab-stacks" class="wheel-mode-switch" role="group" aria-label="Strategy Builder pages">
-            <button type="button" id="stack-tab-finder" data-stack="finder">Wheel Picks</button>
-            <button type="button" id="lab-stack-chain" data-stack="chain">Chain &amp; Payoff</button>
+            <button type="button" id="stack-tab-finder" data-stack="finder"><span class="wide-label">Wheel </span>Picks</button>
+            <button type="button" id="lab-stack-chain" data-stack="chain">Chain<span class="wide-label"> &amp; Payoff</span></button>
           </div>
+          <button type="button" id="lab-filters" class="phone-only" aria-expanded="false">Filters ▾</button>
           <form id="lab-symbol-form" class="lab-symbol-form">
             <label for="lab-symbol" class="sr-only">Underlying ticker</label>
             <input id="lab-symbol" type="search" value="SPY" maxlength="15" autocomplete="off" spellcheck="false" required>
-            <button type="submit" class="button-primary">Find contracts</button>
+            <button type="submit" class="button-primary">Find<span class="wide-label"> contracts</span></button>
           </form>
           <details id="wheel-radar" class="wheel-radar">
-            <summary>Wheel Radar</summary>
+            <summary><span class="wide-label">Wheel </span>Radar</summary>
             <form id="wheel-radar-form" class="wheel-radar-form">
               <label>Watchlist (up to 20 tickers) <textarea name="tickers" rows="2" spellcheck="false" autocomplete="off">SPY QQQ AAPL MSFT AMD</textarea></label>
               <button type="submit" class="button-primary">Scan radar</button>
@@ -250,8 +252,8 @@
         </header>
         <div id="wheel-terminal-controls" class="wheel-terminal-bar" role="region" aria-label="Wheel Strategy Screener Controls">
           <div class="wheel-mode-switch" role="group" aria-label="Wheel strategy leg">
-            <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true">Cash-secured puts</button>
-            <button type="button" id="wheel-cat-cc" aria-pressed="false">Covered calls</button>
+            <button type="button" id="wheel-cat-csp" class="button-primary" aria-pressed="true"><span class="wide-label">Cash-secured puts</span><span class="phone-only">CSP</span></button>
+            <button type="button" id="wheel-cat-cc" aria-pressed="false"><span class="wide-label">Covered calls</span><span class="phone-only">CC</span></button>
           </div>
           <div class="wheel-filter-pills">
             <label class="finder-horizon">DTE

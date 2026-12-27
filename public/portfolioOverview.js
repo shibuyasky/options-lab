@@ -39,7 +39,7 @@ export function trendLine(data, label, {width = 240, height = 54, timeScale = fa
 }
 
 function overviewKpis(usd, snapshots, brokerAsOf = null) {
-  const grid = node('div', undefined, 'overview-kpis');
+  const grid = node('div', undefined, 'overview-kpis m-kpi-grid-2');
   for (const [key, label, value, display] of [
     ['netLiquidity', 'Synced net liquidity', usd?.netLiquidity, money],
     ['optionsBuyingPower', 'Buying power', usd?.optionsBuyingPower, money],
@@ -142,9 +142,11 @@ export function groupHoldings(positions) {
   return {main, small};
 }
 
-function holdingMetric(label, text, tone = '') {
-  const cell = node('div', undefined, 'holding-metric');
-  cell.append(node('small', label), node('span', text, tone));
+/** `short` is the label a phone row has room for. */
+function holdingMetric(label, text, tone = '', short) {
+  const cell = node('div', undefined, 'holding-metric'), name = node('small', short ? undefined : label);
+  if (short) name.append(node('span', label, 'wide-label'), node('span', short, 'phone-only'));
+  cell.append(name, node('span', text, tone));
   return cell;
 }
 
@@ -218,7 +220,7 @@ function contractRow(p, onAction, movedOnly) {
     badge(!Number.isFinite(p.dte) ? '—' : p.dte < 0 ? 'Expired' : !p.dte ? 'Expires today' : p.dte + ' DTE',
       p.dte <= 7 ? 'warning' : ''), node('small', p.ticker + ' · ' + p.account));
   const mark = p.units && p.size > 0 && p.value != null ? Math.abs(p.value / (p.units * p.size)) : null;
-  const actions = holdingActions(p, onAction, label), marked = holdingMetric('Broker mark', money(mark, p.currency));
+  const actions = holdingActions(p, onAction, label), marked = holdingMetric('Broker mark', money(mark, p.currency), '', 'Mark');
   row.dataset.key = p.key;
   row.append(label, holdingMetric('Qty', number(p.units)), holdingMetric(p.units < 0 ? 'Avg credit' : 'Avg cost',
     money(p.basis == null ? null : Math.abs(p.basis), p.currency)), marked,
@@ -292,7 +294,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
     marks = rows;
     for (const [cell, g] of dayCells) {
       const day = sumKnown(g.shares.map(p => rows?.[p.index]?.day));
-      cell.textContent = 'Shares today ' + money(day, g.currency);
+      cell.replaceChildren(node('span', 'Shares ', 'wide-label'), 'today ' + money(day, g.currency));
       cell.className = tone(day);
     }
   }
@@ -331,7 +333,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
     identity.append(label);
     if (g.lots) label.append(badge(g.unknown ? 'Coverage unknown' : g.covered + '/' + g.lots + ' covered' + (g.free ? ' · ' + g.free + ' free' : ''),
       g.free ? 'positive' : ''));
-    const value = holdingMetric('Current value', money(g.value, g.currency));
+    const value = holdingMetric('Current value', money(g.value, g.currency), '', 'Value');
     value.title = 'Broker value including options';
     if (g.shares.length) {
       const day = node('small');
@@ -339,7 +341,7 @@ function holdingsTable(accounts, onAction, previous, movedOnly, view) {
       value.append(day);
     }
     row.append(identity, holdingMetric('Shares', number(g.units)), holdingMetric('Avg cost', money(g.basis, g.currency)),
-      value, holdingMetric('Net unrealized', money(g.pnl, g.currency), tone(g.pnl)));
+      value, holdingMetric('Net unrealized', money(g.pnl, g.currency), tone(g.pnl), 'P&L'));
     if (g.stocks.length === 1) row.append(holdingActions(g.stocks[0], onAction));
     trackHolding(row, g.legs, movedOnly, value);
     row.dataset.moves = String((types.value === 'equity' ? g.legs : g.shares).filter(moved).length);
