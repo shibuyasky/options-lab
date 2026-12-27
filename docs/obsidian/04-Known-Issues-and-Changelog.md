@@ -1,15 +1,23 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-26
+updated: 2026-12-27
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-27 · Claude · Sizer port on Production, December 25 work merged
+- Changed: suggested shares, share of net beside contract sizes, spread quantities that count open spreads (`bucketRoom`, shared with the ledger) and reasons in Profit Reinvestment. Merged `feat/astra-truthful-data`; its fee note, 20% guide and double yield got a phone layout. Production is `options-bpffarjvg` (`3d1513f`, without the December 25 work), undo `options-hvpjb7j0w`.
+- Evidence: 720 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck, build, both audits, `qa:full` and the paper agent pass on the merged code. The live site passes both audits signed out.
+- Open: the live overview shows simulated prices when Cboe and Nasdaq do not answer (SPY $616.67 against $740.23). The merged Yahoo fallback fixes it and needs its own Production approval. Phone cards are at 199 of 200 px.
 ## 2026-12-26 · Claude · Compact phone layout on every tab
 - Changed: one shared phone card (`.m-card` in `mobile.css`, placed on the existing table rows, so desktop keeps its markup) for Leaders, Top 10 Traders, Scanner, Radar and Paper tickets; short rows for holdings, journal, alerts, Live holdings and the Strike Ladder; secondary controls behind **Filters**. Leaders cards went from 435 to 147 px and Scanner cards from 398–430 to 162–180 px at 390 px.
 - Evidence: 709 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors; paper agent PASS; 21 desktop screens unchanged at four widths. The audit now limits phone cards to 200 px and gives a browser command 30 s, was 7: on a busy PC the old limit failed the unchanged code too. On Preview `options-4csxbgvbx` (`54fdeaa`): health ok, audit at 1440 and 390, paper agent and Gemini brief 0 errors, signed out.
 - Open: not tried on a real phone or signed in to Live on Preview. Option Chain has no 30d Yield column and the Wheel Ledger page keeps its old phone layout.
+## 2026-12-25 · Astra · Truthful data, Sprint 1 on `c27c2f1`
+- Changed the overview fallback, score inputs, Scanner yields and sizing, Practice fee disclosure and Leaderboard loads and DTE. Kevin requested Preview on `feat/astra-truthful-data`.
+- Typecheck and build passed. App tests passed 717 with 35 skipped, wheel engine 12 of 12. Local SPY and NVDA fixtures matched the tape. Browser checks stopped at launch.
+- The browser audits passed after the merge on 2026-12-27. See [[research/latest-change-report]].
 ## 2026-12-24 · Claude · Robinhood quotes row: owner desktop only, connects by itself
 - Changed: the "Local connector unavailable" banner is gone. The owner's desktop shows one closed row, hidden when Tradier or Alpaca is live on the server; members, visitors and phones never get it. A running connector with a session is used without a click, and expiry shows "Reconnect needed". Optional Windows startup script, not run (`docs/ROBINHOOD-QUOTES.md`).
 - Evidence: 709 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 115 checks on four desktop widths, 117 on two phones, 475 account checks, 0 errors; paper agent PASS. Two earlier QA runs timed out while several browser audits ran at once; run `qa:full` alone. On Preview `options-juuvnhtx4` (`9ccc578`): health ok, the audit at 1440 and 390 and the paper agent 0 errors, signed out.

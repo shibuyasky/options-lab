@@ -120,6 +120,8 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   .scan-table .m-card input[type=checkbox] { margin:0 }
   .scan-table .m-card > .m-card-head { grid-area:1/1/3/7; padding:0 !important }
   .scan-table .m-card > .m-card-grid-4:nth-child(2) { grid-column-end:span 6 }
+  .scan-table .m-card[data-yields] > .m-card-grid-4:nth-child(2) { grid-column-end:span 5 } .scan-table .m-card[data-yields] > .m-card-grid-4:nth-child(3) { grid-column-end:span 4 }
+  .scan-table .m-card[data-yields] .scan-cell small > span { display:block; height:0; overflow:hidden } /* one yield a line */
   .scan-table .m-card > .m-card-grid-4:nth-child(4)::before { content:'P(OTM) / Δ' } /* the full label is wider than its column at 360 px */
   .scan-table .m-card > .m-card-meta:nth-child(5) { grid-column-end:span 8 }
   .scan-table .m-card > .m-card-meta:nth-child(6) { grid-column-end:span 4; justify-self:end }
@@ -142,6 +144,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
     dl > div:nth-child(5) { grid-column:1/6 } dl > div:nth-child(6) { grid-column:5/-1; justify-self:end } dl > div:nth-child(n+5) dd { white-space:nowrap }
     dt { white-space:nowrap; line-height:1.35 } dd { margin:0; font-size:13px; line-height:1.35 } dl > div:nth-child(n+5) dd { font-size:12px; font-weight:500 }
     meter { display:none }
+    .scan-guide { display:block; color:var(--muted); font-size:12px; font-weight:400; white-space:nowrap } .scan-guide > span { display:none }
     &[data-kind=CALL] dl > div:nth-child(6) dt { position:absolute; clip-path:inset(50%) } /* "above avg cost" says it */
     .scan-tags > * { grid-column:1/-1; margin-top:2px; line-height:1.35 }
     .scan-tags > .badge { grid-area:5/1/6/11; padding:0; border:0; background:none; justify-self:start }
@@ -313,6 +316,7 @@ dialog footer.ticket-footer button, #paper-payoff footer button {
   #paper-workspace #paper-journal .payoff-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
   #paper-workspace #paper-journal .payoff-metrics > div { display:flex; justify-content:space-between; align-items:baseline; gap:4px; padding:4px 6px } #paper-journal .payoff-metrics dt { white-space:nowrap }
   #paper-workspace #paper-journal .payoff-metrics dd { font-size:14px }
+  #paper-workspace #paper-journal .payoff-metrics > div:nth-child(n+3) { grid-column:1/-1 } #paper-workspace #paper-journal .payoff-metrics > div:nth-child(4) { flex-wrap:wrap }
   .welcome:not([hidden]) { margin:6px 10px 0; padding:4px 4px 4px 10px; gap:6px; font-size:12px }
   .welcome p { min-width:0; line-height:1.3 }
   .welcome #welcome-close { min-width:44px }

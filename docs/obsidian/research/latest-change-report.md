@@ -1,71 +1,72 @@
 ---
 title: latest-change-report
-updated: 2026-12-26
+updated: 2026-12-27
 owner: Claude
 tags: [options-lab, handoff]
 ---
 
-# Compact phone layout on every tab
+# Position sizer and allocator, and the December 25 truthful-data work
 
-Built on `feat/options-lab-6-4-overhaul` for phones (under 768 px). Released to Preview only: `options-4csxbgvbx` (`54fdeaa`), undo `options-juuvnhtx4` (`9ccc578`). Neon and Production were not touched. The report for the Robinhood quotes row is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/c27c2f1/docs/obsidian/research/latest-change-report.md).
+Source: the backup commit `891e3d3` (2026-12-16 code). 6.4 already had a sizer, an allocator, share lots and vertical spreads, so only the missing parts were ported, into the existing modules. Live since 2026-12-27 as `options-bpffarjvg` (`3d1513f`), with the owner's approval; undo `options-hvpjb7j0w`. That release also brings the compact phone layout, the owner's Robinhood quotes row and the paper-bot code (bots stay off) to the live site.
+
+`feat/astra-truthful-data` (three commits of 2026-12-25) is merged with its history. **It is on Preview, not on the live site.** Neon was not touched. The report for the compact phone layout is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/20d3fcd/docs/obsidian/research/latest-change-report.md).
 
 ## What moved and where to find it
 
-Heights are measured at 390×844 with the audit's sample data.
+| Feature | Old location | New location | What changed |
+|---|---|---|---|
+| Suggested shares | Not there | Paper → **Trade Desk** → Stocks, after **Max** | New button, for example "Suggested 300 sh · 3 CC lots". It keeps the ticker within 20% of net and leaves 10% of net in cash. |
+| Suggested contracts | Paper ticket | Same | The note now shows the share of net for that size and for one more, for example "1 = 11.8% of net · 2 = 23.6% of net". |
+| Rec. qty for spreads | Trade Desk → Options & Spreads | Same | Counts spreads you already have open. Before, it could suggest a size that the order then refused. |
+| Bucket quantities | Paper → **Profit Reinvestment** | Same | Same fix. A bucket shows what is free after open spreads, and names what is short: this bucket, realized profit or cash. |
+| Bull put bucket | Same | Same | Says why it is blocked: IV Rank unknown, IV Rank under 50, or shares over 20% of net. The Crisis Magnet warning also counts shares you hold. |
+| T-bill rate | "Illustrative annual rate" | Same | Names its source and date, and says it is never added to P&L. |
+
+From December 25, on Preview only:
 
 | Feature | Old location | New location | What changed |
 |---|---|---|---|
-| Leaderboard picks | Leaders, 435 px a card | Same tab, 147 px | Three lines: contract with score, chart and **Review**; four figures; spot, open interest and earnings. The first card starts at 359 px, was 637. |
-| Leaderboard filters | Several rows above the cards | **Filters**, beside CSP / CC | The button counts the filters that are on. The company name is also in **Review**. |
-| Finished weeks, Top 10 Traders | 418 and 133 px | 163 and 89 px | Same card. People show score, drop, win rate and closed cycles; the service has no equity or open positions for them. AI bots show those. |
-| Scanner cards and rows | 398–430 and 226–228 px | 162–180 and 153–164 px | Same card as Leaders. Ticker, **Scan** and presets stay on top; the rest is behind **Filters**. |
-| Paper balance | Three figures in the header | 2×2 in the header | Adds **Risk / Θ**, on phones only. |
-| Reset, available cash, realized P&L | Paper strip | Paper → **Details** | The strip is one line. |
-| Needs Attention | 176–317 px | 117–136 px | One row of buttons per alert. |
-| Holdings, open options, journal | 300, 113 and 237–350 px | 118, 71 and 81–131 px | Tap an open option for Stats, Close and rolls. |
-| Live Overview and Journal | Tall cards | Same place | Two-line holdings, 2×2 figures. Saved notes come before the form. |
-| Strategy Builder | Controls in several rows | Two control rows under Picks, Chain, Radar and **Filters** | Horizon, "Good only", pricing and More inputs are behind **Filters**. |
-| Strike Ladder | 79 px a row | 47 px a row | Strike, Bid / Ask, Delta over OTM, 30d yield, then score and **Review**. About 14 strikes fit on the screen. |
+| Market prices | Overview and ticker strip | Same | When the first two sources do not answer, real delayed Yahoo prices are used before simulated ones. The live site still shows simulated prices then: on 2026-12-27 SPY read $616.67 there and $740.23 on Preview. |
+| Scanner yield | Cards, table, review | Same | If the target price moves a contract into another yield band, both yields show, for example "10.40% at target · 10.00% at the bid". |
+| Max contracts | Scanner cards | Same | Adds a guide that keeps the ticker within 20% of the account. On phones it reads "guide: 4" under the quantity. |
+| Score | Score breakdown | Same | Real contracts ignore simulated volatility. |
+| Practice fees | Trade Journal, "$0.00" | Same | "Not simulated · about $0.65 per contract". On phones it has its own row. |
+| Leaderboard days | "DTE at snapshot" | Same | Days left today; hover for the original. A repeated click no longer restarts a loading request. |
 
-Desktop layout is unchanged. One label is shorter there too: AI bots say **Positions** instead of Open positions.
+Not ported from the sizer backup: the backup's own ledger and saved plan (6.4 has newer versions), and its Repair Call flag, because 6.4 does not sell calls below cost.
 
 ## How Kevin can personally test it
 
-1. On your phone, open https://optionslab-preview.vercel.app/#paper. The header shows four figures in two rows, ending with **Risk / Θ**. Tap **Details** on the Paper strip: available cash, realized P&L and Reset appear.
-2. Tap **Leaders**. The first pick is on the screen without scrolling, and each card has three lines. Tap the score for its breakdown, then **Review**.
-3. Tap **Filters**, choose a price range and close it. The button reads **Filters (2)** or similar.
-4. Tap **Top 10 Traders**. Each person takes two lines.
-5. Tap **Scanner**, enter `NVDA` and tap **Scan**. The cards match Leaders. **Filters** opens the delta, yield and other limits.
-6. Tap **Builder**, then **Strike Ladder**. Count at least eight strikes on the screen, and tap **Review** on one.
-7. Buy 100 shares and sell a covered call in Paper, then open **Positions** and **Journal**. Each holding and entry is a short card.
-8. Open the same pages on your PC. Nothing should have moved.
+1. Open https://optionslab-preview.vercel.app/#paper and choose **Trade Desk** → **Stocks**.
+2. Enter `COIN` and click **Get quote**. **Suggested** appears after **Max**. Click it: the share count fills in, and Ticker weight stays at or under 20%.
+3. Choose **Sell**. **Suggested** disappears.
+4. Open **Profit Reinvestment**, tick **Preview with $2,500 sample profit** and choose **Balanced Hybrid**. Each bucket shows its quantity; the bull put bucket gives its reason if it is blocked.
+5. Untick the sample. Buckets that cannot afford one unit say "Need $… more in this bucket" or name another limit.
+6. Open a put ticket from **Market Scanner**. Beside **Suggested**, read the share of net for this size and the next.
+
+7. Open **Options Scanner**, enter `NVDA` and scan. Read **Max contracts** for the 20% guide.
+8. Open **Trade Journal** and read **Commissions / fees**.
+
+Steps 1–6 also work on https://options-lab-one.vercel.app/#paper.
 
 ## AI agent trading verification
 
 | Check | Result | Detail |
 |---|---|---|
 | `npm run typecheck`, `npm run build` | PASS | |
-| `npm test` | PASS | App 709 passed, 0 failed, 35 skipped (need a database; no SQL changed). Wheel engine 12 passed |
-| `npm run audit:site` | PASS | 115 checks, 0 errors |
-| `npm run audit:mobile` | PASS | 121 checks at 390 and at 360, 0 errors. Tallest card: Leaders 147 px, Scanner 190 px (at 360) |
-| `npm run qa:full` | PASS | 115 checks on each desktop width, 121 on each phone, 475 account checks, 0 errors |
-| `npm run agent:paper-trade -- --local` | PASS | 1440, 390 and 360: shares, covered call, put, winning close, spread, journal and CSV, reconciled to the cent; 2 more fills in the lifecycle run |
-| Desktop before and after | PASS | 21 screens at 1920, 1440, 1280 and 1024: same positions and heights |
-| Preview, signed out | PASS | Health ok; site audit at 1440 and 390, the paper agent at three widths and the Gemini brief (18 steps), 0 errors |
+| `npm test` | PASS | Merged code: app 720 passed, 0 failed, 35 skipped (need a database; no SQL changed). Wheel engine 12 passed. Sizer alone: 712. Three sizer tests are new; one fills spreads until the ledger refuses, and checks that the suggestion agrees |
+| `npm run audit:site` | PASS | 0 errors, on the sizer alone and on the merged code |
+| `npm run audit:mobile` | PASS | 0 errors at 390 and 360. Tallest card 199 px, limit 200 |
+| `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent. The first run failed: its search for "100 sh · 1 CC lot" also matched the new button. The search is now exact |
+| `npm run qa:full` | PASS | 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors. The first sizer run stopped at 1280 on a 4-second click limit; a rerun of the same code passed |
+| Live site, signed out | PASS | Health ok; desktop and phone audits 0 errors. The paper agent did not run there |
 
-**Fixed on the way:** `qa:full` first failed on phones. Part was real (long ranks, large prices, earnings dates and Radar cells did not fit) and is fixed. Part was the 7-second limit on each browser command while a game was running; the original code failed the same way. The limit is now 30 seconds.
+**Fixed on the way:** the December 25 text had never been seen in a browser. On phones the fee note took a 252 px column and Scanner cards reached 218 px.
 
 Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
 
-**Audit changes:** a new check fails any Leaderboard or Scanner phone card over 200 px, wider than the screen, or with text under 12 px. Another fails if a phone-only part shows on desktop. The agent and audit now open **Filters** on phones before using controls inside it.
-
-**Not tested:** a real phone, signed-in Live on the deployed Preview, and moving market quotes. The browser checks use fixtures. Distances under 0.05% show as -0.0% in the ladder.
-
-**Different from the request:** Option Chain keeps Δ, Bid, Ask and price rather than a 30d Yield column. Live's header has no Risk / Θ. An open Paper option opens its actions with a tap on the row, not a ··· menu. The Wheel Ledger page was not redesigned.
+**Not tested:** a signed-in Live session, a real phone, and spreads on market-hours quotes.
 
 ## Data source and sign-in requirements
 
-- **Signed out:** Leaders, Scanner, Builder and Paper work. Paper resets on reload. When no market feed answers, prices are labelled as simulated.
-- **Signed in:** Paper trades and the watchlist are saved.
-- **Live:** Overview, holdings and Live Journal need a sign-in and a SnapTrade brokerage link. This change does not touch either.
-- Every fill is simulated. No broker order can be placed.
+Everything here works signed out, on delayed or simulated quotes. Signed-out trades reset on reload; sign in to keep them. IV Rank needs a sign-in, so signed-out visitors see the bull put bucket blocked as unknown on reported quotes. Live holdings need SnapTrade. Every fill is a Paper simulation; no broker order is ever sent.

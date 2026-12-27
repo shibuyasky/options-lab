@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-26
+updated: 2026-12-27
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,13 +8,13 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude (2026-12-26), compact phone layout. `feat/astra-truthful-data` (Astra, Sprint 1) starts from `c27c2f1` and edits some of the same files: merge this branch into it before going on.
+**Code owner:** Claude (2026-12-27), sizer port and the merge of `feat/astra-truthful-data`. Start new work from this branch.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-hvpjb7j0w` (6.4, `a1e41d7`) since 2026-12-24, with the owner's approval. Undo: `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-bpffarjvg` (`3d1513f`) since 2026-12-27, with the owner's approval. Undo: `options-hvpjb7j0w` (6.4, `a1e41d7`), then `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that last undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
 **Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-4csxbgvbx` (`54fdeaa`). Undo: `options-juuvnhtx4` (`9ccc578`), `options-5mqjc8578` (`5190bcb`), `options-nj0vimbas` (`da1f034`), `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
@@ -51,6 +51,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
+- [ ] Truthful-live · **User decision:** release the December 25 work to Production. Until then the live overview falls back to simulated prices · [[research/latest-change-report]] · **Acceptance:** SPY on the live overview is within 2% of its tape.
 - [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
 - [x] Scan-publish · 2026-12-24: the 12:48 ET job scanned 62 of 62 tickers and published contracts at 7 days on Preview and Production.
 - [x] Preview-audits · 2026-12-24: `audit-site.mjs` and `agent:paper-trade` allow for the Auth0 sign-in and the audit reads the weeks of a deployed site. Both finish on Preview with 0 errors, the audit on Production too.
@@ -82,13 +83,18 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [x] P-assign · Exercise both manual settlement actions, release collateral and reconcile effective basis, shares, cash and realized results. See [[research/03-paper-agent-ux-findings]].
 
 
+## Ready for Opus Review
+- [ ] Yahoo-cache · Review the separate Yahoo cache in `marketOverview.ts` once the study dependencies are no longer frozen · [[research/15-astra-next-sprint-brief]]
+
 ## Ready for Opus (math / backend / research)
 - [ ] B-decide · **User decision:** adopt "ITM runs to assignment at 21 DTE" (alerts still say "Review at 21 DTE")? The repair call was adopted 2026-12-13; the IVR 30–70 gate became a warning on 2026-12-22 · [[research/02-wheel-backtest-results]]
 - [ ] B3 · Fit `REGIMES` to real IV/price history once a data source is chosen · `scripts/backtest/wheel_sim.py`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-27 · Claude · Sizer port released to Production; December 25 work merged and browser-tested · [[research/latest-change-report]]
 - [x] 2026-12-26 · Claude · Compact phone layout on every tab, with an audit limit of 200 px a card · [[research/latest-change-report]]
+- [x] 2026-12-25 · Astra · Sprint 1 implementation and eight regression tests on `feat/astra-truthful-data`. See [[research/latest-change-report]].
 - [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser checks were finished under Overview-QA.
 - [x] 2026-12-22 · Codex · OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].

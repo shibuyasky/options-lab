@@ -5,11 +5,27 @@ import {eventGuard} from './eventGuard.js';
 import {quoteBadge} from './csp.js';
 import {wholeMoney} from './scannerPortfolio.js';
 import {dateLabel, money, node, number} from './ui.js';
-import {pricedAt, priceNegotiator} from './components/priceNegotiator.js';
+import {accountFit} from './components/scoreBreakdown.js';
+import {pricedAt, priceNegotiator, targetPrice} from './components/priceNegotiator.js';
 
 const pct = n => Number.isFinite(n) ? n.toFixed(2) + '%' : '—';
 export const contractTitle = r => r.ticker + ' ' + wholeMoney(r.strike) + (r.kind === 'CALL' ? ' Call' : ' Put');
 export const breakeven = r => r.bid == null ? null : (r.kind === 'CALL' ? r.spot : r.strike) - (r.limit ?? r.bid);
+
+/** Keep the bid verdict visible when the chosen limit crosses a boundary of the user's band. */
+export function yieldComparison(r) {
+  if (!Number.isFinite(r.monthly) || !Number.isFinite(r.bidMonthly) || r.limit === r.bid) return null;
+  const band = value => value < r.targetLow ? -1 : value > r.targetHigh ? 1 : 0;
+  if (band(r.monthly) === band(r.bidMonthly)) return null;
+  return pct(r.monthly) + (r.limit === targetPrice(r) ? ' at target' : ' at limit') + ' · ' + pct(r.bidMonthly) + ' at the bid';
+}
+
+export function maxLabel(label, row, account) {
+  const fit = accountFit(account, row);
+  if (!fit || account.partial || !(row.collateral > 0) || !Number.isFinite(fit.tickerExposure)) return label;
+  const guide = Math.max(0, Math.floor((.20 * fit.equity - fit.tickerExposure) / row.collateral));
+  return label + ' · 20% guide: ' + guide;
+}
 
 /** One pill per contract. A row that cannot be picked never shows a target verdict. */
 export function statusPill(r) {
@@ -66,7 +82,7 @@ export function createContractDetails({actions, context}) {
     const {position: p, snapshot, history, account} = context(r), call = r.kind === 'CALL';
     const profit = card('Your Profit Upfront', [
       ['Credit collected', p.credit === null ? '—' : wholeMoney(p.credit) + (p.count > 1 ? ' (' + p.count + ' × ' + wholeMoney(r.premium) + ')' : '')],
-      ['Return', pct(r.actual) + ' this trade' + (r.monthly === null ? '' : ' · ' + r.monthly.toFixed(1) + '% 30-day pace')],
+      ['Return', pct(r.actual) + ' this trade' + (r.monthly === null ? '' : ' · ' + (yieldComparison(r) ?? r.monthly.toFixed(1) + '% 30-day pace'))],
       [call ? 'Breakeven from today’s price' : 'Breakeven', money(breakeven(r))]]);
 
     const held = p.shares ? number(p.shares) + ' shares' + (p.basis > 0 ? ' · Avg ' + money(p.basis) : '') : '0 shares held';
