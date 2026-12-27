@@ -1,11 +1,15 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-24
+updated: 2026-12-26
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-26 · Claude · Compact phone layout on every tab
+- Changed: one shared phone card (`.m-card` in `mobile.css`, placed on the existing table rows, so desktop keeps its markup) for Leaders, Top 10 Traders, Scanner, Radar and Paper tickets; short rows for holdings, journal, alerts, Live holdings and the Strike Ladder; secondary controls behind **Filters**. Leaders cards went from 435 to 147 px and Scanner cards from 398–430 to 162–180 px at 390 px.
+- Evidence: 709 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors; paper agent PASS; 21 desktop screens unchanged at four widths. The audit now limits phone cards to 200 px and gives a browser command 30 s, was 7: on a busy PC the old limit failed the unchanged code too. On Preview `options-4csxbgvbx` (`54fdeaa`): health ok, audit at 1440 and 390, paper agent and Gemini brief 0 errors, signed out.
+- Open: not tried on a real phone or signed in to Live on Preview. Option Chain has no 30d Yield column and the Wheel Ledger page keeps its old phone layout.
 ## 2026-12-24 · Claude · Robinhood quotes row: owner desktop only, connects by itself
 - Changed: the "Local connector unavailable" banner is gone. The owner's desktop shows one closed row, hidden when Tradier or Alpaca is live on the server; members, visitors and phones never get it. A running connector with a session is used without a click, and expiry shows "Reconnect needed". Optional Windows startup script, not run (`docs/ROBINHOOD-QUOTES.md`).
 - Evidence: 709 tests, 0 fail, 35 skipped (need a database; no SQL changed), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 115 checks on four desktop widths, 117 on two phones, 475 account checks, 0 errors; paper agent PASS. Two earlier QA runs timed out while several browser audits ran at once; run `qa:full` alone. On Preview `options-juuvnhtx4` (`9ccc578`): health ok, the audit at 1440 and 390 and the paper agent 0 errors, signed out.

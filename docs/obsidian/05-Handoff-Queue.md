@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-24
+updated: 2026-12-26
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude (2026-12-24), strategy bots: [[07-Strategy-Bots-Contract]].
+**Code owner:** Claude (2026-12-26), compact phone layout. `feat/astra-truthful-data` (Astra, Sprint 1) starts from `c27c2f1` and edits some of the same files: merge this branch into it before going on.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -16,7 +16,7 @@ Still unverified on production: signed-in reported chains, the local Robinhood b
 
 **Production** · [Public site](https://options-lab-one.vercel.app) is `options-hvpjb7j0w` (6.4, `a1e41d7`) since 2026-12-24, with the owner's approval. Undo: `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
-**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-juuvnhtx4` (`9ccc578`). Undo: `options-5mqjc8578` (`5190bcb`), `options-nj0vimbas` (`da1f034`), `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
+**Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-4csxbgvbx` (`54fdeaa`). Undo: `options-juuvnhtx4` (`9ccc578`), `options-5mqjc8578` (`5190bcb`), `options-nj0vimbas` (`da1f034`), `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
 The other agent writes only to `docs/obsidian/research/` and this note. To hand over, change the owner line, commit, then start.
 
@@ -88,6 +88,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] **Vault Audit:** Kevin, market open: on Preview, compare USD net value, cash and position times with the broker statement. Fixtures cover automatic sync, timestamps and staleness. The 10-minute broker sync runs at all hours by design; only quote polling and the watch cron follow New York market hours.
 
 ## Done
+- [x] 2026-12-26 · Claude · Compact phone layout on every tab, with an audit limit of 200 px a card · [[research/latest-change-report]]
 - [x] 2026-12-23 · Codex · Local grouped holdings, estimate cards and multi-expiry Weekly Picks implementation and unit coverage. Browser checks were finished under Overview-QA.
 - [x] 2026-12-22 · Codex · OSS readiness and wheel-engine packaging on feat/oss-readiness. Review [manual steps](../OSS-RELEASE.md) before publication.
 - [x] 2026-12-21 · Claude · Live Market QA & Release Checklist `e83b069`: Needs Attention moved above the account summary, QA-12 closed, P-qa extended. Audit triage is in [[04-Known-Issues-and-Changelog]].
