@@ -77,3 +77,44 @@ test('R5 compares ITM midpoint time value against a valid upcoming per-share div
     assert.equal(dividendGuardrail(row,data,day).label,'Check ex-dividend date');
   assert.equal(dividendGuardrail({...row,bid:null},div,day).tone,'warn');
 });
+
+test('direct shares feed multi-contract covered calls, sell only unlocked lots and reconcile to the cent', () => {
+  const book = createPaperLedger();
+  const buy = {ticker:'AMD', price:55.37, date:day, asOf:'2026-12-13T15:00:00Z'};
+  assert.equal(book.buyShares({...buy, id:'S1', shares:0}), false);
+  assert.equal(book.buyShares({...buy, id:'S1', shares:2000}), false); // $110,740 > $100,000 cash
+  assert.deepEqual(book.buyShares({...buy, id:'S1', shares:250}), {type:'Bought shares', date:day, shares:250, amount:13842.5});
+  let s = book.snapshot();
+  assert.deepEqual([s.cash, s.value, s.net, s.holdings[0].available, s.holdings[0].unlocked], [86157.5, 13842.5, 100000, 2, 250]);
+  // Two contracts lock 200 shares; only 50 stay sellable.
+  assert.ok(book.record({id:'C1', ticker:'AMD', kind:'CALL', strike:60, bid:.85, spot:55.37, contracts:2, expiration:'2027-01-15'}));
+  s = book.snapshot();
+  assert.deepEqual([s.cash, s.holdings[0].available, s.holdings[0].locked], [86327.5, 0, 200]);
+  assert.equal(book.sellShares({id:'S2', ticker:'AMD', shares:51, price:57, date:day}), false);
+  assert.deepEqual(book.sellShares({id:'S2', ticker:'AMD', shares:50, price:57, date:day}),
+    {type:'Sold shares', date:day, shares:50, amount:2850, pnl:81.5});
+  // Calling away the rest delivers exactly the locked 200 shares at strike.
+  assert.equal(book.assign('C1', day).pnl, 1096); // 200 × ($60 − $55.37) + $170 premium
+  // Bull call spread from the proceeds, closed for a gain.
+  assert.ok(book.openSpread({id:'V1', ticker:'SPY', strategy:'bull-call-spread', expiration:'2027-01-15', contracts:1,
+    long:{strike:600, ask:12.4}, short:{strike:620, bid:4.15}}));
+  assert.ok(book.closeSpread('V1', -1000, day));
+  s = book.snapshot();
+  const realized = 81.5 + 1096 + 175;
+  assert.equal(s.realized, realized);
+  assert.equal(s.cash, Math.round((100000 + realized) * 100) / 100);
+  assert.deepEqual([s.holdings.length, s.trades.length, s.spreads.length, s.reserved], [0, 0, 0, 0]);
+  assert.deepEqual(s.journal.map((t: {id: string}) => t.id), ['V1', 'S2', 'C1', 'S1']);
+});
+
+test('a bull put credit spread reserves its max loss and settles at expiry intrinsic', () => {
+  const book = createPaperLedger();
+  const t = book.openSpread({id:'B1', ticker:'QQQ', strategy:'bull-put-spread', expiration:'2027-01-15', contracts:3,
+    short:{strike:500, bid:4.2}, long:{strike:495, ask:2.9}});
+  assert.deepEqual([t.maxLoss, t.maxProfit], [1110, 390]); // ($5 − $1.30) × 300
+  let s = book.snapshot();
+  assert.deepEqual([s.cash, s.reserved, s.power, s.net], [100390, 1110, 99280, 100000]);
+  assert.deepEqual(book.expireSpread('B1', 497, day), {type:'Expired', date:day, amount:900, pnl:-510});
+  s = book.snapshot();
+  assert.deepEqual([s.cash, s.reserved, s.realized], [99490, 0, -510]);
+});

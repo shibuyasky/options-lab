@@ -259,7 +259,7 @@ export function setupManagement(paper,api,active,render,changed) {
       card.append(node('strong',label(t)+' · '+days+' DTE'),node('p',(t.held ? 'Resurfaced after Hold · ' : '')+reason),buttons);
       queue.append(card);
     }
-    const shares = account.holdings.reduce((n,h)=>n+h.shares-h.available*100,0);
+    const shares = account.holdings.reduce((n,h)=>n+h.locked,0);
     const released = account.journal.reduce((sum,t)=>sum+(t.kind === 'PUT' && ['Closed','Rolled'].includes(t.settlement?.type) ? t.strike*100*t.contracts : 0),0);
     queue.append(metricGrid([['Realized P&L',money(account.realized)],['Released Collateral (gross puts)',money(released)]]));
     queue.append(node('h3','Portfolio Exposure'),metricGrid([['Cash available',money(account.power)],

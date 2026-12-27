@@ -66,7 +66,8 @@ export function reviewValues(r, account) {
   const put = r.kind === 'PUT';
   const contracts = r.contracts ?? 1;
   const cover = !put && account.coverLots?.(r.ticker,r.strike,contracts);
-  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(100*contracts) : undefined;
+  // Lot basis is cents per share and cover counts are shares.
+  const basis = cover ? cover.reduce((sum,{lot,count}) => sum + lot.basis*count,0)/(100*100*contracts) : undefined;
   const credit = Math.round(r.bid * 100) * contracts;
   const reserve = put ? r.strike * 100 * contracts : 0;
   const allocation = account.net > 0 ? committed(r) / account.net * 100 : null;
