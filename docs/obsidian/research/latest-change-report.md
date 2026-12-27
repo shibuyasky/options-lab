@@ -60,6 +60,7 @@ Steps 1–6 also work on https://options-lab-one.vercel.app/#paper.
 | `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent. The first run failed: its search for "100 sh · 1 CC lot" also matched the new button. The search is now exact |
 | `npm run qa:full` | PASS | 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors. The first sizer run stopped at 1280 on a 4-second click limit; a rerun of the same code passed |
 | Live site, signed out | PASS | Health ok; desktop and phone audits 0 errors. The paper agent did not run there |
+| Preview `options-c3983nym1`, signed out | PASS | Health ok; both audits and the paper agent 0 errors. Overview against tape: SPY 0.05%, QQQ 0.16%, NVDA 0.69% and KO 0.00% apart, with the market closed |
 
 **Fixed on the way:** the December 25 text had never been seen in a browser. On phones the fee note took a 252 px column and Scanner cards reached 218 px.
 
