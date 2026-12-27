@@ -11,6 +11,7 @@
   <script type="module" src="/app.js"></script>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/astra.css"><link rel="stylesheet" href="/desk.css"><link rel="stylesheet" href="/components/notificationCenter.css">
+  <link rel="stylesheet" href="/components/leaderboard.css">
 </head>
 <body>
   <dialog id="live-drawer" class="live-drawer" aria-labelledby="live-drawer-heading">
@@ -93,6 +94,7 @@
         <form class="wheel-search-entry"><label>Stock ticker <input name="ticker" placeholder="NVDA" type="search" maxlength="15" required></label><button class="button-primary">Find Wheel contracts</button></form>
         <p>Compare cash-secured puts and covered calls across the next 45 days. Sign in for market quotes.</p>
         <div class="builder-actions"><button type="button" id="launch-paper" class="button-primary">Launch paper workspace <span aria-hidden="true">↗</span></button>
+        <button type="button" id="launch-leaderboard">Leaderboard</button>
         <button type="button" id="preview-option-lab">Explore the option chain</button>
         <button type="button" id="login" hidden>Sign in to live workspace</button>
         <button type="button" id="retry" hidden>Retry</button></div>
@@ -123,6 +125,7 @@
         <button data-paper="positions">Positions &amp; Risk</button>
         <button data-paper="trade" id="paper-stock">Trade Desk</button>
         <button data-paper="scanner">Market Scanner</button>
+        <button data-paper="leaderboard">Leaderboard</button>
         <button data-paper="reinvest" id="paper-profit">Profit Reinvestment</button>
         <button data-paper="journal" id="paper-journal-toggle">Trade Journal</button>
       </nav>
@@ -171,6 +174,7 @@
         <div id="paper-fallback" hidden class="data-card"><p id="paper-reason"></p><button id="paper-login">Sign in for Reported Quotes</button><button id="paper-practice">Switch to Practice Model</button></div>
         <p id="paper-notice" role="status"></p><div id="paper-candidates"></div>
       </section>
+      <section data-desk="leaderboard" class="lb" hidden></section>
       <section data-desk="reinvest" id="paper-allocation" class="pd-grid" hidden>
         <div class="data-card"><h2>Allocation Builder</h2><label><input id="paper-sample" type="checkbox"> Preview with $2,500 sample profit</label>
         <div id="paper-bar"></div><div class="desk-actions" id="paper-presets"></div><div id="paper-weights"></div>
@@ -325,6 +329,7 @@
           <button type="button" id="tab-scanner" role="tab" aria-controls="panel-scanner" aria-selected="false" tabindex="-1">Options Scanner</button>
           <button type="button" id="tab-insights" role="tab" aria-controls="panel-insights" aria-selected="false" tabindex="-1">AI Portfolio Insights</button>
           <button type="button" id="tab-strategy" role="tab" aria-controls="panel-strategy" aria-selected="false" tabindex="-1">Strategy Builder</button>
+          <button type="button" id="tab-leaderboard" role="tab" aria-controls="panel-leaderboard" aria-selected="false" tabindex="-1">Leaderboard</button>
           <button type="button" id="tab-wheel" role="tab" aria-controls="panel-wheel" aria-selected="false" tabindex="-1">Wheel Ledger</button>
           <button type="button" id="tab-ticket" role="tab" aria-controls="panel-ticket" aria-selected="false" tabindex="-1">Trade Guardrails</button>
           <button type="button" id="tab-alerts" role="tab" aria-controls="panel-alerts" aria-selected="false" tabindex="-1">Alerts</button>
@@ -477,6 +482,7 @@
           <div id="scanner-results" class="result-stack"></div>
           </details>
         </section>
+        <section id="panel-leaderboard" class="view lb" role="tabpanel" aria-labelledby="tab-leaderboard" tabindex="0" hidden></section>
         <section id="panel-strategy" class="view" role="tabpanel" aria-labelledby="tab-strategy" tabindex="0" hidden>
           <div id="live-option-lab"></div>
           <details class="template-editor lab-legacy">

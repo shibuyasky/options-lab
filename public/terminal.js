@@ -64,7 +64,7 @@ function watchItem(symbol, onSelect) {
   return {button, price, change, spark, path};
 }
 
-export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, onTab, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
+export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, onTab, onLeaderboard, onPaperPreset, onOptionLab, onMode, onReferencePrice, presets, chartTrades, chartStrikes}) {
 
   const header = document.querySelector('.terminal-header');
   new ResizeObserver(() => {
@@ -307,6 +307,7 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     for (const [ticker, [name]] of symbols) {
       if (!found.some(match => match.symbol === ticker)) commands.push({label: ticker, detail: name, terms: 'symbol ticker', run: () => selectSymbol(ticker)});
     }
+    commands.unshift({label:'Open Weekly Leaderboard',detail:'Workspace',run:onLeaderboard});
     commands.push({label:'Toggle S&R',detail:'Market Snapshot',run:()=>{showMarketHome();chart.toggleLevels();}});
     if (mode==='paper') {
       for (const [label,id] of [['Scan Market','scan'],['Open Journal','journal-toggle'],['Reset Paper','reset'],['Trade Stock','stock']]) {
@@ -334,6 +335,7 @@ export function setupTerminal({showMarketHome, chartMove, onSymbol, onPreset, on
     }
     if (mode === 'live') {
       for (const tab of document.querySelectorAll('.workspace-tabs [role="tab"]')) {
+        if (tab.id==='tab-leaderboard') continue;
         commands.push({label: tab.textContent.trim(), detail: 'Workspace', run: () => onTab(tab)});
       }
     } else if (mode === 'paper') {

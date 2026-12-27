@@ -20,6 +20,7 @@ const addError=(where,message)=>report.errors.push({where,message:String(message
 const root=path.resolve('public');
 const productionCsp=JSON.parse(await readFile('vercel.json','utf8')).headers.flatMap(h=>h.headers).find(h=>h.key==='Content-Security-Policy').value;
 const dates=[15,30].map(days=>new Date(Date.now()+days*86400000).toLocaleDateString('en-CA',{timeZone:'America/New_York'}));
+let signedOut=false;
 let dayChange, alertTests=0, chainRequests=0, syncCount=0, quoteAge=0, optionAge=0, syncFailure=null, screenerQuery=null, figr=null;
 // Journal: one auto-tracked paper trade with advice and an empty note, one manual note. Queries are recorded for the sort check.
 const journalQueries=[];
@@ -29,10 +30,18 @@ const journalFixture=[{id:'11111111-1111-4111-8111-111111111111',source:'proposa
   advice:{verdict:'Paper trade is outside the Wheel targets',tone:'warn',takeaways:['1.60% per 30 days on the strike (below the 5–10% target).','35 days to expiration, inside the 0–45 day window.'],warnings:['Earnings fall before expiration.'],nextStep:'Take profit near 50% of the credit (buy back around $0.60), or roll out at 21 DTE.'}},
  {id:'22222222-2222-4222-8222-222222222222',source:'manual',ticker:'AAPL',strategy:'Covered call',tradedOn:'2026-12-10',tags:['income'],note:'Manual thesis note.',
   createdAt:'2026-12-10T15:00:00Z',updatedAt:'2026-12-10T15:00:00Z',trade:null,advice:null}];
+// Reuse the server's actual filter and pagination code. Never query a configured DB in a local audit.
+const {pageFrom}=await import('../src/services/leaderboardStore.ts');
+const {sampleSnapshots}=await import('../src/services/leaderboardRefresh.ts');
+const leaderboard=existsSync('data/leaderboard-snapshots.json') ?
+  JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : sampleSnapshots();
 const api=(route,q)=>{
   switch(route){
+    case 'leaderboard': return pageFrom(leaderboard,q);
+    case 'leaderboard/weeks': return pageFrom(leaderboard,q).availableWeeks;
+    case 'health':return {core:{live:true},checks:{encryption:'ok',snaptrade:'ok',marketFeed:'configured'}};
     case 'quotes/robinhood/status':case 'quotes/robinhood/connect':return {binding:'a'.repeat(64)};
-    case 'auth/session':return {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
+    case 'auth/session':return signedOut ? {authenticated:false,mode:'demo',workspace:{state:'signed-out'},capabilities:{paper:true,signIn:false,snaptrade:false}} : {authenticated:true,user:{id:'fixture',role:'member'},mode:'live',workspace:{state:'ready'},capabilities:{paper:true,signIn:false,snaptrade:true}};
     case 'brokers/sync':
       if(syncFailure)return {status:503,body:{error:syncFailure,data:{reconnect:true}}};
     // falls through
@@ -166,6 +175,7 @@ try{
     pending.set(key,result=>{clearTimeout(timer);result.error?reject(Error(result.error.message)):resolve(result.result)});ws.send(JSON.stringify({id:key,method,params}));});
   ws.onmessage=({data})=>{const m=JSON.parse(data);if(m.id){pending.get(m.id)?.(m);pending.delete(m.id);return;}
     const p=m.params;
+    if(m.method==='Network.loadingFailed' && !p.canceled && /Leaderboard/.test(step))addError(step,p.errorText);
     if(m.method==='Runtime.exceptionThrown')addError(step,p.exceptionDetails.exception?.description||p.exceptionDetails.text);
     if(m.method==='Log.entryAdded'&&/Content Security Policy|Refused to (load|execute|apply)/i.test(p.entry.text))addError(step,'CSP: '+p.entry.text);
     if(m.method==='Runtime.consoleAPICalled'&&p.type==='error')addError(step,p.args.map(a=>a.value||a.description).join(' '));
@@ -180,7 +190,7 @@ try{
   };
   for(const domain of ['Page','Runtime','Network','Log'])await send(domain+'.enable');
   const setViewport=()=>send('Emulation.setDeviceMetricsOverride',mobile?{width:390,height:844,deviceScaleFactor:2,mobile:true}:
-    {width:width||1440,height:({1920:1080,1024:768})[width]||900,deviceScaleFactor:1,mobile:false});
+    {width:width||1440,height:({1920:1080,1280:800,1024:768})[width]||900,deviceScaleFactor:1,mobile:false});
   await setViewport();
   await send('Fetch.enable',{patterns:[...(preview && process.env.VERCEL_OIDC_TOKEN?[{urlPattern:origin+'/*'}]:[]),{urlPattern:'https://fonts.googleapis.com/*'}]});
   const evaluate=async(expression)=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value};
@@ -266,7 +276,110 @@ try{
     await renderCheck(step);
     report.checks.push(step);
   }
-  if(preview){
+  async function auditLeaderboard(selector,mode='Preview'){
+    step='Leaderboard · '+mode+' · pulse, sorts, paging and Review Ticket';
+    const root="document.querySelector('"+selector+"')";
+    const ready=()=>until(root+".getAttribute('aria-busy')==='false' && "+root+".querySelectorAll('tbody tr').length>0");
+    const click=async sel=>{
+      await evaluate(root+".querySelector("+JSON.stringify(sel)+").click()");
+      await ready();
+    };
+    await ready();
+    const source=await evaluate(root+'.dataset.source');
+    if(preview || leaderboard.some(s=>s.status!=='sample')) assert.match(source,/^(Tradier|Alpaca|Yahoo Delayed)$/);
+    else assert.equal(source,'Sample Snapshot');
+    assert.match(await evaluate(root+".querySelector('.lb-info select').selectedOptions[0].textContent"),/This Week/);
+    const pulse=await evaluate(root+".querySelector('.lb-pulse').textContent");
+    for(const name of ['S&P 500','Nasdaq','VIX']) assert.ok(pulse.includes(name));
+    assert.ok(!pulse.includes('—'),'Market Pulse needs all index values');
+    await renderCheck(step);
+    assert.ok(await evaluate(root+".querySelector('.lb-table').scrollWidth<="+root+".querySelector('.lb-table').clientWidth"));
+    assert.ok(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+    assert.ok(await evaluate(root+".querySelector('tbody tr').checkVisibility({visibilityProperty:true})"));
+    for(const key of ['stock_price','annualized_yield_pct','otm_pct','wheel_score']){
+      for(const desc of [true,false]){
+        const sel='[data-sort='+key+']';
+        if(!await evaluate(root+".querySelector('"+sel+"').offsetWidth")){
+          await evaluate("(()=>{const s="+root+".querySelector('[aria-label=\"Sort by\"]');s.value='"+key+"';s.dispatchEvent(new Event('change'))})()");
+          await ready();
+        } else await click(sel);
+        const nums=await evaluate("Array.from("+root+".querySelectorAll('[data-field="+key+"]'),el=>Number(el.dataset.value))");
+        assert.ok(nums.length>1 && nums.every((v,i)=>Number.isFinite(v)&&(!i||(desc?v<=nums[i-1]:v>=nums[i-1]))),key+' direction');
+        assert.equal(await evaluate(root+".querySelector('.lb-toolbar select').value"),key);
+      }
+    }
+    for(const strategy of ['cc','csp']){
+      await click('button[data-strategy='+strategy+']');
+      assert.equal(await evaluate(root+'.dataset.strategy'),strategy);
+    }
+    for(const n of [2,3]){
+      await evaluate("Array.from("+root+".querySelectorAll('.lb-footer button')).find(b=>b.textContent==='"+n+"').click()");
+      await ready();
+      assert.equal(await evaluate(root+'.dataset.page'),String(n));
+      assert.ok(await evaluate("location.hash.includes('page="+n+"')"));
+    }
+    await click('.lb-review');
+    await until("document.querySelector('.lb-detail[open] .negotiator') && document.querySelector('.lb-detail').innerText.includes('Portfolio Impact')");
+    const draft=await evaluate("document.querySelector('.lb-detail').textContent.includes('Check quote & stage Paper order')");
+    assert.equal(draft,selector!=='#panel-leaderboard' && source!=='Sample Snapshot');
+    assert.equal(await evaluate("!!document.querySelector('.lb-detail button[type=submit]')"),false);
+    await renderCheck('Leaderboard Review Ticket');
+    await evaluate("document.querySelector('.lb-detail').close()");
+    await until("!document.querySelector('.lb-detail')");
+    await click('.lb-graph');
+    await until("document.querySelector('.lb-chart [data-strikes]')?.dataset.strikes.split(' ').length===2");
+    await evaluate("document.querySelector('.lb-chart').close()");
+    await until("!document.querySelector('.lb-chart')");
+    report.checks.push(step+' · Chart · '+source);
+  }
+  if(!preview){
+    const browserPage=context.pages()[0];
+    const visibleClick=async selector=>{
+      const control=browserPage.locator(selector);
+      await control.waitFor({state:'visible',timeout:6000});
+      assert.ok(await control.isEnabled(),selector);
+      await control.click({timeout:4000});
+    };
+    const paperTab='[data-paper=leaderboard]',paperBoard='[data-desk=leaderboard]';
+    const waitBoard=async (selector,page)=>browserPage.locator(selector+'[aria-busy=false][data-page="'+page+'"] tbody tr').first().waitFor({state:'visible',timeout:8000});
+    step='Leaderboard · signed-out entry';
+    signedOut=true;
+    await browserPage.goto(origin+'/');
+    await visibleClick('#launch-leaderboard');
+    await visibleClick(paperTab);
+    await auditLeaderboard(paperBoard,'signed-out Paper');
+    await browserPage.goto(origin+'/?direct=1#leaderboard?strategy=cc&page=2&sortBy=stock_price');
+    await waitBoard(paperBoard,2);
+    assert.equal(await browserPage.locator(paperBoard).getAttribute('data-strategy'),'cc');
+    await visibleClick('[data-paper=positions]');
+    await browserPage.keyboard.press('Control+k');
+    await browserPage.fill('#command-input','Open Weekly Leaderboard');
+    await visibleClick('#command-results button:first-child');
+    await waitBoard(paperBoard,1);
+    signedOut=false;
+    step='Leaderboard · signed-in Paper entry';
+    await browserPage.goto(origin+'/?signed=1#paper');
+    await visibleClick(paperTab);
+    await auditLeaderboard(paperBoard,'signed-in Paper');
+    await visibleClick('#mode-live');
+    await waitBoard('#panel-leaderboard',3);
+    assert.match(browserPage.url(),/#leaderboard\?.*page=3/);
+    await visibleClick('#mode-paper');
+    await waitBoard(paperBoard,3);
+    assert.match(browserPage.url(),/#paper\/leaderboard\?.*page=3/);
+    step='Leaderboard · Live deep link';
+    await browserPage.goto(origin+'/?signed=2#leaderboard');
+    await waitBoard('#panel-leaderboard',1);
+    await visibleClick('#tab-scanner');
+    await visibleClick('#tab-leaderboard');
+    await auditLeaderboard('#panel-leaderboard','Live sidebar');
+    await browserPage.evaluate(()=>sessionStorage.removeItem('paper-page'));
+    await browserPage.goto('about:blank');
+    assert.equal(report.errors.length,0,'Leaderboard console, network or layout failures');
+  }
+  if(!preview && process.argv.includes('--leaderboard-only')){
+    report.checks.push('Leaderboard visibility audit complete');
+  } else if(preview){
     for(const path of ['/','/research/']){
       step='Open Preview '+path;
       await send('Page.navigate',{url:origin+path});
@@ -316,6 +429,11 @@ try{
         }
       }
     }
+    await send('Page.navigate',{url:origin+'/#paper/leaderboard'});
+    await until("document.querySelector('[data-desk=leaderboard]')?.hidden===false");
+    await auditLeaderboard('[data-desk=leaderboard]');
+    await send('Page.navigate',{url:origin+'/research/'});
+    await until("!!document.querySelector('#research-csp form')");
     step='Analyze reviewed snapshot on deployed Research page';
     const row='TEST,'+dates[1]+',50,2.5,2.6,100,'+new Date().toISOString()+',55,100,200,-0.25';
     await evaluate("const root=document.querySelector('#research-csp');root.querySelector('textarea').value="+JSON.stringify(row)+";root.querySelector('.scan-manual input').checked=true;root.querySelector('.scan-manual button').click()");
@@ -954,9 +1072,10 @@ try{
   await renderCheck(step);
   if (width) {
     const browserPage=context.pages()[0];
-    for(const name of ['positions','trade','scanner','reinvest','journal']){
+    for(const name of ['positions','trade','scanner','leaderboard','reinvest','journal']){
       await browserPage.click('[data-paper="'+name+'"]',{timeout:3000});
       assert.ok(await browserPage.locator('[data-desk="'+name+'"]').isVisible());
+      if(name==='leaderboard') await browserPage.locator('[data-desk=leaderboard] tbody tr').first().waitFor();
       if(name==='trade'){
         await browserPage.fill('#paper-symbol','AAPL');
         await browserPage.press('#paper-symbol','Enter');

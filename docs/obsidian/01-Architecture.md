@@ -1,6 +1,6 @@
 ---
 title: 01-Architecture
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, architecture]
 ---
@@ -35,6 +35,12 @@ The session-local Paper Wheel uses `paperDesk.js` for Radar, Builder review, ale
 - Price charts use GET `market/chart?symbol&interval&range` (`src/services/equityChart.ts`): 9 intervals (1m–1mo), ranges clamped to each interval's span, Yahoo v8 (1h bars grouped into 4h) or Alpaca SIP bars, UTC epoch-second bars. Public per-IP like `market/tape` (throttled before validation); with Alpaca it needs a signed-in allowed tenant. The client is `public/components/tradingChart.js` on TradingView Lightweight Charts v5, vendored at `public/vendor/lightweight-charts.mjs` (Apache-2.0, license beside it) and served from `'self'`; pure math in `chartLevels.js`.
 - Trade Guardrails uses GET/POST `trades/proposals`. See GET `risk/status`. Other tools use `strategies`, `journal`, `alerts` and POST `backtest`.
 - Covered Call alerts use GET `alerts/status` (booleans only) and POST `alerts/test` (3 per 10 minutes across all accounts), both signed in. GET `cron/covered-call-watch` needs `Authorization: Bearer $CRON_SECRET` and returns counts only, because GitHub Actions logs of this repository are public.
+
+## Weekly market leaderboard
+- Public GET `/api/leaderboard` and `/api/leaderboard/weeks` serve shared research. POST `/api/leaderboard/refresh` requires the cron bearer or a rate-limited admin session with the registered origin. It has a short scan budget.
+- `leaderboardStore.ts` initializes `weekly_leaderboard_snapshots` and `weekly_leaderboard_entries` with `DATABASE_URL`. One transaction replaces both current New York week rankings. Prior weeks are read-only. Local JSON is ignored by Git and ephemeral on Vercel.
+- Set the same Preview database in GitHub Actions and Vercel Preview. The weekday worker runs at 14:30 and 19:30 UTC or by manual dispatch. Without a database it skips Actions writes. No Vercel schedule changes.
+- `leaderboardView.js` shares one view across `#paper/leaderboard` and `#leaderboard`. URL parameters after the hash preserve the selected week, strategy, filters, sort and page.
 
 ## API and services
 - **One router:** `api/[...route].ts`.

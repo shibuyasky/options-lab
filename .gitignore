@@ -33,3 +33,4 @@ __pycache__/
 
 # Signed-in browser profile of the live-trade agent
 .playwright-live-agent-profile/
+data/leaderboard-snapshots.json*

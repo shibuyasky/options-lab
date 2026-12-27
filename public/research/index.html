@@ -27,7 +27,7 @@
     <details id="advanced" class="manual-drawer">
     <summary>Advanced / Manual CSV Import</summary>
     <nav class="research-nav" aria-label="Research tools">
-      <a href="#recovery">Recovery desk</a><a href="#setup">Strategy</a><a href="#data">Import</a><a href="#board">Leaderboard</a><a href="#risk">Risk lab</a><a href="#journal">Journal</a>
+      <a href="#recovery">Recovery desk</a><a href="#setup">Strategy</a><a href="#data">Import</a><a href="/#leaderboard">Weekly Leaderboard</a><a href="#board">Import results</a><a href="#risk">Risk lab</a><a href="#journal">Journal</a>
     </nav>
     <section id="recovery" class="surface research-section">
       <h2>Portfolio recovery &amp; approval desk</h2>
@@ -91,15 +91,15 @@
       <div id="previews"></div>
       <p>Screenshot previews support manual verification; automatic OCR is not installed. Paste verified rows above. Live scanning requires an external licensed feed; import its normalized CSV here.</p>
       <button id="run" class="button-primary">Analyze imported chain</button>
-      <button id="export" disabled>Export leaderboard</button>
+      <button id="export" disabled>Export results</button>
       <div id="status" role="status" class="feedback"></div>
     </section>
 
     <section id="board" class="surface research-section">
       <div class="heading-with-badge">
-      <h2>Leaderboard</h2><span id="research-result-mode" class="badge" data-tone="warning"></span></div>
+      <h2>Import results</h2><span id="research-result-mode" class="badge" data-tone="warning"></span></div>
       <div class="cards" id="cards"></div>
-      <div class="table-scroll research-wide" role="region" tabindex="0" id="research-board-scroll" aria-label="Option leaderboard"><table id="table" aria-label="Option leaderboard"></table></div>
+      <div class="table-scroll research-wide" role="region" tabindex="0" id="research-board-scroll" aria-label="Import results"><table id="table" aria-label="Imported options"></table></div>
       <p id="research-board-empty" class="empty-state" hidden></p>
       <p>Qualified rows first, then selected metric. Daily yield is simple maximum yield divided by DTE, not a forecast. Negative extrinsic bids are excluded from qualification. Broker probability is not assignment probability.</p>
     </section>

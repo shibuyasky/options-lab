@@ -1,12 +1,16 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]]
 Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidence* · *open items*. Use [[templates/compound-checklist]].
+## 2026-12-19 · Codex · Weekly Market Options Leaderboard
+- Added Paper and Workspace views, midpoint research scoring, a New York weekly archive, authenticated refresh and weekday GitHub worker. Vercel keeps one cron.
+- Yahoo Delayed returned 62 symbols and 200 contracts per side. Typecheck, build and 8 leaderboard tests passed. Full suite 421 passed, 5 failed. All 12 affected tests passed separately after a URL fix.
+- Open · Browser and paper checks stopped at Windows subprocess permissions. Verify all widths, Preview database and quote feeds before release. See [[research/latest-change-report]].
 ## 2026-12-17 · Claude · Price negotiator, live trade stats, live-trade agent `6e56018`
 - Added `spreadNegotiator.ts` with a browser copy, a limit-price strip in the Review Ticket, Scanner and Strategy Builder, a Target / Bid pricing toggle, Paper fills at the chosen limit, and a Stats drawer from Overview, Wheel Ledger, Journal and `?inspectTrade=`. Ranking stays on the bid. The two watch agents share `watch-kit.mjs`.
 - Typecheck and build passed. 416 tests passed, two Postgres skips. Desktop and mobile 55 checks each, full QA 56 at each of four widths, zero errors. The paper agent reconciled. The live-trade agent had 0 issues in 87 checks on real quotes with a made-up account. Built on Codex's Strategy Builder (`ac56180`). Review fixed a contract name in signed-in reports, share cost borrowed from another account, and 0% yields on contracts without a bid.
@@ -100,13 +104,9 @@ Newest first. Each sprint gets **3 lines**: *what changed (commits)* · *evidenc
 - Typecheck and build passed, 300 tests passed and 1 skipped (new: SnaptradeError shape, multi-lot covered-call roll + close, Hold vs later R5/stale/expiry, zero-equity impact). Both local audits passed 41 checks each, adding failed-sync preservation, direct `/#paper` and double-click dismiss. The failed-sync check fails on the pre-fix `app.js`. `agent:paper-trade --local` passed at 1440 and 390: Needs Attention, Hold, put roll (95 choices, 10 shown), covered-call roll, both closes, with cash, reserve, realized and journal reconciled. Preview `dpl_7bAnaG2hTkLwG3YA2HecZWksk346` is on the [fixed alias](https://options-lab-phase2-kevinmontoya459-5762.vercel.app/#paper). The Preview audit passed 6 checks, `/#paper` was verified on the alias at both widths, and there were 0 runtime errors.
 - Open — Reconnecting SnapTrade needs one signed-in Connect through the SnapTrade portal (interactive OAuth). The orphaned `ol_<hash>` SnapTrade user is left in place, not deleted. Why this tenant's `broker_users` row disappeared is unknown without a DB read. `npm run quotes:local` must be running on this PC for Robinhood quotes; it has no startup task.
 ## 2026-12-13 · Astra · Paper assignment and R5
-- Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits.
-- `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]].
-- Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
+- Manage can assign a short put, reserve the resulting lots for covered calls, and settle called-away shares. The journal separates stock P&L from both option credits. `7ffb1c4` passed typecheck and build. Tests had 282 passes and one Postgres skip. Both audits passed 39 checks each. Preview exercised 18 steps per width with zero runtime errors, including settlement, basis, rule pairs, journal and both R5 states. See [[research/03-paper-agent-ux-findings]]. Assignments are user-triggered simulations even outside the money. The current market service has no dividend calendar. Enter a per-share cash dividend and ex-date in the roll tools to check a scenario.
 ## 2026-12-13 · Astra · Wheel Finder calendar and Radar
-- Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards.
-- `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]].
-- The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
+- Finder now opens with Radar in the header and an expiration strip above the verdicts. Select 45, 90, 180 or 365 days and toggle a week to filter both cards. `45c279d` passed typecheck and build, 278 tests passed and one Postgres check skipped. Both local audits passed 39 checks each. The Preview agent verified 6, 13, 26 and 52 modeled dates, both week reset controls and four paper put fills across desktop and mobile. See [[research/03-paper-agent-ux-findings]]. The practice calendar is modeled. Available market dates depend on provider listings and access. The Robinhood local connector needs the updated code for dates past 45 days.
 ## Open issues
 - **Reported $6,082 balance.** The old UI mixed estimates with synced equity. The literal was only in a test. Identifying a specific stored row or upstream cache requires the signed-in account. Sync now pulls SnapTrade. The header always shows the broker's own as-of time next to the app sync time, not only when stale. A separate broker refresh can incur charges and has not been requested.
 - **Production gate.** Live intraday quote refresh is not yet verified in market hours. See [[02-Auth-and-Preview]].

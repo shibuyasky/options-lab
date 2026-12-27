@@ -75,17 +75,19 @@ export function checkPaper(row, account, now = Date.now()) {
   return {...row, dte, monthly, score};
 }
 
-export async function candidates(h, account, reported, api, signal, selected) {
+export async function candidates(h, account, reported, api, signal, selected, lookup) {
+  // A leaderboard lookup supplies identity only. Never use the snapshot price or Greeks for a fill.
+  const target = selected ?? lookup;
   let referenceSpot;
   const load = expiration => loadChain({api, signal, mode:reported ? 'live' : 'paper',
     symbol:h.ticker, referenceSpot, expiration});
-  const first = await load(selected?.expiration);
+  const first = await load(target?.expiration);
   signal.throwIfAborted();
   referenceSpot = first.spot;
   const closed = reported && isLastClose(first);
   if(reported&&!closed&&first.dataSource==='delayed')return {rows:[],delayed:first};
   if (!(reported ? first.dataSource === 'live' || closed : first.dataSource === 'simulated')) throw Error('Wrong source');
-  const {chains:loaded, missing} = selected ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
+  const {chains:loaded, missing} = target ? {chains:[first], missing:[]} : await scanWheelDates(first, load, signal);
   signal.throwIfAborted();
   const chains = loaded.filter(c=>c.spot === first.spot);
   if (chains.length !== loaded.length) missing.push('inconsistent spot');
@@ -107,7 +109,8 @@ export async function candidates(h, account, reported, api, signal, selected) {
     const pool = closed ? closingComparison(own,kind,h.basis).rows : reported ? wheelDecision(own,kind,now,h.basis).rows :
       chains.flatMap(c => c[key].map(r => ({...r, ticker:c.symbol, spot:c.spot, source:c.dataSource,
         provider:c.provider, asOf:c.asOf, retrievedAt:c.retrievedAt})));
-    const best = pool.filter(r => !selected || (identity({...selected,ticker:h.ticker}) === identity(r) && selected.bid === r.bid && selected.source === r.source))
+    const best = pool.filter(r => !target || (identity({...target,ticker:h.ticker}) === identity(r) &&
+        (!selected || (selected.bid === r.bid && selected.source === r.source))))
       .map(r => checkPaper(selected ? {...r,contracts:selected.qty ?? 1} : r, account, now)).filter(Boolean).sort((a,b) => b.score-a.score || b.dte-a.dte)[0];
     if (best) rows.push(best);
   }
@@ -204,6 +207,17 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     selectedButton.hidden = !active();
     selectedButton.textContent = 'Review · '+label(row);
     selectedButton.onclick = () => openReview(review.selectedContract,origin);
+  }
+  async function prepareLeaderboard({ticker,kind,strike,expiration},signal) {
+    const reported=source.value==='reported';
+    if (!active() || (reported && !authorized)) return null;
+    const account=paper.snapshot();
+    const holding=account.holdings.find(h=>h.ticker===ticker) ?? {ticker};
+    const {rows}=await candidates(holding,account,reported,api,signal,null,{kind,strike,expiration});
+    signal.throwIfAborted();
+    const row=rows[0];
+    if (!row || !eligible(row)) return null;
+    return () => openReview(row);
   }
   const shock=el('shock');
   function simulate() {
@@ -478,5 +492,5 @@ export function setupPaperDesk(paper, api, showPaper = () => {}, onPositionChang
     void scan([el('ticker').value],el('candidates'),notice,null,'CALL');
     el('desk').scrollIntoView();
   });
-  return {scan,reset,stage,trade:preset.trade,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
+  return {scan,reset,stage,prepareLeaderboard,trade:preset.trade,openReview,review,reviewRoll:cockpit.reviewRoll,checkDividend:cockpit.checkDividend};
 }

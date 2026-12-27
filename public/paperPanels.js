@@ -42,12 +42,13 @@ export function setupPanels({paper,api,active,render,onPositionChange,checkPaper
     el('chart').disabled=el('buy').disabled=true;
   }
   function go(key,write=true){
+    key=key.split('?')[0];
     if(!tabs.some(t=>t.dataset.paper===key)) key='positions';
     if(page==='trade' && key!=='trade') clear();
     page=key;
     for(const t of tabs) t.setAttribute('aria-pressed',String(t.dataset.paper===key));
     for(const section of pages) section.hidden=section.dataset.desk!==key;
-    if(write) history.replaceState(null,'','#paper/'+key);
+    if(write && location.hash.split('?')[0]!=='#paper/'+key) history.replaceState(null,'','#paper/'+key);
     sessionStorage.setItem('paper-page',key);
     body.scrollTop=0;
     requestAnimationFrame(fit);

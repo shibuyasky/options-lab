@@ -9,6 +9,7 @@ import {setupTradeTicket} from './tradeTicket.js';
 import {setupOptionStrategyLab} from './components/optionStrategyLab.js';
 import {presets} from './components/strategyPresets.js';
 import {setupStagedGuardrail, ticketValues} from './components/stagedGuardrail.js';
+import {setupLeaderboard} from './components/leaderboardView.js';
 import {setupWorkspaceTabs} from './workspaceTabs.js';
 import {setupPaperWorkspace} from './paperWorkspace.js';
 import {checkPaper, setupPaperDesk} from './paperDesk.js';
@@ -230,6 +231,8 @@ function openPaper() {
   liveMode.cancel();
   if (!paperWorkspace.hidden) return;
   const signedIn = sessionAuthenticated;
+  const target = new URL(location.href).hash;
+  if (target.split('?')[0] === '#leaderboard') history.replaceState(null, '', '#paper/'+target.slice(1));
   resetWorkspace();
   sessionControls.hidden = !signedIn;
   sessionGate.hidden = true;
@@ -304,7 +307,10 @@ async function renderSession(message, requestedView) {
   sessionGate.hidden = true;
   terminalHome.hidden = true;
   workspace.hidden = false;
+  const target = new URL(location.href).hash;
+  if (target.split('?')[0] === '#paper/leaderboard') history.replaceState(null, '', target.replace('#paper/','#'));
   terminal.setMode('live');
+  if (new URL(location.href).hash.split('?')[0] === '#leaderboard') document.getElementById('tab-leaderboard').click();
   // Wait for loadBrokerage before classifying a pinned symbol as unheld.
   if (connectionError) rhStatus.textContent=connectionError;
   void strategyBuilder.load();
@@ -975,6 +981,7 @@ const wheelTracker = setupWheelTracker(brokerApi, ({active, realized}) => {
 }, {onStats: openTradeStats});
 const tradeTicket = setupTradeTicket(brokerApi);
 const tabIcons = {
+  leaderboard: 'M6 3h12v6a6 6 0 0 1-12 0z M6 5H2v2a5 5 0 0 0 5 5 M18 5h4v2a5 5 0 0 1-5 5 M12 15v5 M7 21h10',
   portfolio: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   scanner: 'M3 9V4h5 M16 4h5v5 M21 15v5h-5 M8 20H3v-5 M3 12h18',
   insights: 'M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z',
@@ -1134,8 +1141,23 @@ for (const [i, tab] of stackTabs.entries()) {
     next.focus();
   });
 }
-/** #paper opens the Paper workspace (and its mode toggle); #finder and #chain open the lab inside Live or the signed-out stack. */
+function openLeaderboard() {
+  if (!workspace.hidden) {
+    document.getElementById('tab-leaderboard').click();
+    return;
+  }
+  if (paperWorkspace.hidden) openPaper();
+  else showStack('paper');
+  document.querySelector('[data-paper="leaderboard"]').click();
+}
+document.getElementById('launch-leaderboard').onclick = openLeaderboard;
+
 function routeHash(name) {
+  if (name.split('?')[0] === 'leaderboard') {
+    if (workspace.hidden) history.replaceState(null, '', '#paper/'+name);
+    openLeaderboard();
+    return true;
+  }
   if (name.startsWith('paper/')) name='paper';
   if (name === 'paper' && paperWorkspace.hidden) { openPaper(); return true; }
   if ((name === 'finder' || name === 'chain') && !workspace.hidden) {
@@ -1149,7 +1171,10 @@ window.addEventListener('hashchange', () => routeHash(location.hash.slice(1)));
 // Scroll offsets include the pinned tab bar; 0 when it is hidden (signed in).
 new ResizeObserver(() => document.documentElement.style.setProperty('--stack-tabs-height', document.getElementById('stack-tabs').offsetHeight + 'px'))
   .observe(document.getElementById('stack-tabs'));
-showStack(location.hash.slice(1)) || showStack('paper');
+if(location.hash.split('?')[0]!=='#leaderboard') showStack(location.hash.slice(1)) || showStack('paper');
+setupLeaderboard(document.getElementById('panel-leaderboard'),'#leaderboard');
+setupLeaderboard(document.querySelector('[data-desk="leaderboard"]'),'#paper/leaderboard',
+  ()=>paper.snapshot(), (selection,signal)=>paperDesk.prepareLeaderboard(selection,signal));
 const paperDesk = setupPaperDesk(paper, brokerApi, () => showStack('paper'), ticker => {
   const holding = paper.snapshot().holdings.find(h => h.ticker === ticker);
   optionLab.paperPositionChanged(ticker,holding?.coverBasis ?? holding?.basis);
@@ -1283,6 +1308,7 @@ const terminal = setupTerminal({
     }
     if (!paperWorkspace.hidden) paper.setSymbol(symbol);
   },
+  onLeaderboard: openLeaderboard,
   onTab(tab) {
     tab.click();
     tab.focus();
@@ -1349,6 +1375,7 @@ const liveMode = setupLiveMode({
   },
   readHealth: () => brokerApi('health'),
   readPortfolio: () => brokerApi('portfolio'),
+  leaderboardActive: () => location.hash.split('?')[0] === '#paper/leaderboard',
   activate: () => renderSession(''),
   signIn: () => startLogin(true),
   async connect() {

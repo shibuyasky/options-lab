@@ -1,6 +1,6 @@
 ---
 title: 03-Wheel-Invariants
-updated: 2026-12-17
+updated: 2026-12-19
 owner: shared
 tags: [options-lab, wheel, invariants]
 ---
@@ -47,3 +47,7 @@ Paper previews and fills must cover the full quantity in FIFO order. Recheck cha
 `coveredCallPlaybook.js` supplies ceilings and rolls. Roll tools live in one accordion, "Already holding a short call? Compare roll options". It is collapsed unless the user holds a short call on the ticker (synced brokerage or open paper call). The default is that call, else the highest strike at or below spot. It opens with a one-sentence takeaway and has 5 columns (New Call, Net Credit / Cost, New Strike Change, Max Profit Price = strike + premium, Status); bid/ask, upside and annualized are behind "Show advanced numbers". The red guardrail badge appears only for the selected call; other ITM rows get one info tip, never a per-row warning. `wheelLadder.js` shows basis. `tradePlan.js` exports Markdown. Keep browser and server Wheel scoring in parity. Server feed clock-skew handling remains a separate review.
 
 Options Scanner and Research use `cspWorkspace.js` and keep the 5–10% "Best target match" as a research ranking (not a Wheel pick). Preserve stock, retrieval and option times in `chainContract` from `csp.js`. Rerank on expiry, including when idle. Show broker snapshot time next to account capacity.
+
+## Weekly Leaderboard research
+
+The weekly leaderboard is a public archive, independent of holdings. Its 35/25/20/20 score uses midpoint ROC and simple annualized yield for research only. DTE and earnings distance are measured at snapshot time. Unknown earnings dates stay visible and receive no verified earnings badge. Feed labels and Est. Δ distinguish delayed or modeled data. Review has no order or fill actions. For covered calls, Paper basis requires full eligible FIFO coverage. Verify current quotes and personal basis in Builder. Strict bid, freshness, IV Rank and execution rules above remain unchanged.
