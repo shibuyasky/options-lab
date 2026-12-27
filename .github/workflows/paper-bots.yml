@@ -7,18 +7,19 @@ on:
         description: Show the trades without saving them
         type: boolean
         default: true
-  schedule:
-    # The script takes the date and the hours from New York time, trades only from 09:45 to two minutes before the close, and does each
-    # action once a day (entries once before and once after 13:30). Extra, late or repeated starts are therefore harmless.
-    # GitHub has started this repository's schedules up to 7 hours late, so the first ones are early on purpose.
-    - cron: '17 11 * * 1-5'
-    - cron: '47 13 * * 1-5'
-    # 10:15 in winter (EST), 11:15 in summer (EDT).
-    - cron: '15 15 * * 1-5'
-    # 14:30 in winter, 15:30 in summer. In summer the next one is after the close.
-    - cron: '30 19 * * 1-5'
-    # 15:30 in winter, 16:30 in summer: then it only settles.
-    - cron: '30 20 * * 1-5'
+  # Off until the owner starts the bots (Bots-start in docs/obsidian/05-Handoff-Queue.md). Remove the "# " from the lines below to turn it on.
+  # schedule:
+  #   # The script takes the date and the hours from New York time, trades only from 09:45 to two minutes before the close, and does each
+  #   # action once a day (entries once before and once after 13:30). Extra, late or repeated starts are therefore harmless.
+  #   # GitHub has started this repository's schedules up to 7 hours late, so the first ones are early on purpose.
+  #   - cron: '17 11 * * 1-5'
+  #   - cron: '47 13 * * 1-5'
+  #   # 10:15 in winter (EST), 11:15 in summer (EDT).
+  #   - cron: '15 15 * * 1-5'
+  #   # 14:30 in winter, 15:30 in summer. In summer the next one is after the close.
+  #   - cron: '30 19 * * 1-5'
+  #   # 15:30 in winter, 16:30 in summer: then it only settles.
+  #   - cron: '30 20 * * 1-5'
 permissions:
   contents: read
 concurrency:
