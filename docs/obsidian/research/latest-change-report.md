@@ -7,9 +7,9 @@ tags: [options-lab, handoff]
 
 # Position sizer and allocator, and the December 25 truthful-data work
 
-Source: the backup commit `891e3d3` (2026-12-16 code). 6.4 already had a sizer, an allocator, share lots and vertical spreads, so only the missing parts were ported, into the existing modules. Live since 2026-12-27 as `options-bpffarjvg` (`3d1513f`), with the owner's approval; undo `options-hvpjb7j0w`. That release also brings the compact phone layout, the owner's Robinhood quotes row and the paper-bot code (bots stay off) to the live site.
+Source: the backup commit `891e3d3` (2026-12-16 code). 6.4 already had a sizer, an allocator, share lots and vertical spreads, so only the missing parts were ported, into the existing modules. Live since 2026-12-27 with the owner's approval: `options-44japr96q` (`32711ac`), undo `options-bpffarjvg` (`3d1513f`, without the December 25 work) or `options-hvpjb7j0w`. The release also brings the compact phone layout, the owner's Robinhood quotes row and the paper-bot code (bots stay off) to the live site.
 
-`feat/astra-truthful-data` (three commits of 2026-12-25) is merged with its history. **It is on Preview, not on the live site.** Neon was not touched. The report for the compact phone layout is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/20d3fcd/docs/obsidian/research/latest-change-report.md).
+`feat/astra-truthful-data` (three commits of 2026-12-25) is merged with its history. It is on Preview and on the live site. Neon was not touched. The report for the compact phone layout is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/20d3fcd/docs/obsidian/research/latest-change-report.md).
 
 ## What moved and where to find it
 
@@ -22,11 +22,11 @@ Source: the backup commit `891e3d3` (2026-12-16 code). 6.4 already had a sizer, 
 | Bull put bucket | Same | Same | Says why it is blocked: IV Rank unknown, IV Rank under 50, or shares over 20% of net. The Crisis Magnet warning also counts shares you hold. |
 | T-bill rate | "Illustrative annual rate" | Same | Names its source and date, and says it is never added to P&L. |
 
-From December 25, on Preview only:
+From December 25:
 
 | Feature | Old location | New location | What changed |
 |---|---|---|---|
-| Market prices | Overview and ticker strip | Same | When the first two sources do not answer, real delayed Yahoo prices are used before simulated ones. The live site still shows simulated prices then: on 2026-12-27 SPY read $616.67 there and $740.23 on Preview. |
+| Market prices | Overview and ticker strip | Same | When the first two sources do not answer, real delayed Yahoo prices are used before simulated ones. Before this release the live site showed SPY at $616.67 when the delayed price was $740.23. |
 | Scanner yield | Cards, table, review | Same | If the target price moves a contract into another yield band, both yields show, for example "10.40% at target · 10.00% at the bid". |
 | Max contracts | Scanner cards | Same | Adds a guide that keeps the ticker within 20% of the account. On phones it reads "guide: 4" under the quantity. |
 | Score | Score breakdown | Same | Real contracts ignore simulated volatility. |
@@ -47,7 +47,7 @@ Not ported from the sizer backup: the backup's own ledger and saved plan (6.4 ha
 7. Open **Options Scanner**, enter `NVDA` and scan. Read **Max contracts** for the 20% guide.
 8. Open **Trade Journal** and read **Commissions / fees**.
 
-Steps 1–6 also work on https://options-lab-one.vercel.app/#paper.
+Every step also works on https://options-lab-one.vercel.app/#paper.
 
 ## AI agent trading verification
 
@@ -59,7 +59,7 @@ Steps 1–6 also work on https://options-lab-one.vercel.app/#paper.
 | `npm run audit:mobile` | PASS | 0 errors at 390 and 360. Tallest card 199 px, limit 200 |
 | `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent. The first run failed: its search for "100 sh · 1 CC lot" also matched the new button. The search is now exact |
 | `npm run qa:full` | PASS | 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors. The first sizer run stopped at 1280 on a 4-second click limit; a rerun of the same code passed |
-| Live site, signed out | PASS | Health ok; desktop and phone audits 0 errors. The paper agent did not run there |
+| Live site, signed out | PASS | Health ok; desktop and phone audits 0 errors; the overview is as close to the tape as on Preview. The paper agent did not run there |
 | Preview `options-c3983nym1`, signed out | PASS | Health ok; both audits and the paper agent 0 errors. Overview against tape: SPY 0.05%, QQQ 0.16%, NVDA 0.69% and KO 0.00% apart, with the market closed |
 
 **Fixed on the way:** the December 25 text had never been seen in a browser. On phones the fee note took a 252 px column and Scanner cards reached 218 px.

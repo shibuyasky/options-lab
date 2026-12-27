@@ -14,7 +14,7 @@ Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[re
 
 Still unverified on production: signed-in reported chains, the local Robinhood bridge, PostgreSQL journal tests and Neon TLS. Expired Paper positions use **Settle Expiration**. Signed-in accounts keep Paper trades and the watchlist. Signed-out Paper resets on reload.
 
-**Production** · [Public site](https://options-lab-one.vercel.app) is `options-bpffarjvg` (`3d1513f`) since 2026-12-27, with the owner's approval. Undo: `options-hvpjb7j0w` (6.4, `a1e41d7`), then `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that last undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
+**Production** · [Public site](https://options-lab-one.vercel.app) is `options-44japr96q` (`32711ac`) since 2026-12-27, with the owner's approval. Undo: `options-bpffarjvg` (`3d1513f`), `options-hvpjb7j0w` (6.4, `a1e41d7`), then `options-t7vh1ma1s` (`966ce46`). Do not run Mig-016 while that last undo may be needed: the old code would show members empty Paper accounts. Signed-in Live is not yet checked: see Accounts-setup. There is no `main` branch; GitHub's default is `feat/astra-6-3-revamp`.
 
 **Preview** · [Fixed alias](https://optionslab-preview.vercel.app/#paper) points to `options-c3983nym1` (`c49a1e4`). Undo: `options-9365x1pcu` (`3d1513f`), `options-4csxbgvbx` (`54fdeaa`), `options-juuvnhtx4` (`9ccc578`), `options-5mqjc8578` (`5190bcb`), `options-nj0vimbas` (`da1f034`), `options-buwibqpca` (`b24c37a`), `options-dea68a7th` (`7561531`), or 6.3 `options-imxqaksyj` (`dcb5474`). Vercel uploads the working folder, so deploy from a clean checkout while another agent is editing.
 
@@ -51,7 +51,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [ ] Accounts-setup · Set `OWNER_USERNAMES` and `OWNER_SIGNUP_CODE` in Vercel **Production** (and Preview), redeploy, then register the owner before sharing the link. The Users tab and the owner's earlier holdings are closed until then · [[02-Auth-and-Preview]] · the OWNER badge, Live switch and Users tab appear
 
 ## Ready for Astra (implementation / QA)
-- [ ] Truthful-live · **User decision:** release the December 25 work to Production. Until then the live overview falls back to simulated prices · [[research/latest-change-report]] · **Acceptance:** SPY on the live overview is within 2% of its tape.
+- [x] Truthful-live · 2026-12-27: the December 25 work is on Production with the owner's approval. SPY on the live overview is 0.05% from its tape
 - [x] Overview-QA · 2026-12-23: all eight commands pass with 0 errors; `qa:full` covers six widths · [[research/latest-change-report]]
 - [x] Scan-publish · 2026-12-24: the 12:48 ET job scanned 62 of 62 tickers and published contracts at 7 days on Preview and Production.
 - [x] Preview-audits · 2026-12-24: `audit-site.mjs` and `agent:paper-trade` allow for the Auth0 sign-in and the audit reads the weeks of a deployed site. Both finish on Preview with 0 errors, the audit on Production too.
