@@ -153,6 +153,8 @@ type OptionKind = 'CALL' | 'PUT';
 export interface FeedContract {
   multiplier?: number | null;
   quoteAt?: string | null;
+  /** When the feed last computed its Greeks and IV. Tradier's come from ORATS about once an hour, so this never stands for the quote's age. */
+  greeksAt?: string | null;
   symbol: string;
   expiration: string;
   kind: OptionKind;
@@ -176,7 +178,7 @@ type CboeOption = ChainFields & FeedGreeks & {option?: string; iv?: number; last
 type TradierOption = ChainFields & {
   contract_size?: number; root_symbol?: string; bid_date?: number; ask_date?: number;
   symbol?: string; option_type?: string; strike?: number; last?: number; expiration_date?: string;
-  greeks?: FeedGreeks & {mid_iv?: number};
+  greeks?: FeedGreeks & {mid_iv?: number; updated_at?: string};
 };
 type CboeQuote = {
   current_price?: number; prev_day_close?: number; price_change?: number; price_change_percent?: number;
@@ -201,6 +203,8 @@ export const liveTime = (now: number, time: number) => now - time >= -5_000 && n
 
 /** Provider timestamps arrive as Unix seconds or milliseconds; values below 1e11 are seconds. */
 export const epochMs = (time: number) => !(time > 0) ? NaN : time < 1e11 ? time * 1000 : time;
+/** Tradier writes "2025-09-15 13:59:03" without a zone. It is UTC: read as New York time its own example would lie three hours after the quote. */
+export const tradierGreeksAt = (value: unknown) => typeof value === 'string' && /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/.test(value) ? iso(Date.parse(value.replace(' ', 'T') + 'Z')) : null;
 /** BRK.B, BRK/B and BRK-B name the same listing. */
 export const sameRoot = (root: unknown, symbol: string) =>
   typeof root === 'string' && root.toUpperCase().replace(/[^A-Z0-9]/g, '') === symbol.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -422,7 +426,7 @@ export function createMarketFeeds(env: NodeJS.ProcessEnv, get: ReturnType<typeof
             (option.expiration_date && option.expiration_date !== expiration)) return [];
         const bidTime = positive(option.bid_date), askTime = positive(option.ask_date);
         const quoteAt = bidTime && askTime ? iso(Math.min(epochMs(bidTime), epochMs(askTime))) : null;
-        return [{symbol: option.symbol, expiration, kind, strike, quoteAt,
+        return [{symbol: option.symbol, expiration, kind, strike, quoteAt, greeksAt: tradierGreeksAt(option.greeks?.updated_at),
           multiplier: sameRoot(option.root_symbol, symbol) ? positive(option.contract_size) : null,
           ...prices(option, option.greeks, option.greeks?.mid_iv, option.last)}];
       });

@@ -4,6 +4,7 @@ import {funds,universe} from '../config/leaderboardUniverse.ts';
 import {createAlpacaMarketData} from './alpacaMarketData.ts';
 import {createMarketFeeds, marketDataFeeds,positive} from './marketDataFeeds.ts';
 import type {FeedContract,FeedQuote} from './marketDataFeeds.ts';
+import {publicEnv} from './marketDataEngine.ts';
 import {activeWeek,daysUntil,evaluateContract,validDte} from './leaderboardEngine.ts';
 import type {Entry,Source} from './leaderboardEngine.ts';
 import {archiveUrl,pageFrom,readSnapshots,saveSnapshots,snapshots} from './leaderboardStore.ts';
@@ -39,8 +40,9 @@ async function retry<T>(work:()=>Promise<T|null>,signal:AbortSignal) {
   return null;
 }
 
-/** `entries` receives every contract it scores, not only the ranked ones. `study` receives the study dates of each ticker whose chains for them loaded. */
-export async function scanMarket({fast=false,fetcher=fetch,env=process.env,symbols=Object.keys(universe),entries=[] as Entry[],study=new Map<string,string[]>(),retryMs=6000}={}) {
+/** Everyone reads what this finds, so by default it runs without the owner's Tradier token.
+ * `entries` receives every contract it scores, not only the ranked ones. `study` receives the study dates of each ticker whose chains for them loaded. */
+export async function scanMarket({fast=false,fetcher=fetch,env=publicEnv as NodeJS.ProcessEnv,symbols=Object.keys(universe),entries=[] as Entry[],study=new Map<string,string[]>(),retryMs=6000}={}) {
   const time=Date.now(), signal=AbortSignal.timeout(fast?5500:15*60_000);
   const send:typeof fetch=(url,init)=>fetcher(url,{...init,signal:init?.signal?AbortSignal.any([signal,init.signal]):signal});
   const request=marketDataFeeds(send,Date.now,fast?1700:5000);

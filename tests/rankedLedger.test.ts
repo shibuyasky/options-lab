@@ -190,6 +190,14 @@ test('dividends in PostgreSQL', {skip:!configured}, async t => {
     assert.doesNotMatch(JSON.stringify(data), /tradier|yahoo|cboe|owner|2\.1|510/i);
     assert.equal(owners.mock.callCount(), 0);
   });
+
+  await t.test('hour-old Greeks never refuse a fresh quote, are saved with their own time, and never excuse an old quote', async () => {
+    const now = Date.parse('2026-12-16T16:00:00Z'), m = await member(), greeksAt = new Date(now-60*60_000).toISOString();
+    const {order:filled} = await place(m.id,now,{},{greeksAt});
+    const {rows} = await owner.query('SELECT quote_evidence_jsonb AS evidence FROM public.ul_events WHERE id=$1',[filled.id]);
+    assert.deepEqual([rows[0].evidence.greeksAt,rows[0].evidence.quoteAt], [greeksAt,new Date(now-10_000).toISOString()]);
+    await assert.rejects(place(m.id,now,{},{greeksAt:new Date(now).toISOString(),quoteAt:new Date(now-61_000).toISOString()}), {code:'quote_stale'});
+  });
 });
 
 test('splits in PostgreSQL', {skip:!configured}, async t => {

@@ -6,7 +6,8 @@ import {calendarDte, DAY_MS, marketDate} from '../market-date.ts';
 import {hash} from '../security.ts';
 import type {BotAccount, BotMarket, FillRecorder, HeldLeg, JournalEntry, LegFill, MarketChain, QuoteMark, QuoteSource, StrategyPosition, StrategyType, StrategyView} from './botTypes.ts';
 import {marketState, tapeSession} from './marketCalendar.ts';
-import {marketDataEngine} from './marketDataEngine.ts';
+import {publicMarketEngine} from './marketDataEngine.ts';
+import type {marketDataEngine} from './marketDataEngine.ts';
 import {applyStrategy, knownSource, quoteFresh, strategyValue} from './rankedStrategies.ts';
 import {AccountError} from './userAuthStore.ts';
 import {yahooCloses} from './userLeaderboard.ts';
@@ -387,6 +388,7 @@ async function readQuote(chain: ChainSource, contract: Contract, delayed = false
 }
 type Quote = Awaited<ReturnType<typeof readQuote>>;
 
+/** Only the bid and ask times count. Tradier's Greeks are up to an hour old by design and are recorded as `greeksAt`, never checked here. */
 function checkFresh(quote: Quote, now: number, bot = false) {
   const age = now - Date.parse(quote.quoteAt);
   if (!(bot ? quoteFresh({...quote, source: quote.provider as QuoteSource}, now) : age <= MAX_QUOTE_AGE_MS && age >= -CLOCK_SKEW_MS)) throw refuse('quote_stale', 'The quote is more than 60 seconds old. Try again.');
@@ -408,7 +410,7 @@ function openingCents({bid, ask, openInterest, iv}: Quote, bot = false) {
   return Math.floor(bid * 100 + 1e-6);
 }
 const evidence = (q: Quote) => ({symbol: q.symbol, provider: q.provider, dataSource: q.dataSource, bid: q.bid, ask: q.ask, quoteAt: q.quoteAt,
-  openInterest: q.openInterest, iv: q.iv, delta: q.delta, spot: q.spot});
+  openInterest: q.openInterest, iv: q.iv, delta: q.delta, greeksAt: q.greeksAt ?? null, spot: q.spot});
 
 /**
  * True when a special dividend since the last recorded close has lowered this contract's strike, which the ledger learns only from the
@@ -427,9 +429,9 @@ async function specialPending(userId: string, held: Contract, spot: number, now:
   return (page?.dividends ?? []).reduce((sum, d) => d.date > known.date && d.date <= today ? sum + d.amount : sum, 0) > known.price * .05;
 }
 
-/** Fills one order. `chain` must read a server feed; `now` and `chain` are arguments so tests can supply their own. */
+/** Fills one order. `chain` must read a server feed, and only the route may pass the owner's; `now` and `chain` are arguments so tests can supply their own. */
 export async function placeRankedOrder(userId: string, input: RankedOrder,
-    {bot, chain = bot ? botChain(bot.market) : marketDataEngine.chain, now = Date.now, closes = yahooCloses()}:
+    {bot, chain = bot ? botChain(bot.market) : publicMarketEngine.chain, now = Date.now, closes = yahooCloses()}:
     {bot?: BotFillOptions; chain?: ChainSource; now?: () => number; closes?: CloseSource} = {}) {
   const {action, contracts, rollTo} = input, key = input.idempotencyKey.toLowerCase();
   const held: Contract = {ticker: input.ticker.trim().toUpperCase(), kind: input.kind, strikeCents: toCents(input.strike), expiration: input.expiration};

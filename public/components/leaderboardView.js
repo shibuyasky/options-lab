@@ -30,16 +30,24 @@ const outcomeFields={rank_index:'#',ticker:'Ticker',stock_price:'Mon → Fri Clo
 const outcomeColumns=[['rank_index'],['ticker','stock_price'],['strike','expiration_date'],['entry_mark','exit_mark'],['decay_pct'],
   ['realized_profit_per_contract'],['realized_roc_pct','realized_annualized_yield_pct'],['otm_pct','delta'],['outcome_status']];
 const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_called_away:['Called Away · Max Profit','teal'],
-  won_theta_decay:['Theta Decay · Won','teal'],carried_over:['Carried Over · Open','amber'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
+  won_theta_decay:['Theta Decay · Won','teal'],carried_over:['Open','amber'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
 const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
   minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
 const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.30',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
 const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20,winnersOnly:'true'};
+// No contract has expired: every row is still open, so the winners list would be empty. The server applies the same defaults.
+const awaitingDefaults={...settledDefaults,sortBy:'wheel_score',winnersOnly:'false'};
 const settledFilters=['minStockPrice','maxStockPrice','minStrike','maxStrike','search'];
 const shortDate=value=>new Date(value).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 const pct=x=>x==null?'—':x.toFixed(2)+'%';
 const signed=x=>(x>0?'+':'')+pct(x);
 const tone=x=>x>0?'up':x<0?'down':'';
+/** What a live-tracked week may claim. An archive without the counts was fully settled. */
+export const settlementBadge=({settledCount,trackedCount,carriedOverCount}={})=>!carriedOverCount?['Verified Live Settlement','up']:
+  settledCount?['Partially Settled ('+settledCount+'/'+trackedCount+')','amber']:['Open · Awaiting Expiry','amber'];
+/** An open contract at its week-end mark, per contract. A covered call counts its shares, as its final result will. */
+export const unrealizedProfit=r=>r.outcome_status!=='carried_over' || r.entry_mark==null || r.exit_mark==null ? null :
+  (r.entry_mark-r.exit_mark+(r.strategy==='cc'?r.exit_stock_price-r.entry_stock_price:0))*100;
 const box=(cls,...items)=>{
   const el=node('div',undefined,cls);
   el.append(...items);
@@ -255,18 +263,20 @@ function outcomeRow(r,account,scan){
   cell(part('ticker',r.ticker,'',r.company_name),strategyChip(r.strategy==='csp'?'PUT':'CALL'),prices);
   cell(part('strike',money(r.strike)+(r.strategy==='csp'?' Put':' Call')),part('expiration_date',shortDate(r.expiration_date)));
   // One line per pair: entry and exit stay separately sortable.
-  cell(part('entry_mark',money(r.entry_mark),'',r.reason_summary),part('exit_mark','→ '+money(r.exit_mark),'',r.reason_summary));
-  const open=r.outcome_status==='carried_over';
+  const open=r.outcome_status==='carried_over', estimate=unrealizedProfit(r);
+  cell(part('entry_mark',money(r.entry_mark),'',r.reason_summary),
+    part('exit_mark',open?r.exit_mark==null?'Open':'→ '+money(r.exit_mark)+' Est.':'→ '+money(r.exit_mark),'',r.reason_summary));
   cell(part('decay_pct',r.decay_pct==null?'—':Math.round(r.decay_pct)+'% Decay','lb-tag '+(r.decay_pct>0?'up':'down'),
     open?'Value lost so far, at the week-end mark':''));
-  cell(part('realized_profit_per_contract',r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),tone(r.realized_profit_per_contract),
-    open?'Still open: settles at expiration':r.strategy==='cc'?'Premium plus the shares’ move, capped at the strike':''));
+  cell(part('realized_profit_per_contract',estimate!==null?gain(estimate)+' Unrealized':r.realized_profit_per_contract==null?'—':gain(r.realized_profit_per_contract),
+    open?'muted':tone(r.realized_profit_per_contract),
+    open?'Still open: settles at expiration. The estimate uses the week-end mark'+(r.strategy==='cc'?' and the shares’ move':'')+'.':r.strategy==='cc'?'Premium plus the shares’ move, capped at the strike':''));
   cell(part('realized_roc_pct',signed(r.realized_roc_pct),tone(r.realized_roc_pct)),
     part('realized_annualized_yield_pct',pct(r.realized_annualized_yield_pct),'','Simple annualization of a few days. Not a forecast.'));
   cell(part('otm_pct',pct(r.otm_pct),'','Distance from the stock price to the strike at entry'),
     part('delta',(r.delta_source==='estimated_bs'?'Est. Δ ':'Δ ')+r.delta.toFixed(2)));
   const [label,cls]=outcomes[r.outcome_status];
-  cell(part('outcome_status',label,'lb-tag '+cls));
+  cell(part('outcome_status',label+(open?' · Exp '+shortDate(r.expiration_date):''),'lb-tag '+cls));
   const view=button('Chart',chart,'lb-review');
   view.setAttribute('aria-label','Chart '+r.ticker);
   const current=button('Scan Current',()=>scan(r.ticker,r.strategy==='csp'?'PUT':'CALL'),'lb-scan');
@@ -296,7 +306,9 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const hash='#leaderboard';
   const requests=leaderboardRequests(), cache=new Map();
   let params,visible=false,settled=false,displayed;
-  const base=()=>settled?settledDefaults:defaults;
+  // The same choice as the server: the requested week, or the newest.
+  const awaiting=()=>!!(archive.find(w=>w.week_start===params.get('week')) ?? archive[0])?.awaiting_expiry;
+  const base=()=>!settled?defaults:awaiting()?awaitingDefaults:settledDefaults;
   const value=k=>params.get(k)??String(base()[k]??'');
   function update(changes,debounce=false){
     for(const [key,v] of Object.entries({page:1,...changes})){
@@ -320,7 +332,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   function openWeek(week){
     const next=archive.find(w=>w.week_start===week) ?? archive[0];
     const finished=next?.snapshot_mode==='settled';
-    const reset=finished===settled?{}:
+    const reset=finished===settled && !!next?.awaiting_expiry===awaiting()?{}:
       Object.fromEntries(['sortBy','sortDir','winnersOnly',...Object.keys(inputs).filter(k=>!settledFilters.includes(k))].map(k=>[k,'']));
     // Keep the visible table and its column headings together until the page commits.
     settled=finished;
@@ -437,7 +449,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       head.append(th);
     }
     head.append(node('th','Action'));
-    note.textContent=settled?'Finished week, priced at real closing prices. Winners are listed by default; Show All Tracked adds losses and contracts still open. Past results do not predict the next week.':
+    note.textContent=settled?'Finished week, priced at real closing prices. Winners are listed by default once contracts expire; Show All Tracked adds losses and contracts still open. Past results do not predict the next week.':
       'Wheel Score v2 ranks snapshot bids across 1–45 DTE. ROC and annualized yield use the midpoint. Holdings are excluded. ER dates may be estimates. Unknown dates (—) stay visible.';
   }
   layout();
@@ -504,7 +516,8 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     stamp.replaceChildren();
     if(settled){
       const live=s.settlement_source==='live_tracked';
-      const tag=node('span',live?'Verified Live Settlement':'Dec Backfill · Real Market Close (Est. Mon Entry)',live?'lb-tag up':'lb-tag');
+      const [state,color]=live?settlementBadge(stats??{}):['Dec Backfill · Real Market Close (Est. Mon Entry)',''];
+      const tag=node('span',state,('lb-tag '+color).trim());
       tag.title=live?'Entry quotes captured during the week, settled at the real close. Contracts still open at week end use the closing option quote, or a Black–Scholes mark at the real close.':
         'Closing stock prices are real. Monday premiums are Black–Scholes estimates from 20-day realized volatility, because no option quotes were recorded. Weeks from Dec 21 track live quotes end to end.';
       stamp.append(tag,'Index moves are for the week');
@@ -527,7 +540,11 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     syncTime.textContent='Last sync —'; // these are snapshot prices again
     if(tickRows.size && autoSync) tickTimer=setTimeout(tick,1000);
     else liveBadge.hidden=true;
-    status.textContent=!rows.length?'No matches. Try resetting your filters.':'';
+    const waiting=settled && awaiting() ? stats?.carriedOverCount : 0;
+    status.textContent=!waiting?rows.length?'':'No matches. Try resetting your filters.':
+      value('winnersOnly')==='true'?'0 contracts have expired yet, so there are no winners. Show All Tracked lists the '+waiting+' carried-over contracts.':
+      p.totalItems===waiting?'0 contracts have expired yet — showing all '+waiting+' carried-over contracts until their expiration dates.':
+      '0 contracts have expired yet — showing '+p.totalItems+' of '+waiting+' carried-over contracts.';
     if(!s) status.replaceChildren('That week is unavailable. ',button('Open latest week',()=>update({week:''})));
     const {page,pageSize,totalPages,totalItems}=p;
     const controls=box('lb-line');

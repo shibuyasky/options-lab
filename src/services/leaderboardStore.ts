@@ -304,11 +304,14 @@ export async function refileLateCaptures(file=cache) {
   return moved;
 }
 
+/** A finished week in which no tracked contract has expired yet, so it has no winners to show. */
+const awaitingExpiry=({snapshot_mode,summary_stats_json:stats}:Pick<Snapshot,'snapshot_mode'|'summary_stats_json'>)=>
+  snapshot_mode==='settled' && stats?.settledCount===0 && stats.carriedOverCount>0;
 const short=(date:string)=>new Date(date).toLocaleDateString('en-US',{month:'short',day:'numeric',timeZone:'UTC'});
 function weekTitle(s:Snapshot, current:boolean) {
   if(current) return 'This Week (Active)';
   const span=short(s.week_start)+' – '+short(weekEnd(s.week_start)), rate=s.summary_stats_json?.winRatePct;
-  return span+(s.snapshot_mode!=='settled' ? ' (Not settled)' : ' (Finished'+(rate==null ? ')' : ' · '+Math.round(rate)+'% Win Rate)'));
+  return span+(s.snapshot_mode!=='settled' ? ' (Not settled)' : awaitingExpiry(s) ? ' (Open · Awaiting Expiry)' : ' (Finished'+(rate==null ? ')' : ' · '+Math.round(rate)+'% Win Rate)'));
 }
 export function pageFrom(all:Snapshot[],q:URLSearchParams) {
   const strategy=q.get('strategy')==='cc'?'cc':'csp';
@@ -318,16 +321,13 @@ export function pageFrom(all:Snapshot[],q:URLSearchParams) {
     const {week_start,week_label,refreshed_at,total_contracts,status}=s, current=week_start===active;
     return {week_start,week_label,refreshed_at,total_contracts,status,current,week_end:weekEnd(week_start),label:weekTitle(s,current),
       snapshot_mode:s.snapshot_mode??'active',settlement_source:s.settlement_source??null,settled_at:s.settled_at??null,
-      summary_stats:s.summary_stats_json??null};
+      summary_stats:s.summary_stats_json??null,awaiting_expiry:awaitingExpiry(s)};
   });
   const selected=q.get('week') ? weeks.find(s=>s.week_start===q.get('week')) : weeks[0];
   if(!selected) return {snapshot:null,marketContext:null,availableWeeks,...queryEntries([],q)};
   const {rows,market_context_json,...snapshot}=selected;
-  if(snapshot.snapshot_mode==='settled' && !q.has('pageSize')){
-    q=new URLSearchParams(q);
-    q.set('pageSize','50');
-  }
   const settled=snapshot.snapshot_mode==='settled';
+  if(settled) q=new URLSearchParams({pageSize:'50',...(awaitingExpiry(snapshot) && {winnersOnly:'false',sortBy:'wheel_score'}),...Object.fromEntries(q)});
   const current=!settled && snapshot.week_start===active;
   const now=Date.now();
   const visible=rows.filter(r=>r.rank_index<=OPENING && (!current || validDte(daysUntil(r.expiration_date,now))));

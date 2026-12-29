@@ -314,6 +314,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   // On Preview, Vercel Authentication already admits only the team, so the Auth0 sign-in alone opens Live.
   // Leaderboard jobs still need the owner account.
   const auth0 = owner || process.env.VERCEL_ENV === 'preview';
+  // The Tradier token is licensed to the owner alone. A member who also holds an Auth0 session on Preview still gets the public feeds.
+  const ownerFeed = owner || (auth0 && !account);
   const ownerOnly = () => account ? send(403,{error:'Owner access required',code:'owner_required'}) : send(401,{error:'Authentication required',code:'authentication_required'});
   if (path === 'auth/session' && schema) {
    if (!auth0) return ownerOnly();
@@ -339,7 +341,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if (path === 'auth/session' && method === 'GET') {
    const session = await bootstrap(auth0 ? cookie : account ? accountSecret : '', url.searchParams.get('mode') === 'demo',
     auth0 ? {} : {readIdentity:accountWorkspace});
-   const localQuotes = await offersLocalQuotes(session, auth0, appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? ''), marketDataEngine.tradierLive);
+   const localQuotes = await offersLocalQuotes(session, ownerFeed, appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? ''), marketDataEngine.tradierLive);
    return send(200,{...session,capabilities:{...session.capabilities,localQuotes,...(auth0 ? {} : {signIn:false})}});
   }
   if (boardJob && !owner) return ownerOnly();
@@ -358,7 +360,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   }
   const b = schema ? await readApiBody(req, route, schema) : {};
   const sessionHash = hash(auth0 ? cookie : accountSecret);
-  const engine = auth0 ? marketDataEngine : publicMarketEngine;
+  const engine = ownerFeed ? marketDataEngine : publicMarketEngine;
   if(path==='quotes/robinhood/connect'||path==='quotes/robinhood/status') {
     if(!appOrigins.includes(process.env.APP_ORIGIN?.trim() ?? '')) return send(409,{error:'Open a registered Options Lab address for Robinhood quotes.'});
     // Separate from the session cookie and RLS session hash. Never accepts an OAuth token.
@@ -488,7 +490,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    }
    const {accounts}=await tenant(sessionHash,c=>readPortfolio(c,u.id));
    try{
-    const provider=createOptionChainProvider(auth0?process.env:publicEnv,{referenceQuote:async ticker=>{
+    const provider=createOptionChainProvider(ownerFeed?process.env:publicEnv,{referenceQuote:async ticker=>{
      const synced=syncedUnderlyingQuote(accounts,ticker);
      if(synced||!accounts.length)return synced;
      try{
@@ -520,7 +522,7 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
   if(/^brokers?\/connect$/.test(path))return send(200,await connectBroker((client,reset)=>
    tenant(sessionHash,c=>credentials(c,u.id,true,client,reset))));
   if(/^brokers?\/sync$/.test(path)){
-   return send(200,await syncWithJournal(work=>tenant(sessionHash,work),u.id));
+   return send(200,await syncWithJournal(work=>tenant(sessionHash,work),u.id,undefined,engine));
   }
   if(path==='brokers'&&method==='GET')return send(200,await tenant(sessionHash,c=>listBrokers(c,u.id)));
   if(path==='portfolio'&&method==='GET')return send(200,await tenant(sessionHash,c=>readPortfolio(c,u.id)));

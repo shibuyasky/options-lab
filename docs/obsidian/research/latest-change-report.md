@@ -1,73 +1,56 @@
 ---
 title: latest-change-report
-updated: 2026-12-27
+updated: 2026-12-29
 owner: Claude
 tags: [options-lab, handoff]
 ---
 
-# Position sizer and allocator, and the December 25 truthful-data work
+# Unsettled Leaderboard weeks and the owner-only Tradier token
 
-Source: the backup commit `891e3d3` (2026-12-16 code). 6.4 already had a sizer, an allocator, share lots and vertical spreads, so only the missing parts were ported, into the existing modules. Live since 2026-12-27 with the owner's approval: `options-44japr96q` (`32711ac`), undo `options-bpffarjvg` (`3d1513f`, without the December 25 work) or `options-hvpjb7j0w`. The release also brings the compact phone layout, the owner's Robinhood quotes row and the paper-bot code (bots stay off) to the live site.
+On Preview only. Production and Neon were not changed. The report for the sizer and the December 25 work is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/ad7b259/docs/obsidian/research/latest-change-report.md).
 
-`feat/astra-truthful-data` (three commits of 2026-12-25) is merged with its history. It is on Preview and on the live site. Neon was not touched. The report for the compact phone layout is the [previous version of this file](https://github.com/shibuyasky/options-lab/blob/20d3fcd/docs/obsidian/research/latest-change-report.md).
+Why Dec 21–24 looked empty: all 300 tracked contracts (150 puts, 150 calls) expire on January 8 or 15, so none has a result. Winners Only had nothing to list, while the badge claimed a verified settlement. The data is correct.
 
 ## What moved and where to find it
 
 | Feature | Old location | New location | What changed |
 |---|---|---|---|
-| Suggested shares | Not there | Paper → **Trade Desk** → Stocks, after **Max** | New button, for example "Suggested 300 sh · 3 CC lots". It keeps the ticker within 20% of net and leaves 10% of net in cash. |
-| Suggested contracts | Paper ticket | Same | The note now shows the share of net for that size and for one more, for example "1 = 11.8% of net · 2 = 23.6% of net". |
-| Rec. qty for spreads | Trade Desk → Options & Spreads | Same | Counts spreads you already have open. Before, it could suggest a size that the order then refused. |
-| Bucket quantities | Paper → **Profit Reinvestment** | Same | Same fix. A bucket shows what is free after open spreads, and names what is short: this bucket, realized profit or cash. |
-| Bull put bucket | Same | Same | Says why it is blocked: IV Rank unknown, IV Rank under 50, or shares over 20% of net. The Crisis Magnet warning also counts shares you hold. |
-| T-bill rate | "Illustrative annual rate" | Same | Names its source and date, and says it is never added to P&L. |
-
-From December 25:
-
-| Feature | Old location | New location | What changed |
-|---|---|---|---|
-| Market prices | Overview and ticker strip | Same | When the first two sources do not answer, real delayed Yahoo prices are used before simulated ones. Before this release the live site showed SPY at $616.67 when the delayed price was $740.23. |
-| Scanner yield | Cards, table, review | Same | If the target price moves a contract into another yield band, both yields show, for example "10.40% at target · 10.00% at the bid". |
-| Max contracts | Scanner cards | Same | Adds a guide that keeps the ticker within 20% of the account. On phones it reads "guide: 4" under the quantity. |
-| Score | Score breakdown | Same | Real contracts ignore simulated volatility. |
-| Practice fees | Trade Journal, "$0.00" | Same | "Not simulated · about $0.65 per contract". On phones it has its own row. |
-| Leaderboard days | "DTE at snapshot" | Same | Days left today; hover for the original. A repeated click no longer restarts a loading request. |
-
-Not ported from the sizer backup: the backup's own ledger and saved plan (6.4 has newer versions), and its Repair Call flag, because 6.4 does not sell calls below cost.
+| Dec 21–24 list | Leaderboard → **Dec 21–24**, opened on Winners Only | Same | Opens on **Show All Tracked**, best Wheel Score first, with a note that nothing has expired yet. Winners Only still works. |
+| Week badge | "Verified Live Settlement" on every live week | Same | **Open · Awaiting Expiry**, then **Partially Settled (X/Y)**, and Verified only when all have settled. |
+| Open rows | "Carried Over · Open", profit "—" | Same | **Open · Exp Jan 15**, the week-end mark with "Est.", and profit marked "Unrealized". |
+| Sorting by realized profit or ROC | Same | Same | The server already put open rows last in both directions. A test now guards it. |
+| Settlement time | At the closing bell | Same | 20 minutes after it: 1:20 PM ET on an early close, 4:20 PM ET otherwise. Free quotes run 15 minutes late. |
+| Tradier token | Also used for a member's broker sync and some public scans | Owner only | Members and visitors get the public delayed feeds. The weekly GitHub job no longer reads the token. |
+| Greeks time | Not shown | Scanner contract review | **Greeks updated** with the time, when the feed reports one. It never counts as the quote's age. |
+| Tradier check | Not there | `scripts/check-tradier.mjs` | Prints environment, quote age, Greeks age, spread and rate limit. Never prints the token. |
 
 ## How Kevin can personally test it
 
-1. Open https://optionslab-preview.vercel.app/#paper and choose **Trade Desk** → **Stocks**.
-2. Enter `COIN` and click **Get quote**. **Suggested** appears after **Max**. Click it: the share count fills in, and Ticker weight stays at or under 20%.
-3. Choose **Sell**. **Suggested** disappears.
-4. Open **Profit Reinvestment**, tick **Preview with $2,500 sample profit** and choose **Balanced Hybrid**. Each bucket shows its quantity; the bull put bucket gives its reason if it is blocked.
-5. Untick the sample. Buckets that cannot afford one unit say "Need $… more in this bucket" or name another limit.
-6. Open a put ticket from **Market Scanner**. Beside **Suggested**, read the share of net for this size and the next.
-
-7. Open **Options Scanner**, enter `NVDA` and scan. Read **Max contracts** for the 20% guide.
-8. Open **Trade Journal** and read **Commissions / fees**.
-
-Every step also works on https://options-lab-one.vercel.app/#paper.
+1. Open https://optionslab-preview.vercel.app/#paper and choose **Leaderboard**.
+2. Choose **Dec 21–24**. **Show All Tracked** is already selected, the badge says **Open · Awaiting Expiry**, and the note reads "0 contracts have expired yet — showing all 150 carried-over contracts until their expiration dates."
+3. Read any row: the outcome says **Open · Exp Jan 8** or **Jan 15**, and the profit says **Unrealized**.
+4. Click **Winners Only**. The list is empty and says why. Click **Show All Tracked** to return.
+5. Choose **Covered Calls (CCs)**. It opens the same way.
+6. Choose **Dec 14–18**. It still opens on Winners Only.
+7. For Tradier, add `TRADIER_API_TOKEN=…` to `.env.local` in the project folder. During market hours run `node --experimental-strip-types scripts/check-tradier.mjs`. It should say Production and a quote age of a few seconds.
 
 ## AI agent trading verification
 
 | Check | Result | Detail |
 |---|---|---|
 | `npm run typecheck`, `npm run build` | PASS | |
-| `npm test` | PASS | Merged code: app 720 passed, 0 failed, 35 skipped (need a database; no SQL changed). Wheel engine 12 passed. Sizer alone: 712. Three sizer tests are new; one fills spreads until the ledger refuses, and checks that the suggestion agrees |
-| `npm run audit:site` | PASS | 0 errors, on the sizer alone and on the merged code |
-| `npm run audit:mobile` | PASS | 0 errors at 390 and 360. Tallest card 199 px, limit 200 |
-| `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent. The first run failed: its search for "100 sh · 1 CC lot" also matched the new button. The search is now exact |
-| `npm run qa:full` | PASS | 115 checks on four desktop widths, 121 on two phones, 475 account checks, 0 errors. The first sizer run stopped at 1280 on a 4-second click limit; a rerun of the same code passed |
-| Live site, signed out | PASS | Health ok; desktop and phone audits 0 errors; the overview is as close to the tape as on Preview. The paper agent did not run there |
-| Preview `options-c3983nym1`, signed out | PASS | Health ok; both audits and the paper agent 0 errors. Overview against tape: SPY 0.05%, QQQ 0.16%, NVDA 0.69% and KO 0.00% apart, with the market closed |
-
-**Fixed on the way:** the December 25 text had never been seen in a browser. On phones the fee note took a 252 px column and Scanner cards reached 218 px.
+| `npm test` | PASS | App 727 passed, 0 failed, 35 skipped (need a database). Wheel engine 12 passed |
+| `npm run test:db` on a disposable local PostgreSQL | PASS | 834 passed, 0 failed, 1 skipped (it covers running without a database). Includes a member's `brokers/sync` through the real route |
+| `npm run audit:site` | PASS | 116 checks, 0 errors at 1440 |
+| `npm run audit:mobile` | PASS | 122 checks each at 390 and 360, 0 errors |
+| `npm run qa:full` | PASS | 116 checks on four desktop widths, 122 on two phones, 475 account checks, 0 errors |
+| `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent |
+| `scripts/check-tradier.mjs` | SKIPPED | No `TRADIER_API_TOKEN` in `.env.local`. Tested on a fake server only |
 
 Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
 
-**Not tested:** a signed-in Live session, a real phone, and spreads on market-hours quotes.
+**Not tested:** the live Tradier check (no token in `.env.local`), a signed-in Live session, a real phone. The audits use fixture data; the unsettled week in them is built from sample contracts.
 
 ## Data source and sign-in requirements
 
-Everything here works signed out, on delayed or simulated quotes. Signed-out trades reset on reload; sign in to keep them. IV Rank needs a sign-in, so signed-out visitors see the bull put bucket blocked as unknown on reported quotes. Live holdings need SnapTrade. Every fill is a Paper simulation; no broker order is ever sent.
+The Leaderboard works signed out, on delayed Yahoo quotes and real closing prices. Tradier quotes need the owner account. Member Ranked Paper orders stay refused, because no feed open to members reports when a quote was made. Live holdings need SnapTrade. Every fill is a Paper simulation; no broker order is ever sent.

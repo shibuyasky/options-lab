@@ -4,7 +4,8 @@ import type {Activity} from 'snaptrade-typescript-sdk';
 import {hash,ValidationError} from '../security.ts';
 import {BrokerUnavailable,credentials,lockBrokerSync,logBrokerError,readAccountTransactions,readPortfolio,snaptradeClient,syncBroker} from './snaptrade.ts';
 import {DAY_MS,marketDate} from '../market-date.ts';
-import {marketDataEngine} from './marketDataEngine.ts';
+import {publicMarketEngine} from './marketDataEngine.ts';
+import type {marketDataEngine} from './marketDataEngine.ts';
 import {brokerJournalEntry,JOURNALED_ACTIONS,settleProvisional,shareJournalEntry,upsertAutoJournal,type ShareJournalEvent,type BrokerJournalCycle} from './journal.ts';
 import {actions,contractKey,groupKey,tradeDate,reconcileWheelCycles,putCycleResults,cumulativeWheelPremium,
   wheelMetrics as metrics,type WheelEvent,type Contract,type Cycle,type OpenOption,type Status} from '../../packages/wheel-engine/src/ledger.ts';
@@ -349,7 +350,7 @@ async function saveFillQuotes(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<
  * Each step runs in its own transaction (`run`), so a transaction-history outage never undoes the holdings sync.
  */
 export async function syncWithJournal(run:<T>(work:(c:PoolClient)=>Promise<T>)=>Promise<T>,tenantId:string,client=snaptradeClient(),
-    engine:Pick<typeof marketDataEngine,'chain'>=marketDataEngine) {
+    engine:Pick<typeof marketDataEngine,'chain'>=publicMarketEngine) {
   const portfolio=await run(c=>syncBroker(c,tenantId,client));
   try {
     await run(c=>refreshWheelLedger(c,tenantId,client));

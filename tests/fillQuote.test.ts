@@ -4,7 +4,7 @@ import test from 'node:test';
 import {tenant} from '../src/db.ts';
 import {marketDate} from '../src/market-date.ts';
 import {hash} from '../src/security.ts';
-import type {marketDataEngine} from '../src/services/marketDataEngine.ts';
+import {marketDataEngine,publicMarketEngine} from '../src/services/marketDataEngine.ts';
 import {snaptradeClient} from '../src/services/snaptrade.ts';
 import {readWheelLedger,syncWithJournal} from '../src/services/wheelLedger.ts';
 import {configured,leaderboardDatabase} from './leaderboardDatabase.ts';
@@ -65,6 +65,13 @@ test('a sale seen on its own day keeps the quote of that sync, through later syn
   activities.push(option('b','SELL_TO_OPEN',now,80,'0.45'));
   assert.ok(Math.abs(nearFill((await sync()).fillQuotes,{...contract,contracts:3}).fillBid-(1.1*2+.4)/3) < 1e-9);
   assert.deepEqual((await tenant(hash(other.secret),c => readWheelLedger(c,other.id))).fillQuotes, []);
+
+  // Through the route, a member's sync asks the public feeds. The owner's Tradier token never answers for them.
+  activities.push(option('d','SELL_TO_OPEN',now,75,'0.55'));
+  const owners = t.mock.method(marketDataEngine,'chain',async () => { throw Error('owner feed used'); });
+  const publics = t.mock.method(publicMarketEngine,'chain',async () => { throw Error('feed down'); });
+  assert.equal((await call('brokers/sync',{method:'POST',secret:me.secret})).status, 200);
+  assert.deepEqual([owners.mock.callCount(),publics.mock.callCount() > 0], [0,true]);
 
   // A feed outage never fails the sync.
   activities.push(option('c','SELL_TO_OPEN',now,75,'0.55'));

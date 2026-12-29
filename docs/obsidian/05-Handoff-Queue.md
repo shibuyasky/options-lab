@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-27
+updated: 2026-12-29
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Claude (2026-12-27), sizer port and the merge of `feat/astra-truthful-data`. Start new work from this branch.
+**Code owner:** Claude (2026-12-29), unsettled weeks and Tradier isolation. Start new work from this branch.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -23,8 +23,11 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Week1-freeze · **User decision, before Thursday 2026-12-31 16:00 ET.** The week of 2026-12-28 has 0 frozen rows and no `score_samples`: GitHub started all five Monday jobs after the close. Run `leaderboard-refresh.yml` on `feat/astra-6-3-revamp` during market hours; it writes to Neon. A delayed scheduled run may also land in session · **Acceptance:** `/api/health` `frozenMondayRows` = 300 and 50 sample rows with a commit SHA.
+- [ ] Tradier-prod · **User decision:** `TRADIER_ACCESS_TOKEN` is set on Production, whose code still uses it for a member's `brokers/sync`. Release this branch, or remove the variable until then · `api/[...route].ts`
+- [ ] Tradier-check · Put `TRADIER_API_TOKEN` in `.env.local`, then run `node --experimental-strip-types scripts/check-tradier.mjs` in market hours · **Acceptance:** Production, quote age at most 60 s.
 - [ ] Bots-start · **User decision, in this order.** (1) Dry run in market hours, from 2026-12-28 09:45 ET: `node --experimental-strip-types scripts/run-strategy-bots.mjs --dry-run`. (2) Approve `023`: `npm run db:migrate` with the direct owner URL; it also runs Mig-022. (3) Seed: `node --experimental-strip-types scripts/seed-strategy-bots.mjs` with `BOT_ACCOUNT_PASSWORD` from a generator, e.g. `openssl rand -base64 24`, never in git. (4) Turn on the schedule in `paper-bots.yml` on the default branch (it is commented out since 2026-12-27): from then on it trades on paper by itself on market days. Until Production has this release, do not sign in as a bot there: that code lets a bot place orders or leave the board. After `023`, never migrate from an older checkout · [[07-Strategy-Bots-Contract]] · **Acceptance:** `/api/health` says `rls: ok`, six bots on Top 10 Traders, and a second run the same day opens nothing.
-- [ ] Bots-tradier · Optional: save a live Tradier token as the GitHub secret `BOTS_TRADIER_TOKEN`. Not as `TRADIER_ACCESS_TOKEN`: `leaderboard-refresh.yml` reads that one, and the score study would change its quote source in Week 1 · `paper-bots.yml`
+- [ ] Bots-tradier · **User decision:** `BOTS_TRADIER_TOKEN` would show bot results based on the owner's Tradier quotes on a public board, which the owner-only rule of 2026-12-29 excludes. Leave it unset unless the owner decides otherwise · `paper-bots.yml`
 - [ ] Local-quotes · Try the row with the real connector: `npm run quotes:local`, connect once, then a new tab connects by itself · `docs/ROBINHOOD-QUOTES.md`
 - [ ] Bots-rules · **User decision:** the request sets no limit for correlation, direction or earnings. On 2026-12-24 both wheel bots chose the same four tickers, all six debit spreads were bearish, and spreads and condors ignore earnings dates · `paperBots.ts`
 - [x] IVR-warning · 2026-12-22: merged into 6.4 and deployed to Preview with the owner's approval. IV Rank outside 30–70 warns and no longer blocks a pick · [[research/latest-change-report]]
@@ -41,7 +44,7 @@ Item format: `- [ ] ID · task · files · source note · acceptance`
 - [x] Ranked-pause · 2026-12-22: an uneven or reverse split settles the ticker in cash; no account is paused for good · `rankedPaper.ts`, `userLeaderboard.ts`
 - [x] Mig-017 · 2026-12-22: 014, 015 and 017 ran on Neon with the owner's approval. Top 10 Traders shows 0 of 10.
 - [x] Live-policy · Done 2026-12-22 with the owner's approval; Production and Preview say `rls: ok`. Was: drop policy `owner_summary` on `wheel_ledger` and `user_broker_connections` on Neon. Production's older health check fails while they exist, which closes Live. Neon's owner bypasses row security, so nothing uses them · `database/014_user_insights.sql` · **Acceptance:** Production `/api/health` says `rls: ok`.
-- [ ] Ranked-quotes · May members' ranked orders use the owner's Tradier quotes? Check Tradier's terms first. Until then every member order is refused, and the owner needs `TRADIER_API_TOKEN` on Preview · `api/[...route].ts` · **Acceptance:** a member order fills in market hours.
+- [x] Ranked-quotes · 2026-12-29: the owner decided no. The owner's Tradier token serves only the owner, so member ranked orders stay refused until a feed licensed for members exists · `api/[...route].ts`
 - [ ] Signoff-63 · Review the 6.3 Preview and the Gemini brief, then approve or reject the Production release · [[research/latest-change-report]] · **Acceptance:** a clear yes or no.
 - [x] Mig-014 · Done 2026-12-22 with Mig-017. Was: run `npm run db:migrate` with the direct owner connection. Adds last-seen times, owner Live totals (014) and quote times (015); it only adds · **Acceptance:** Users (Owner) shows Live totals.
 - [ ] Mig-016 · After Production runs the Phase 4 code, run `npm run db:migrate -- --state-rls`. Earlier, Production members would see empty Paper accounts · `database/016_user_state_rls.sql` · **Acceptance:** `tests/state-rls.test.ts` passes on a copy and a member's Paper trades still load.

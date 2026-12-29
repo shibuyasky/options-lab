@@ -211,6 +211,37 @@ test('health reports a missing Monday freeze and a finished week left unsettled'
   assert.equal((await createHealthCheck({database:()=>'unconfigured'})()).leaderboardSettlement.status,'unconfigured','no app database, no archive query');
   assert.deepEqual(broken.leaderboardSettlement,{status:'unavailable'});
 }));
+test('a week with nothing expired opens on every tracked contract, best score first, and never lists an open one before a real result',()=>{
+  const carried=(ticker:string,score:number)=>({...settleRow(opened('csp',90,'2027-01-15',2,ticker),friday,95,1.5),wheel_score:score});
+  const open=settled(head,[carried('AMD',60),carried('SPY',90),carried('NVDA',75)],'live_tracked',monday);
+  const page=(s:Snapshot,q='')=>pageFrom([s],new URLSearchParams('week='+week+q));
+  const first=page(open);
+  assert.deepEqual(first.rows.map(r=>r.ticker),['SPY','NVDA','AMD']);
+  assert.deepEqual([first.availableWeeks[0].awaiting_expiry,first.availableWeeks[0].label],[true,'Dec 14 – Dec 18 (Open · Awaiting Expiry)']);
+  assert.equal(page(open,'&winnersOnly=true').rows.length,0,'Winners Only still works when asked for');
+  // One loss and one win settle: winners are the default again, and open contracts stay last in both directions.
+  const partial=settled(head,[...open.rows,settleRow(opened('csp',90,friday),friday,80),settleRow(opened('csp',90,friday),friday,95)],'live_tracked',monday);
+  assert.equal(page(partial).availableWeeks[0].awaiting_expiry,false);
+  assert.ok(page(partial).rows.length===1 && page(partial).rows[0].is_winner);
+  for(const sortBy of ['realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct']) for(const sortDir of ['asc','desc']){
+    const status=page(partial,'&winnersOnly=false&sortBy='+sortBy+'&sortDir='+sortDir).rows.map(r=>r.outcome_status);
+    assert.deepEqual(status,[...sortDir==='asc'?['assigned_or_loss','won_expired_otm']:['won_expired_otm','assigned_or_loss'],...Array(3).fill('carried_over')],sortBy+' '+sortDir);
+  }
+});
+test('Dec 24 (13:00 ET close) and Dec 31 (16:00 ET close) settle on their own close, and not in the 20 minutes after it',()=>scratch(async file=>{
+  for(const [start,end,early,ready] of [['2026-12-21','2026-12-24','2026-12-24T18:16Z','2026-12-24T18:20Z'],['2026-12-28','2026-12-31','2026-12-31T21:16Z','2026-12-31T21:20Z']]){
+    const at=Date.parse(start+'T15:00Z'), {entry_mark:_,entry_stock_price:__,entry_at:___,...r}=opened('csp',90,end);
+    assert.equal(weekEnd(start),end);
+    await writeFile(file,'[]');
+    await saveSnapshots([{...head,week_start:start,refreshed_at:new Date(at).toISOString(),total_contracts:1,rows:[{...r,rank_index:1}]}],at,file);
+    const days=[start,end].map(d=>Date.parse(d+'T14:30Z')/1000), prices=[80,99];
+    const fetcher:typeof fetch=async()=>Response.json({chart:{result:[{timestamp:days,indicators:{quote:[{open:prices,close:prices}]}}]}});
+    assert.deepEqual(await settleFinishedWeeks({now:Date.parse(early),quotes:false,fetcher,file}),[],early);
+    const [done]=await settleFinishedWeeks({now:Date.parse(ready),quotes:false,fetcher,file});
+    assert.deepEqual([done.week_start,done.settledCount,done.winnersCount],[start,1,1]);
+    assert.equal((await load(file))[0].rows[0].exit_stock_price,99);
+  }
+}));
 test('December backfill raises volatility for an earnings release inside the week',async()=>{
   const plain=backfillWeek(week,bars,monday).flatMap(s=>s.rows);
   const ticker=plain.find(r=>!['SPY','QQQ','IWM','GLD','TLT','XLF','SMH','IBIT'].includes(r.ticker))!.ticker;

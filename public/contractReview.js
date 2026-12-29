@@ -10,7 +10,9 @@ import {priceNegotiator, targetPrice} from './components/priceNegotiator.js';
 
 const format = (n, digits = 3) => Number.isFinite(n) ? n.toFixed(digits) : '—';
 const greeks = r => [[r.deltaSource === 'estimated_bs' ? 'Est. Δ (Black-Scholes)' : 'Delta',format(r.delta)], ['Theta',format(r.theta)],
-  ['IV',Number.isFinite(r.iv) ? (100*r.iv).toFixed(1)+'%' : '—'], ['OI',r.openInterest ?? '—']];
+  ['IV',Number.isFinite(r.iv) ? (100*r.iv).toFixed(1)+'%' : '—'], ['OI',r.openInterest ?? '—'],
+  // Hourly on Tradier, so a live bid can stand beside a delta that is up to an hour old.
+  ...(r.greeksAt && r.deltaSource !== 'estimated_bs' ? [['Greeks updated',new Date(r.greeksAt).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET']] : [])];
 
 function metrics(items) {
   const list = node('dl', undefined, 'review-metrics');

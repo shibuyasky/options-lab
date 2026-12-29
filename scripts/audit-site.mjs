@@ -100,7 +100,7 @@ const {sampleSnapshots}=await import('../src/services/leaderboardRefresh.ts');
 const {universe}=await import('../src/config/leaderboardUniverse.ts');
 const {activeWeek}=await import('../src/services/leaderboardEngine.ts');
 const {repriceRows,contractKey}=await import('../src/services/leaderboardLive.ts');
-const {DECEMBER,backfillWeek}=await import('../src/services/leaderboardSettlement.ts');
+const {DECEMBER,backfillWeek,settled,settleRow}=await import('../src/services/leaderboardSettlement.ts');
 const archived=existsSync('data/leaderboard-snapshots.json') ? JSON.parse(await readFile('data/leaderboard-snapshots.json','utf8')) : [];
 // Synthetic weekday bars stand in when this machine has not run the December backfill.
 const auditBars=()=>new Map(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].map((ticker,i)=>[ticker,Array.from({length:56},(_,day)=>{
@@ -110,9 +110,13 @@ const auditBars=()=>new Map(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].ma
 // An archive settled before the weekly high and low were stored is out of date: use the synthetic weeks instead.
 const current=archived.filter(s=>s.week_start===activeWeek()), finished=archived.filter(s=>s.snapshot_mode==='settled' && s.rows[0]?.week_high_price!=null);
 const leaderboard=[...(current.length?current:sampleSnapshots()),...(finished.length?finished:DECEMBER.flatMap(week=>backfillWeek(week,auditBars())))];
+// A finished week whose contracts all expire later. Served only when asked for, so the newest four tabs stay as they are.
+const openWeek=['csp','cc'].map(strategy=>settled({week_start:'2026-12-21',week_label:'Week of Dec 21, 2026',strategy,refreshed_at:'2026-12-24T17:48:00Z',market_context_json:{},
+  universe_count:62,data_source:'Yahoo Delayed',status:'ready'},sampleSnapshots(Date.parse('2026-12-22T18:00Z')).find(s=>s.strategy===strategy).rows
+  .filter(r=>r.expiration_date>'2026-12-31').map(r=>settleRow({...r,entry_mark:r.mark_price,entry_stock_price:r.stock_price,entry_at:'2026-12-22T18:00:39Z'},'2026-12-24',r.stock_price*1.01,r.mark_price*.8)),'live_tracked',Date.parse('2026-12-24T20:15Z')));
 const api=(route,q)=>{
   switch(route){
-    case 'leaderboard': return pageFrom(leaderboard,q);
+    case 'leaderboard': return pageFrom(q.get('week')===openWeek[0].week_start ? [...leaderboard,...openWeek] : leaderboard,q);
     case 'leaderboard/weeks': return pageFrom(leaderboard,q).availableWeeks;
     case 'leaderboard/live-quotes':{
       // The real repricer on the visible rows, with each stock 0.5% higher from a fixture feed.
@@ -555,7 +559,7 @@ try{
         "rows:r.querySelectorAll('tbody tr').length,fits:t.scrollWidth<=t.clientWidth&&document.documentElement.scrollWidth<=document.documentElement.clientWidth}})()");
       assert.equal(view.mode,'settled');
       for(const name of ['Weekly Win Rate','Winning Contracts','Avg Time Decay Captured','Top Realized ROC']) assert.ok(view.score.includes(name),name);
-      assert.ok(view.stamp.includes(deployed?.settlement_source==='live_tracked' ? 'Verified Live Settlement' : 'Dec Backfill · Real Market Close (Est. Mon Entry)'));
+      assert.ok(view.stamp.includes(deployed?.settlement_source==='live_tracked' ? deployed.summary_stats.carriedOverCount ? 'Partially Settled (' : 'Verified Live Settlement' : 'Dec Backfill · Real Market Close (Est. Mon Entry)'));
       assert.ok(view.outcomes.length===view.rows && view.outcomes.every(t=>/^(Expired OTM · Won|Called Away · Max Profit)$/.test(t)),'winners only');
       // Show All Tracked lists the losses beside the winners, then Winners Only hides them again.
       await evaluate(root+".querySelector('[data-winners=false]').click()");
@@ -1181,6 +1185,27 @@ try{
     await checkBreakdown(paperBoard+' tbody button.score','Leaderboard');
     await auditTraders(paperBoard,false);
     await checkSyncControls();
+    step='Leaderboard week with nothing expired';
+    for(const strategy of ['csp','cc']){
+      await browserPage.goto(origin+'/?open='+strategy+'#leaderboard?'+(strategy==='cc'?'strategy=cc&':'')+'week=2026-12-21');
+      await waitBoard(paperBoard,1);
+      const board=browserPage.locator(paperBoard), total=openWeek.find(s=>s.strategy===strategy).rows.length, text=selector=>board.locator(selector).allTextContents();
+      assert.equal(await board.locator('[data-winners=false]').getAttribute('aria-pressed'),'true','Show All Tracked opens by itself');
+      assert.ok((await board.innerText()).includes('0 contracts have expired yet — showing all '+total+' carried-over contracts until their expiration dates.'));
+      assert.ok((await text('.lb-info .lb-tag')).includes('Open · Awaiting Expiry') && !(await board.innerText()).includes('Verified Live Settlement'));
+      assert.ok((await text('[data-field=outcome_status]')).every(t=>/^Open · Exp [A-Z][a-z]{2} \d+$/.test(t)));
+      assert.ok((await text('[data-field=realized_profit_per_contract]')).every(t=>/^[+-]\$[\d,]+ Unrealized$/.test(t)));
+      assert.ok((await text('[data-field=exit_mark]')).every(t=>/ Est\.$/.test(t)));
+      const scores=openWeek.find(s=>s.strategy===strategy).rows.slice(0,20).map(r=>r.wheel_score);
+      assert.ok(scores.every((v,i)=>!i || v<=scores[i-1]) && await board.locator('.lb-toolbar select').inputValue()==='wheel_score');
+      await renderCheck(step+' · '+strategy);
+      await board.locator('[data-winners=true]').click();
+      await browserPage.waitForFunction(selector=>document.querySelector(selector+' [role=status]').textContent.includes('no winners'),paperBoard,{timeout:8000});
+      assert.match(browserPage.url(),/winnersOnly=true/);
+      await board.locator('[data-winners=false]').click();
+      await waitBoard(paperBoard,1);
+    }
+    report.checks.push(step);
     await browserPage.goto(origin+'/?scan=1#leaderboard?week=2026-12-14');
     await browserPage.locator(paperBoard+' .lb-scan').first().waitFor({state:'visible',timeout:8000});
     await browserPage.locator(paperBoard+' .lb-scan').first().click();

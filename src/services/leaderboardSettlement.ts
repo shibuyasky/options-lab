@@ -3,7 +3,7 @@ import {DAY_MS,marketDate} from '../market-date.ts';
 import {funds,universe} from '../config/leaderboardUniverse.ts';
 import {blackScholes} from './blackScholes.ts';
 import {lastRegularClose,marketState} from './marketCalendar.ts';
-import {riskFreeRate} from './marketDataEngine.ts';
+import {publicEnv,riskFreeRate} from './marketDataEngine.ts';
 import {createMarketFeeds,marketDataFeeds,positive} from './marketDataFeeds.ts';
 import type {FeedContract} from './marketDataFeeds.ts';
 import {closeTime,daysUntil,evaluateContract,strategies,weekEnd,weekStart} from './leaderboardEngine.ts';
@@ -110,12 +110,15 @@ function weekPulse(bars:Map<string,Bar[]>, week:string):Pulse {
 const closingMark=(r:Row, spot:number, week_end:string)=>r.iv_pct ? cents(blackScholes(r.strategy==='csp'?'PUT':'CALL',
   {spot,strike:r.strike,years:(Date.parse(r.expiration_date)-Date.parse(week_end))/DAY_MS/365,volatility:r.iv_pct/100,riskFreeRate}).price) : null;
 
+// Free feeds lag 15 minutes, the closing auction prints after the bell, and ETF options trade until 16:15 ET (13:15 on an early close).
+const SETTLE_WAIT=20*60_000;
 /** Closes finished weeks and settles carried-over contracts whose expiration has closed. Option quotes are read only between a
- * week's last close and the next open (`quotes`); otherwise a carried contract is marked with Black–Scholes at the real close. */
-export async function settleFinishedWeeks({now=Date.now(),quotes=true,fetcher=fetch,env=process.env,file}:
+ * week's last close and the next open (`quotes`); otherwise a carried contract is marked with Black–Scholes at the real close.
+ * The marks are public, so by default they never come from the owner's Tradier token. */
+export async function settleFinishedWeeks({now=Date.now(),quotes=true,fetcher=fetch,env=publicEnv,file}:
     {now?:number; quotes?:boolean; fetcher?:typeof fetch; env?:NodeJS.ProcessEnv; file?:string}={}) {
-  const weeks=await openWeeks(now,file), done:Snapshot[]=[];
-  const expired=(r:Row)=>closeTime(r.expiration_date)<=now;
+  const due=now-SETTLE_WAIT, weeks=await openWeeks(due,file), done:Snapshot[]=[];
+  const expired=(r:Row)=>closeTime(r.expiration_date)<=due;
   for(const week of new Set(weeks.map(s=>s.week_start))){
     const batch=weeks.filter(s=>s.week_start===week), end=weekEnd(week), first=batch.some(s=>s.snapshot_mode!=='settled');
     const work=batch.flatMap(s=>s.rows).filter(r=>!final(r) && (first || expired(r)));
