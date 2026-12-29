@@ -1,0 +1,115 @@
+{
+ "generated": "2026-12-29",
+ "weeks": 358,
+ "first": "2020-01-06",
+ "last": "2026-11-16",
+ "stockWeeks": 8744,
+ "winRatePct": 82.9,
+ "signalQuartiles": [
+  0.99,
+  1.23,
+  1.5
+ ],
+ "primary": {
+  "all": {
+   "mean": 0.098,
+   "low": -0.094,
+   "high": 0.281,
+   "weeks": 353
+  },
+  "2020-2022": {
+   "mean": -0.012,
+   "low": -0.326,
+   "high": 0.237,
+   "weeks": 151
+  },
+  "2023-2026": {
+   "mean": 0.18,
+   "low": -0.065,
+   "high": 0.453,
+   "weeks": 202
+  },
+  "doubledSpread": {
+   "mean": 0.098,
+   "low": -0.09,
+   "high": 0.291,
+   "weeks": 353
+  }
+ },
+ "smallestDetectable80": 0.268,
+ "verdict": "NOT SHOWN",
+ "described": {
+  "allPutsPlain": {
+   "mean": 0.08,
+   "low": -0.366,
+   "high": 0.391,
+   "weeks": 358
+  },
+  "allPutsNeutral": {
+   "mean": -0.097,
+   "low": -0.406,
+   "high": 0.111,
+   "weeks": 358
+  },
+  "allPutsNeutralDoubledSpread": {
+   "mean": -0.166,
+   "low": -0.496,
+   "high": 0.044,
+   "weeks": 358
+  },
+  "allPutsNeutral2020-2022": {
+   "mean": -0.113,
+   "low": -0.862,
+   "high": 0.31,
+   "weeks": 156
+  },
+  "allPutsNeutral2023-2026": {
+   "mean": -0.084,
+   "low": -0.212,
+   "high": 0.036,
+   "weeks": 202
+  },
+  "topThirdNeutral": {
+   "mean": -0.012,
+   "low": -0.312,
+   "high": 0.198,
+   "weeks": 353
+  },
+  "bottomThirdNeutral": {
+   "mean": -0.11,
+   "low": -0.44,
+   "high": 0.137,
+   "weeks": 353
+  },
+  "thirdsPlain": {
+   "mean": -0.05,
+   "low": -0.253,
+   "high": 0.155,
+   "weeks": 353
+  },
+  "earningsNeutral": {
+   "mean": -0.029,
+   "low": -0.375,
+   "high": 0.27,
+   "weeks": 316
+  },
+  "noEarningsNeutral": {
+   "mean": -0.09,
+   "low": -0.394,
+   "high": 0.113,
+   "weeks": 358
+  },
+  "delta10to20Neutral": {
+   "mean": -0.084,
+   "low": -0.425,
+   "high": 0.145,
+   "weeks": 356
+  },
+  "delta20to30Neutral": {
+   "mean": -0.123,
+   "low": -0.453,
+   "high": 0.118,
+   "weeks": 358
+  }
+ }
+}

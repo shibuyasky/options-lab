@@ -6,6 +6,10 @@ tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-29 · Claude · Is there an edge in expensive options?
+- Added: `scripts/backtest/iv_edge_study.py` and [[research/16-iv-edge-results]]. No app code changed.
+- Evidence: 358 weeks of real quotes on 30 stocks. Selling the most expensive third against the cheapest gave +0.10% of strike per trade (−0.09 to +0.28): **not shown**. Separate code recounted the same figures from the raw files.
+- Open: covered calls and smaller stocks are untested. An edge below about 0.27% per trade would be missed.
 ## 2026-12-29 · Claude · Unsettled weeks and the owner-only Tradier token
 - Changed: a finished week with nothing expired opens on Show All Tracked with an honest badge, week-end estimates and `Open · Exp <date>`; settlement waits 20 minutes after a close. Three paths used the owner's Tradier token for other people and no longer do: a member's `brokers/sync` (live on Production, where the token is set), a leaderboard read that has to scan, and a member with an Auth0 session on Preview. New: `scripts/check-tradier.mjs`, `greeksAt`.
 - Evidence: 834 tests on local PostgreSQL, 0 fail, 1 skipped (it covers running without a database), plus 12 in the wheel engine; typecheck and build pass; site audit 116 checks, phones 122 each, `qa:full` 116 checks on four desktop widths, 122 on two phones, 475 account checks, 0 errors; paper agent PASS. The isolation test fails when either old line is put back. On Preview `options-f5pwyw1yx` (`4a9f1de`): health ok, the audit at 1440 and 390 0 errors, signed out. One Preview-only audit step assumed that no real contract ever qualifies; it failed the previous build too in market hours and is corrected.
