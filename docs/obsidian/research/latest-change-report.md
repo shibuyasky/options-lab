@@ -45,6 +45,7 @@ Why Dec 21–24 looked empty: all 300 tracked contracts (150 puts, 150 calls) ex
 | `npm run audit:mobile` | PASS | 122 checks each at 390 and 360, 0 errors |
 | `npm run qa:full` | PASS | 116 checks on four desktop widths, 122 on two phones, 475 account checks, 0 errors |
 | `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent |
+| Preview `options-f5pwyw1yx`, signed out | PASS | Health ok; audits at 1440 and 390, 9 checks each, 0 errors. The real Dec 21–24 week shows 150 open puts and 150 open calls at both sizes. The first run failed on an audit step that assumed no real contract qualifies in market hours; the previous build failed it too, and the step is corrected |
 | `scripts/check-tradier.mjs` | SKIPPED | No `TRADIER_API_TOKEN` in `.env.local`. Tested on a fake server only |
 
 Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.

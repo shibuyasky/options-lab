@@ -1292,7 +1292,7 @@ try{
           await until("document.querySelectorAll('"+ranked+"').length>0");
           assert.ok(await evaluate("Array.from(document.querySelectorAll('"+ranked+"')).some(r=>Number(r.cells[4].textContent)*"+sign+">0)"));
           await evaluate("document.querySelector('#wheel-only-good').click()");
-          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('"+ranked+"') && !document.querySelector('#wheel-compare [data-panel=ranked]')");
+          await until("document.querySelector('#wheel-only-good').getAttribute('aria-pressed')==='true' && !document.querySelector('"+ranked+"')"); // In market hours real contracts can qualify; their list starts closed.
           await renderCheck(step);
           report.checks.push(step);
         }
