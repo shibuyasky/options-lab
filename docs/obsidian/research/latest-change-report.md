@@ -46,11 +46,11 @@ Why Dec 21–24 looked empty: all 300 tracked contracts (150 puts, 150 calls) ex
 | `npm run qa:full` | PASS | 116 checks on four desktop widths, 122 on two phones, 475 account checks, 0 errors |
 | `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent |
 | Preview `options-f5pwyw1yx`, signed out | PASS | Health ok; audits at 1440 and 390, 9 checks each, 0 errors. The real Dec 21–24 week shows 150 open puts and 150 open calls at both sizes. The first run failed on an audit step that assumed no real contract qualifies in market hours; the previous build failed it too, and the step is corrected |
-| `scripts/check-tradier.mjs` | SKIPPED | No `TRADIER_API_TOKEN` in `.env.local`. Tested on a fake server only |
+| `scripts/check-tradier.mjs` | PASS after the close | Production token, HTTP 200, SPY quote 1 s old, all 60 options with Greeks. Option quote age in market hours is not measured |
 
 Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
 
-**Not tested:** the live Tradier check (no token in `.env.local`), a signed-in Live session, a real phone. The audits use fixture data; the unsettled week in them is built from sample contracts.
+**Not tested:** option quote age from Tradier in market hours, a signed-in Live session, a real phone. The audits use fixture data; the unsettled week in them is built from sample contracts.
 
 ## Data source and sign-in requirements
 

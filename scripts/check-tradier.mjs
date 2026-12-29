@@ -26,7 +26,7 @@ export async function checkTradier({token, fetcher = fetch, now = Date.now, log 
   }
   const [quote] = list(quotes.data?.quotes?.quote);
   if (!quote) { log(quotes.status === 401 ? 'Tradier refused this token in Production and in Sandbox.' : 'No SPY quote was returned.'); return {environment: null, status: quotes.status}; }
-  log('Environment: ' + environment + (environment === 'Sandbox' ? ' · quotes are 15 minutes late and carry no Greeks. Use the production token.' : ''));
+  log('Environment: ' + environment + (environment === 'Sandbox' ? ' · quotes are 15 minutes late. Use the production token.' : ''));
   const age = q => ({bid: seconds(now(), epochMs(q.bid_date)), ask: seconds(now(), epochMs(q.ask_date))});
   const stock = age(quote);
   log(`SPY ${quote.last} · bid age ${stock.bid} s · ask age ${stock.ask} s`);

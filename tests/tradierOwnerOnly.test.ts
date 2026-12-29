@@ -98,13 +98,13 @@ test('the token check names a sandbox token, measures quote and Greeks separatel
     if (sandbox !== (url.host === 'sandbox.tradier.com')) return new Response('Invalid Access Token',{status:401});
     return Response.json(path.endsWith('quotes') ? {quotes:{quote:{last:510,bid_date:now-2_000,ask_date:now-1_000}}} :
       path.endsWith('expirations') ? {expirations:{date:['2027-01-08','2027-01-15','2027-01-22','2027-02-19']}} :
-      {options:{option:[{option_type:'put',strike:500,bid:2.1,ask:2.2,bid_date:now-5_000,ask_date:now-3_000,greeks:sandbox ? null : {delta:-.3,updated_at:'2026-12-29 15:00:30'}}]}},
+      {options:{option:[{option_type:'put',strike:500,bid:2.1,ask:2.2,bid_date:now-5_000,ask_date:now-3_000,greeks:{delta:-.3,updated_at:'2026-12-29 15:00:30'}}]}},
       {headers:{'X-Ratelimit-Allowed':'120','X-Ratelimit-Used':'3','X-Ratelimit-Available':'117'}});
   }) as unknown as typeof fetch;
   const live = await checkTradier({token:TOKEN,fetcher:answers(false),now:() => now,log});
   assert.deepEqual([live.environment,live.expiration,live.option,live.greeksMinutes,live.fresh], ['Production','2027-01-15',{bid:5,ask:3},60,true]);
   const test = await checkTradier({token:TOKEN,fetcher:answers(true),now:() => now,log});
-  assert.deepEqual([test.environment,test.greeksMinutes], ['Sandbox',null]);
+  assert.deepEqual([test.environment,test.greeksMinutes], ['Sandbox',60]);
   const before = asked.length;
   assert.equal(await checkTradier({token:undefined,fetcher:answers(false),log}), null);
   assert.equal(asked.length, before, 'no token, no request');
