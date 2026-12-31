@@ -1,6 +1,6 @@
 ---
 title: 05-Handoff-Queue
-updated: 2026-12-30
+updated: 2026-12-31
 owner: shared
 tags: [options-lab, handoff]
 ---
@@ -8,7 +8,7 @@ tags: [options-lab, handoff]
 # Handoff queue
 [[00-Home]] · [[04-Known-Issues-and-Changelog]] · rules in `CLAUDE.md` / `AGENTS.md`
 
-**Code owner:** Codex (2026-12-30), Weekly Leaderboard coverage on feat/options-lab-6-4-overhaul.
+**Code owner:** Claude (2026-12-31), finished Codex's Weekly Leaderboard coverage. Start new work from this branch.
 
 Start at [Paper Preview](https://optionslab-preview.vercel.app/#paper). See [[research/latest-change-report]] for check results and manual steps (6.3 sign-off: [`c235c62`](https://github.com/shibuyasky/options-lab/blob/c235c62/docs/obsidian/research/latest-change-report.md)). Earlier work is in [[research/08-astra-revamp-and-qa-report]].
 
@@ -23,6 +23,8 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
+- [ ] Expanded-board · **User decision:** put this branch's Weekly Picks code on the default branch, or the scheduled job keeps publishing the old 150-row board. Until then, run it by hand between 9:45 AM and 3:45 PM ET: `gh workflow run leaderboard-refresh.yml --ref feat/options-lab-6-4-overhaul`. Production reads the same database · **Acceptance:** This Week shows February expirations.
+- [x] Recorder-pool · 2026-12-31: the owner chose to leave the recorder as it was in Week 1, with no delta limit. A |Δ| ≤ 0.30 filter would split the study · [[research/14-weekly-recorder-analysis-plan]], amendment 4
 - [x] Week1-freeze · 2026-12-29: a scheduled run froze the week of 2026-12-28 at 13:55 ET: 300 rows, 50 samples with commit `32711ac`. Monday was missed because GitHub started every job after the close, and that can happen again · `leaderboard-refresh.yml`
 - [ ] Tradier-prod · **User decision:** `TRADIER_ACCESS_TOKEN` is set on Production, whose code still uses it for a member's `brokers/sync`. Release this branch, or remove the variable until then · `api/[...route].ts`
 - [ ] Tradier-check · 2026-12-29 after the close: the token is Production, HTTP 200, limit 120 a minute, SPY quote 1 s old, all 60 options with Greeks. **Remaining:** run `node --experimental-strip-types scripts/check-tradier.mjs` in market hours · **Acceptance:** option quote age at most 60 s.

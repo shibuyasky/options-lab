@@ -110,6 +110,15 @@ const auditBars=()=>new Map(['^GSPC','^IXIC','^VIX',...Object.keys(universe)].ma
 // An archive settled before the weekly high and low were stored is out of date: use the synthetic weeks instead.
 const current=archived.filter(s=>s.week_start===activeWeek()), finished=archived.filter(s=>s.snapshot_mode==='settled' && s.rows[0]?.week_high_price!=null);
 const leaderboard=[...(current.length?current:sampleSnapshots()),...(finished.length?finished:DECEMBER.flatMap(week=>backfillWeek(week,auditBars())))];
+// Exercise expanded delta and the earnings counter on both local strategy fixtures.
+for(const board of leaderboard.filter(s=>s.status==='sample')){
+  const [first,high,event]=board.rows;
+  high.delta=board.strategy==='csp'?-.38:.38;
+  high.open_interest=25;
+  high.wheel_score=first.wheel_score;
+  event.days_to_er=event.dte;
+  event.earnings_safe=false;
+}
 // A finished week whose contracts all expire later. Served only when asked for, so the newest four tabs stay as they are.
 const openWeek=['csp','cc'].map(strategy=>settled({week_start:'2026-12-21',week_label:'Week of Dec 21, 2026',strategy,refreshed_at:'2026-12-24T17:48:00Z',market_context_json:{},
   universe_count:62,data_source:'Yahoo Delayed',status:'ready'},sampleSnapshots(Date.parse('2026-12-22T18:00Z')).find(s=>s.strategy===strategy).rows
@@ -471,6 +480,22 @@ try{
     assert.ok(await evaluate("document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
     assert.ok(await evaluate(root+".querySelector('tbody tr').checkVisibility({visibilityProperty:true})"));
     if(!preview && source==='Sample Snapshot'){
+      const drawer=await evaluate(root+".querySelector('.lb-filters').offsetWidth>0 && "+root+".querySelector('.lb-filters').getAttribute('aria-expanded')==='false'");
+      if(drawer) await click('.lb-filters');
+      const state=()=>evaluate("(()=>{const r="+root+";return [r.querySelector('.lb-presets [aria-pressed=true]').dataset.maxDelta,r.querySelector('[name=maxDelta]').value,r.querySelector('.lb-er-count').textContent,Math.max(0,document.documentElement.scrollWidth-innerWidth,r.scrollWidth-r.clientWidth)]})()");
+      const expanded=['0.45','0.45','(+1 hidden)',0];
+      assert.deepEqual(await state(),expanded);
+      assert.equal(await evaluate(root+".querySelector('[name=minOi]').value"),'25');
+      assert.ok(await evaluate(root+".querySelector('.lb-high-delta').title.includes('Higher assignment risk')"));
+      await click('.lb-presets button:first-child');
+      assert.deepEqual(await state(),['0.30','0.30','(+1 hidden)',0]);
+      assert.ok(await evaluate("[..."+root+".querySelectorAll('tbody [data-field=delta]')].every(e=>Math.abs(+e.dataset.value)<=.30)"));
+      await click('.lb-presets button:last-child');
+      await click('[name=excludeEarningsInDte]');
+      assert.deepEqual(await state(),['0.45','0.45','',0]);
+      await click('[name=excludeEarningsInDte]');
+      assert.deepEqual(await state(),expanded);
+      report.checks.push('Leaderboard delta presets, earnings hidden count and 0px overflow · '+mode);
       assert.equal(await evaluate(root+".querySelectorAll('.lb-horizons button').length"),4);
       assert.ok(await evaluate(root+".querySelectorAll('.lb-horizons option').length>=4"));
       for(const [min,max] of [[1,14],[15,30],[31,45]]){
@@ -488,6 +513,7 @@ try{
       await evaluate(root+".querySelector('tbody button[data-field=wheel_score]').click()");
       await until("document.querySelectorAll('dialog[open] .score-factors [data-factor]').length===5");
       await evaluate("document.querySelector('.score-factors').closest('dialog').close()");
+      if(drawer) await click('.lb-filters');
       report.checks.push('Leaderboard horizons, exact expiry and Wheel Score v2 · '+mode);
     }
     for(const key of ['stock_price','annualized_yield_pct','otm_pct','wheel_score']){

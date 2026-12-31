@@ -65,6 +65,8 @@ test('the study keeps each ticker\'s two expirations nearest 24 days, however ma
 test('a sample needs the study dates of 95% of the tickers, and takes nothing else',async()=>{
   const tickers=Object.keys(universe), least=Math.ceil(tickers.length*.95), dates=['2027-01-14','2027-01-22'];
   const rows=tickers.flatMap(ticker=>[...dates,'2027-01-29'].map(expiration_date=>({...scored[0],ticker,expiration_date})));
+  // The public board's delta range and floors must never leak into the study: Week 1 was drawn without them.
+  Object.assign(rows[0],{delta:-.55,wheel_score:10,open_interest:0,bid:.01});
   const head={week_start:week,refreshed_at:new Date(at).toISOString()};
   const run=async(n:number,fast=false)=>{
     let pool:Entry[]|undefined;
@@ -76,6 +78,7 @@ test('a sample needs the study dates of 95% of the tickers, and takes nothing el
   const pool=await run(least);
   assert.equal(pool?.length,least*2);
   assert.ok(pool!.every(e=>dates.includes(e.expiration_date)));
+  assert.ok(pool!.includes(rows[0]));
 });
 
 test('a study date that fails to load is retried, then leaves its ticker out instead of moving to another date',async t=>{
@@ -104,9 +107,12 @@ test('a study date that fails to load is retried, then leaves its ticker out ins
   assert.deepEqual((await scan([])).study,[day(25),day(18)]);
   const once=await scan([],25);
   assert.deepEqual([once.study,once.asked[day(25)]],[[day(25),day(18)],2],'one outage is retried');
-  // The first eight requests fail, so the first attempt at the ticker finds nothing and the second finds everything.
+  // The first four chains fail twice. The later dates must still load, and the front batch can recover.
   const later=await scan([],0,8);
   assert.deepEqual([later.study,later.status],[[day(25),day(18)],'ready'],'dates that load on a later attempt are not missing');
+  const front=await scan([4,11,18,25]);
+  assert.equal(front.asked[day(39)],1,'an empty front batch must not skip the February chain');
+  assert.equal(front.study,undefined);
   const other=await scan([4]);
   assert.deepEqual([other.study,other.status?.startsWith('partial')],[[day(25),day(18)],true],'a hole elsewhere does not touch the study');
   assert.equal((await scan([25])).study,undefined);

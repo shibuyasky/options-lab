@@ -493,7 +493,9 @@ async function manageQueue(page,result) {
     await tickets.nth(i).filter({hasText:/^Filled P-\d+$/}).waitFor();
     return {r,id:(await tickets.nth(i).innerText()).replace('Filled ',''),credit:cents(chosen)*100*(r.contracts ?? 1)};
   }
-  const seed = await fill('PUT');
+  // Reuse the ticker that just qualified on both sides. The shortest put alone can
+  // belong to a ticker with no eligible practice call on the current calendar.
+  const seed = await fill('PUT',result.fills.find(r=>r.kind==='CALL')?.ticker);
   await (await expand(seed.id)).getByRole('button',{name:'Simulate Assignment',exact:true}).click();
   const call = await fill('CALL',seed.r.ticker);
   const put = await fill('PUT');

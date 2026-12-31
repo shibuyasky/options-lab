@@ -6,7 +6,7 @@ import pg from 'pg';
 import {DAY_MS} from '../market-date.ts';
 import {sessionHours} from '../../public/components/sessionHours.js';
 import {marketState,tapeSession} from './marketCalendar.ts';
-import {activeWeek,closeTime,daysUntil,MAX_PICK_DELTA,validDte,queryEntries,rank,strategies,weekEnd} from './leaderboardEngine.ts';
+import {activeWeek,closeTime,daysUntil,eligiblePick,validDte,queryEntries,rank,strategies,weekEnd} from './leaderboardEngine.ts';
 import type {Entry,Pulse,Row} from './leaderboardEngine.ts';
 
 // The lock makes a second process wait instead of racing to create the same tables (one simple query is one transaction).
@@ -331,13 +331,13 @@ export function pageFrom(all:Snapshot[],q:URLSearchParams) {
   const current=!settled && snapshot.week_start===active;
   const now=Date.now();
   const visible=rows.filter(r=>r.rank_index<=OPENING && (!current || validDte(daysUntil(r.expiration_date,now))));
-  const expirations=settled ? [] : [...new Set(visible.filter(r=>validDte(r.dte) && Math.abs(r.delta)<=MAX_PICK_DELTA)
+  const expirations=settled ? [] : [...new Set(visible.filter(eligiblePick)
     .map(r=>r.expiration_date))].sort();
-  return {snapshot,marketContext:market_context_json,availableWeeks,expirations,...queryEntries(visible,q,settled)};
+  return {snapshot,marketContext:market_context_json,availableWeeks,expirations,...queryEntries(visible,q,settled,current ? now : undefined)};
 }
 export async function readSnapshots(q:URLSearchParams):Promise<Snapshot[]> {
   if (!archiveUrl()) return local(cache);
-  // Fetch only the requested week's bounded set (<=150) and metadata for the archive in one MVCC snapshot.
+  // Fetch only the requested week's bounded set (<=300) and metadata for the archive in one MVCC snapshot.
   const db=await database();
   const result=await db.query(`WITH weeks AS (
     SELECT *, row_number() OVER (ORDER BY week_start DESC) AS n FROM weekly_leaderboard_snapshots WHERE strategy=$1

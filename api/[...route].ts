@@ -205,7 +205,8 @@ export default async function handler(req:ApiRequest,res:ServerResponse) {
    const rows=page.rows.slice(0,LIVE_ROW_LIMIT);
    const spots=marketState(now)==='open' ? await marketDataRouter.getLiveSpotQuotes(rows.map((r:{ticker:string})=>r.ticker)) : new Map();
    res.setHeader('Cache-Control','no-store');
-   return send(200,repriceRows(s,page.marketContext,rows,spots,now));
+   const maxDelta=Number(url.searchParams.get('maxDelta')?.trim() || NaN);
+   return send(200,repriceRows(s,page.marketContext,rows,spots,now,Number.isFinite(maxDelta)?maxDelta:undefined));
   }
   const boardJob = route==='leaderboard/refresh' || route==='leaderboard/settle';
   if (boardJob) {

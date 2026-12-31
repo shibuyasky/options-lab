@@ -71,7 +71,9 @@ async function run(width, height, username) {
   async function menuTab(id){
     const tab=page.locator('#'+id);
     await tab.waitFor({state:'attached'});
-    if(await tab.isVisible()) return tab.click();
+    // Desktop tabs attach before the account response reveals the workspace.
+    // Let Playwright wait for visibility instead of looking for a phone-only menu.
+    if(!phone || await tab.isVisible()) return tab.click();
     await page.click('.mobile-more:visible');
     await page.click('#mobile-menu [data-target="'+id+'"]');
   }

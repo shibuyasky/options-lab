@@ -134,7 +134,7 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
     for(const strategy of ['csp','cc']){
       const rows=await readSnapshots(new URLSearchParams({strategy}));
       assert.equal(rows.filter(s=>s.snapshot_mode==='active').length,1);
-      assert.equal(rows[0].rows.length,150);
+      assert.equal(rows[0].rows.length,data.find(s=>s.strategy===strategy)!.rows.length);
       assert.equal(rows[0].rows[0].ticker,data.find(s=>s.strategy===strategy)!.rows[0].ticker);
     }
     // The deployed app has only APP_DATABASE_URL, whose role may not create tables.
@@ -144,7 +144,7 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
     process.env.APP_DATABASE_URL=url.href;
     const fresh='../src/services/leaderboardStore.ts?runtime';
     const runtime=await import(fresh) as typeof import('../src/services/leaderboardStore.ts');
-    assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,150);
+    assert.equal((await runtime.readSnapshots(new URLSearchParams()))[0].rows.length,data.find(s=>s.strategy==='csp')!.rows.length);
     await runtime.saveSnapshots(data);
     // Before migration 015 that role cannot add the provenance columns, and the page must still work. Own schema: other tests share this database.
     const owner=new pg.Client({connectionString:process.env.LEADERBOARD_TEST_DATABASE_URL});
@@ -160,7 +160,7 @@ test('disposable Postgres round trip and upsert',{skip:!process.env.LEADERBOARD_
       process.env.APP_DATABASE_URL=scoped(url.href);
       const unmigrated=await load('before-015');
       await unmigrated.saveSnapshots(data);
-      assert.equal((await unmigrated.readSnapshots(new URLSearchParams()))[0].rows.length,150);
+      assert.equal((await unmigrated.readSnapshots(new URLSearchParams()))[0].rows.length,data.find(s=>s.strategy==='csp')!.rows.length);
     } finally {
       await owner.query('DROP SCHEMA IF EXISTS before_015 CASCADE');
       await owner.end();
@@ -184,7 +184,7 @@ test('every sort key the page offers is one the server sorts',async()=>{
 test('full and fast sweeps evaluate every distinct eligible date and rank v2 across horizons',async t=>{
   t.mock.method(Date,'now',()=>time);
   const date=(d:number)=>new Date(time+d*86400000).toISOString().slice(0,10);
-  const valid=[1,5,12,23,45];
+  const valid=[1,5,14,15,30,31,35,45];
   for(const fast of [false,true]){
     const seen:string[]=[];
     const entries:import('../src/services/leaderboardEngine.ts').Entry[]=[];
@@ -202,17 +202,68 @@ test('full and fast sweeps evaluate every distinct eligible date and rank v2 acr
       return Response.json({chart:{result:[{meta:{regularMarketPrice:20},indicators:{quote:[{close:[19,20]}]}}]}});
     }});
     assert.deepEqual(seen.sort(),valid.map(date));
-    assert.equal(entries.length,10);
+    assert.equal(entries.length,valid.length*2);
     assert.ok(entries.filter(r=>r.strike===91).every(r=>r.wheel_score<=44));
-    assert.deepEqual(board.rows.map(r=>r.dte).sort((a,b)=>a-b),[5,12,23,45]);
+    assert.deepEqual(board.rows.map(r=>r.dte).sort((a,b)=>a-b),valid);
     assert.ok(board.rows.every((r,i)=>!i || r.wheel_score<=board.rows[i-1].wheel_score));
-    for(const [min,max,want] of [[1,14,[5,12]],[15,30,[23]],[31,45,[45]]] as const){
+    for(const [min,max,want] of [[1,14,[1,5,14]],[15,30,[15,30]],[31,45,[31,35,45]]] as const){
       const result=pageFrom([board],new URLSearchParams({minDte:String(min),maxDte:String(max)}));
       assert.deepEqual(result.rows.map(r=>r.dte).sort((a,b)=>a-b),want);
     }
-    assert.deepEqual(pageFrom([board],new URLSearchParams({expiry:date(12)})).rows.map(r=>r.dte),[12]);
+    assert.deepEqual(pageFrom([board],new URLSearchParams({expiry:date(14)})).rows.map(r=>r.dte),[14]);
   }
   for(const d of [0,46]) assert.equal(evaluateContract('NVDA',quote,{...contract,expiration:date(d)},null,time,'Tradier'),null);
-  assert.deepEqual(rank([put,{...put,wheel_score:95,dte:21},{...put,wheel_score:99,delta:-.31},
-    {...put,wheel_score:99,volume:0},{...put,wheel_score:99,open_interest:1}], 'csp').map(r=>r.wheel_score),[95]);
+});
+
+test('public floors cannot be relaxed by a URL and apply before either quota',()=>{
+  const minimum={...put,bid:.07,ask:.09,spread_pct:25,volume:0,open_interest:25,wheel_score:40,delta:-.45};
+  for(const patch of [{dte:0},{dte:46},{bid:.049,ask:.05},{ask:.07},{ask:.06},{ask:.091},{open_interest:24},
+    {open_interest:null},{wheel_score:39},{delta:-.45001},{delta:-.0999}]){
+    const bad={...minimum,...patch,roc_pct:99};
+    assert.deepEqual(rank([bad],'csp'),[],JSON.stringify(patch));
+    assert.equal(queryEntries([bad],new URLSearchParams('minOi=0&maxDelta=1')).pagination.totalItems,0);
+  }
+  assert.equal(rank([{...minimum,bid:.21,ask:.27}],'csp').length,1);
+  for(const delta of [-.10,-.30,-.31,-.45]) assert.equal(rank([{...minimum,delta}],'csp').length,1);
+});
+
+test('both strategies retain 60 score leaders plus 40 distinct cycle ROC leaders per horizon, max three per ticker',()=>{
+  for(const base of [put,call]){
+    const pool=[14,30,45].flatMap(dte=>{
+      const expiration_date=new Date(time+dte*86400000).toISOString().slice(0,10);
+      const rows=Array.from({length:120},(_,i)=>({...base,dte,expiration_date,ticker:'T'+(i%60),strike:50+i,
+        wheel_score:i<60?91:i<80?63:40,roc_pct:i/10,annualized_yield_pct:i/10*365/dte,delta:base.strategy==='cc'?.45:-.45}));
+      return [...rows,...rows.slice(-5)];
+    });
+    const result=rank(pool,base.strategy);
+    assert.equal(result.length,300);
+    for(const dte of [14,30,45]){
+      const rows=result.filter(r=>r.dte===dte);
+      assert.equal(rows.length,100);
+      assert.equal(rows.filter(r=>r.wheel_score===91).length,60);
+      assert.deepEqual(rows.filter(r=>r.wheel_score===40).map(r=>r.roc_pct).sort((a,b)=>a-b),Array.from({length:40},(_,i)=>(80+i)/10));
+      for(const row of rows) {
+        const original=pool.find(p=>p.dte===dte && p.strike===row.strike)!;
+        assert.deepEqual({...row,rank_index:0},original);
+      }
+    }
+    const flood=pool.map(r=>({...r,ticker:'ONE'}));
+    assert.equal(rank(flood,base.strategy).length,9);
+  }
+});
+
+test('This Week uses New York days, preserves the snapshot score inputs and counts only incremental ER exclusions before paging',t=>{
+  const now=Date.parse('2026-12-30T19:00Z');
+  t.mock.method(Date,'now',()=>now);
+  const rows=Array.from({length:55},(_,i)=>({...put,expiration_date:'2027-01-29',dte:31,days_to_er:i<25?31:45,
+    delta:i===0?-.38:-.30,rank_index:i+1}));
+  const board={...samples[0],week_start:'2026-12-28',refreshed_at:'2026-12-29T18:55:00Z',rows:[...rows,{...put,expiration_date:'2026-12-30'}]};
+  const read=(q:string)=>pageFrom([board],new URLSearchParams(q));
+  assert.equal(read('minDte=31').pagination.totalItems,0);
+  const mid=read('minDte=15&maxDte=30');
+  assert.deepEqual([mid.rows[0].dte,mid.pagination.totalItems,mid.earningsHidden],[31,30,25]);
+  assert.equal(read('maxDelta=0.30').earningsHidden,24);
+  assert.equal(read('excludeEarnings31d=true').earningsHidden,0);
+  const all=read('excludeEarningsInDte=false');
+  assert.deepEqual([all.earningsHidden,all.pagination.totalItems],[0,55]);
 });

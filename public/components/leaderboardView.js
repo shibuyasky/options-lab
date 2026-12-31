@@ -33,7 +33,7 @@ const outcomes={won_expired_otm:['Expired OTM · Won','up'],won_called_away:['Ca
   won_theta_decay:['Theta Decay · Won','teal'],carried_over:['Open','amber'],assigned_or_loss:['Assigned / Loss','down'],pending:['Open','muted']};
 const limits={minStockPrice:'Min stock $',maxStockPrice:'Max stock $',minStrike:'Min strike $',maxStrike:'Max strike $',
   minOi:'Min OI',minAnnualYield:'Min ann. yield %',maxDelta:'Max |Δ|',minDte:'Min DTE',maxDte:'Max DTE'};
-const defaults={minOi:100,minAnnualYield:12,maxDelta:'0.30',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
+const defaults={minOi:25,minAnnualYield:12,maxDelta:'0.45',excludeEarningsInDte:true,strategy:'csp',sortBy:'wheel_score',sortDir:'desc',pageSize:20};
 const settledDefaults={strategy:'csp',sortBy:'realized_roc_pct',sortDir:'desc',pageSize:20,winnersOnly:'true'};
 // No contract has expired: every row is still open, so the winners list would be empty. The server applies the same defaults.
 const awaitingDefaults={...settledDefaults,sortBy:'wheel_score',winnersOnly:'false'};
@@ -68,7 +68,7 @@ function select(title,items,change){
 }
 
 export function expiryDisplay(r,now=Date.now()){
-  return {days:Math.max(0,calendarDays(r.expiration_date,now)),title:(r.snapshotDte ?? r.dte)+' DTE at snapshot'};
+  return {days:r.historical ? r.dte : Math.max(0,calendarDays(r.expiration_date,now)),title:(r.snapshotDte ?? r.dte)+' DTE at snapshot'};
 }
 
 function openDetail(r,account,chartOnly,stage){
@@ -152,6 +152,11 @@ function openDetail(r,account,chartOnly,stage){
   void chart?.load(r.ticker);
 }
 
+function deltaHint(r){
+  const model=r.delta_source==='estimated_bs'||r.isEstimated;
+  return [model?'Black–Scholes estimate':'Reported delta',Math.abs(r.delta)>.30?'Above 0.30 · Higher assignment risk':''].filter(Boolean).join(' · ');
+}
+
 function cell(key,r){
   const value=key==='dte'?expiryDisplay(r).days:r[key];
   let text=value, cls='';
@@ -162,9 +167,12 @@ function cell(key,r){
   else if(key==='expiration_date'){text=shortDate(value);cls='lb-expiration';}
   else if(key==='dte'){text=value+' DTE';cls='lb-days'+(value<=14?' lb-weekly':'');}
   else if(key==='days_to_er') text=Math.round(value)+'d';
-  else if(key==='delta') text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
+  else if(key==='delta'){
+    if(Math.abs(value)>.30) cls='lb-high-delta';
+    text=(r.delta_source==='estimated_bs'||r.isEstimated?'Est. Δ ':'Δ ')+value.toFixed(2);
+  }
   else if(key==='open_interest') text=value.toLocaleString('en-US');
-  if(key==='wheel_score' && value!=null) cls='score-open score '+(value>=80?'up':value>=65?'cool':'muted');
+  if(key==='wheel_score' && value!=null) cls='score-open score '+(value>=70?'up':value>=55?'cool':'caution');
   if(key==='days_to_er' && value!=null && value<=r.dte) cls='warn';
   return [text,cls];
 }
@@ -179,6 +187,7 @@ export function applyTick(tr,r,update){
     const key=el.dataset.field;
     if(key==='ticker' || (key!=='dte' && !(key in update))) continue;
     const [text,cls]=cell(key,r);
+    if(key==='delta') el.title=deltaHint(r);
     if(key==='wheel_score'){el.title=r.reason_summary || '';if(el.ariaLabel) el.ariaLabel=badgeLabel(r.wheel_score);}
     if(key==='days_to_er') el.title=r.days_to_er==null?'No verified earnings date':'';
     if(key==='otm_pct') el.title=r.otm_pct<0?'In the money':'';
@@ -217,7 +226,7 @@ function row(r,account,stage){
       if(key==='dte') el.title=expiryDisplay(r).title;
       if(key==='wheel_score') el.title=r.reason_summary;
       if(key==='days_to_er' && value==null) el.title='No verified earnings date';
-      if(key==='delta' && r.delta_source==='estimated_bs') el.title='Black–Scholes estimate';
+      if(key==='delta') el.title=deltaHint(r);
       if(key==='mark_price') el.title='Bid '+money(r.bid)+' · Ask '+money(r.ask)+' · Spread '+pct(r.spread_pct);
       td.append(el);
       if(key==='ticker'){
@@ -396,6 +405,16 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   }
   const expiry=select('Expiration date',[],date=>update({expiry:date,minDte:'',maxDte:''}));
   horizons.append(expiry);
+  const presets=box('lb-line lb-presets');
+  presets.setAttribute('role','group');
+  presets.setAttribute('aria-label','Maximum absolute delta');
+  for(const [name,maxDelta] of [['Strict Wheel','0.30'],['Expanded Yield','0.45']]){
+    const choice=button(name+' (Δ ≤ '+maxDelta+')',()=>update({maxDelta}));
+    choice.dataset.maxDelta=maxDelta;
+    presets.append(choice);
+  }
+  const ranges=box('lb-line lb-ranges',horizons,presets);
+  ranges.dataset.liveOnly='';
   const pills=box('lb-line');
   for(const [name,min,max] of [['All','',''],['Under $50','','49.99'],['$50–$150','50','150'],['$150+','150','']]){
     const b=button(name,()=>update({minStockPrice:min,maxStockPrice:max}));
@@ -404,6 +423,9 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const criteria=box('lb-criteria',pills,box('lb-inputs',...Object.entries(limits).map(([key,label])=>field(key,label,'number'))),
     box('lb-line',field('excludeEarningsInDte','Exclude ER Inside DTE','checkbox'),field('excludeEarnings31d','Exclude ER in Next 31d','checkbox')),
     box('lb-line',field('search','Search','search'),button('Reset Filters',()=>update(Object.fromEntries([...Object.keys(inputs),'expiry'].map(k=>[k,'']))))));
+  const hiddenCount=node('span','','lb-er-count');
+  hiddenCount.setAttribute('aria-live','polite');
+  inputs.excludeEarningsInDte.parentElement.append(hiddenCount);
   // The closed drawer still says how many filters are on.
   const labelFilters=()=>{
     const on=[...Object.keys(inputs),'expiry'].filter(k=>params?.has(k) && !(settled && !settledFilters.includes(k))).length;
@@ -414,7 +436,8 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     filters.setAttribute('aria-expanded',String(expanded));
     labelFilters();
   },'phone-only lb-filters');
-  inputs.maxDelta.max='0.30';
+  inputs.maxDelta.max='0.45';
+  inputs.minOi.min='25';
   inputs.minDte.min=inputs.maxDte.min='1';
   inputs.minDte.max=inputs.maxDte.max='45';
   criteria.id=root.id+'-filters';
@@ -458,7 +481,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
   const footer=box('lb-line lb-footer');
   const tableBox=box('lb-table',table);
   tableBox.hidden=true;
-  root.append(tabs,box('lb-top',info,filters,criteria),horizons,scorecard,toolbar,status,tableBox,footer);
+  root.append(tabs,box('lb-top',info,filters,criteria),ranges,scorecard,toolbar,status,tableBox,footer);
 
   function sync(){
     for(const [k,input] of Object.entries(inputs)){
@@ -467,6 +490,7 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     }
     for(const b of horizons.querySelectorAll('button')) b.setAttribute('aria-pressed',
       String(!value('expiry') && b.dataset.minDte===value('minDte') && b.dataset.maxDte===value('maxDte')));
+    for(const b of presets.children) b.setAttribute('aria-pressed',String(Number(value('maxDelta'))===Number(b.dataset.maxDelta)));
     expiry.value=value('expiry');
     labelFilters();
     for(const b of pills.children) b.setAttribute('aria-pressed',String(b.dataset.min===value('minStockPrice') && b.dataset.max===value('maxStockPrice')));
@@ -480,13 +504,14 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
       b.setAttribute('aria-pressed',String(active));
     }
   }
-  function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks,expirations=[]}){
+  function render({snapshot:s,marketContext:m,rows,pagination:p,availableWeeks,expirations=[],earningsHidden=0}){
     archive=availableWeeks;
     expiry.replaceChildren(new Option('All expirations',''),...expirations.map(date=>new Option(shortDate(date),date)));
     if(value('expiry') && !expirations.includes(value('expiry'))) expiry.add(new Option(shortDate(value('expiry')),value('expiry')));
     settled=s?.snapshot_mode==='settled';
     if(root.dataset.mode!==(settled?'settled':'active')) layout();
     sync();
+    hiddenCount.textContent=!settled && inputs.excludeEarningsInDte.checked?'(+'+earningsHidden+' hidden)':'';
     weeks.replaceChildren(...archive.map(w=>new Option(w.current?'This Week · '+span(w):w.label,w.week_start)));
     if(s) weeks.value=s.week_start;
     // Newest four as buttons. Older weeks stay in the Week list, and the open one is always shown.
@@ -530,7 +555,8 @@ export function setupLeaderboard(root,account,stage,scan,liveAccount){
     const current=!!s && availableWeeks.some(w=>w.current && w.week_start===s.week_start);
     const prepare=current && s.status!=='sample' ? stage : null;
     // Copies: live ticks change these rows, never the cached snapshot page.
-    const shown=rows.map(r=>({...r}));
+    if(!settled) stamp.append(node('span',current?'DTE today (ET) · Amber Δ above 0.30 signals higher assignment risk':'DTE at snapshot'));
+    const shown=rows.map(r=>({...r,historical:!current && !settled}));
     body.replaceChildren(...shown.map(r=>settled?outcomeRow(r,account,scan):row(r,account ?? liveAccount,prepare)));
     tickRows=current && !settled ? new Map(shown.map((r,i)=>[contractKey(r),[body.rows[i],r]])) : new Map();
     syncBar.hidden=!current || settled;

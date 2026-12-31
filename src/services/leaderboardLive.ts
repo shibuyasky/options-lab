@@ -1,7 +1,7 @@
 import {DAY_MS, marketDate} from '../market-date.ts';
 import {chainDte, marketState} from './marketCalendar.ts';
 import {liveTime} from './marketDataFeeds.ts';
-import {daysUntil, evaluateContract, MAX_PICK_DELTA, validDte} from './leaderboardEngine.ts';
+import {daysUntil, evaluateContract, eligiblePick, MAX_PICK_DELTA, validDte} from './leaderboardEngine.ts';
 import type {Row} from './leaderboardEngine.ts';
 import type {Snapshot} from './leaderboardStore.ts';
 import {estimateMark} from './liveOptionEstimator.ts';
@@ -15,7 +15,7 @@ export const LIVE_ROW_LIMIT = 25;
 export const contractKey = (r: Pick<Row, 'ticker' | 'strategy' | 'strike' | 'expiration_date'>) => [r.ticker, r.strategy, r.strike, r.expiration_date].join('|');
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketContext: unknown, rows: readonly Row[], spots: Map<string, SpotQuote>, now: number) {
+export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketContext: unknown, rows: readonly Row[], spots: Map<string, SpotQuote>, now: number, maxDelta=MAX_PICK_DELTA) {
   const session = marketState(now), anchorAt = Date.parse(snapshot.refreshed_at);
   const sessionDate = marketDate(now);
   const fresh = (stamp: string | null | undefined) => liveTime(now, Date.parse(stamp ?? ''));
@@ -60,7 +60,7 @@ export function repriceRows(snapshot: Pick<Snapshot, 'refreshed_at'>, marketCont
     const next = evaluateContract(r.ticker, {price: spot.price, previousClose, pctChange: null}, contract, er, now, r.source);
     updates[contractKey(r)] = {
       stock_price: spot.price, mark_price: est.mark, bid: est.bid, ask: est.ask, delta: est.delta,
-      ...(next && Math.abs(next.delta)<=MAX_PICK_DELTA ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
+      ...(next && eligiblePick(next) && Math.abs(next.delta)<=maxDelta ? {spread_pct: next.spread_pct, roc_pct: next.roc_pct, annualized_yield_pct: next.annualized_yield_pct, otm_pct: next.otm_pct,
         day_change_pct: previousClose === null ? null : next.day_change_pct, wheel_score: next.wheel_score, dte: next.dte,
         reason_summary: next.reason_summary, days_to_er: next.days_to_er} : {
         wheel_score:null, roc_pct:null, annualized_yield_pct:null, spread_pct:null, reason_summary:null,

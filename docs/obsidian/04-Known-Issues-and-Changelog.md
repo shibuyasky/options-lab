@@ -1,11 +1,15 @@
 ---
 title: 04-Known-Issues-and-Changelog
-updated: 2026-12-29
+updated: 2026-12-31
 owner: shared
 tags: [options-lab, changelog]
 ---
 # Known issues and changelog
 [[00-Home]] · [[05-Handoff-Queue]] · [[03-Wheel-Invariants]] · Newest first, three lines each per [[templates/compound-checklist]].
+## 2026-12-31 · Codex and Claude · Higher-ROC and February contracts on Weekly Picks
+- Changed: Weekly Picks keep up to 300 per strategy (100 each for 1–14, 15–30 and 31–45 days; 60 by Wheel Score, 40 by cycle ROC, 3 per ticker), |Δ| 0.10–0.45, OI ≥ 25, score ≥ 40; the volume floor is gone. An empty first batch of dates no longer stops a ticker's scan. New: **Strict Wheel** and **Expanded Yield**, `(+N hidden)` beside the earnings filter, score colors, amber |Δ| above 0.30. The old list kept one contract per ticker and range, then cut at 150, so January 29 won all 27 monthly places.
+- Evidence: 837 tests on local PostgreSQL, 0 fail, 1 skipped (it covers running without a database), plus 12 in the wheel engine; typecheck and build pass; `qa:full` 119 checks on four desktop widths, 125 on two phones, 475 account checks, 0 errors; paper agent PASS. The recorder, both scoring files and the study plan are unchanged: a draft |Δ| ≤ 0.30 recorder filter was removed, because Week 1 was drawn without one.
+- Open: the stored board stays the old 150 rows until a run of this branch in market hours. The scheduled job still runs the default branch's old code and can replace it. See Expanded-board in [[05-Handoff-Queue]].
 ## 2026-12-29 · Claude · Is there an edge in expensive options?
 - Added: `scripts/backtest/iv_edge_study.py` and [[research/16-iv-edge-results]]. No app code changed.
 - Evidence: 358 weeks of real quotes on 30 stocks. Selling the most expensive third against the cheapest gave +0.10% of strike per trade (−0.09 to +0.28): **not shown**. Separate code recounted the same figures from the raw files.

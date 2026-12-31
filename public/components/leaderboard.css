@@ -25,7 +25,19 @@
 .lb .lb-tag,.lb .score,.lb .warn {display:inline-block;padding:3px 8px;background:#192c41;border-radius:6px;font-size:12px;font-weight:600}
 .lb .lb-tag {color:#9ec5eb;border-radius:20px}
 .lb .score.up {background:#113b36}
-.lb .score.cool {background:#133248}
+.lb .score.cool {background:#133248;color:#83dbff}
+.lb .score.caution {background:#462b21;color:#ffb18c}
+.lb td .lb-high-delta,.lb .lb-er-count {color:#ffcb78;font-weight:600}
+.lb td .lb-high-delta {background:#3a2d1b;padding:2px 4px;border-radius:5px}
+.lb .lb-er-count {white-space:nowrap}
+.lb-ranges {gap:10px 16px;min-width:0}
+.lb-ranges .lb-horizons {min-width:0;flex:1 1 auto}
+.lb-presets {flex:1 1 auto;justify-content:flex-end}
+.lb .lb-presets button {border-radius:2rem;padding:8px 12px}
+@container (max-width: 885px) {
+  .lb-ranges .lb-horizons,.lb-presets {width:100%}
+  .lb .lb-presets button {flex:1 1 145px;padding:6px;min-height:44px}
+}
 .lb .warn {color:#ffcc80;background:#3e3021}
 .lb-line {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .lb-top,.lb-table {border:1px solid var(--edge);border-radius:14px;background:#0d1828}

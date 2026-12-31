@@ -18,7 +18,7 @@ export function sampleSnapshots(now=Date.now()){
   Object.keys(universe).forEach((ticker,i)=>{
     const price=20+(i*37)%320;
     for(const kind of ['CALL','PUT'] as const) for(let j=0;j<4;j++){
-      const strike=Math.round(price*(1+(kind==='PUT'?-1:1)*(.06+j*.022)));
+      const strike=Math.round(price*(1+(kind==='PUT'?-1:1)*(j===0 ? .02 : .06+j*.022)));
       const bid=Math.round(price*[.55,1.05,1.85,2.55][j])/100;
       const row=evaluateContract(ticker,{price,pctChange:(i%17-8)*.32},{
         symbol:ticker,kind,strike,bid,ask:bid+.05,volume:32+i*3,openInterest:350+i*23,
@@ -84,6 +84,8 @@ export async function scanMarket({fast=false,fetcher=fetch,env=publicEnv as Node
     const contracts:FeedContract[]=[], empty=new Set<string>();
     study.delete(ticker);
     // Five symbols at once, four dates per symbol, below the shared host concurrency ceiling.
+    // An empty front week does not imply that the provider has no later chains.
+    let retryFront=false;
     for(let i=0;i<dates.length;i+=4) {
       if(signal.aborted) break;
       const chains=await Promise.all(dates.slice(i,i+4).map(async date=>{
@@ -98,8 +100,15 @@ export async function scanMarket({fast=false,fetcher=fetch,env=publicEnv as Node
         return matching;
       }));
       contracts.push(...chains.flat());
-      // The provider is down: leave the time for the next one.
-      if(!contracts.length) { dates.forEach(date=>empty.add(date)); break; }
+      if(!i && !contracts.length) retryFront=true;
+    }
+    // Preserve the second attempt on a front-batch outage after trying the remaining dates.
+    if(retryFront && contracts.length && !fast && !signal.aborted) {
+      await delay(retryMs,undefined,{signal}).catch(()=>{});
+      for(const date of dates.slice(0,4)){
+        const recovered=(await load(date).catch(()=>[])).filter(c=>c.expiration===date);
+        if(recovered.length){empty.delete(date);contracts.push(...recovered);}
+      }
     }
     if(dates.length) holes.set(ticker,{listed:dates.length,missing:empty.size});
     const wanted=studyDates(dates,dte);

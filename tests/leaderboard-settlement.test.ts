@@ -142,7 +142,7 @@ test('a tracked week settles from its first capture, including picks that later 
   const bare=(...args:Parameters<typeof opened>)=>{const {entry_mark:_,entry_stock_price:__,entry_at:___,...r}=opened(...args);return r as Row;};
   await saveSnapshots([snap([bare('csp',90,friday),bare('csp',95,friday,3,'AMD'),bare('csp',90,'2027-01-08',2,'SPY')],monday)],monday,file);
   const later=monday+2*86400000;
-  await saveSnapshots([snap([bare('csp',90,friday,.4)],later)],later,file); // AMD and SPY fell out; NVDA is cheaper now.
+  await saveSnapshots([snap([bare('csp',90,friday,1)],later)],later,file); // AMD and SPY fell out; NVDA is cheaper now.
   const page=pageFrom(await load(file),new URLSearchParams({week}));
   assert.equal(page.pagination.totalItems,1,'frozen rows stay out of the live ranking');
   const after=Date.parse('2026-12-18T21:30Z');

@@ -125,6 +125,9 @@ test('reported gamma and signed daily theta reach live repricing only in the anc
   assert.equal(row.greeks_source,'Alpaca');
   const update=tick(row);
   assert.deepEqual([update.mark_price,update.delta],[2.08,-.33]);
+  assert.ok(Number.isFinite(update.wheel_score));
+  const strict=repriceRows({refreshed_at:stamp()},null,[row],spot(103),open,.30).updatesByContractKey[contractKey(row)];
+  assert.deepEqual([strict.delta,strict.wheel_score,strict.roc_pct],[-.33,null,null]);
   assert.equal(tick({...row,option_quote_at:stamp(-3600000)}).mark_price,2.07);
   assert.equal(tick({...row,option_quote_at:stamp(-86400000)}),undefined);
   assert.equal(tick({...row,expiration_date:'2026-12-22'}),undefined);

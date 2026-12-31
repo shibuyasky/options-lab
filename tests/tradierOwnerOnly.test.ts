@@ -23,6 +23,8 @@ const {checkTradier} = await import('../scripts/check-tradier.mjs');
 const {createMarketDataEngine} = await import('../src/services/marketDataEngine.ts');
 
 test('only the owner\'s requests carry the Tradier token', async t => {
+  // After hours the chain can skip all providers, making the owner positive control meaningless.
+  t.mock.method(Date,'now',()=>Date.parse('2026-12-29T16:00:30Z'));
   for (const level of ['info','warn','error'] as const) t.mock.method(console,level,() => {});
   let role = 'member';
   const user = {id:'00000000-0000-4000-8000-0000000000bb',role:'member'};

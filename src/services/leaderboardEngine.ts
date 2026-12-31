@@ -25,7 +25,7 @@ export function activeWeek(time = Date.now()) {
 export const daysUntil = (date:string, now:number) => (Date.parse(date)-Date.parse(marketDate(now)))/DAY_MS;
 
 export const validDte = (days:number) => Number.isInteger(days) && days>=1 && days<=45;
-export const MAX_PICK_DELTA = .30;
+export const MAX_PICK_DELTA = .45;
 
 // Snapshot yields use the midpoint and the v2 score uses the quoted bid. Strict Wheel picks and execution still use the quoted bid.
 export function evaluateContract(ticker:string, quote:Pick<FeedQuote,'price'|'previousClose'|'pctChange'|'quoteAt'> & Partial<Pick<FeedQuote,'dataSource'>>,
@@ -78,23 +78,45 @@ export type Outcome = {
 };
 // A backfilled entry is a model estimate, so it has no bid, ask or spread.
 export type Row = Omit<Entry,'bid'|'ask'|'spread_pct'> & {bid:number|null; ask:number|null; spread_pct:number|null} & Partial<Outcome>;
-export const TRACKED = 150;
+const SCORE_SLOTS=60, YIELD_SLOTS=40, PER_TICKER=3;
+const horizons=[14,30,45];
+export const TRACKED=horizons.length*(SCORE_SLOTS+YIELD_SLOTS);
+
+// Public research only. The recorder draws from scored contracts before ranking.
+export function eligiblePick(r:Row) {
+  const {bid,ask}=r;
+  return validDte(r.dte) && Math.abs(r.delta)>=.10 && Math.abs(r.delta)<=MAX_PICK_DELTA &&
+    bid!==null && ask!==null && Number.isFinite(ask) && bid>=.05 && ask>bid &&
+    // Allow one rounding error at the inclusive 25% spread boundary (e.g. $0.21 / $0.27).
+    (ask-bid)<=.25*((ask+bid)/2)+Number.EPSILON*ask &&
+    (r.open_interest??0)>=25 && r.wheel_score>=40;
+}
+const byScore=(a:Entry,b:Entry)=>b.wheel_score-a.wheel_score || a.spread_pct-b.spread_pct ||
+  a.ticker.localeCompare(b.ticker) || a.dte-b.dte || a.strike-b.strike;
+const byYield=(a:Entry,b:Entry)=>b.roc_pct-a.roc_pct || b.annualized_yield_pct-a.annualized_yield_pct || byScore(a,b);
+
 export function rank(entries:Entry[], strategy:Strategy) {
-  // Keep the best eligible contract per symbol and horizon before applying the archive limit.
-  // Splitting the weekly horizon lets consecutive Fridays compete independently.
-  const used = new Set<string>();
-  return entries.filter(r=>r.strategy===strategy && validDte(r.dte) && Math.abs(r.delta)<=MAX_PICK_DELTA &&
-      r.bid>=.05 && r.spread_pct<=25 && (r.open_interest??0)>=100 && (r.volume??0)>=10)
-    .sort((a,b)=>b.wheel_score-a.wheel_score || a.spread_pct-b.spread_pct || a.ticker.localeCompare(b.ticker)
-      || a.dte-b.dte || a.strike-b.strike)
-    .filter(row=>{
-      const bucket=row.dte<=7 ? 7 : row.dte<=14 ? 14 : row.dte<=30 ? 30 : 45;
-      const key=row.ticker+'|'+bucket;
-      if(used.has(key)) return false;
-      used.add(key);
-      return true;
-    })
-    .slice(0,TRACKED).map((row,i)=>({...row,rank_index:i+1}));
+  const eligible=entries.filter(r=>r.strategy===strategy && eligiblePick(r));
+  const retained=horizons.flatMap((end,index)=>{
+    const start=horizons[index-1]??0;
+    const bucket=eligible.filter(r=>r.dte>start && r.dte<=end);
+    const selected:Entry[]=[], used=new Set<string>(), counts=new Map<string,number>();
+    function take(compare:typeof byScore, slots:number) {
+      for(const row of bucket.sort(compare)) {
+        const key=[row.ticker,row.expiration_date,row.strike].join('|');
+        const count=counts.get(row.ticker)??0;
+        if(used.has(key) || count>=PER_TICKER) continue;
+        used.add(key);
+        counts.set(row.ticker,count+1);
+        selected.push(row);
+        if(--slots===0) break;
+      }
+    }
+    take(byScore,SCORE_SLOTS);
+    take(byYield,YIELD_SLOTS);
+    return selected;
+  });
+  return retained.sort(byScore).map((row,i)=>({...row,rank_index:i+1}));
 }
 
 export const sorts = ['rank_index','ticker','stock_price','day_change_pct','strike','expiration_date','dte','mark_price',
@@ -104,7 +126,7 @@ export const settledSorts = ['rank_index','ticker','stock_price','exit_stock_pri
   'realized_profit_per_contract','realized_roc_pct','realized_annualized_yield_pct','otm_pct','iv_pct','delta','open_interest',
   'wheel_score','outcome_status'] as const;
 
-export function queryEntries(entries:Row[], q:URLSearchParams, settled=false) {
+export function queryEntries(entries:Row[], q:URLSearchParams, settled=false, now?:number) {
   const number = (key:string, fallback:number) => {
     const raw = q.get(key)?.trim();
     return raw && Number.isFinite(+raw) ? +raw : fallback;
@@ -116,17 +138,27 @@ export function queryEntries(entries:Row[], q:URLSearchParams, settled=false) {
   const sort = settled ? settledSorts.find(key=>key===wanted) ?? 'realized_roc_pct' : sorts.find(key=>key===wanted) ?? 'wheel_score';
   // A finished week is priced at its real close. Forward-looking filters apply there only when asked for.
   const price = (r:Row) => settled ? r.exit_stock_price ?? r.stock_price : r.stock_price;
-  const at = (r:Row) => (sort==='stock_price' ? price(r) : r[sort]) ?? null;
+  // Keep the original dte and earnings distance together for score explanations and event comparisons.
+  const dte = (r:Row) => now===undefined ? r.dte : daysUntil(r.expiration_date,now);
+  const at = (r:Row) => (sort==='stock_price' ? price(r) : sort==='dte' ? dte(r) : r[sort]) ?? null;
   const annual = (r:Row) => settled ? r.realized_annualized_yield_pct ?? 0 : r.annualized_yield_pct;
   const winnersOnly = settled && q.get('winnersOnly')!=='false';
   const direction = q.get('sortDir')==='asc' ? 1 : -1;
-  const filtered = entries.filter(r=>(!winnersOnly || r.is_winner) && inRange(price(r),'StockPrice') && inRange(r.strike,'Strike') && inRange(r.dte,'Dte')
-    && (r.open_interest??0)>=number('minOi',settled?0:100) && annual(r)>=number('minAnnualYield',settled?-Infinity:12)
-    && (settled || (validDte(r.dte) && Math.abs(r.delta)<=MAX_PICK_DELTA && (!expiry || r.expiration_date===expiry)))
-    && Math.abs(r.delta)<=number('maxDelta',settled?1:MAX_PICK_DELTA)
-    && (settled || r.days_to_er===null || ((q.get('excludeEarningsInDte')==='false' || r.days_to_er>r.dte)
-      && (q.get('excludeEarnings31d')!=='true' || r.days_to_er>31)))
-    && (!search || (r.ticker+' '+r.company_name).toLowerCase().includes(search)));
+  const hideEarnings=!settled && q.get('excludeEarningsInDte')!=='false';
+  let earningsHidden=0;
+  const filtered = entries.filter(r=>{
+    if(winnersOnly && !r.is_winner || !inRange(price(r),'StockPrice') || !inRange(r.strike,'Strike') || !inRange(dte(r),'Dte') ||
+       (r.open_interest??0)<number('minOi',settled?0:25) || annual(r)<number('minAnnualYield',settled?-Infinity:12) ||
+       Math.abs(r.delta)>number('maxDelta',settled?1:MAX_PICK_DELTA) ||
+       search && !(r.ticker+' '+r.company_name).toLowerCase().includes(search)) return false;
+    if(settled) return true;
+    if(!eligiblePick(r) || (expiry && r.expiration_date!==expiry)) return false;
+    if(r.days_to_er!==null) {
+      if(q.get('excludeEarnings31d')==='true' && r.days_to_er<=31) return false;
+      if(hideEarnings && r.days_to_er<=r.dte) { earningsHidden++; return false; }
+    }
+    return true;
+  });
   filtered.sort((a,b)=>{
     const x=at(a), y=at(b);
     if (x===y) return a.rank_index-b.rank_index;
@@ -136,5 +168,5 @@ export function queryEntries(entries:Row[], q:URLSearchParams, settled=false) {
   const pageSize=number('pageSize',20)===50 ? 50 : 20;
   const totalPages=Math.max(1,Math.ceil(filtered.length/pageSize));
   const page=Math.max(1,Math.min(totalPages,Math.floor(number('page',1))));
-  return {pagination:{page,pageSize,totalItems:filtered.length,totalPages},rows:filtered.slice((page-1)*pageSize,page*pageSize)};
+  return {earningsHidden,pagination:{page,pageSize,totalItems:filtered.length,totalPages},rows:filtered.slice((page-1)*pageSize,page*pageSize)};
 }
