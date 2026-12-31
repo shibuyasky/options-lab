@@ -46,6 +46,7 @@ Why Monthly showed 20 rows, all January 29, at most 5.00%: the scan already aske
 | `npm run audit:mobile` | PASS | 125 checks each at 390 and 360, 0 errors |
 | `npm run qa:full` | PASS | 119 checks on four desktop widths, 125 on two phones, 475 account checks, 0 errors |
 | `npm run agent:paper-trade -- --local` | PASS | 1440, 390, 360: shares, covered call, put, winning close, spread, journal, CSV, reconciled to the cent |
+| Preview `options-kaipl2k7q`, signed out | PASS | Health ok; audits at 1440 and 390, 9 checks each, 0 errors. The board still holds the December 29 rows |
 
 Rerun: `npm run agent:paper-trade -- --local`, `npm run qa:full`.
 
