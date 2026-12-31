@@ -23,7 +23,7 @@ The other agent writes only to `docs/obsidian/research/` and this note. To hand 
 Item format: `- [ ] ID · task · files · source note · acceptance`
 
 ## User decisions
-- [ ] Expanded-board · **User decision:** put this branch's Weekly Picks code on the default branch, or the scheduled job keeps publishing the old 150-row board. Until then, run it by hand between 9:45 AM and 3:45 PM ET: `gh workflow run leaderboard-refresh.yml --ref feat/options-lab-6-4-overhaul`. Production reads the same database · **Acceptance:** This Week shows February expirations.
+- [ ] Expanded-board · 2026-12-31: on the default branch with the owner's approval, so the scheduled job builds the 300-contract board. Production still runs `32711ac` on the same database and hides |Δ| above 0.30 and OI under 100, so it can show fewer rows until its next release. **Remaining:** the first run in market hours; if GitHub starts it late, run `gh workflow run leaderboard-refresh.yml` between 9:45 AM and 3:45 PM ET · **Acceptance:** This Week shows February expirations.
 - [x] Recorder-pool · 2026-12-31: the owner chose to leave the recorder as it was in Week 1, with no delta limit. A |Δ| ≤ 0.30 filter would split the study · [[research/14-weekly-recorder-analysis-plan]], amendment 4
 - [x] Week1-freeze · 2026-12-29: a scheduled run froze the week of 2026-12-28 at 13:55 ET: 300 rows, 50 samples with commit `32711ac`. Monday was missed because GitHub started every job after the close, and that can happen again · `leaderboard-refresh.yml`
 - [ ] Tradier-prod · **User decision:** `TRADIER_ACCESS_TOKEN` is set on Production, whose code still uses it for a member's `brokers/sync`. Release this branch, or remove the variable until then · `api/[...route].ts`

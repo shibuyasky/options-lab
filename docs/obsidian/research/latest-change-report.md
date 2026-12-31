@@ -28,7 +28,7 @@ Why Monthly showed 20 rows, all January 29, at most 5.00%: the scan already aske
 1. Open https://optionslab-preview.vercel.app/#paper and choose **Leaderboard**, then **This Week**.
 2. **Expanded Yield (Δ ≤ 0.45)** is selected. Click **Strict Wheel (Δ ≤ 0.30)**: no row has a delta above 0.30.
 3. Read **Exclude ER Inside DTE**: **(+N hidden)** stands beside it. Clear the box and those contracts appear.
-4. The list is still the old one from December 29. To fill it, between 9:45 AM and 3:45 PM ET run `gh workflow run leaderboard-refresh.yml --ref feat/options-lab-6-4-overhaul`, wait for it to finish, and reload.
+4. The list is still the old one from December 29. To fill it, between 9:45 AM and 3:45 PM ET run `gh workflow run leaderboard-refresh.yml`, wait for it to finish, and reload.
 5. Choose **Monthly (31–45d)**. February expirations and orange or amber rows now appear.
 6. Click the chart icon at the end of a row for its chart, or the score for its breakdown.
 7. Open **Review** on an amber row and click **Check quote & stage Paper order**. Paper refuses it: Paper trades stay at |Δ| ≤ 0.30.
